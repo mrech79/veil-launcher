@@ -63,6 +63,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -82,6 +85,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -96,14 +100,15 @@ import com.example.model.AppItem
 import com.example.model.AppsLoadState
 import com.example.model.DrawerProfileFilter
 import com.example.ui.components.MonochromeAppIcon
+import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import kotlinx.coroutines.delay
 
 @Composable
 fun AllAppsDrawer(
@@ -119,6 +124,7 @@ fun AllAppsDrawer(
     useMonochromeIcons: Boolean,
     appPackIcons: Map<String, ImageBitmap>,
     folders: List<AppFolder>,
+    autoOpenKeyboard: Boolean = false,
     onSearchQueryChange: (String) -> Unit,
     onProfileFilterChange: (DrawerProfileFilter) -> Unit,
     onLaunchApp: (AppItem) -> Unit,
@@ -134,6 +140,20 @@ fun AllAppsDrawer(
 ) {
     BackHandler(enabled = isOpen) {
         onClose()
+    }
+
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(isOpen, autoOpenKeyboard) {
+        if (isOpen && autoOpenKeyboard) {
+            delay(120L)
+            runCatching {
+                searchFocusRequester.requestFocus()
+                keyboardController?.show()
+            }
+        } else if (!isOpen) {
+            keyboardController?.hide()
+        }
     }
 
     AnimatedVisibility(
@@ -283,9 +303,10 @@ fun AllAppsDrawer(
                                         onValueChange = onSearchQueryChange,
                                         singleLine = true,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = VeilSilver),
-                                        cursorBrush = SolidColor(VeilIceCyan),
+                                        cursorBrush = SolidColor(LocalVeilAccent.current),
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .focusRequester(searchFocusRequester)
                                             .testTag("drawer_search_input"),
                                     )
                                 }
@@ -415,6 +436,7 @@ private fun DrawerFilterChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val accentColor = LocalVeilAccent.current
     FilterChip(
         selected = selected,
         onClick = onClick,
@@ -427,14 +449,14 @@ private fun DrawerFilterChip(
         colors = FilterChipDefaults.filterChipColors(
             containerColor = Color.Transparent,
             labelColor = VeilMutedSilver,
-            selectedContainerColor = VeilIceCyan.copy(alpha = 0.20f),
-            selectedLabelColor = VeilIceCyan,
+            selectedContainerColor = accentColor.copy(alpha = 0.20f),
+            selectedLabelColor = accentColor,
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
             borderColor = VeilHairline,
-            selectedBorderColor = VeilIceCyan.copy(alpha = 0.6f),
+            selectedBorderColor = accentColor.copy(alpha = 0.6f),
         ),
     )
 }
@@ -458,6 +480,7 @@ private fun DrawerAppRow(
     onOpenAppInfo: () -> Unit,
     onUninstallApp: () -> Unit,
 ) {
+    val accentColor = LocalVeilAccent.current
     var menuExpanded by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val cdUnread = stringResource(R.string.cd_unread_indicator)
@@ -495,7 +518,7 @@ private fun DrawerAppRow(
                             .offset(x = 2.dp, y = (-2).dp)
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(VeilIceCyan)
+                            .background(accentColor)
                             .border(1.5.dp, Color(0xFF0A0D12), CircleShape)
                             .semantics { contentDescription = cdUnread }
                             .testTag("drawer_app_unread_dot_${app.packageName}"),
@@ -518,7 +541,7 @@ private fun DrawerAppRow(
                 Icon(
                     imageVector = Icons.Outlined.WorkOutline,
                     contentDescription = stringResource(R.string.cd_work_badge),
-                    tint = VeilIceCyan,
+                    tint = accentColor,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -527,7 +550,7 @@ private fun DrawerAppRow(
                 Icon(
                     imageVector = Icons.Rounded.Favorite,
                     contentDescription = null,
-                    tint = VeilIceCyan.copy(alpha = 0.75f),
+                    tint = accentColor.copy(alpha = 0.75f),
                     modifier = Modifier.size(15.dp),
                 )
             }
@@ -553,7 +576,7 @@ private fun DrawerAppRow(
                     Icon(
                         imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = null,
-                        tint = VeilIceCyan,
+                        tint = accentColor,
                     )
                 },
                 onClick = {
@@ -573,7 +596,7 @@ private fun DrawerAppRow(
                     Icon(
                         imageVector = Icons.Outlined.Edit,
                         contentDescription = null,
-                        tint = VeilIceCyan,
+                        tint = accentColor,
                     )
                 },
                 onClick = {
@@ -593,7 +616,7 @@ private fun DrawerAppRow(
                     Icon(
                         imageVector = Icons.Outlined.Palette,
                         contentDescription = null,
-                        tint = VeilIceCyan,
+                        tint = accentColor,
                     )
                 },
                 onClick = {
@@ -614,7 +637,7 @@ private fun DrawerAppRow(
                         Icon(
                             imageVector = Icons.Outlined.NotificationsOff,
                             contentDescription = null,
-                            tint = VeilIceCyan,
+                            tint = accentColor,
                         )
                     },
                     onClick = {

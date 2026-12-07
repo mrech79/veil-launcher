@@ -39,6 +39,7 @@ import com.example.model.MusicPlaybackState
 import com.example.model.StackedWidgetPage
 import com.example.model.WeatherState
 import com.example.model.WidgetSlotConfig
+import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -333,7 +334,14 @@ class LauncherViewModel(
         val swipeLeftApp = prefs.buttonSwipeLeftAppKey?.let { appByKey[it] }
         val swipeDownApp = prefs.buttonSwipeDownAppKey?.let { appByKey[it] }
         val swipeRightApp = prefs.buttonSwipeRightAppKey?.let { appByKey[it] }
-        val musicApp = prefs.musicAppKey?.let { appByKey[it] }
+        val activeMediaPkg = musicPlayback.activePackageName?.takeIf { it.isNotBlank() }
+        val activeMediaApp = if (activeMediaPkg != null) {
+            labeledApps.firstOrNull { it.packageName == activeMediaPkg && !it.isWorkProfile }
+                ?: labeledApps.firstOrNull { it.packageName == activeMediaPkg }
+        } else {
+            null
+        }
+        val musicApp = activeMediaApp ?: prefs.musicAppKey?.let { appByKey[it] }
         val hasWorkProfile = labeledApps.any { it.isWorkProfile } || appsRepository.hasMultipleProfiles()
 
         LauncherUiState(
@@ -513,7 +521,18 @@ class LauncherViewModel(
     }
 
     fun openMusicApp() {
-        uiState.value.musicApp?.let { launchApp(it) }
+        val current = uiState.value
+        val targetApp = current.musicApp
+        if (targetApp != null) {
+            launchApp(targetApp)
+            return
+        }
+        val activePkg = current.musicPlayback.activePackageName?.takeIf { it.isNotBlank() } ?: return
+        val launchIntent = runCatching {
+            appContext.packageManager.getLaunchIntentForPackage(activePkg)
+        }.getOrNull() ?: return
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { appContext.startActivity(launchIntent) }
     }
 
     fun mediaPlayPause() {
@@ -766,6 +785,28 @@ class LauncherViewModel(
                 editingWidgetKey = widgetKey,
                 isReorderingFolders = false,
                 isReorderingFavorites = false,
+            )
+        }
+    }
+
+    fun enterHomeLayoutEditMode() {
+        val prefs = uiState.value.preferences
+        val targetWidgetKey = when {
+            prefs.showBuiltInClock || prefs.showBuiltInWeather || prefs.builtInHeaderStackedPages.isNotEmpty() ->
+                BUILTIN_HEADER_WIDGET_KEY
+            prefs.headerWidgets.isNotEmpty() -> "header_${prefs.headerWidgets.first().id}"
+            else -> null
+        }
+        interactionStateFlow.update {
+            it.copy(
+                isSettingsOpen = false,
+                isDrawerOpen = false,
+                isClockSettingsOpen = false,
+                expandedFolderIds = emptySet(),
+                editingWidgetKey = targetWidgetKey,
+                isReorderingFolders = false,
+                isReorderingFavorites = false,
+                shadeStage = 0,
             )
         }
     }
@@ -1242,6 +1283,10 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setIconStyle(useMonochrome, iconPackPackage) }
     }
 
+    fun setUseMonochromeIcons(useMonochrome: Boolean) {
+        viewModelScope.launch { prefsRepository.setUseMonochromeIcons(useMonochrome) }
+    }
+
     suspend fun loadPackDrawableNames(packPackage: String): List<String> =
         iconPackRepository.loadPackDrawableNames(packPackage)
 
@@ -1267,6 +1312,18 @@ class LauncherViewModel(
                 badgeObserver.triggerRefresh()
             }
         }
+    }
+
+    fun setNotificationPreviewPrivacy(mode: String) {
+        viewModelScope.launch { prefsRepository.setNotificationPreviewPrivacy(mode) }
+    }
+
+    fun setDynamicWallpaperAccent(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setDynamicWallpaperAccent(enabled) }
+    }
+
+    fun setAutoOpenDrawerKeyboard(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setAutoOpenDrawerKeyboard(enabled) }
     }
 
     private fun markBadgeKeyDismissedUntilNew(badgeKey: String) {

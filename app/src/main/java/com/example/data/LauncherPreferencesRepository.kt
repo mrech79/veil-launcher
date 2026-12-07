@@ -18,6 +18,7 @@ import com.example.model.FolderIconKey
 import com.example.model.LauncherBackupSnapshot
 import com.example.model.LauncherPreferences
 import com.example.model.ListAlignment
+import com.example.model.NotificationPreviewPrivacy
 import com.example.model.StackedWidgetPage
 import com.example.model.UnreadPreview
 import com.example.model.WidgetSlotConfig
@@ -36,7 +37,7 @@ class LauncherPreferencesRepository(
     private val context: Context,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 8
+        const val CURRENT_SCHEMA_VERSION = 9
     }
 
     private val moshi: Moshi = Moshi.Builder().build()
@@ -102,6 +103,9 @@ class LauncherPreferencesRepository(
         val CLOCK_SECONDARY_FONT_SCALE = floatPreferencesKey("clock_secondary_font_scale")
         val USE_FAHRENHEIT = booleanPreferencesKey("use_fahrenheit")
         val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
+        val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
+        val DYNAMIC_WALLPAPER_ACCENT = booleanPreferencesKey("dynamic_wallpaper_accent")
+        val AUTO_OPEN_DRAWER_KEYBOARD = booleanPreferencesKey("auto_open_drawer_keyboard")
         val UNREAD_APP_KEYS_JSON = stringPreferencesKey("unread_app_keys_json")
         val UNREAD_PREVIEWS_JSON = stringPreferencesKey("unread_previews_json")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
@@ -147,6 +151,10 @@ class LauncherPreferencesRepository(
             it == ListAlignment.LEFT || it == ListAlignment.RIGHT
         } ?: ListAlignment.LEFT
 
+        val privacyMode = prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY]
+            ?.takeIf { it in NotificationPreviewPrivacy.allModes }
+            ?: NotificationPreviewPrivacy.FULL
+
         LauncherPreferences(
             favoriteAppKeys = favorites,
             folders = folders,
@@ -185,6 +193,9 @@ class LauncherPreferencesRepository(
             clockSecondaryFontScale = (prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
             useFahrenheit = prefs[Keys.USE_FAHRENHEIT] ?: true,
             showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
+            notificationPreviewPrivacy = privacyMode,
+            dynamicWallpaperAccent = prefs[Keys.DYNAMIC_WALLPAPER_ACCENT] ?: true,
+            autoOpenDrawerKeyboard = prefs[Keys.AUTO_OPEN_DRAWER_KEYBOARD] ?: false,
             unreadAppKeys = unreadAppKeys,
             unreadPreviews = unreadPreviews,
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
@@ -279,13 +290,11 @@ class LauncherPreferencesRepository(
             val secondaryKey = findByKeywords("camera").firstOrNull()
                 ?: findByKeywords("chrome", "browser").firstOrNull()
                 ?: installedApps.drop(1).firstOrNull()?.componentKey
-            val musicKey = findByKeywords("spotify", "yt music", "youtube music", "apple music", "music", "soundcloud").firstOrNull()
 
             prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(defaultFavorites)
             prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(starterFolders)
             if (primaryKey != null) prefs[Keys.PRIMARY_BUTTON_KEY] = primaryKey
             if (secondaryKey != null) prefs[Keys.SECONDARY_BUTTON_KEY] = secondaryKey
-            if (musicKey != null) prefs[Keys.MUSIC_APP_KEY] = musicKey
             prefs[Keys.DUAL_BUTTON_ICON_KEY] = DualButtonIconKey.AUTO
             prefs[Keys.SHOW_BUILTIN_CLOCK] = true
             prefs[Keys.SHOW_BUILTIN_WEATHER] = true
@@ -350,6 +359,9 @@ class LauncherPreferencesRepository(
             clockSecondaryFontScale = current.clockSecondaryFontScale,
             useFahrenheit = current.useFahrenheit,
             showNotificationDots = current.showNotificationDots,
+            notificationPreviewPrivacy = current.notificationPreviewPrivacy,
+            dynamicWallpaperAccent = current.dynamicWallpaperAccent,
+            autoOpenDrawerKeyboard = current.autoOpenDrawerKeyboard,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -404,6 +416,11 @@ class LauncherPreferencesRepository(
             prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] = parsed.clockSecondaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.USE_FAHRENHEIT] = parsed.useFahrenheit
             prefs[Keys.SHOW_NOTIFICATION_DOTS] = parsed.showNotificationDots
+            prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY] = parsed.notificationPreviewPrivacy
+                .takeIf { it in NotificationPreviewPrivacy.allModes }
+                ?: NotificationPreviewPrivacy.FULL
+            prefs[Keys.DYNAMIC_WALLPAPER_ACCENT] = parsed.dynamicWallpaperAccent
+            prefs[Keys.AUTO_OPEN_DRAWER_KEYBOARD] = parsed.autoOpenDrawerKeyboard
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -678,6 +695,10 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun setUseMonochromeIcons(useMonochrome: Boolean) {
+        context.launcherDataStore.edit { it[Keys.USE_MONOCHROME_ICONS] = useMonochrome }
+    }
+
     suspend fun setShowSystemBars(show: Boolean) {
         context.launcherDataStore.edit { it[Keys.SHOW_SYSTEM_BARS] = show }
     }
@@ -692,6 +713,20 @@ class LauncherPreferencesRepository(
 
     suspend fun setShowNotificationDots(show: Boolean) {
         context.launcherDataStore.edit { it[Keys.SHOW_NOTIFICATION_DOTS] = show }
+    }
+
+    suspend fun setNotificationPreviewPrivacy(mode: String) {
+        val safe = mode.takeIf { it in NotificationPreviewPrivacy.allModes }
+            ?: NotificationPreviewPrivacy.FULL
+        context.launcherDataStore.edit { it[Keys.NOTIFICATION_PREVIEW_PRIVACY] = safe }
+    }
+
+    suspend fun setDynamicWallpaperAccent(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.DYNAMIC_WALLPAPER_ACCENT] = enabled }
+    }
+
+    suspend fun setAutoOpenDrawerKeyboard(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.AUTO_OPEN_DRAWER_KEYBOARD] = enabled }
     }
 
     suspend fun setAppUnread(badgeKey: String, unread: Boolean) {

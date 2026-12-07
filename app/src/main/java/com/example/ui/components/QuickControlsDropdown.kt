@@ -89,12 +89,13 @@ import com.example.R
 import com.example.model.AppItem
 import com.example.model.FolderNotificationItem
 import com.example.model.MusicPlaybackState
+import com.example.model.NotificationPreviewPrivacy
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import kotlin.math.abs
@@ -109,6 +110,7 @@ fun QuickControlsDropdown(
     musicPlayback: MusicPlaybackState,
     musicApp: AppItem?,
     activeAlerts: List<FolderNotificationItem>,
+    notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
     onExtendSecondStage: () -> Unit,
     onCollapseStep: () -> Unit,
     onDismiss: () -> Unit,
@@ -121,6 +123,7 @@ fun QuickControlsDropdown(
     onMediaNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val accentColor = LocalVeilAccent.current
     val isVisible = stage > 0
     BackHandler(enabled = isVisible) {
         onCollapseStep()
@@ -279,7 +282,7 @@ fun QuickControlsDropdown(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
                                 ),
-                                color = VeilIceCyan,
+                                color = accentColor,
                             )
                             IconButton(
                                 onClick = {
@@ -294,7 +297,7 @@ fun QuickControlsDropdown(
                                         Icons.Rounded.KeyboardArrowDown
                                     },
                                     contentDescription = stringResource(R.string.shade_quick_settings_title),
-                                    tint = VeilIceCyan,
+                                    tint = accentColor,
                                 )
                             }
                         }
@@ -338,7 +341,7 @@ fun QuickControlsDropdown(
                         Text(
                             text = stringResource(R.string.shade_quick_settings_title).uppercase(),
                             style = MaterialTheme.typography.labelSmall,
-                            color = VeilIceCyan,
+                            color = accentColor,
                             modifier = Modifier.padding(bottom = 8.dp),
                         )
 
@@ -443,7 +446,7 @@ fun QuickControlsDropdown(
                             Text(
                                 text = stringResource(R.string.shade_active_alerts_title).uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = VeilIceCyan,
+                                color = accentColor,
                             )
                             TextButton(
                                 onClick = onClearAllAlerts,
@@ -452,7 +455,7 @@ fun QuickControlsDropdown(
                                 Text(
                                     text = stringResource(R.string.shade_clear_all_alerts),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = VeilIceCyan,
+                                    color = accentColor,
                                 )
                             }
                         }
@@ -513,7 +516,7 @@ fun QuickControlsDropdown(
                                             modifier = Modifier
                                                 .size(7.dp)
                                                 .clip(CircleShape)
-                                                .background(VeilIceCyan),
+                                                .background(accentColor),
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -526,13 +529,15 @@ fun QuickControlsDropdown(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            Text(
-                                                text = alert.message,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = VeilMutedSilver,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            if (notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL) {
+                                                Text(
+                                                    text = alert.message,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = VeilMutedSilver,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
                                         IconButton(
                                             onClick = { onDismissAlert(alert.app.badgeKey()) },
@@ -605,7 +610,7 @@ private fun CompactShadeTile(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = VeilIceCyan,
+                tint = LocalVeilAccent.current,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(modifier = Modifier.height(4.dp))
@@ -644,7 +649,7 @@ private fun ExpandedShadeTile(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = VeilIceCyan,
+                tint = LocalVeilAccent.current,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(modifier = Modifier.width(10.dp))

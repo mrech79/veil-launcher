@@ -138,6 +138,7 @@ import com.example.model.FolderNotificationItem
 import com.example.model.HomeFolderUi
 import com.example.model.LauncherUiState
 import com.example.model.ListAlignment
+import com.example.model.NotificationPreviewPrivacy
 import com.example.model.StackedWidgetPage
 import com.example.model.WidgetSlotConfig
 import com.example.ui.components.DualActionButton
@@ -614,8 +615,12 @@ fun HomeScreen(
 
                     val favCount = state.favoriteApps.size
                     val folderCount = state.homeFolders.size
-                    val notificationExtraDp = if (state.preferences.showNotificationDots) {
-                        state.homeFolders.sumOf { it.unreadNotifications.size.coerceAtMost(2) } * 40f
+                    val notificationExtraDp = if (
+                        state.preferences.showNotificationDots &&
+                        state.preferences.notificationPreviewPrivacy != NotificationPreviewPrivacy.DOT_ONLY
+                    ) {
+                        val rowHeightPerAlert = if (state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL) 40f else 26f
+                        state.homeFolders.sumOf { it.unreadNotifications.size.coerceAtMost(2) } * rowHeightPerAlert
                     } else {
                         0f
                     }
@@ -744,7 +749,10 @@ fun HomeScreen(
                             val isDragged = isReorderingFavorites && draggedFavoriteIndex == index
                             val hasUnread = state.preferences.showNotificationDots &&
                                 app.badgeKey() in state.unreadBadgeKeys
-                            val previewText = unreadMessages[app.badgeKey()]?.takeIf { hasUnread && !isReorderingFavorites }
+                            val showFullPreview = state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL
+                            val previewText = unreadMessages[app.badgeKey()]?.takeIf {
+                                hasUnread && !isReorderingFavorites && showFullPreview
+                            }
                             HomeAppRow(
                                 app = app,
                                 packBitmap = state.appPackIcons[app.componentKey],
@@ -871,6 +879,7 @@ fun HomeScreen(
                                 packBitmap = state.folderPackIcons[folderUi.folder.id],
                                 showFolderLabels = state.preferences.showFolderLabels,
                                 showNotificationDots = state.preferences.showNotificationDots,
+                                notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
                                 iconScale = autoFitScale,
                                 minRowHeightDp = autoRowMinHeightDp.dp,
                                 isRightAligned = isRightAligned,
@@ -1402,6 +1411,7 @@ private fun HomeFolderItem(
     packBitmap: ImageBitmap?,
     showFolderLabels: Boolean,
     showNotificationDots: Boolean,
+    notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
     iconScale: Float,
     minRowHeightDp: Dp,
     isRightAligned: Boolean,
@@ -1687,10 +1697,15 @@ private fun HomeFolderItem(
         }
 
         // Inline notification previews beneath folder title (capped cleanly at 2 rows on home)
-        if (!isReordering && showFolderUnread && folderUi.unreadNotifications.isNotEmpty()) {
+        if (!isReordering &&
+            showFolderUnread &&
+            folderUi.unreadNotifications.isNotEmpty() &&
+            notificationPreviewPrivacy != NotificationPreviewPrivacy.DOT_ONLY
+        ) {
             folderUi.unreadNotifications.take(2).forEach { item ->
                 FolderNotificationPreviewRow(
                     notification = item,
+                    showMessageBody = notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL,
                     indentDp = indentDp,
                     isRightAligned = isRightAligned,
                     textShadow = textShadow,
@@ -1756,6 +1771,7 @@ private fun FolderGlyphBox(
 @Composable
 private fun FolderNotificationPreviewRow(
     notification: FolderNotificationItem,
+    showMessageBody: Boolean = true,
     indentDp: Dp,
     isRightAligned: Boolean,
     textShadow: Shadow,
@@ -1790,13 +1806,15 @@ private fun FolderNotificationPreviewRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = notification.message,
-                    style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
-                    color = VeilSilver.copy(alpha = 0.86f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (showMessageBody) {
+                    Text(
+                        text = notification.message,
+                        style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
+                        color = VeilSilver.copy(alpha = 0.86f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(6.dp))
             IconButton(
@@ -1842,14 +1860,16 @@ private fun FolderNotificationPreviewRow(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.End,
                 )
-                Text(
-                    text = notification.message,
-                    style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
-                    color = VeilSilver.copy(alpha = 0.86f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                )
+                if (showMessageBody) {
+                    Text(
+                        text = notification.message,
+                        style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
+                        color = VeilSilver.copy(alpha = 0.86f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                    )
+                }
             }
         }
     }
@@ -2135,7 +2155,8 @@ private fun PinnedOpenFolderOverlay(
                             val isDragged = isReordering && draggedIndex == index
                             val appHasUnread = state.preferences.showNotificationDots &&
                                 app.badgeKey() in folderUi.unreadBadgeKeys
-                            val previewText = unreadMessages[app.badgeKey()]?.takeIf { appHasUnread }
+                            val showFullPreview = state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL
+                            val previewText = unreadMessages[app.badgeKey()]?.takeIf { appHasUnread && showFullPreview }
                             var appMenuExpanded by remember(app.componentKey) { mutableStateOf(false) }
 
                             Box(

@@ -50,6 +50,7 @@ private val VeilShapes = Shapes(
 
 @Composable
 fun MyApplicationTheme(
+    dynamicWallpaperAccent: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -90,9 +91,10 @@ fun MyApplicationTheme(
         }
     }
 
-    val colorScheme = remember(veilAccent) { veilColorScheme(veilAccent) }
+    val activeAccent = if (dynamicWallpaperAccent) veilAccent else VeilIceCyan
+    val colorScheme = remember(activeAccent) { veilColorScheme(activeAccent) }
 
-    CompositionLocalProvider(LocalVeilAccent provides veilAccent) {
+    CompositionLocalProvider(LocalVeilAccent provides activeAccent) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,

@@ -63,6 +63,16 @@
                 <action android:name="ACTION_UPDATE_BADGE" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".data.MediaUpdateReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.example.ACTION_UPDATE_MEDIA" />
+                <action android:name="ACTION_UPDATE_MEDIA" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

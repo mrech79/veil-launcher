@@ -29,6 +29,7 @@ class IconPackRepository(
     private data class ParsedIconPack(
         val componentMap: Map<String, String>,
         val packageMap: Map<String, String>,
+        val normalizedDrawableMap: Map<String, String>,
     )
 
     suspend fun getInstalledIconPacks(): List<IconPackInfo> = withContext(Dispatchers.IO) {
@@ -68,6 +69,7 @@ class IconPackRepository(
             val componentId = "ComponentInfo{${app.packageName}/${app.className}}"
             val drawableName = parsed.componentMap[componentId]
                 ?: parsed.packageMap[app.packageName]
+                ?: findFuzzyDrawableForApp(app, parsed, resources, packPackage)
                 ?: continue
             val bitmap = loadBitmapFromResources(resources, packPackage, drawableName)
             if (bitmap != null) {
@@ -75,6 +77,54 @@ class IconPackRepository(
             }
         }
         result
+    }
+
+    private fun normalizeIconToken(raw: String): String =
+        raw.lowercase().replace(NON_ALNUM_REGEX, "")
+
+    private fun findFuzzyDrawableForApp(
+        app: AppItem,
+        parsed: ParsedIconPack,
+        resources: Resources,
+        packPackage: String,
+    ): String? {
+        val candidates = LinkedHashSet<String>()
+        fun addNormalizedWithPrefixes(label: String) {
+            val norm = normalizeIconToken(label)
+            if (norm.length < 2) return
+            candidates.add(norm)
+            if (norm.startsWith("google") && norm.length > 8) {
+                candidates.add(norm.removePrefix("google"))
+            }
+            if (norm.startsWith("pixel") && norm.length > 7) {
+                candidates.add(norm.removePrefix("pixel"))
+            }
+        }
+
+        addNormalizedWithPrefixes(app.originalLabel)
+        addNormalizedWithPrefixes(app.label)
+
+        val snapshot = candidates.toList()
+        for (token in snapshot) {
+            PIXEL_LABEL_ALIASES[token]?.forEach { candidates.add(it) }
+        }
+
+        val pkgTail = normalizeIconToken(app.packageName.substringAfterLast('.'))
+        if (pkgTail.length >= 3 && pkgTail !in GENERIC_PACKAGE_TAILS) {
+            candidates.add(pkgTail)
+            PIXEL_LABEL_ALIASES[pkgTail]?.forEach { candidates.add(it) }
+        }
+
+        for (candidate in candidates) {
+            val mapped = parsed.normalizedDrawableMap[candidate]
+            if (mapped != null) return mapped
+        }
+
+        for (candidate in candidates) {
+            val directResId = resources.getIdentifier(candidate, "drawable", packPackage)
+            if (directResId != 0) return candidate
+        }
+        return null
     }
 
     suspend fun loadPackDrawableNames(packPackage: String): List<String> = withContext(Dispatchers.IO) {
@@ -123,12 +173,15 @@ class IconPackRepository(
 
         val componentMap = HashMap<String, String>()
         val packageMap = HashMap<String, String>()
+        val allDrawables = LinkedHashSet<String>()
+
         parsePackXml(resources, packPackage, "appfilter") { parser ->
             if (parser.name.equals("item", ignoreCase = true)) {
                 val component = parser.getAttributeValue(null, "component")?.trim()
                 val drawable = parser.getAttributeValue(null, "drawable")?.trim()
                 if (!component.isNullOrBlank() && !drawable.isNullOrBlank()) {
                     componentMap[component] = drawable
+                    allDrawables.add(drawable)
                     if (component.startsWith("ComponentInfo{") && component.contains("/")) {
                         val pkg = component.removePrefix("ComponentInfo{").substringBefore("/")
                         packageMap.putIfAbsent(pkg, drawable)
@@ -137,9 +190,82 @@ class IconPackRepository(
             }
         }
 
-        val parsed = ParsedIconPack(componentMap = componentMap, packageMap = packageMap)
+        parsePackXml(resources, packPackage, "drawable") { parser ->
+            if (parser.name.equals("item", ignoreCase = true)) {
+                val drawable = parser.getAttributeValue(null, "drawable")?.trim()
+                if (!drawable.isNullOrBlank()) {
+                    allDrawables.add(drawable)
+                }
+            }
+        }
+
+        val normalizedDrawableMap = HashMap<String, String>(allDrawables.size * 2)
+        val prioritized = allDrawables.sortedWith(compareBy<String> { it.length }.thenBy { it })
+        for (drawable in prioritized) {
+            val clean = drawable.substringBeforeLast('.')
+            val norm = normalizeIconToken(clean)
+            if (norm.length >= 2) {
+                normalizedDrawableMap.putIfAbsent(norm, drawable)
+            }
+            val baseStem = normalizeIconToken(clean.replace(VARIANT_SUFFIX_REGEX, ""))
+            if (baseStem.length >= 2) {
+                normalizedDrawableMap.putIfAbsent(baseStem, drawable)
+            }
+        }
+
+        val parsed = ParsedIconPack(
+            componentMap = componentMap,
+            packageMap = packageMap,
+            normalizedDrawableMap = normalizedDrawableMap,
+        )
         parsedAppFilterCache[packPackage] = parsed
         return parsed
+    }
+
+    companion object {
+        private val NON_ALNUM_REGEX = Regex("[^a-z0-9]")
+        private val VARIANT_SUFFIX_REGEX = Regex("(_alt\\d*|_line\\d*|_icon\\d*|_v\\d+|_\\d+)$", RegexOption.IGNORE_CASE)
+        private val GENERIC_PACKAGE_TAILS = setOf("android", "google", "app", "mobile", "lite", "pro", "client", "free")
+        private val PIXEL_LABEL_ALIASES = mapOf(
+            "messages" to listOf("messages", "googlemessages", "androidmessages", "sms", "messaging"),
+            "phone" to listOf("phone", "googlephone", "dialer", "call"),
+            "dialer" to listOf("phone", "googlephone", "dialer"),
+            "camera" to listOf("camera", "googlecamera", "pixelcamera"),
+            "settings" to listOf("settings", "systemsettings"),
+            "clock" to listOf("clock", "googleclock", "deskclock", "alarm"),
+            "contacts" to listOf("contacts", "googlecontacts"),
+            "photos" to listOf("photos", "googlephotos", "gallery"),
+            "gallery" to listOf("gallery", "photos", "googlephotos"),
+            "files" to listOf("files", "filesbygoogle", "filemanager"),
+            "filesbygoogle" to listOf("files", "filesbygoogle", "filemanager"),
+            "playstore" to listOf("playstore", "googleplaystore", "market", "vending"),
+            "googleplaystore" to listOf("playstore", "googleplaystore", "market"),
+            "gmail" to listOf("gmail", "mail", "email"),
+            "chrome" to listOf("chrome", "googlechrome", "browser"),
+            "maps" to listOf("maps", "googlemaps"),
+            "calendar" to listOf("calendar", "googlecalendar"),
+            "calculator" to listOf("calculator", "googlecalculator"),
+            "recorder" to listOf("recorder", "googlerecorder", "voicerecorder"),
+            "wallet" to listOf("wallet", "googlewallet", "googlepay", "gpay"),
+            "googlewallet" to listOf("wallet", "googlewallet", "googlepay"),
+            "weather" to listOf("weather", "googleweather", "pixelweather"),
+            "pixelweather" to listOf("weather", "googleweather", "pixelweather"),
+            "youtubemusic" to listOf("youtubemusic", "ytmusic"),
+            "ytmusic" to listOf("youtubemusic", "ytmusic"),
+            "keepnotes" to listOf("keepnotes", "googlekeep", "keep"),
+            "keep" to listOf("keep", "keepnotes", "googlekeep"),
+            "drive" to listOf("drive", "googledrive"),
+            "googledrive" to listOf("drive", "googledrive"),
+            "meet" to listOf("meet", "googlemeet"),
+            "gemini" to listOf("gemini", "googlegemini", "bard"),
+            "pixelbuds" to listOf("pixelbuds", "buds"),
+            "tips" to listOf("pixeltips", "tips"),
+            "safety" to listOf("personalsafety", "safety"),
+            "personalsafety" to listOf("personalsafety", "safety"),
+            "digitalwellbeing" to listOf("digitalwellbeing", "wellbeing"),
+            "soundamplifier" to listOf("soundamplifier"),
+            "voicerecorder" to listOf("recorder", "voicerecorder"),
+        )
     }
 
     private inline fun parsePackXml(

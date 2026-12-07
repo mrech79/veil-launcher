@@ -245,7 +245,18 @@ object FolderIconPalette {
 data class MusicPlaybackState(
     val isPlaying: Boolean = false,
     val hasActiveSession: Boolean = false,
+    val activePackageName: String? = null,
+    val mediaTitle: String? = null,
+    val mediaArtist: String? = null,
 )
+
+object NotificationPreviewPrivacy {
+    const val FULL = "full"
+    const val APP_NAME_ONLY = "app_name_only"
+    const val DOT_ONLY = "dot_only"
+
+    val allModes = listOf(FULL, APP_NAME_ONLY, DOT_ONLY)
+}
 
 @Immutable
 data class IconPackInfo(
@@ -299,6 +310,9 @@ data class LauncherPreferences(
     val clockSecondaryFontScale: Float = 1.0f,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
+    val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
+    val dynamicWallpaperAccent: Boolean = true,
+    val autoOpenDrawerKeyboard: Boolean = false,
     val unreadAppKeys: Set<String> = emptySet(),
     val unreadPreviews: Map<String, UnreadPreview> = emptyMap(),
     val hasInitializedDefaults: Boolean = false,
@@ -306,7 +320,7 @@ data class LauncherPreferences(
 
 @JsonClass(generateAdapter = true)
 data class LauncherBackupSnapshot(
-    val schemaVersion: Int = 8,
+    val schemaVersion: Int = 9,
     val favoriteAppKeys: List<String> = emptyList(),
     val folders: List<AppFolder> = emptyList(),
     val headerWidgets: List<WidgetSlotConfig> = emptyList(),
@@ -344,6 +358,9 @@ data class LauncherBackupSnapshot(
     val clockSecondaryFontScale: Float = 1.0f,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
+    val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
+    val dynamicWallpaperAccent: Boolean = true,
+    val autoOpenDrawerKeyboard: Boolean = false,
 )
 
 sealed interface WeatherState {

@@ -330,7 +330,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            MyApplicationTheme {
+            MyApplicationTheme(
+                dynamicWallpaperAccent = state.preferences.dynamicWallpaperAccent,
+            ) {
                 Scaffold(
                     containerColor = Color.Transparent,
                     snackbarHost = {
@@ -448,6 +450,7 @@ class MainActivity : ComponentActivity() {
                             musicPlayback = state.musicPlayback,
                             musicApp = state.musicApp,
                             activeAlerts = state.activeAlerts,
+                            notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
                             onExtendSecondStage = viewModel::onHomeSwipeDown,
                             onCollapseStep = viewModel::collapseShadeStep,
                             onDismiss = viewModel::closeShade,
@@ -473,6 +476,7 @@ class MainActivity : ComponentActivity() {
                             useMonochromeIcons = state.preferences.useMonochromeIcons,
                             appPackIcons = state.appPackIcons,
                             folders = state.preferences.folders,
+                            autoOpenKeyboard = state.preferences.autoOpenDrawerKeyboard,
                             onSearchQueryChange = viewModel::updateDrawerSearchQuery,
                             onProfileFilterChange = viewModel::updateDrawerProfileFilter,
                             onLaunchApp = viewModel::launchApp,
@@ -495,7 +499,10 @@ class MainActivity : ComponentActivity() {
                             systemWidgetProviders = viewModel::loadSystemWidgetProviders,
                             onDismiss = viewModel::goToHomeScreen,
                             onSetShowBuiltInClock = viewModel::setShowBuiltInClock,
+                            onSetShowBuiltInWeather = viewModel::setShowBuiltInWeather,
+                            onSetUseFahrenheit = viewModel::setUseFahrenheit,
                             onOpenClockSettings = viewModel::openClockSettings,
+                            onEnterHomeLayoutEditMode = viewModel::enterHomeLayoutEditMode,
                             onSetFolderSectionOffsetDp = viewModel::setFolderSectionOffsetDp,
                             onSetShowMusicPlayerOnHome = viewModel::setShowMusicPlayerOnHome,
                             onSetMusicAppKey = viewModel::setMusicAppKey,
@@ -525,11 +532,15 @@ class MainActivity : ComponentActivity() {
                             onSetListAlignment = viewModel::setListAlignment,
                             onSetMenuIconScale = viewModel::setMenuIconScale,
                             onSetIconStyle = viewModel::setIconStyle,
+                            onSetUseMonochromeIcons = viewModel::setUseMonochromeIcons,
+                            onSetDynamicWallpaperAccent = viewModel::setDynamicWallpaperAccent,
                             loadPackDrawableNames = viewModel::loadPackDrawableNames,
                             loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
                             onSetShowNotificationDots = viewModel::setShowNotificationDots,
+                            onSetNotificationPreviewPrivacy = viewModel::setNotificationPreviewPrivacy,
                             onClearAllAlerts = viewModel::clearAllAlerts,
                             onSetShowSystemBars = viewModel::setShowSystemBars,
+                            onSetAutoOpenDrawerKeyboard = viewModel::setAutoOpenDrawerKeyboard,
                             onSetFavorites = viewModel::setFavoriteApps,
                             onSaveFolder = viewModel::saveFolder,
                             onDeleteFolder = viewModel::deleteFolder,

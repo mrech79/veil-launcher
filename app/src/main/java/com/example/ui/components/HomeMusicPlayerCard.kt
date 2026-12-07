@@ -36,9 +36,9 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppItem
 import com.example.model.MusicPlaybackState
+import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 
@@ -52,6 +52,20 @@ fun HomeMusicPlayerCard(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val accentColor = LocalVeilAccent.current
+    val canOpenPlayer = musicApp != null || !playback.activePackageName.isNullOrBlank()
+    val statusFallback = if (playback.isPlaying) {
+        stringResource(R.string.music_now_playing)
+    } else {
+        stringResource(R.string.music_paused)
+    }
+    val subtitleText = when {
+        !playback.mediaTitle.isNullOrBlank() && !playback.mediaArtist.isNullOrBlank() ->
+            "${playback.mediaTitle} · ${playback.mediaArtist}"
+        !playback.mediaTitle.isNullOrBlank() -> playback.mediaTitle
+        else -> statusFallback
+    }
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = VeilCardGlass,
@@ -71,7 +85,7 @@ fun HomeMusicPlayerCard(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(enabled = musicApp != null, onClick = onOpenMusicApp)
+                    .clickable(enabled = canOpenPlayer, onClick = onOpenMusicApp)
                     .padding(vertical = 4.dp, horizontal = 4.dp),
             ) {
                 if (musicApp != null) {
@@ -81,13 +95,13 @@ fun HomeMusicPlayerCard(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(VeilIceCyan.copy(alpha = 0.16f)),
+                            .background(accentColor.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.MusicNote,
                             contentDescription = null,
-                            tint = VeilIceCyan,
+                            tint = accentColor,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -104,13 +118,9 @@ fun HomeMusicPlayerCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (playback.isPlaying) {
-                            stringResource(R.string.music_now_playing)
-                        } else {
-                            stringResource(R.string.music_paused)
-                        },
+                        text = subtitleText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = VeilIceCyan,
+                        color = accentColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -139,7 +149,7 @@ fun HomeMusicPlayerCard(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(VeilIceCyan.copy(alpha = 0.16f))
+                        .background(accentColor.copy(alpha = 0.16f))
                         .testTag("music_play_pause_button"),
                 ) {
                     Icon(
@@ -149,7 +159,7 @@ fun HomeMusicPlayerCard(
                             Icons.Rounded.PlayArrow
                         },
                         contentDescription = stringResource(R.string.cd_music_play_pause),
-                        tint = VeilIceCyan,
+                        tint = accentColor,
                     )
                 }
 

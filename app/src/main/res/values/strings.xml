@@ -281,4 +281,50 @@
     <string name="cd_reorder_favorites">Reorder favorites</string>
     <string name="settings_version_title">Version %1$s (%2$d)</string>
     <string name="settings_version_store_desc">Open app listing in Play Store</string>
+
+    <string name="settings_search_placeholder">Search settings…</string>
+    <string name="settings_search_empty">No settings match \"%1$s\"</string>
+
+    <string name="settings_group_clock_header">Clock &amp; Header</string>
+    <string name="settings_group_home_folders">Home Layout &amp; Folders</string>
+    <string name="settings_group_icons_theme">Icons &amp; Theme</string>
+    <string name="settings_group_action_button">5-Way Action Button</string>
+    <string name="settings_group_notifications_system">Notifications, System &amp; Backup</string>
+
+    <string name="settings_summary_clock_header">%1$s · %2$d widgets</string>
+    <string name="settings_summary_home_folders">%1$d favs · %2$d folders</string>
+    <string name="settings_summary_action_button">%1$d/5 actions assigned</string>
+
+    <string name="settings_edit_home_layout">Edit Layout on Home</string>
+    <string name="settings_edit_home_layout_desc">Drag, resize, or stack header widgets directly on Home</string>
+    <string name="settings_temp_unit">Temperature unit</string>
+    <string name="settings_temp_unit_desc">Choose Fahrenheit or Celsius for header weather</string>
+    <string name="settings_unit_f">°F</string>
+    <string name="settings_unit_c">°C</string>
+
+    <string name="settings_show_active_media">Show active media player on Home</string>
+    <string name="settings_show_active_media_desc">Automatically detect playing audio apps and display controls</string>
+    <string name="settings_idle_fallback_player">Idle fallback player</string>
+    <string name="settings_music_app_auto_detect">Auto-detect (active playback)</string>
+
+    <string name="settings_use_monochrome_icons">Monochrome icons</string>
+    <string name="settings_use_monochrome_icons_desc">Tint home and drawer app icons in a unified monochrome palette</string>
+    <string name="settings_dynamic_wallpaper_accent">Dynamic wallpaper accent tint</string>
+    <string name="settings_dynamic_wallpaper_accent_desc">Adapt highlights to blend with your current wallpaper</string>
+
+    <string name="settings_notification_privacy_title">Notification preview privacy</string>
+    <string name="settings_notification_privacy_desc">Choose how much alert detail is visible on Home and Shade</string>
+    <string name="settings_privacy_full">Full Preview</string>
+    <string name="settings_privacy_app_only">App Name Only</string>
+    <string name="settings_privacy_dot_only">Unread Dot Only</string>
+
+    <string name="settings_auto_open_drawer_keyboard">Auto-open drawer keyboard</string>
+    <string name="settings_auto_open_drawer_keyboard_desc">Focus search and show the keyboard when opening All Apps</string>
+
+    <string name="settings_cross_pad_tap">Tap</string>
+    <string name="settings_cross_pad_up">Up</string>
+    <string name="settings_cross_pad_down">Down</string>
+    <string name="settings_cross_pad_left">Left</string>
+    <string name="settings_cross_pad_right">Right</string>
+    <string name="settings_cross_pad_hint">Tap any node to assign or clear its app shortcut</string>
 </resources>
