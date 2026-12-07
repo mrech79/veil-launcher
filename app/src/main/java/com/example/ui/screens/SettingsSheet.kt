@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Restore
@@ -104,6 +106,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.SystemWidgetProviderUi
 import com.example.model.AppFolder
@@ -121,6 +124,7 @@ import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.WidgetPickerDialog
 import com.example.ui.components.dualButtonVectorForKey
 import com.example.ui.components.folderIconForKey
+import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
@@ -1158,6 +1162,64 @@ fun SettingsBottomSheet(
                     )
                     Text(
                         text = stringResource(R.string.settings_backup_import_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VeilMutedSilver,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = VeilMutedSilver,
+                )
+            }
+
+            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
+
+            val accentColor = LocalVeilAccent.current
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable {
+                        val pkg = context.packageName
+                        val marketIntent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("market://details?id=$pkg"),
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching {
+                            context.startActivity(marketIntent)
+                        }.onFailure {
+                            val webIntent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://play.google.com/store/apps/details?id=$pkg"),
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { context.startActivity(webIntent) }
+                        }
+                    }
+                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                    .testTag("setting_app_version"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(
+                            R.string.settings_version_title,
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE,
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = VeilSilver,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_version_store_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = VeilMutedSilver,
                     )

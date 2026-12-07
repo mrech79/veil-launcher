@@ -279,4 +279,6 @@
     <string name="action_reorder_favorites">Reorder favorites</string>
     <string name="home_favorites_reorder_banner">Hold &amp; drag favorites to reorder</string>
     <string name="cd_reorder_favorites">Reorder favorites</string>
+    <string name="settings_version_title">Version %1$s (%2$d)</string>
+    <string name="settings_version_store_desc">Open app listing in Play Store</string>
 </resources>
