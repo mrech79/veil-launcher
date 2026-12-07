@@ -1,8 +1,19 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -39,8 +50,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,9 +72,9 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppItem
 import com.example.model.DualButtonIconKey
+import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilDarkGlass
 import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilSilver
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -74,6 +88,18 @@ private enum class ActionButtonDirection {
     LEFT,
     DOWN,
     RIGHT,
+}
+
+private sealed interface ActionButtonCenterState {
+    data object Repositioning : ActionButtonCenterState
+    data class SwipeArmed(
+        val direction: ActionButtonDirection,
+        val appKey: String?,
+    ) : ActionButtonCenterState
+    data class Idle(
+        val iconKey: String,
+        val primaryAppKey: String?,
+    ) : ActionButtonCenterState
 }
 
 fun dualButtonVectorForKey(iconKey: String): ImageVector? = when (iconKey) {
@@ -107,6 +133,7 @@ fun DualActionButton(
     onRepositionEnd: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val accentColor = LocalVeilAccent.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -116,6 +143,7 @@ fun DualActionButton(
 
     val visualOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     var armedDirection by remember { mutableStateOf(ActionButtonDirection.NONE) }
+    var isSwiping by remember { mutableStateOf(false) }
     var isRepositioning by remember { mutableStateOf(false) }
 
     val latestTap by rememberUpdatedState(onTapLaunch)
@@ -130,6 +158,17 @@ fun DualActionButton(
     val buttonDescription = stringResource(R.string.cd_dual_action_button)
     val isSwipeArmed = armedDirection != ActionButtonDirection.NONE
     val isHighlighted = isSwipeArmed || isRepositioning
+
+    val targetScale = when {
+        isRepositioning -> 1.04f
+        isSwiping || isSwipeArmed -> 0.93f
+        else -> 1.0f
+    }
+    val buttonScale by animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "dual_action_button_scale",
+    )
 
     val armedApp: AppItem? = when (armedDirection) {
         ActionButtonDirection.UP -> swipeUpApp
@@ -146,6 +185,60 @@ fun DualActionButton(
         ActionButtonDirection.RIGHT -> Icons.Rounded.KeyboardArrowRight
         ActionButtonDirection.NONE -> Icons.Outlined.TouchApp
     }
+
+    val centerState: ActionButtonCenterState = when {
+        isRepositioning -> ActionButtonCenterState.Repositioning
+        isSwipeArmed -> ActionButtonCenterState.SwipeArmed(
+            direction = armedDirection,
+            appKey = armedApp?.componentKey,
+        )
+        else -> ActionButtonCenterState.Idle(
+            iconKey = iconKey,
+            primaryAppKey = primaryApp?.componentKey,
+        )
+    }
+
+    val rimUpLength by animateDpAsState(
+        targetValue = if (armedDirection == ActionButtonDirection.UP) 14.dp else 10.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "rim_up_length",
+    )
+    val rimDownLength by animateDpAsState(
+        targetValue = if (armedDirection == ActionButtonDirection.DOWN) 14.dp else 10.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "rim_down_length",
+    )
+    val rimLeftLength by animateDpAsState(
+        targetValue = if (armedDirection == ActionButtonDirection.LEFT) 14.dp else 10.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "rim_left_length",
+    )
+    val rimRightLength by animateDpAsState(
+        targetValue = if (armedDirection == ActionButtonDirection.RIGHT) 14.dp else 10.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "rim_right_length",
+    )
+
+    val rimUpColor by animateColorAsState(
+        targetValue = if (armedDirection == ActionButtonDirection.UP) accentColor else VeilSilver.copy(alpha = 0.40f),
+        animationSpec = tween(120),
+        label = "rim_up_color",
+    )
+    val rimDownColor by animateColorAsState(
+        targetValue = if (armedDirection == ActionButtonDirection.DOWN) accentColor else VeilSilver.copy(alpha = 0.40f),
+        animationSpec = tween(120),
+        label = "rim_down_color",
+    )
+    val rimLeftColor by animateColorAsState(
+        targetValue = if (armedDirection == ActionButtonDirection.LEFT) accentColor else VeilSilver.copy(alpha = 0.40f),
+        animationSpec = tween(120),
+        label = "rim_left_color",
+    )
+    val rimRightColor by animateColorAsState(
+        targetValue = if (armedDirection == ActionButtonDirection.RIGHT) accentColor else VeilSilver.copy(alpha = 0.40f),
+        animationSpec = tween(120),
+        label = "rim_right_color",
+    )
 
     Box(
         modifier = modifier
@@ -225,6 +318,7 @@ fun DualActionButton(
                     }
 
                     // Finger moved beyond touchSlop before long-press -> 4-way swipe gesture
+                    isSwiping = true
                     fun updateSwipeFeedback(currentDrag: Offset) {
                         val clampedX = currentDrag.x.coerceIn(-maxVisualPullPx, maxVisualPullPx)
                         val clampedY = currentDrag.y.coerceIn(-maxVisualPullPx, maxVisualPullPx)
@@ -253,19 +347,23 @@ fun DualActionButton(
 
                     updateSwipeFeedback(totalDrag)
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            val delta = change.positionChange()
+                            if (delta != Offset.Zero) {
+                                totalDrag += delta
+                                change.consume()
+                            }
+                            updateSwipeFeedback(totalDrag)
                         }
-                        val delta = change.positionChange()
-                        if (delta != Offset.Zero) {
-                            totalDrag += delta
-                            change.consume()
-                        }
-                        updateSwipeFeedback(totalDrag)
+                    } finally {
+                        isSwiping = false
                     }
 
                     val firedDirection = armedDirection
@@ -304,62 +402,104 @@ fun DualActionButton(
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.size(58.dp),
+            modifier = Modifier
+                .size(58.dp)
+                .graphicsLayer {
+                    scaleX = buttonScale
+                    scaleY = buttonScale
+                }
+                .drawBehind {
+                    if (isHighlighted) {
+                        val glowRadius = size.maxDimension * 0.85f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    accentColor.copy(alpha = 0.28f),
+                                    Color.Transparent,
+                                ),
+                                center = center,
+                                radius = glowRadius,
+                            ),
+                            radius = glowRadius,
+                            center = center,
+                        )
+                    }
+                },
             shape = CircleShape,
             color = if (isHighlighted) Color(0xE013212E) else VeilDarkGlass,
             border = BorderStroke(
                 width = if (isHighlighted) 1.75.dp else 1.dp,
-                color = if (isHighlighted) VeilIceCyan else VeilHairlineStrong,
+                color = if (isHighlighted) accentColor else VeilHairlineStrong,
             ),
             shadowElevation = 6.dp,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (isRepositioning) {
-                    Icon(
-                        imageVector = Icons.Outlined.SwapHoriz,
-                        contentDescription = stringResource(R.string.cd_move_action_button),
-                        tint = VeilIceCyan,
-                        modifier = Modifier.size(26.dp),
-                    )
-                } else if (isSwipeArmed) {
-                    if (armedApp != null) {
-                        MonochromeAppIcon(
-                            app = armedApp,
-                            size = 32.dp,
-                            tint = VeilIceCyan,
-                            showGlassBackdrop = false,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = fallbackDirectionIcon,
-                            contentDescription = buttonDescription,
-                            tint = VeilIceCyan,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                } else {
-                    val customVector = dualButtonVectorForKey(iconKey)
-                    if (customVector != null) {
-                        Icon(
-                            imageVector = customVector,
-                            contentDescription = buttonDescription,
-                            tint = VeilSilver,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    } else if (primaryApp != null) {
-                        MonochromeAppIcon(
-                            app = primaryApp,
-                            size = 32.dp,
-                            tint = VeilSilver,
-                            showGlassBackdrop = false,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.TouchApp,
-                            contentDescription = buttonDescription,
-                            tint = VeilSilver,
-                            modifier = Modifier.size(24.dp),
-                        )
+                AnimatedContent(
+                    targetState = centerState,
+                    transitionSpec = {
+                        (fadeIn(animationSpec = tween(120)) + scaleIn(
+                            initialScale = 0.85f,
+                            animationSpec = tween(120),
+                        )) togetherWith (fadeOut(animationSpec = tween(120)) + scaleOut(
+                            targetScale = 0.85f,
+                            animationSpec = tween(120),
+                        ))
+                    },
+                    label = "dual_action_icon_transition",
+                ) { state ->
+                    when (state) {
+                        ActionButtonCenterState.Repositioning -> {
+                            Icon(
+                                imageVector = Icons.Outlined.SwapHoriz,
+                                contentDescription = stringResource(R.string.cd_move_action_button),
+                                tint = accentColor,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+
+                        is ActionButtonCenterState.SwipeArmed -> {
+                            if (armedApp != null) {
+                                MonochromeAppIcon(
+                                    app = armedApp,
+                                    size = 32.dp,
+                                    tint = accentColor,
+                                    showGlassBackdrop = false,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = fallbackDirectionIcon,
+                                    contentDescription = buttonDescription,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                        }
+
+                        is ActionButtonCenterState.Idle -> {
+                            val customVector = dualButtonVectorForKey(state.iconKey)
+                            if (customVector != null) {
+                                Icon(
+                                    imageVector = customVector,
+                                    contentDescription = buttonDescription,
+                                    tint = VeilSilver,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            } else if (primaryApp != null) {
+                                MonochromeAppIcon(
+                                    app = primaryApp,
+                                    size = 32.dp,
+                                    tint = VeilSilver,
+                                    showGlassBackdrop = false,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.TouchApp,
+                                    contentDescription = buttonDescription,
+                                    tint = VeilSilver,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -368,45 +508,33 @@ fun DualActionButton(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .offset(y = 4.dp)
-                        .size(width = 10.dp, height = 2.dp)
+                        .size(width = rimUpLength, height = 2.dp)
                         .clip(CircleShape)
-                        .background(
-                            if (armedDirection == ActionButtonDirection.UP) VeilIceCyan
-                            else VeilSilver.copy(alpha = 0.40f),
-                        ),
+                        .background(rimUpColor),
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .offset(y = (-4).dp)
-                        .size(width = 10.dp, height = 2.dp)
+                        .size(width = rimDownLength, height = 2.dp)
                         .clip(CircleShape)
-                        .background(
-                            if (armedDirection == ActionButtonDirection.DOWN) VeilIceCyan
-                            else VeilSilver.copy(alpha = 0.40f),
-                        ),
+                        .background(rimDownColor),
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .offset(x = 4.dp)
-                        .size(width = 2.dp, height = 10.dp)
+                        .size(width = 2.dp, height = rimLeftLength)
                         .clip(CircleShape)
-                        .background(
-                            if (armedDirection == ActionButtonDirection.LEFT) VeilIceCyan
-                            else VeilSilver.copy(alpha = 0.40f),
-                        ),
+                        .background(rimLeftColor),
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .offset(x = (-4).dp)
-                        .size(width = 2.dp, height = 10.dp)
+                        .size(width = 2.dp, height = rimRightLength)
                         .clip(CircleShape)
-                        .background(
-                            if (armedDirection == ActionButtonDirection.RIGHT) VeilIceCyan
-                            else VeilSilver.copy(alpha = 0.40f),
-                        ),
+                        .background(rimRightColor),
                 )
             }
         }

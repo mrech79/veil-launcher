@@ -111,6 +111,7 @@ import com.example.model.WeatherState
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.CaveatFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PacificoFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
@@ -119,7 +120,6 @@ import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import kotlinx.coroutines.launch
@@ -185,6 +185,7 @@ fun TopHeaderWidget(
     onRefreshWeather: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val accentColor = LocalVeilAccent.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -333,7 +334,7 @@ fun TopHeaderWidget(
                         .then(
                             if (isBuiltInEditing) {
                                 Modifier
-                                    .border(2.dp, VeilIceCyan.copy(alpha = 0.92f), RoundedCornerShape(18.dp))
+                                    .border(2.dp, accentColor.copy(alpha = 0.92f), RoundedCornerShape(18.dp))
                                     .background(Color.Black.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
                                     .padding(horizontal = 10.dp, vertical = 8.dp)
                             } else {
@@ -431,14 +432,14 @@ fun TopHeaderWidget(
                                                 Icon(
                                                     imageVector = Icons.Rounded.LocationOn,
                                                     contentDescription = stringResource(R.string.cd_weather_icon),
-                                                    tint = VeilIceCyan,
+                                                    tint = accentColor,
                                                     modifier = Modifier.size((14f * clampedScale).dp),
                                                 )
                                                 Spacer(modifier = Modifier.width(3.dp))
                                                 Text(
                                                     text = stringResource(R.string.weather_tap_enable),
                                                     style = metaStyle,
-                                                    color = VeilIceCyan,
+                                                    color = accentColor,
                                                 )
                                             }
                                             WeatherState.Unavailable -> {
@@ -513,7 +514,7 @@ fun TopHeaderWidget(
                                             .width(if (active) 18.dp else 5.dp)
                                             .clip(CircleShape)
                                             .background(
-                                                if (active) VeilIceCyan else VeilSilver.copy(alpha = 0.42f),
+                                                if (active) accentColor else VeilSilver.copy(alpha = 0.42f),
                                             )
                                             .clickable {
                                                 coroutineScope.launch {
@@ -638,7 +639,7 @@ fun TopHeaderWidget(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(16.dp))
                                             .background(
-                                                if (showAsStack) VeilIceCyan.copy(alpha = 0.18f) else Color.Transparent,
+                                                if (showAsStack) accentColor.copy(alpha = 0.18f) else Color.Transparent,
                                             )
                                             .clickable { onSetBuiltInStackable(!builtInStackable) }
                                             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -647,7 +648,7 @@ fun TopHeaderWidget(
                                         Icon(
                                             imageVector = Icons.Outlined.Layers,
                                             contentDescription = stringResource(R.string.widget_stack_toggle),
-                                            tint = if (showAsStack) VeilIceCyan else VeilSilver,
+                                            tint = if (showAsStack) accentColor else VeilSilver,
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Spacer(modifier = Modifier.width(5.dp))
@@ -658,7 +659,7 @@ fun TopHeaderWidget(
                                                 WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
                                             ),
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = if (showAsStack) VeilIceCyan else VeilSilver,
+                                            color = if (showAsStack) accentColor else VeilSilver,
                                         )
                                     }
 
@@ -673,7 +674,7 @@ fun TopHeaderWidget(
                                             Icon(
                                                 imageVector = Icons.Outlined.Add,
                                                 contentDescription = stringResource(R.string.widget_stack_add),
-                                                tint = VeilIceCyan,
+                                                tint = accentColor,
                                                 modifier = Modifier.size(18.dp),
                                             )
                                         }
@@ -720,12 +721,12 @@ fun TopHeaderWidget(
                                         modifier = Modifier
                                             .size(36.dp)
                                             .clip(CircleShape)
-                                            .background(VeilIceCyan.copy(alpha = 0.2f)),
+                                            .background(accentColor.copy(alpha = 0.2f)),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = stringResource(R.string.widget_edit_done),
-                                            tint = VeilIceCyan,
+                                            tint = accentColor,
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }
@@ -1089,6 +1090,7 @@ private fun ClockStatusRow(
     centerAligned: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val accentColor = LocalVeilAccent.current
     val effectiveScale = scale * fontSizeScale
     val metaStyle = MaterialTheme.typography.labelMedium.copy(
         fontFamily = PlusJakartaFontFamily,
@@ -1152,14 +1154,14 @@ private fun ClockStatusRow(
                 Icon(
                     imageVector = Icons.Outlined.Alarm,
                     contentDescription = stringResource(R.string.cd_active_alarm),
-                    tint = VeilIceCyan,
+                    tint = accentColor,
                     modifier = Modifier.size((13.5f * effectiveScale).dp),
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
                     text = nextAlarmText,
                     style = metaStyle,
-                    color = VeilIceCyan,
+                    color = accentColor,
                 )
             }
         }
@@ -1190,14 +1192,14 @@ private fun ClockStatusRow(
                     } else {
                         stringResource(R.string.cd_battery_level)
                     },
-                    tint = if (isCharging) VeilIceCyan else VeilSilver.copy(alpha = 0.92f),
+                    tint = if (isCharging) accentColor else VeilSilver.copy(alpha = 0.92f),
                     modifier = Modifier.size((13.5f * effectiveScale).dp),
                 )
                 Spacer(modifier = Modifier.width(2.dp))
                 Text(
                     text = "$batteryPercent%",
                     style = metaStyle,
-                    color = if (isCharging) VeilIceCyan else VeilSilver.copy(alpha = 0.95f),
+                    color = if (isCharging) accentColor else VeilSilver.copy(alpha = 0.95f),
                 )
             }
         }
@@ -1224,6 +1226,7 @@ fun ClockSettingsDialog(
     onSetFontScales: (primaryScale: Float, secondaryScale: Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val accentColor = LocalVeilAccent.current
     val context = LocalContext.current
     val styles = listOf(
         ClockStyleId.STACKED_THIN to stringResource(R.string.clock_style_stacked_thin),
@@ -1245,7 +1248,7 @@ fun ClockSettingsDialog(
                 .heightIn(max = 760.dp)
                 .testTag("clock_settings_dialog"),
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xF50E131D),
+            color = VeilDarkGlassDeep,
             border = BorderStroke(1.dp, VeilHairlineStrong),
         ) {
             Column(
@@ -1261,7 +1264,7 @@ fun ClockSettingsDialog(
                     Icon(
                         imageVector = Icons.Outlined.AccessTime,
                         contentDescription = null,
-                        tint = VeilIceCyan,
+                        tint = accentColor,
                         modifier = Modifier.size(22.dp),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -1284,7 +1287,7 @@ fun ClockSettingsDialog(
                 Text(
                     text = stringResource(R.string.clock_settings_styles_label),
                     style = MaterialTheme.typography.labelMedium,
-                    color = VeilIceCyan,
+                    color = accentColor,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -1299,14 +1302,14 @@ fun ClockSettingsDialog(
                     gridItems(styles, key = { it.first }) { (styleId, label) ->
                         val isSelected = styleId == selectedStyleId
                         val tileBrush = Brush.linearGradient(
-                            colors = listOf(Color(0xFF0689C6), Color(0xFF04659D)),
+                            colors = listOf(VeilDarkGlassDeep, accentColor.copy(alpha = 0.22f)),
                         )
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = Color.Transparent,
                             border = BorderStroke(
                                 width = if (isSelected) 2.5.dp else 1.dp,
-                                color = if (isSelected) VeilIceCyan else VeilHairlineStrong,
+                                color = if (isSelected) accentColor else VeilHairlineStrong,
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1370,7 +1373,7 @@ fun ClockSettingsDialog(
                     Text(
                         text = stringResource(R.string.clock_font_section_label),
                         style = MaterialTheme.typography.labelMedium,
-                        color = VeilIceCyan,
+                        color = accentColor,
                     )
                     if (abs(primaryFontScale - 1.0f) > 0.02f || abs(secondaryFontScale - 1.0f) > 0.02f) {
                         Row(
@@ -1384,14 +1387,14 @@ fun ClockSettingsDialog(
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
                                 contentDescription = null,
-                                tint = VeilIceCyan,
+                                tint = accentColor,
                                 modifier = Modifier.size(14.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = stringResource(R.string.clock_font_reset),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = VeilIceCyan,
+                                color = accentColor,
                             )
                         }
                     }
@@ -1412,7 +1415,7 @@ fun ClockSettingsDialog(
                     Text(
                         text = "${(primaryFontScale * 100f).roundToInt()}%",
                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                        color = VeilIceCyan,
+                        color = accentColor,
                     )
                 }
                 Slider(
@@ -1422,8 +1425,8 @@ fun ClockSettingsDialog(
                     },
                     valueRange = 0.65f..1.65f,
                     colors = SliderDefaults.colors(
-                        thumbColor = VeilIceCyan,
-                        activeTrackColor = VeilIceCyan,
+                        thumbColor = accentColor,
+                        activeTrackColor = accentColor,
                         inactiveTrackColor = VeilHairlineStrong,
                     ),
                     modifier = Modifier.testTag("clock_primary_font_slider"),
@@ -1443,7 +1446,7 @@ fun ClockSettingsDialog(
                     Text(
                         text = "${(secondaryFontScale * 100f).roundToInt()}%",
                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                        color = VeilIceCyan,
+                        color = accentColor,
                     )
                 }
                 Slider(
@@ -1453,8 +1456,8 @@ fun ClockSettingsDialog(
                     },
                     valueRange = 0.65f..1.65f,
                     colors = SliderDefaults.colors(
-                        thumbColor = VeilIceCyan,
-                        activeTrackColor = VeilIceCyan,
+                        thumbColor = accentColor,
+                        activeTrackColor = accentColor,
                         inactiveTrackColor = VeilHairlineStrong,
                     ),
                     modifier = Modifier.testTag("clock_secondary_font_slider"),
@@ -1490,7 +1493,7 @@ fun ClockSettingsDialog(
                         onCheckedChange = onSetShowAlarm,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color(0xFF06131A),
-                            checkedTrackColor = VeilIceCyan,
+                            checkedTrackColor = accentColor,
                             uncheckedThumbColor = VeilMutedSilver,
                             uncheckedTrackColor = VeilCardGlass,
                             uncheckedBorderColor = VeilHairlineStrong,
@@ -1526,7 +1529,7 @@ fun ClockSettingsDialog(
                         onCheckedChange = onSetShowBattery,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color(0xFF06131A),
-                            checkedTrackColor = VeilIceCyan,
+                            checkedTrackColor = accentColor,
                             uncheckedThumbColor = VeilMutedSilver,
                             uncheckedTrackColor = VeilCardGlass,
                             uncheckedBorderColor = VeilHairlineStrong,
@@ -1559,7 +1562,7 @@ fun ClockSettingsDialog(
                         Icon(
                             imageVector = Icons.Outlined.Alarm,
                             contentDescription = null,
-                            tint = VeilIceCyan,
+                            tint = accentColor,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1571,7 +1574,7 @@ fun ClockSettingsDialog(
                     Button(
                         onClick = onDismiss,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = VeilIceCyan,
+                            containerColor = accentColor,
                             contentColor = Color(0xFF06131A),
                         ),
                     ) {
