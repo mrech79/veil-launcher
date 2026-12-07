@@ -1,0 +1,179 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.CloudQueue
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Flight
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.MonetizationOn
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.Spa
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.AppItem
+import com.example.model.FolderIconKey
+import com.example.ui.theme.VeilHairline
+import com.example.ui.theme.VeilIceCyan
+import com.example.ui.theme.VeilSilver
+
+@Composable
+fun MonochromeAppIcon(
+    app: AppItem?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    tint: Color = VeilSilver,
+    showGlassBackdrop: Boolean = true,
+    packBitmap: ImageBitmap? = null,
+    monochrome: Boolean = true,
+) {
+    val grayscaleFilter = remember {
+        val saturationMatrix = ColorMatrix().apply { setToSaturation(0f) }
+        // Slight contrast lift so monochrome icons stay crisp over dark/translucent surfaces
+        val contrastMatrix = ColorMatrix(
+            floatArrayOf(
+                1.12f, 0f, 0f, 0f, 10f,
+                0f, 1.12f, 0f, 0f, 10f,
+                0f, 0f, 1.12f, 0f, 10f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+        saturationMatrix.timesAssign(contrastMatrix)
+        ColorFilter.colorMatrix(saturationMatrix)
+    }
+
+    val effectiveBitmap = packBitmap ?: app?.iconBitmap
+    val useGlass = showGlassBackdrop && packBitmap == null
+    val activeFilter = if (monochrome && packBitmap == null) grayscaleFilter else null
+
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center,
+    ) {
+        val containerShape = RoundedCornerShape(size * 0.28f)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(containerShape)
+                .then(
+                    if (useGlass) {
+                        Modifier
+                            .background(Color.White.copy(alpha = 0.09f))
+                            .border(0.75.dp, VeilHairline, containerShape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(if (useGlass) size * 0.14f else 0.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (effectiveBitmap != null) {
+                Image(
+                    bitmap = effectiveBitmap,
+                    contentDescription = app?.label,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(size * 0.18f)),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = activeFilter,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Apps,
+                    contentDescription = app?.label,
+                    tint = tint,
+                    modifier = Modifier.size(size * 0.62f),
+                )
+            }
+        }
+
+        if (app?.isWorkProfile == true) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 2.dp, y = 2.dp)
+                    .size(size * 0.42f)
+                    .clip(CircleShape)
+                    .background(Color(0xE60B0E14))
+                    .border(0.75.dp, VeilIceCyan.copy(alpha = 0.7f), CircleShape)
+                    .padding(2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.WorkOutline,
+                    contentDescription = stringResource(R.string.cd_work_badge),
+                    tint = VeilIceCyan,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+fun folderIconForKey(iconKey: String): ImageVector = when (iconKey) {
+    FolderIconKey.MUSIC -> Icons.Outlined.MusicNote
+    FolderIconKey.HOME -> Icons.Outlined.Home
+    FolderIconKey.SOCIAL -> Icons.Outlined.Groups
+    FolderIconKey.SHOPPING -> Icons.Outlined.ShoppingCart
+    FolderIconKey.WELLNESS -> Icons.Outlined.Spa
+    FolderIconKey.FINANCE -> Icons.Outlined.MonetizationOn
+    FolderIconKey.TOOLS -> Icons.Outlined.Build
+    FolderIconKey.WORK -> Icons.Outlined.WorkOutline
+    FolderIconKey.MEDIA -> Icons.Outlined.PlayCircle
+    FolderIconKey.GAMES -> Icons.Outlined.SportsEsports
+    FolderIconKey.CAMERA -> Icons.Outlined.PhotoCamera
+    FolderIconKey.NEWS -> Icons.Outlined.Newspaper
+    FolderIconKey.TRAVEL -> Icons.Outlined.Flight
+    FolderIconKey.FOOD -> Icons.Outlined.Restaurant
+    FolderIconKey.FITNESS -> Icons.Outlined.FitnessCenter
+    FolderIconKey.READING -> Icons.Outlined.MenuBook
+    FolderIconKey.CHAT -> Icons.Outlined.Forum
+    FolderIconKey.MAIL -> Icons.Outlined.MailOutline
+    FolderIconKey.CLOUD -> Icons.Outlined.CloudQueue
+    FolderIconKey.HEART -> Icons.Outlined.FavoriteBorder
+    FolderIconKey.STAR -> Icons.Outlined.StarBorder
+    FolderIconKey.SECURITY -> Icons.Outlined.Shield
+    FolderIconKey.CODE -> Icons.Outlined.Terminal
+    else -> Icons.Outlined.Folder
+}

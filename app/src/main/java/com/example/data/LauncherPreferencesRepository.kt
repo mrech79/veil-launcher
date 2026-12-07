@@ -1,0 +1,1139 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppFolder
+import com.example.model.AppItem
+import com.example.model.ClockStyleId
+import com.example.model.CustomAppIconOverride
+import com.example.model.DualButtonIconKey
+import com.example.model.FolderIconKey
+import com.example.model.LauncherBackupSnapshot
+import com.example.model.LauncherPreferences
+import com.example.model.ListAlignment
+import com.example.model.StackedWidgetPage
+import com.example.model.UnreadPreview
+import com.example.model.WidgetSlotConfig
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import java.util.UUID
+
+private val Context.launcherDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "veil_launcher_prefs",
+)
+
+class LauncherPreferencesRepository(
+    private val context: Context,
+) {
+    companion object {
+        const val CURRENT_SCHEMA_VERSION = 8
+    }
+
+    private val moshi: Moshi = Moshi.Builder().build()
+    private val stringListAdapter = moshi.adapter<List<String>>(
+        Types.newParameterizedType(List::class.java, String::class.java),
+    )
+    private val stringMapAdapter = moshi.adapter<Map<String, String>>(
+        Types.newParameterizedType(Map::class.java, String::class.java, String::class.java),
+    )
+    private val customAppIconMapAdapter = moshi.adapter<Map<String, CustomAppIconOverride>>(
+        Types.newParameterizedType(Map::class.java, String::class.java, CustomAppIconOverride::class.java),
+    )
+    private val folderListAdapter = moshi.adapter<List<AppFolder>>(
+        Types.newParameterizedType(List::class.java, AppFolder::class.java),
+    )
+    private val widgetListAdapter = moshi.adapter<List<WidgetSlotConfig>>(
+        Types.newParameterizedType(List::class.java, WidgetSlotConfig::class.java),
+    )
+    private val stackedPageListAdapter = moshi.adapter<List<StackedWidgetPage>>(
+        Types.newParameterizedType(List::class.java, StackedWidgetPage::class.java),
+    )
+    private val unreadPreviewMapAdapter = moshi.adapter<Map<String, UnreadPreview>>(
+        Types.newParameterizedType(Map::class.java, String::class.java, UnreadPreview::class.java),
+    )
+    private val backupAdapter = moshi.adapter(LauncherBackupSnapshot::class.java).indent("  ")
+
+    private object Keys {
+        val SCHEMA_VERSION = intPreferencesKey("schema_version")
+        val FAVORITES_JSON = stringPreferencesKey("favorites_json")
+        val FOLDERS_JSON = stringPreferencesKey("folders_json")
+        val HEADER_WIDGETS_JSON = stringPreferencesKey("header_widgets_json")
+        val BUILTIN_HEADER_STACK_JSON = stringPreferencesKey("builtin_header_stack_json")
+        val BUILTIN_HEADER_STACKABLE = booleanPreferencesKey("builtin_header_stackable")
+        val SHOW_BUILTIN_CLOCK = booleanPreferencesKey("show_builtin_clock")
+        val SHOW_BUILTIN_WEATHER = booleanPreferencesKey("show_builtin_weather")
+        val CLOCK_STYLE_ID = stringPreferencesKey("clock_style_id")
+        val SHOW_CLOCK_ALARM = booleanPreferencesKey("show_clock_alarm")
+        val SHOW_CLOCK_BATTERY = booleanPreferencesKey("show_clock_battery")
+        val HEADER_TOP_OFFSET_DP = floatPreferencesKey("header_top_offset_dp")
+        val BUILTIN_HEADER_OFFSET_X_DP = floatPreferencesKey("builtin_header_offset_x_dp")
+        val BUILTIN_HEADER_WIDTH_FRACTION = floatPreferencesKey("builtin_header_width_fraction")
+        val FOLDER_SECTION_OFFSET_DP = floatPreferencesKey("folder_section_offset_dp")
+        val SHOW_MUSIC_PLAYER_HOME = booleanPreferencesKey("show_music_player_home")
+        val MUSIC_APP_KEY = stringPreferencesKey("music_app_key")
+        val SHOW_APP_LABELS = booleanPreferencesKey("show_app_labels")
+        val SHOW_FOLDER_LABELS = booleanPreferencesKey("show_folder_labels")
+        val LIST_ALIGNMENT = stringPreferencesKey("list_alignment")
+        val CUSTOM_APP_LABELS_JSON = stringPreferencesKey("custom_app_labels_json")
+        val CUSTOM_APP_ICONS_JSON = stringPreferencesKey("custom_app_icons_json")
+        val MENU_ICON_SCALE = floatPreferencesKey("menu_icon_scale")
+        val USE_MONOCHROME_ICONS = booleanPreferencesKey("use_monochrome_icons")
+        val ICON_PACK_PACKAGE = stringPreferencesKey("icon_pack_package")
+        val SHOW_SYSTEM_BARS = booleanPreferencesKey("show_system_bars")
+        val HEADER_FONT_SCALE = floatPreferencesKey("header_font_scale")
+        val PRIMARY_BUTTON_KEY = stringPreferencesKey("primary_button_key")
+        val SECONDARY_BUTTON_KEY = stringPreferencesKey("secondary_button_key")
+        val BUTTON_SWIPE_LEFT_KEY = stringPreferencesKey("button_swipe_left_key")
+        val BUTTON_SWIPE_DOWN_KEY = stringPreferencesKey("button_swipe_down_key")
+        val BUTTON_SWIPE_RIGHT_KEY = stringPreferencesKey("button_swipe_right_key")
+        val DUAL_BUTTON_ICON_KEY = stringPreferencesKey("dual_button_icon_key")
+        val ACTION_BUTTON_HORIZONTAL_BIAS = floatPreferencesKey("action_button_horizontal_bias")
+        val CLOCK_PRIMARY_FONT_SCALE = floatPreferencesKey("clock_primary_font_scale")
+        val CLOCK_SECONDARY_FONT_SCALE = floatPreferencesKey("clock_secondary_font_scale")
+        val USE_FAHRENHEIT = booleanPreferencesKey("use_fahrenheit")
+        val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
+        val UNREAD_APP_KEYS_JSON = stringPreferencesKey("unread_app_keys_json")
+        val UNREAD_PREVIEWS_JSON = stringPreferencesKey("unread_previews_json")
+        val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
+    }
+
+    val preferencesFlow: Flow<LauncherPreferences> = context.launcherDataStore.data.map { prefs ->
+        val favorites = prefs[Keys.FAVORITES_JSON]?.let { json ->
+            runCatching { stringListAdapter.fromJson(json) }.getOrNull()
+        }.orEmpty()
+
+        val folders = prefs[Keys.FOLDERS_JSON]?.let { json ->
+            runCatching { folderListAdapter.fromJson(json) }.getOrNull()
+        }.orEmpty()
+
+        val headerWidgets = prefs[Keys.HEADER_WIDGETS_JSON]?.let { json ->
+            runCatching { widgetListAdapter.fromJson(json) }.getOrNull()
+        }.orEmpty()
+
+        val builtInStack = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let { json ->
+            runCatching { stackedPageListAdapter.fromJson(json) }.getOrNull()
+        }.orEmpty()
+
+        val customAppLabels = prefs[Keys.CUSTOM_APP_LABELS_JSON]?.let { json ->
+            runCatching { stringMapAdapter.fromJson(json) }.getOrNull()
+        }.orEmpty()
+
+        val customAppIcons = prefs[Keys.CUSTOM_APP_ICONS_JSON]?.let { json ->
+            runCatching { customAppIconMapAdapter.fromJson(json) }.getOrNull()
+        }.orEmpty()
+
+        val unreadAppKeys = prefs[Keys.UNREAD_APP_KEYS_JSON]?.let { json ->
+            runCatching { stringListAdapter.fromJson(json) }.getOrNull()
+        }.orEmpty().toSet()
+
+        val unreadPreviews = prefs[Keys.UNREAD_PREVIEWS_JSON]?.let { json ->
+            runCatching { unreadPreviewMapAdapter.fromJson(json) }.getOrNull()
+        }.orEmpty()
+
+        val clockStyle = prefs[Keys.CLOCK_STYLE_ID]?.takeIf { it in ClockStyleId.allIds }
+            ?: ClockStyleId.STACKED_THIN
+
+        val alignment = prefs[Keys.LIST_ALIGNMENT]?.takeIf {
+            it == ListAlignment.LEFT || it == ListAlignment.RIGHT
+        } ?: ListAlignment.LEFT
+
+        LauncherPreferences(
+            favoriteAppKeys = favorites,
+            folders = folders,
+            headerWidgets = headerWidgets,
+            builtInHeaderStackedPages = builtInStack,
+            builtInHeaderStackable = prefs[Keys.BUILTIN_HEADER_STACKABLE] ?: true,
+            showBuiltInClock = prefs[Keys.SHOW_BUILTIN_CLOCK] ?: true,
+            showBuiltInWeather = prefs[Keys.SHOW_BUILTIN_WEATHER] ?: true,
+            clockStyleId = clockStyle,
+            showClockAlarm = prefs[Keys.SHOW_CLOCK_ALARM] ?: true,
+            showClockBattery = prefs[Keys.SHOW_CLOCK_BATTERY] ?: true,
+            headerTopOffsetDp = (prefs[Keys.HEADER_TOP_OFFSET_DP] ?: 0f).coerceIn(0f, 260f),
+            builtInHeaderOffsetXDp = (prefs[Keys.BUILTIN_HEADER_OFFSET_X_DP] ?: 0f).coerceIn(-120f, 160f),
+            builtInHeaderWidthFraction = (prefs[Keys.BUILTIN_HEADER_WIDTH_FRACTION] ?: 1.0f).coerceIn(0.45f, 1.0f),
+            folderSectionOffsetDp = (prefs[Keys.FOLDER_SECTION_OFFSET_DP] ?: 12f).coerceIn(0f, 240f),
+            showMusicPlayerOnHome = prefs[Keys.SHOW_MUSIC_PLAYER_HOME] ?: true,
+            musicAppKey = prefs[Keys.MUSIC_APP_KEY]?.takeIf { it.isNotBlank() },
+            showAppLabels = true, // Always display app names
+            showFolderLabels = prefs[Keys.SHOW_FOLDER_LABELS] ?: true,
+            listAlignment = alignment,
+            customAppLabels = customAppLabels,
+            customAppIcons = customAppIcons,
+            menuIconScale = (prefs[Keys.MENU_ICON_SCALE] ?: 1.0f).coerceIn(0.80f, 2.20f),
+            useMonochromeIcons = prefs[Keys.USE_MONOCHROME_ICONS] ?: true,
+            iconPackPackage = prefs[Keys.ICON_PACK_PACKAGE]?.takeIf { it.isNotBlank() },
+            showSystemBars = prefs[Keys.SHOW_SYSTEM_BARS] ?: false,
+            headerFontScale = (prefs[Keys.HEADER_FONT_SCALE] ?: 1.0f).coerceIn(0.75f, 1.45f),
+            primaryButtonAppKey = prefs[Keys.PRIMARY_BUTTON_KEY]?.takeIf { it.isNotBlank() },
+            secondaryButtonAppKey = prefs[Keys.SECONDARY_BUTTON_KEY]?.takeIf { it.isNotBlank() },
+            buttonSwipeLeftAppKey = prefs[Keys.BUTTON_SWIPE_LEFT_KEY]?.takeIf { it.isNotBlank() },
+            buttonSwipeDownAppKey = prefs[Keys.BUTTON_SWIPE_DOWN_KEY]?.takeIf { it.isNotBlank() },
+            buttonSwipeRightAppKey = prefs[Keys.BUTTON_SWIPE_RIGHT_KEY]?.takeIf { it.isNotBlank() },
+            dualButtonIconKey = prefs[Keys.DUAL_BUTTON_ICON_KEY] ?: DualButtonIconKey.AUTO,
+            actionButtonHorizontalBias = (prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] ?: 1.0f).coerceIn(0f, 1f),
+            clockPrimaryFontScale = (prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
+            clockSecondaryFontScale = (prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
+            useFahrenheit = prefs[Keys.USE_FAHRENHEIT] ?: true,
+            showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
+            unreadAppKeys = unreadAppKeys,
+            unreadPreviews = unreadPreviews,
+            hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
+        )
+    }
+
+    suspend fun seedDefaultsIfNeeded(installedApps: List<AppItem>) {
+        if (installedApps.isEmpty()) return
+        context.launcherDataStore.edit { prefs ->
+            // Always preserve existing user favorites, folders, widgets, and settings across app updates.
+            val hasExistingUserState = prefs[Keys.INITIALIZED_DEFAULTS] == true ||
+                prefs.contains(Keys.FAVORITES_JSON) ||
+                prefs.contains(Keys.FOLDERS_JSON) ||
+                prefs.contains(Keys.HEADER_WIDGETS_JSON)
+            if (hasExistingUserState) {
+                if ((prefs[Keys.SCHEMA_VERSION] ?: 1) < CURRENT_SCHEMA_VERSION) {
+                    prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
+                    prefs[Keys.INITIALIZED_DEFAULTS] = true
+                }
+                return@edit
+            }
+
+            fun findByKeywords(vararg keywords: String, workOnly: Boolean = false): List<String> {
+                return installedApps.filter { app ->
+                    if (workOnly && !app.isWorkProfile) return@filter false
+                    val hay = "${app.label.lowercase()} ${app.packageName.lowercase()}"
+                    keywords.any { hay.contains(it) }
+                }.map { it.componentKey }
+            }
+
+            val defaultFavorites = buildList {
+                val dialer = findByKeywords("phone", "dialer").firstOrNull()
+                val messages = findByKeywords("messages", "messaging", "sms").firstOrNull()
+                val browser = findByKeywords("chrome", "browser", "firefox").firstOrNull()
+                val camera = findByKeywords("camera").firstOrNull()
+                listOfNotNull(dialer, messages, browser, camera).forEach { key ->
+                    if (key !in this) add(key)
+                }
+                if (size < 4) {
+                    installedApps.filter { !it.isWorkProfile }.forEach { app ->
+                        if (size < 4 && app.componentKey !in this) add(app.componentKey)
+                    }
+                }
+            }
+
+            val mediaApps = findByKeywords(
+                "youtube", "music", "spotify", "photos", "gallery", "video", "media", "camera", "podcast",
+            ).take(6)
+
+            val homeApps = findByKeywords(
+                "settings", "clock", "alarm", "weather", "home", "maps", "calendar",
+            ).take(6)
+
+            val financeApps = findByKeywords(
+                "wallet", "pay", "bank", "finance", "calculator", "sheets",
+            ).take(6)
+
+            val workApps = installedApps.filter { it.isWorkProfile }.map { it.componentKey }
+                .ifEmpty {
+                    findByKeywords("gmail", "mail", "docs", "drive", "notes", "keep", "meet").take(6)
+                }
+
+            val starterFolders = listOf(
+                AppFolder(
+                    id = "folder_media",
+                    name = "Media",
+                    iconKey = FolderIconKey.MEDIA,
+                    appKeys = mediaApps,
+                ),
+                AppFolder(
+                    id = "folder_home",
+                    name = "Home",
+                    iconKey = FolderIconKey.HOME,
+                    appKeys = homeApps,
+                ),
+                AppFolder(
+                    id = "folder_finance",
+                    name = "Finance",
+                    iconKey = FolderIconKey.FINANCE,
+                    appKeys = financeApps,
+                ),
+                AppFolder(
+                    id = "folder_work",
+                    name = "Work",
+                    iconKey = FolderIconKey.WORK,
+                    appKeys = workApps,
+                ),
+            )
+
+            val primaryKey = findByKeywords("phone", "dialer").firstOrNull()
+                ?: installedApps.firstOrNull()?.componentKey
+            val secondaryKey = findByKeywords("camera").firstOrNull()
+                ?: findByKeywords("chrome", "browser").firstOrNull()
+                ?: installedApps.drop(1).firstOrNull()?.componentKey
+            val musicKey = findByKeywords("spotify", "yt music", "youtube music", "apple music", "music", "soundcloud").firstOrNull()
+
+            prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(defaultFavorites)
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(starterFolders)
+            if (primaryKey != null) prefs[Keys.PRIMARY_BUTTON_KEY] = primaryKey
+            if (secondaryKey != null) prefs[Keys.SECONDARY_BUTTON_KEY] = secondaryKey
+            if (musicKey != null) prefs[Keys.MUSIC_APP_KEY] = musicKey
+            prefs[Keys.DUAL_BUTTON_ICON_KEY] = DualButtonIconKey.AUTO
+            prefs[Keys.SHOW_BUILTIN_CLOCK] = true
+            prefs[Keys.SHOW_BUILTIN_WEATHER] = true
+            prefs[Keys.CLOCK_STYLE_ID] = ClockStyleId.STACKED_THIN
+            prefs[Keys.SHOW_CLOCK_ALARM] = true
+            prefs[Keys.SHOW_CLOCK_BATTERY] = true
+            prefs[Keys.BUILTIN_HEADER_STACKABLE] = true
+            prefs[Keys.HEADER_TOP_OFFSET_DP] = 0f
+            prefs[Keys.FOLDER_SECTION_OFFSET_DP] = 12f
+            prefs[Keys.SHOW_MUSIC_PLAYER_HOME] = true
+            prefs[Keys.SHOW_APP_LABELS] = true
+            prefs[Keys.SHOW_FOLDER_LABELS] = true
+            prefs[Keys.LIST_ALIGNMENT] = ListAlignment.LEFT
+            prefs[Keys.MENU_ICON_SCALE] = 1.0f
+            prefs[Keys.USE_MONOCHROME_ICONS] = true
+            prefs[Keys.SHOW_SYSTEM_BARS] = false
+            prefs[Keys.HEADER_FONT_SCALE] = 1.0f
+            prefs[Keys.USE_FAHRENHEIT] = true
+            prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
+            prefs[Keys.INITIALIZED_DEFAULTS] = true
+        }
+    }
+
+    suspend fun exportBackupJson(): String {
+        val current = preferencesFlow.first()
+        val snapshot = LauncherBackupSnapshot(
+            schemaVersion = CURRENT_SCHEMA_VERSION,
+            favoriteAppKeys = current.favoriteAppKeys,
+            folders = current.folders,
+            headerWidgets = current.headerWidgets,
+            builtInHeaderStackedPages = current.builtInHeaderStackedPages,
+            builtInHeaderStackable = current.builtInHeaderStackable,
+            showBuiltInClock = current.showBuiltInClock,
+            showBuiltInWeather = current.showBuiltInWeather,
+            clockStyleId = current.clockStyleId,
+            showClockAlarm = current.showClockAlarm,
+            showClockBattery = current.showClockBattery,
+            headerTopOffsetDp = current.headerTopOffsetDp,
+            builtInHeaderOffsetXDp = current.builtInHeaderOffsetXDp,
+            builtInHeaderWidthFraction = current.builtInHeaderWidthFraction,
+            folderSectionOffsetDp = current.folderSectionOffsetDp,
+            showMusicPlayerOnHome = current.showMusicPlayerOnHome,
+            musicAppKey = current.musicAppKey,
+            showAppLabels = true,
+            showFolderLabels = current.showFolderLabels,
+            listAlignment = current.listAlignment,
+            customAppLabels = current.customAppLabels,
+            customAppIcons = current.customAppIcons,
+            menuIconScale = current.menuIconScale,
+            useMonochromeIcons = current.useMonochromeIcons,
+            iconPackPackage = current.iconPackPackage,
+            showSystemBars = current.showSystemBars,
+            headerFontScale = current.headerFontScale,
+            primaryButtonAppKey = current.primaryButtonAppKey,
+            secondaryButtonAppKey = current.secondaryButtonAppKey,
+            buttonSwipeLeftAppKey = current.buttonSwipeLeftAppKey,
+            buttonSwipeDownAppKey = current.buttonSwipeDownAppKey,
+            buttonSwipeRightAppKey = current.buttonSwipeRightAppKey,
+            dualButtonIconKey = current.dualButtonIconKey,
+            actionButtonHorizontalBias = current.actionButtonHorizontalBias,
+            clockPrimaryFontScale = current.clockPrimaryFontScale,
+            clockSecondaryFontScale = current.clockSecondaryFontScale,
+            useFahrenheit = current.useFahrenheit,
+            showNotificationDots = current.showNotificationDots,
+        )
+        return backupAdapter.toJson(snapshot)
+    }
+
+    suspend fun importBackupJson(rawJson: String): Boolean {
+        val parsed = runCatching { backupAdapter.fromJson(rawJson) }.getOrNull() ?: return false
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(parsed.favoriteAppKeys.distinct())
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(parsed.folders)
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(parsed.headerWidgets)
+            prefs[Keys.BUILTIN_HEADER_STACK_JSON] = stackedPageListAdapter.toJson(parsed.builtInHeaderStackedPages)
+            prefs[Keys.BUILTIN_HEADER_STACKABLE] = parsed.builtInHeaderStackable
+            prefs[Keys.SHOW_BUILTIN_CLOCK] = parsed.showBuiltInClock
+            prefs[Keys.SHOW_BUILTIN_WEATHER] = parsed.showBuiltInWeather
+            prefs[Keys.CLOCK_STYLE_ID] = parsed.clockStyleId.takeIf { it in ClockStyleId.allIds }
+                ?: ClockStyleId.STACKED_THIN
+            prefs[Keys.SHOW_CLOCK_ALARM] = parsed.showClockAlarm
+            prefs[Keys.SHOW_CLOCK_BATTERY] = parsed.showClockBattery
+            prefs[Keys.HEADER_TOP_OFFSET_DP] = parsed.headerTopOffsetDp.coerceIn(0f, 260f)
+            prefs[Keys.BUILTIN_HEADER_OFFSET_X_DP] = parsed.builtInHeaderOffsetXDp.coerceIn(-120f, 160f)
+            prefs[Keys.BUILTIN_HEADER_WIDTH_FRACTION] = parsed.builtInHeaderWidthFraction.coerceIn(0.45f, 1.0f)
+            prefs[Keys.FOLDER_SECTION_OFFSET_DP] = parsed.folderSectionOffsetDp.coerceIn(0f, 240f)
+            prefs[Keys.SHOW_MUSIC_PLAYER_HOME] = parsed.showMusicPlayerOnHome
+            if (parsed.musicAppKey.isNullOrBlank()) prefs.remove(Keys.MUSIC_APP_KEY)
+            else prefs[Keys.MUSIC_APP_KEY] = parsed.musicAppKey
+            prefs[Keys.SHOW_APP_LABELS] = true
+            prefs[Keys.SHOW_FOLDER_LABELS] = parsed.showFolderLabels
+            prefs[Keys.LIST_ALIGNMENT] = parsed.listAlignment.takeIf {
+                it == ListAlignment.LEFT || it == ListAlignment.RIGHT
+            } ?: ListAlignment.LEFT
+            prefs[Keys.CUSTOM_APP_LABELS_JSON] = stringMapAdapter.toJson(parsed.customAppLabels)
+            prefs[Keys.CUSTOM_APP_ICONS_JSON] = customAppIconMapAdapter.toJson(parsed.customAppIcons)
+            prefs[Keys.MENU_ICON_SCALE] = parsed.menuIconScale.coerceIn(0.80f, 2.20f)
+            prefs[Keys.USE_MONOCHROME_ICONS] = parsed.useMonochromeIcons
+            if (parsed.iconPackPackage.isNullOrBlank()) prefs.remove(Keys.ICON_PACK_PACKAGE)
+            else prefs[Keys.ICON_PACK_PACKAGE] = parsed.iconPackPackage
+            prefs[Keys.SHOW_SYSTEM_BARS] = parsed.showSystemBars
+            prefs[Keys.HEADER_FONT_SCALE] = parsed.headerFontScale.coerceIn(0.75f, 1.45f)
+            if (parsed.primaryButtonAppKey.isNullOrBlank()) prefs.remove(Keys.PRIMARY_BUTTON_KEY)
+            else prefs[Keys.PRIMARY_BUTTON_KEY] = parsed.primaryButtonAppKey
+            if (parsed.secondaryButtonAppKey.isNullOrBlank()) prefs.remove(Keys.SECONDARY_BUTTON_KEY)
+            else prefs[Keys.SECONDARY_BUTTON_KEY] = parsed.secondaryButtonAppKey
+            if (parsed.buttonSwipeLeftAppKey.isNullOrBlank()) prefs.remove(Keys.BUTTON_SWIPE_LEFT_KEY)
+            else prefs[Keys.BUTTON_SWIPE_LEFT_KEY] = parsed.buttonSwipeLeftAppKey
+            if (parsed.buttonSwipeDownAppKey.isNullOrBlank()) prefs.remove(Keys.BUTTON_SWIPE_DOWN_KEY)
+            else prefs[Keys.BUTTON_SWIPE_DOWN_KEY] = parsed.buttonSwipeDownAppKey
+            if (parsed.buttonSwipeRightAppKey.isNullOrBlank()) prefs.remove(Keys.BUTTON_SWIPE_RIGHT_KEY)
+            else prefs[Keys.BUTTON_SWIPE_RIGHT_KEY] = parsed.buttonSwipeRightAppKey
+            prefs[Keys.DUAL_BUTTON_ICON_KEY] = parsed.dualButtonIconKey
+            prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] = parsed.actionButtonHorizontalBias.coerceIn(0f, 1f)
+            prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] = parsed.clockPrimaryFontScale.coerceIn(0.65f, 1.65f)
+            prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] = parsed.clockSecondaryFontScale.coerceIn(0.65f, 1.65f)
+            prefs[Keys.USE_FAHRENHEIT] = parsed.useFahrenheit
+            prefs[Keys.SHOW_NOTIFICATION_DOTS] = parsed.showNotificationDots
+            prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
+            prefs[Keys.INITIALIZED_DEFAULTS] = true
+        }
+        return true
+    }
+
+    suspend fun setShowBuiltInClock(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_BUILTIN_CLOCK] = show }
+    }
+
+    suspend fun setShowBuiltInWeather(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_BUILTIN_WEATHER] = show }
+    }
+
+    suspend fun setClockSettings(
+        clockStyleId: String,
+        showAlarm: Boolean,
+        showBattery: Boolean,
+    ) {
+        context.launcherDataStore.edit {
+            it[Keys.CLOCK_STYLE_ID] = clockStyleId.takeIf { id -> id in ClockStyleId.allIds }
+                ?: ClockStyleId.STACKED_THIN
+            it[Keys.SHOW_CLOCK_ALARM] = showAlarm
+            it[Keys.SHOW_CLOCK_BATTERY] = showBattery
+        }
+    }
+
+    suspend fun setClockFontScales(
+        primaryScale: Float,
+        secondaryScale: Float,
+    ) {
+        context.launcherDataStore.edit {
+            it[Keys.CLOCK_PRIMARY_FONT_SCALE] = primaryScale.coerceIn(0.65f, 1.65f)
+            it[Keys.CLOCK_SECONDARY_FONT_SCALE] = secondaryScale.coerceIn(0.65f, 1.65f)
+        }
+    }
+
+    suspend fun setBuiltInHeaderStackable(stackable: Boolean) {
+        context.launcherDataStore.edit { it[Keys.BUILTIN_HEADER_STACKABLE] = stackable }
+    }
+
+    suspend fun appendPageToBuiltInHeader(page: StackedWidgetPage) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let {
+                runCatching { stackedPageListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty()
+            // Page 0 is the built-in clock/weather header; extra pages capped so total <= MAX_HEADER_STACK_SIZE
+            if (current.size + 1 >= WidgetSlotConfig.MAX_HEADER_STACK_SIZE) return@edit
+            val updated = current + page
+            prefs[Keys.BUILTIN_HEADER_STACK_JSON] = stackedPageListAdapter.toJson(updated)
+            prefs[Keys.BUILTIN_HEADER_STACKABLE] = true
+        }
+    }
+
+    suspend fun removePageFromBuiltInHeader(pageId: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let {
+                runCatching { stackedPageListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty()
+            val remaining = current.filterNot { it.id == pageId }
+            prefs[Keys.BUILTIN_HEADER_STACK_JSON] = stackedPageListAdapter.toJson(remaining)
+        }
+    }
+
+    suspend fun setHeaderTopOffsetDp(offsetDp: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.HEADER_TOP_OFFSET_DP] = offsetDp.coerceIn(0f, 260f)
+        }
+    }
+
+    suspend fun setBuiltInHeaderTransform(
+        topOffsetDp: Float,
+        offsetXDp: Float,
+        fontScale: Float,
+        widthFraction: Float,
+    ) {
+        context.launcherDataStore.edit {
+            it[Keys.HEADER_TOP_OFFSET_DP] = topOffsetDp.coerceIn(0f, 260f)
+            it[Keys.BUILTIN_HEADER_OFFSET_X_DP] = offsetXDp.coerceIn(-120f, 160f)
+            it[Keys.HEADER_FONT_SCALE] = fontScale.coerceIn(0.75f, 1.45f)
+            it[Keys.BUILTIN_HEADER_WIDTH_FRACTION] = widthFraction.coerceIn(0.45f, 1.0f)
+        }
+    }
+
+    suspend fun setFolderSectionOffsetDp(offsetDp: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.FOLDER_SECTION_OFFSET_DP] = offsetDp.coerceIn(0f, 240f)
+        }
+    }
+
+    suspend fun setShowMusicPlayerOnHome(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_MUSIC_PLAYER_HOME] = show }
+    }
+
+    suspend fun setMusicAppKey(key: String?) {
+        context.launcherDataStore.edit {
+            if (key.isNullOrBlank()) it.remove(Keys.MUSIC_APP_KEY)
+            else it[Keys.MUSIC_APP_KEY] = key
+        }
+    }
+
+    suspend fun addHeaderWidget(widget: WidgetSlotConfig) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
+                runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableList()
+            current.add(widget)
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun removeHeaderWidget(widgetId: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
+                runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().filterNot { it.id == widgetId }
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun updateHeaderWidgetLayout(
+        widgetId: String,
+        widthFraction: Float,
+        customHeightDp: Int?,
+        offsetXdp: Float,
+        offsetYdp: Float,
+    ) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
+                runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { slot ->
+                if (slot.id == widgetId) {
+                    slot.copy(
+                        widthFraction = widthFraction.coerceIn(0.45f, 1.0f),
+                        customHeightDp = customHeightDp?.coerceIn(64, 380),
+                        offsetXdp = offsetXdp.coerceIn(-160f, 200f),
+                        offsetYdp = offsetYdp.coerceIn(-120f, 240f),
+                    )
+                } else {
+                    slot
+                }
+            }
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun setHeaderWidgetStackable(widgetId: String, stackable: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
+                runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { slot ->
+                if (slot.id == widgetId) {
+                    slot.copy(
+                        isStackable = stackable,
+                        stackedItems = if (stackable && slot.stackedItems.isEmpty()) {
+                            slot.resolvedPages()
+                        } else {
+                            slot.stackedItems
+                        },
+                    )
+                } else {
+                    slot
+                }
+            }
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun appendPageToHeaderWidget(widgetId: String, page: StackedWidgetPage) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
+                runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { slot ->
+                if (slot.id == widgetId) {
+                    slot.withAddedPage(page, WidgetSlotConfig.MAX_HEADER_STACK_SIZE)
+                } else {
+                    slot
+                }
+            }
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun removePageFromHeaderWidget(widgetId: String, pageId: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
+                runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().mapNotNull { slot ->
+                if (slot.id == widgetId) slot.withRemovedPage(pageId) else slot
+            }
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun mergeHeaderWidgets(targetWidgetId: String, sourceWidgetId: String) {
+        if (targetWidgetId == sourceWidgetId) return
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
+                runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty()
+            val target = current.firstOrNull { it.id == targetWidgetId } ?: return@edit
+            val source = current.firstOrNull { it.id == sourceWidgetId } ?: return@edit
+            val combined = (target.resolvedPages() + source.resolvedPages())
+                .take(WidgetSlotConfig.MAX_HEADER_STACK_SIZE)
+            if (combined.size <= target.resolvedPages().size) return@edit
+            val updatedTarget = target.copy(
+                stackedItems = combined,
+                isStackable = true,
+            )
+            val next = current.mapNotNull { slot ->
+                when (slot.id) {
+                    targetWidgetId -> updatedTarget
+                    sourceWidgetId -> null
+                    else -> slot
+                }
+            }
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(next)
+        }
+    }
+
+    suspend fun setShowAppLabels(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_APP_LABELS] = show }
+    }
+
+    suspend fun setShowFolderLabels(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_FOLDER_LABELS] = show }
+    }
+
+    suspend fun setListAlignment(alignment: String) {
+        val safe = if (alignment == ListAlignment.RIGHT) ListAlignment.RIGHT else ListAlignment.LEFT
+        context.launcherDataStore.edit { it[Keys.LIST_ALIGNMENT] = safe }
+    }
+
+    suspend fun renameApp(componentKey: String, customLabel: String?) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_APP_LABELS_JSON]?.let { json ->
+                runCatching { stringMapAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty().toMutableMap()
+            val trimmed = customLabel?.trim().orEmpty()
+            if (trimmed.isEmpty()) {
+                current.remove(componentKey)
+            } else {
+                current[componentKey] = trimmed
+            }
+            prefs[Keys.CUSTOM_APP_LABELS_JSON] = stringMapAdapter.toJson(current)
+        }
+    }
+
+    suspend fun setCustomAppIcon(componentKey: String, override: CustomAppIconOverride?) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_APP_ICONS_JSON]?.let { json ->
+                runCatching { customAppIconMapAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty().toMutableMap()
+            if (override == null || override.packPackage.isBlank() || override.drawableName.isBlank()) {
+                current.remove(componentKey)
+            } else {
+                current[componentKey] = override
+            }
+            prefs[Keys.CUSTOM_APP_ICONS_JSON] = customAppIconMapAdapter.toJson(current)
+        }
+    }
+
+    suspend fun setMenuIconScale(scale: Float) {
+        context.launcherDataStore.edit { it[Keys.MENU_ICON_SCALE] = scale.coerceIn(0.80f, 2.20f) }
+    }
+
+    suspend fun setIconStyle(useMonochrome: Boolean, iconPackPackage: String?) {
+        context.launcherDataStore.edit {
+            it[Keys.USE_MONOCHROME_ICONS] = useMonochrome
+            if (iconPackPackage.isNullOrBlank()) it.remove(Keys.ICON_PACK_PACKAGE)
+            else it[Keys.ICON_PACK_PACKAGE] = iconPackPackage
+        }
+    }
+
+    suspend fun setShowSystemBars(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_SYSTEM_BARS] = show }
+    }
+
+    suspend fun setHeaderFontScale(scale: Float) {
+        context.launcherDataStore.edit { it[Keys.HEADER_FONT_SCALE] = scale.coerceIn(0.75f, 1.45f) }
+    }
+
+    suspend fun setUseFahrenheit(useFahrenheit: Boolean) {
+        context.launcherDataStore.edit { it[Keys.USE_FAHRENHEIT] = useFahrenheit }
+    }
+
+    suspend fun setShowNotificationDots(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.SHOW_NOTIFICATION_DOTS] = show }
+    }
+
+    suspend fun setAppUnread(badgeKey: String, unread: Boolean) {
+        setUnreadWithPreview(
+            badgeKey = badgeKey,
+            unread = unread,
+            appLabel = "",
+            message = "",
+        )
+    }
+
+    suspend fun setUnreadWithPreview(
+        badgeKey: String,
+        unread: Boolean,
+        appLabel: String,
+        message: String,
+    ) {
+        context.launcherDataStore.edit { prefs ->
+            val currentKeys = prefs[Keys.UNREAD_APP_KEYS_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableSet()
+            val currentPreviews = prefs[Keys.UNREAD_PREVIEWS_JSON]?.let {
+                runCatching { unreadPreviewMapAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableMap()
+
+            if (unread) {
+                currentKeys.add(badgeKey)
+                val trimmedMsg = message.trim()
+                if (trimmedMsg.isNotEmpty() || appLabel.isNotBlank()) {
+                    currentPreviews[badgeKey] = UnreadPreview(
+                        badgeKey = badgeKey,
+                        appLabel = appLabel,
+                        message = trimmedMsg,
+                        timestampMs = System.currentTimeMillis(),
+                    )
+                }
+            } else {
+                currentKeys.remove(badgeKey)
+                currentPreviews.remove(badgeKey)
+            }
+
+            prefs[Keys.UNREAD_APP_KEYS_JSON] = stringListAdapter.toJson(currentKeys.toList())
+            prefs[Keys.UNREAD_PREVIEWS_JSON] = unreadPreviewMapAdapter.toJson(currentPreviews)
+        }
+    }
+
+    suspend fun clearAppUnread(badgeKey: String) {
+        setAppUnread(badgeKey, unread = false)
+    }
+
+    suspend fun setAppsUnreadBatch(
+        apps: List<Pair<String, String>>,
+        defaultMessage: String,
+    ) {
+        if (apps.isEmpty()) return
+        context.launcherDataStore.edit { prefs ->
+            val currentKeys = prefs[Keys.UNREAD_APP_KEYS_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableSet()
+            val currentPreviews = prefs[Keys.UNREAD_PREVIEWS_JSON]?.let {
+                runCatching { unreadPreviewMapAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableMap()
+
+            val now = System.currentTimeMillis()
+            apps.forEach { (badgeKey, appLabel) ->
+                currentKeys.add(badgeKey)
+                val existing = currentPreviews[badgeKey]
+                if (existing == null || existing.message.isBlank()) {
+                    currentPreviews[badgeKey] = UnreadPreview(
+                        badgeKey = badgeKey,
+                        appLabel = appLabel,
+                        message = defaultMessage,
+                        timestampMs = now,
+                    )
+                }
+            }
+
+            prefs[Keys.UNREAD_APP_KEYS_JSON] = stringListAdapter.toJson(currentKeys.toList())
+            prefs[Keys.UNREAD_PREVIEWS_JSON] = unreadPreviewMapAdapter.toJson(currentPreviews)
+        }
+    }
+
+    suspend fun clearAppsUnreadBatch(badgeKeys: Set<String>) {
+        if (badgeKeys.isEmpty()) return
+        context.launcherDataStore.edit { prefs ->
+            val currentKeys = prefs[Keys.UNREAD_APP_KEYS_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().filterNot { it in badgeKeys }
+            val currentPreviews = prefs[Keys.UNREAD_PREVIEWS_JSON]?.let {
+                runCatching { unreadPreviewMapAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableMap()
+            badgeKeys.forEach { currentPreviews.remove(it) }
+
+            prefs[Keys.UNREAD_APP_KEYS_JSON] = stringListAdapter.toJson(currentKeys)
+            prefs[Keys.UNREAD_PREVIEWS_JSON] = unreadPreviewMapAdapter.toJson(currentPreviews)
+        }
+    }
+
+    suspend fun clearAllUnread() {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.UNREAD_APP_KEYS_JSON] = stringListAdapter.toJson(emptyList())
+            prefs[Keys.UNREAD_PREVIEWS_JSON] = unreadPreviewMapAdapter.toJson(emptyMap())
+        }
+    }
+
+    suspend fun setPackageUnreadFromBroadcast(
+        packageName: String,
+        badgeKeys: List<String>,
+        appLabel: String,
+        previewText: String,
+        cleared: Boolean,
+    ) {
+        val cleanPkg = packageName.trim()
+        if (cleanPkg.isEmpty()) return
+        context.launcherDataStore.edit { prefs ->
+            val currentKeys = prefs[Keys.UNREAD_APP_KEYS_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableSet()
+            val currentPreviews = prefs[Keys.UNREAD_PREVIEWS_JSON]?.let {
+                runCatching { unreadPreviewMapAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableMap()
+
+            if (cleared) {
+                val toRemove = (currentKeys + currentPreviews.keys + badgeKeys).filter { key ->
+                    key == cleanPkg || key.startsWith("$cleanPkg|")
+                }.toSet()
+                currentKeys.removeAll(toRemove)
+                toRemove.forEach { currentPreviews.remove(it) }
+            } else {
+                val targetKeys = badgeKeys.ifEmpty { listOf("$cleanPkg|0") }
+                val trimmedMsg = previewText.trim()
+                val now = System.currentTimeMillis()
+                targetKeys.forEach { badgeKey ->
+                    currentKeys.add(badgeKey)
+                    currentPreviews[badgeKey] = UnreadPreview(
+                        badgeKey = badgeKey,
+                        appLabel = appLabel,
+                        message = trimmedMsg,
+                        timestampMs = now,
+                    )
+                }
+            }
+
+            prefs[Keys.UNREAD_APP_KEYS_JSON] = stringListAdapter.toJson(currentKeys.toList())
+            prefs[Keys.UNREAD_PREVIEWS_JSON] = unreadPreviewMapAdapter.toJson(currentPreviews)
+        }
+    }
+
+    suspend fun setFavorites(keys: List<String>) {
+        context.launcherDataStore.edit {
+            it[Keys.FAVORITES_JSON] = stringListAdapter.toJson(keys.distinct())
+        }
+    }
+
+    suspend fun reorderFavorites(orderedKeys: List<String>) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITES_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty()
+            if (current.size <= 1) return@edit
+            val validDistinct = orderedKeys.distinct()
+            val remaining = current.filterNot { it in validDistinct }
+            prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(validDistinct + remaining)
+        }
+    }
+
+    suspend fun moveFavorite(componentKey: String, delta: Int) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITES_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableList()
+            val idx = current.indexOf(componentKey)
+            if (idx < 0) return@edit
+            val target = (idx + delta).coerceIn(0, current.lastIndex)
+            if (target == idx) return@edit
+            val item = current.removeAt(idx)
+            current.add(target, item)
+            prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun toggleFavorite(key: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITES_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableList()
+            if (key in current) current.remove(key) else current.add(key)
+            prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun upsertFolder(folder: AppFolder) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableList()
+            val normalizedId = folder.id.ifBlank { "folder_${UUID.randomUUID()}" }
+            val updatedFolder = folder.copy(id = normalizedId, appKeys = folder.appKeys.distinct())
+            val existingIndex = current.indexOfFirst { it.id == normalizedId }
+            if (existingIndex >= 0) {
+                current[existingIndex] = updatedFolder
+            } else {
+                current.add(updatedFolder)
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun updateFolderTopWidget(folderId: String, widget: WidgetSlotConfig?) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                if (folder.id == folderId) folder.copy(topWidget = widget) else folder
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun updateFolderWidgetLayout(
+        folderId: String,
+        widthFraction: Float,
+        customHeightDp: Int?,
+        offsetXdp: Float,
+        offsetYdp: Float,
+    ) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                val w = folder.topWidget
+                if (folder.id == folderId && w != null) {
+                    folder.copy(
+                        topWidget = w.copy(
+                            widthFraction = widthFraction.coerceIn(0.45f, 1.0f),
+                            customHeightDp = customHeightDp?.coerceIn(64, 340),
+                            offsetXdp = offsetXdp.coerceIn(-80f, 120f),
+                            offsetYdp = offsetYdp.coerceIn(-40f, 80f),
+                        ),
+                    )
+                } else {
+                    folder
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun setFolderWidgetStackable(folderId: String, stackable: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                val w = folder.topWidget
+                if (folder.id == folderId && w != null) {
+                    folder.copy(
+                        topWidget = w.copy(
+                            isStackable = stackable,
+                            stackedItems = if (stackable && w.stackedItems.isEmpty()) w.resolvedPages() else w.stackedItems,
+                        ),
+                    )
+                } else {
+                    folder
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun appendPageToFolderWidget(folderId: String, page: StackedWidgetPage) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                val w = folder.topWidget
+                if (folder.id == folderId && w != null) {
+                    folder.copy(topWidget = w.withAddedPage(page, WidgetSlotConfig.MAX_FOLDER_STACK_SIZE))
+                } else {
+                    folder
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun removePageFromFolderWidget(folderId: String, pageId: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                val w = folder.topWidget
+                if (folder.id == folderId && w != null) {
+                    folder.copy(topWidget = w.withRemovedPage(pageId))
+                } else {
+                    folder
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun deleteFolder(folderId: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().filterNot { it.id == folderId }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun addAppToFolder(folderId: String, appKey: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                if (folder.id == folderId && appKey !in folder.appKeys) {
+                    folder.copy(appKeys = folder.appKeys + appKey)
+                } else {
+                    folder
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun removeAppFromFolder(folderId: String, appKey: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                if (folder.id == folderId) {
+                    folder.copy(appKeys = folder.appKeys.filterNot { it == appKey })
+                } else {
+                    folder
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun moveFolderApp(folderId: String, appKey: String, delta: Int) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                if (folder.id == folderId) {
+                    val keys = folder.appKeys.toMutableList()
+                    val idx = keys.indexOf(appKey)
+                    if (idx >= 0) {
+                        val target = (idx + delta).coerceIn(0, keys.lastIndex)
+                        if (target != idx) {
+                            val item = keys.removeAt(idx)
+                            keys.add(target, item)
+                        }
+                    }
+                    folder.copy(appKeys = keys)
+                } else {
+                    folder
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun reorderFolderApps(folderId: String, orderedAppKeys: List<String>) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                if (folder.id == folderId) {
+                    val validDistinct = orderedAppKeys.distinct()
+                    val remaining = folder.appKeys.filterNot { it in validDistinct }
+                    folder.copy(appKeys = validDistinct + remaining)
+                } else {
+                    folder
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun setPrimaryButtonApp(key: String?) {
+        context.launcherDataStore.edit {
+            if (key.isNullOrBlank()) it.remove(Keys.PRIMARY_BUTTON_KEY)
+            else it[Keys.PRIMARY_BUTTON_KEY] = key
+        }
+    }
+
+    suspend fun setSecondaryButtonApp(key: String?) {
+        context.launcherDataStore.edit {
+            if (key.isNullOrBlank()) it.remove(Keys.SECONDARY_BUTTON_KEY)
+            else it[Keys.SECONDARY_BUTTON_KEY] = key
+        }
+    }
+
+    suspend fun setButtonSwipeLeftApp(key: String?) {
+        context.launcherDataStore.edit {
+            if (key.isNullOrBlank()) it.remove(Keys.BUTTON_SWIPE_LEFT_KEY)
+            else it[Keys.BUTTON_SWIPE_LEFT_KEY] = key
+        }
+    }
+
+    suspend fun setButtonSwipeDownApp(key: String?) {
+        context.launcherDataStore.edit {
+            if (key.isNullOrBlank()) it.remove(Keys.BUTTON_SWIPE_DOWN_KEY)
+            else it[Keys.BUTTON_SWIPE_DOWN_KEY] = key
+        }
+    }
+
+    suspend fun setButtonSwipeRightApp(key: String?) {
+        context.launcherDataStore.edit {
+            if (key.isNullOrBlank()) it.remove(Keys.BUTTON_SWIPE_RIGHT_KEY)
+            else it[Keys.BUTTON_SWIPE_RIGHT_KEY] = key
+        }
+    }
+
+    suspend fun setDualButtonIconKey(iconKey: String) {
+        context.launcherDataStore.edit { it[Keys.DUAL_BUTTON_ICON_KEY] = iconKey }
+    }
+
+    suspend fun setActionButtonHorizontalBias(bias: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] = bias.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun reorderFolders(orderedFolderIds: List<String>) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty()
+            if (current.size <= 1) return@edit
+            val byId = current.associateBy { it.id }
+            val reordered = buildList {
+                orderedFolderIds.distinct().forEach { id ->
+                    byId[id]?.let { add(it) }
+                }
+                current.forEach { folder ->
+                    if (folder.id !in orderedFolderIds) add(folder)
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(reordered)
+        }
+    }
+}

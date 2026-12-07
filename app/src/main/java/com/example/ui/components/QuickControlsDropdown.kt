@@ -1,0 +1,704 @@
+package com.example.ui.components
+
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BatteryStd
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.Brightness6
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.AppItem
+import com.example.model.FolderNotificationItem
+import com.example.model.MusicPlaybackState
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.VeilCardGlass
+import com.example.ui.theme.VeilDarkGlassDeep
+import com.example.ui.theme.VeilHairline
+import com.example.ui.theme.VeilHairlineStrong
+import com.example.ui.theme.VeilIceCyan
+import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilSilver
+import kotlin.math.abs
+import kotlin.math.hypot
+
+@Composable
+fun QuickControlsDropdown(
+    stage: Int,
+    timeText: String,
+    dateText: String,
+    batteryPercent: Int,
+    musicPlayback: MusicPlaybackState,
+    musicApp: AppItem?,
+    activeAlerts: List<FolderNotificationItem>,
+    onExtendSecondStage: () -> Unit,
+    onCollapseStep: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpenAlertApp: (AppItem) -> Unit,
+    onDismissAlert: (String) -> Unit,
+    onClearAllAlerts: () -> Unit,
+    onOpenMusicApp: () -> Unit,
+    onMediaPrevious: () -> Unit,
+    onMediaPlayPause: () -> Unit,
+    onMediaNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isVisible = stage > 0
+    BackHandler(enabled = isVisible) {
+        onCollapseStep()
+    }
+
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val swipeThresholdPx = with(density) { 26.dp.toPx() }
+    val alertsListState = rememberLazyListState()
+    var dropdownRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var alertsBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    val latestStage by rememberUpdatedState(stage)
+    val latestExtend by rememberUpdatedState(onExtendSecondStage)
+    val latestCollapse by rememberUpdatedState(onCollapseStep)
+    val latestAlertsCoords by rememberUpdatedState(alertsBoundsInRoot)
+    val latestRootCoords by rememberUpdatedState(dropdownRootCoords)
+    val canAlertsScrollBackward by remember { derivedStateOf { alertsListState.canScrollBackward } }
+    val canAlertsScrollForward by remember { derivedStateOf { alertsListState.canScrollForward } }
+    val latestCanAlertsBackward by rememberUpdatedState(canAlertsScrollBackward)
+    val latestCanAlertsForward by rememberUpdatedState(canAlertsScrollForward)
+
+    AnimatedVisibility(
+        visible = isVisible,
+        enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
+        exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = if (stage >= 2) 0.56f else 0.34f))
+                .onGloballyPositioned { dropdownRootCoords = it }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                )
+                .pointerInput(swipeThresholdPx) {
+                    val touchSlop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val rootPos = latestRootCoords?.localToRoot(down.position) ?: down.position
+                        var totalDx = 0f
+                        var totalDy = 0f
+                        var lastPos = down.position
+                        var decidedVertical = false
+                        var handled = false
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+
+                            val delta = change.position - lastPos
+                            lastPos = change.position
+                            totalDx += delta.x
+                            totalDy += delta.y
+
+                            if (!decidedVertical) {
+                                if (hypot(totalDx, totalDy) <= touchSlop) continue
+                                if (abs(totalDx) >= abs(totalDy)) {
+                                    // Horizontal swipe (alert dismiss)
+                                    break
+                                }
+                                val isDown = totalDy > 0f
+                                val inAlerts = latestAlertsCoords != Rect.Zero &&
+                                    latestAlertsCoords.contains(rootPos)
+                                if (inAlerts) {
+                                    if (isDown && latestCanAlertsBackward) break
+                                    if (!isDown && latestCanAlertsForward) break
+                                }
+                                decidedVertical = true
+                            }
+
+                            event.changes.forEach { if (it.pressed) it.consume() }
+
+                            if (!handled) {
+                                if (totalDy > swipeThresholdPx && latestStage == 1) {
+                                    handled = true
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestExtend()
+                                } else if (totalDy < -swipeThresholdPx) {
+                                    handled = true
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestCollapse()
+                                }
+                            }
+                        }
+                    }
+                }
+                .testTag("quick_controls_dropdown"),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+                color = VeilDarkGlassDeep,
+                border = BorderStroke(1.dp, VeilHairlineStrong),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .widthIn(max = 580.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                ) {
+                    // Header bar with time, date, battery, and expand/collapse toggle
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = timeText,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = VeilSilver,
+                            )
+                            Text(
+                                text = "·",
+                                color = VeilMutedSilver,
+                            )
+                            Text(
+                                text = dateText,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                ),
+                                color = VeilMutedSilver,
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "$batteryPercent%",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                ),
+                                color = VeilIceCyan,
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (stage == 1) onExtendSecondStage() else onCollapseStep()
+                                },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (stage >= 2) {
+                                        Icons.Rounded.KeyboardArrowUp
+                                    } else {
+                                        Icons.Rounded.KeyboardArrowDown
+                                    },
+                                    contentDescription = stringResource(R.string.shade_quick_settings_title),
+                                    tint = VeilIceCyan,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (stage == 1) {
+                        // Compact 1st-swipe dropdown bar (4 quick pills)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            CompactShadeTile(
+                                icon = Icons.Outlined.Wifi,
+                                label = stringResource(R.string.shade_wifi),
+                                onClick = { launchConnectivityPanel(context) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactShadeTile(
+                                icon = Icons.Outlined.Bluetooth,
+                                label = stringResource(R.string.shade_bluetooth),
+                                onClick = { launchSettingsAction(context, Settings.ACTION_BLUETOOTH_SETTINGS) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactShadeTile(
+                                icon = Icons.Outlined.VolumeUp,
+                                label = stringResource(R.string.shade_sound),
+                                onClick = { launchVolumePanel(context) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            CompactShadeTile(
+                                icon = Icons.Outlined.Brightness6,
+                                label = stringResource(R.string.shade_display),
+                                onClick = { launchSettingsAction(context, Settings.ACTION_DISPLAY_SETTINGS) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else {
+                        // Extended 2nd-swipe Pixel-inspired Quick Controls panel
+                        Text(
+                            text = stringResource(R.string.shade_quick_settings_title).uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VeilIceCyan,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            ExpandedShadeTile(
+                                icon = Icons.Outlined.Wifi,
+                                label = stringResource(R.string.shade_wifi),
+                                onClick = { launchConnectivityPanel(context) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            ExpandedShadeTile(
+                                icon = Icons.Outlined.Bluetooth,
+                                label = stringResource(R.string.shade_bluetooth),
+                                onClick = { launchSettingsAction(context, Settings.ACTION_BLUETOOTH_SETTINGS) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            ExpandedShadeTile(
+                                icon = Icons.Outlined.VolumeUp,
+                                label = stringResource(R.string.shade_sound),
+                                onClick = { launchVolumePanel(context) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            ExpandedShadeTile(
+                                icon = Icons.Outlined.Brightness6,
+                                label = stringResource(R.string.shade_display),
+                                onClick = { launchSettingsAction(context, Settings.ACTION_DISPLAY_SETTINGS) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            ExpandedShadeTile(
+                                icon = Icons.Outlined.BatteryStd,
+                                label = "${stringResource(R.string.shade_battery)} · $batteryPercent%",
+                                onClick = { launchSettingsAction(context, Intent.ACTION_POWER_USAGE_SUMMARY) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            ExpandedShadeTile(
+                                icon = Icons.Outlined.Notifications,
+                                label = stringResource(R.string.shade_notifications),
+                                onClick = { launchNotificationSettings(context) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            ExpandedShadeTile(
+                                icon = Icons.Outlined.Settings,
+                                label = stringResource(R.string.shade_settings),
+                                onClick = {
+                                    onDismiss()
+                                    launchSettingsAction(context, Settings.ACTION_SETTINGS)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        if (musicPlayback.isPlaying || musicPlayback.hasActiveSession) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HomeMusicPlayerCard(
+                                playback = musicPlayback,
+                                musicApp = musicApp,
+                                onOpenMusicApp = {
+                                    onDismiss()
+                                    onOpenMusicApp()
+                                },
+                                onPrevious = onMediaPrevious,
+                                onPlayPause = onMediaPlayPause,
+                                onNext = onMediaNext,
+                            )
+                        }
+                    }
+
+                    if (activeAlerts.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.shade_active_alerts_title).uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VeilIceCyan,
+                            )
+                            TextButton(
+                                onClick = onClearAllAlerts,
+                                modifier = Modifier.testTag("shade_clear_all_alerts"),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.shade_clear_all_alerts),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VeilIceCyan,
+                                )
+                            }
+                        }
+                        LazyColumn(
+                            state = alertsListState,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 190.dp)
+                                .onGloballyPositioned { alertsBoundsInRoot = it.boundsInRoot() }
+                                .testTag("shade_alerts_list"),
+                        ) {
+                            items(activeAlerts, key = { it.app.badgeKey() }) { alert ->
+                                var dragX by remember(alert.app.badgeKey()) { mutableFloatStateOf(0f) }
+                                val dismissThresholdPx = with(density) { 80.dp.toPx() }
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = VeilCardGlass,
+                                    border = BorderStroke(0.75.dp, VeilHairline),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer {
+                                            translationX = dragX
+                                            alpha = (1f - (kotlin.math.abs(dragX) / (dismissThresholdPx * 1.4f)))
+                                                .coerceIn(0.25f, 1f)
+                                        }
+                                        .pointerInput(alert.app.badgeKey(), dismissThresholdPx) {
+                                            detectHorizontalDragGestures(
+                                                onDragCancel = { dragX = 0f },
+                                                onDragEnd = {
+                                                    if (kotlin.math.abs(dragX) >= dismissThresholdPx) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onDismissAlert(alert.app.badgeKey())
+                                                    } else {
+                                                        dragX = 0f
+                                                    }
+                                                },
+                                                onHorizontalDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragX += dragAmount
+                                                },
+                                            )
+                                        }
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            onDismiss()
+                                            onOpenAlertApp(alert.app)
+                                        }
+                                        .testTag("shade_alert_${alert.app.packageName}"),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(VeilIceCyan),
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = alert.app.label,
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                                color = VeilSilver,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = alert.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = VeilMutedSilver,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onDismissAlert(alert.app.badgeKey()) },
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .testTag("shade_dismiss_alert_${alert.app.packageName}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = stringResource(R.string.cd_dismiss_alert),
+                                                tint = VeilMutedSilver,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = if (stage == 1) {
+                                stringResource(R.string.shade_swipe_more)
+                            } else {
+                                stringResource(R.string.shade_swipe_close)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VeilMutedSilver,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(38.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(VeilSilver.copy(alpha = 0.42f)),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactShadeTile(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = VeilCardGlass,
+        border = BorderStroke(0.75.dp, VeilHairline),
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = VeilIceCyan,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = VeilSilver,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpandedShadeTile(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = VeilCardGlass,
+        border = BorderStroke(1.dp, VeilHairline),
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = VeilIceCyan,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = VeilSilver,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private fun launchConnectivityPanel(context: Context) {
+    val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        Settings.Panel.ACTION_INTERNET_CONNECTIVITY
+    } else {
+        Settings.ACTION_WIFI_SETTINGS
+    }
+    launchSettingsAction(context, action, fallback = Settings.ACTION_WIFI_SETTINGS)
+}
+
+private fun launchVolumePanel(context: Context) {
+    val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        Settings.Panel.ACTION_VOLUME
+    } else {
+        Settings.ACTION_SOUND_SETTINGS
+    }
+    launchSettingsAction(context, action, fallback = Settings.ACTION_SOUND_SETTINGS)
+}
+
+private fun launchNotificationSettings(context: Context) {
+    val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS
+    } else {
+        Settings.ACTION_SETTINGS
+    }
+    launchSettingsAction(context, action, fallback = Settings.ACTION_SETTINGS)
+}
+
+private fun launchSettingsAction(
+    context: Context,
+    action: String,
+    fallback: String = Settings.ACTION_SETTINGS,
+) {
+    val started = runCatching {
+        context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
+
+    if (!started && action != fallback) {
+        runCatching {
+            context.startActivity(Intent(fallback).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+}

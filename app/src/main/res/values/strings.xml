@@ -1,0 +1,282 @@
+<resources>
+    <string name="app_name">Veil</string>
+    <string name="cd_work_badge">Work profile</string>
+    <string name="cd_battery_charging">Charging</string>
+    <string name="cd_battery_level">Battery level</string>
+    <string name="cd_weather_icon">Weather condition</string>
+    <string name="cd_folder_icon">Folder</string>
+    <string name="cd_folder_expand">Expand folder</string>
+    <string name="cd_folder_collapse">Collapse folder</string>
+    <string name="cd_dual_action_button">Quick launch button</string>
+    <string name="cd_search_clear">Clear search</string>
+    <string name="cd_close_drawer">Close app drawer</string>
+    <string name="cd_settings_icon">Launcher settings</string>
+    <string name="cd_delete_folder">Delete folder</string>
+    <string name="cd_edit_folder">Edit folder</string>
+    <string name="cd_remove_widget">Remove widget</string>
+    <string name="cd_swipe_up_hint">Swipe up for all apps</string>
+
+    <string name="weather_tap_enable">Enable weather</string>
+    <string name="weather_loading">Syncing weather…</string>
+    <string name="weather_unavailable">Weather offline</string>
+
+    <string name="empty_home_title">Your space is clear</string>
+    <string name="empty_home_hint">Long-press anywhere to pick favorites &amp; folders, or swipe up for all apps.</string>
+    <string name="empty_folder_hint">Empty folder — long-press home to add apps</string>
+    <string name="swipe_up_label">All apps</string>
+
+    <string name="drawer_search_placeholder">Search apps…</string>
+    <string name="drawer_filter_all">All</string>
+    <string name="drawer_filter_personal">Personal</string>
+    <string name="drawer_filter_work">Work</string>
+    <string name="drawer_empty_results">No matching apps</string>
+    <string name="drawer_action_favorite">Favorite</string>
+    <string name="drawer_action_unfavorite">Unfavorite</string>
+    <string name="drawer_action_add_folder">Add to folder</string>
+    <string name="drawer_action_app_info">App info</string>
+
+    <string name="settings_title">Veil Settings</string>
+    <string name="settings_subtitle">Long-press empty home space anytime to return here</string>
+    <string name="settings_section_header_widgets">Header &amp; Widgets</string>
+    <string name="settings_show_clock">Show built-in clock</string>
+    <string name="settings_show_clock_desc">Display minimalist clock, date, and battery in header</string>
+    <string name="settings_show_weather">Show built-in weather</string>
+    <string name="settings_show_weather_desc">Display live local weather summary in header</string>
+    <string name="settings_add_header_widget">Add widget to header</string>
+    <string name="settings_add_header_widget_desc">Pin clock, weather, or Android app widgets at top</string>
+    <string name="settings_header_widgets_count">%1$d extra widget(s) pinned</string>
+
+    <string name="settings_header_font_size">Header font size</string>
+    <string name="settings_header_position">Header vertical position</string>
+
+    <string name="settings_section_music">Music Player</string>
+    <string name="settings_show_music_player">Show music player on home</string>
+    <string name="settings_show_music_player_desc">Display compact playback controls while a music app is playing</string>
+    <string name="settings_music_app">Music app shortcut</string>
+    <string name="settings_music_app_auto">Not assigned</string>
+
+    <string name="settings_section_display">Display &amp; System</string>
+    <string name="settings_show_labels">Show app labels</string>
+    <string name="settings_show_labels_desc">Display app names on home and inside folders</string>
+    <string name="settings_show_folder_labels">Show folder labels</string>
+    <string name="settings_show_folder_labels_desc">Display folder names on the home screen</string>
+    <string name="settings_menu_icon_size">Favorites &amp; folder icon size</string>
+    <string name="settings_menu_icon_size_desc">Adjust icon size across favorites, folders, and subfolders</string>
+    <string name="settings_show_system_bars">Show top status bar</string>
+    <string name="settings_show_system_bars_desc">Reveal top status bar while keeping the stock bottom swipe bar active</string>
+    <string name="settings_use_fahrenheit">Fahrenheit (°F)</string>
+    <string name="settings_use_fahrenheit_desc">Switch between °F and °C for local weather</string>
+
+    <string name="settings_section_favorites">Favorites</string>
+    <string name="settings_pick_favorites">Choose favorite apps</string>
+    <string name="settings_favorites_count">%1$d selected</string>
+
+    <string name="settings_section_folders">Folders</string>
+    <string name="settings_folder_section_position">Folder section position</string>
+    <string name="settings_create_folder">Create folder</string>
+    <string name="settings_folder_apps_count">%1$d apps</string>
+    <string name="settings_folder_widget_prefix">Top widget: %1$s</string>
+    <string name="settings_folder_add_widget">Add widget to folder top</string>
+    <string name="settings_folder_change_widget">Change top widget</string>
+    <string name="settings_folder_widget_none">No top widget</string>
+
+    <string name="settings_section_dual_button">5-Action Button</string>
+    <string name="settings_button_icon_label">Button icon</string>
+    <string name="settings_button_icon_auto">App</string>
+    <string name="settings_button_tap_app">Tap (click) action</string>
+    <string name="settings_button_swipe_app">Swipe up action</string>
+    <string name="settings_button_swipe_left_app">Swipe left action</string>
+    <string name="settings_button_swipe_down_app">Swipe down action</string>
+    <string name="settings_button_swipe_right_app">Swipe right action</string>
+    <string name="settings_button_not_assigned">Not assigned</string>
+
+    <string name="settings_section_launcher">System</string>
+    <string name="settings_default_home">Set Veil as default home</string>
+    <string name="settings_default_home_desc">Open Android default home app settings</string>
+
+    <string name="picker_music_app_title">Select Music App</string>
+    <string name="music_now_playing">Playing media</string>
+    <string name="music_paused">Media paused</string>
+    <string name="cd_music_prev">Previous track</string>
+    <string name="cd_music_play_pause">Play or pause</string>
+    <string name="cd_music_next">Next track</string>
+
+    <string name="picker_favorites_title">Select Favorites</string>
+    <string name="picker_tap_app_title">Assign Tap Action</string>
+    <string name="picker_swipe_app_title">Assign Swipe Up Action</string>
+    <string name="picker_swipe_left_app_title">Assign Swipe Left Action</string>
+    <string name="picker_swipe_down_app_title">Assign Swipe Down Action</string>
+    <string name="picker_swipe_right_app_title">Assign Swipe Right Action</string>
+    <string name="picker_folder_title_create">New Folder</string>
+    <string name="picker_folder_title_edit">Edit Folder</string>
+    <string name="picker_folder_name_label">Folder name</string>
+    <string name="picker_folder_category_label">Folder icon</string>
+    <string name="picker_folder_color_label">Folder icon color</string>
+    <string name="picker_folder_top_widget_label">Top widget when opened</string>
+    <string name="picker_widget_title">Choose Widget</string>
+    <string name="picker_widget_builtin_section">Veil Minimal Widgets</string>
+    <string name="picker_widget_system_section">Android App Widgets</string>
+    <string name="picker_widget_no_system">No system app widgets available on this device</string>
+    <string name="picker_widget_search_placeholder">Search widgets…</string>
+    <string name="picker_save">Save</string>
+    <string name="picker_cancel">Cancel</string>
+    <string name="picker_clear">Clear</string>
+    <string name="picker_done">Done</string>
+
+    <string name="widget_builtin_clock">Minimal Clock</string>
+    <string name="widget_builtin_clock_desc">Live time and date</string>
+    <string name="widget_builtin_weather">Local Weather</string>
+    <string name="widget_builtin_weather_desc">Current temperature and conditions</string>
+    <string name="widget_builtin_clock_weather">Clock &amp; Weather</string>
+    <string name="widget_builtin_clock_weather_desc">Combined time, date, battery, and weather</string>
+    <string name="widget_builtin_battery_date">Date &amp; Battery</string>
+    <string name="widget_builtin_battery_date_desc">Compact status line</string>
+    <string name="widget_unavailable_placeholder">Widget unavailable</string>
+
+    <string name="error_launch_app">Unable to launch %1$s</string>
+    <string name="error_bind_widget">Could not bind widget %1$s</string>
+    <string name="dual_button_unassigned_hint">Swipe or tap action not set — opening settings</string>
+
+    <string name="swipe_up_home_hint">Swipe up for home</string>
+    <string name="widget_stack_toggle">Stackable</string>
+    <string name="widget_stack_add">Add to stack</string>
+    <string name="widget_stack_remove_page">Remove from stack</string>
+    <string name="widget_stack_count">%1$d/%2$d</string>
+    <string name="widget_drop_to_stack">Drop to stack</string>
+    <string name="widget_edit_done">Done</string>
+    <string name="widget_reset_layout">Reset size &amp; position</string>
+    <string name="settings_widget_stackable">Stackable (swipe between widgets)</string>
+    <string name="settings_folder_widget_stack_count">Top stack: %1$d/3 widgets</string>
+    <string name="settings_folder_add_stack_widget">Add widget to stack (%1$d/3)</string>
+    <string name="widget_stack_full">Stack is full (%1$d/%1$d)</string>
+    <string name="settings_show_notification_dots">Show notification dots</string>
+    <string name="settings_show_notification_dots_desc">Automatically show indicator dots, bold labels, and folder alerts from default-home LauncherApps updates</string>
+    <string name="action_dismiss_notification">Dismiss notification</string>
+    <string name="cd_unread_indicator">Unread notification</string>
+
+    <string name="drawer_action_uninstall">Uninstall</string>
+    <string name="error_uninstall_app">Unable to uninstall %1$s</string>
+
+    <string name="picker_widget_count_single">1 widget</string>
+    <string name="picker_widget_count_plural">%1$d widgets</string>
+    <string name="picker_widget_work_badge">Work</string>
+    <string name="cd_expand_widget_group">Expand %1$s widgets</string>
+    <string name="cd_collapse_widget_group">Collapse %1$s widgets</string>
+
+    <string name="shade_quick_settings_title">Quick Controls</string>
+    <string name="shade_wifi">Internet</string>
+    <string name="shade_bluetooth">Bluetooth</string>
+    <string name="shade_sound">Sound</string>
+    <string name="shade_display">Display</string>
+    <string name="shade_battery">Battery</string>
+    <string name="shade_notifications">Notifications</string>
+    <string name="shade_settings">Settings</string>
+    <string name="shade_swipe_more">Swipe down again to expand</string>
+    <string name="shade_swipe_close">Swipe up to close</string>
+
+    <string name="settings_backup_export">Export launcher backup</string>
+    <string name="settings_backup_export_desc">Save settings, folders, and widgets to a file</string>
+    <string name="settings_backup_import">Restore launcher backup</string>
+    <string name="settings_backup_import_desc">Restore saved settings and folders from a file</string>
+    <string name="status_backup_exported">Launcher backup saved</string>
+    <string name="status_backup_restored">Launcher layout restored</string>
+    <string name="status_backup_error">Could not save or read backup file</string>
+
+    <string name="folder_action_add_apps">Add apps</string>
+    <string name="folder_action_add_widget">Add widget</string>
+    <string name="folder_action_remove_widget">Remove widget</string>
+    <string name="folder_action_edit">Edit icon &amp; name</string>
+    <string name="folder_action_remove_app">Remove from folder</string>
+    <string name="picker_folder_apps_title">Apps in %1$s</string>
+
+    <string name="settings_clock_style">Clock style &amp; status options</string>
+    <string name="settings_clock_style_desc">Choose weekday typography, active alarm, and battery display</string>
+    <string name="clock_settings_title">Clock Widget Settings</string>
+    <string name="clock_settings_styles_label">Clock style</string>
+    <string name="clock_style_stacked_thin">Stacked Thin</string>
+    <string name="clock_style_stacked_soft">Stacked Silver</string>
+    <string name="clock_style_cursive">Cursive Script</string>
+    <string name="clock_style_bold_block">Bold Block</string>
+    <string name="clock_style_ghost_block">Dark Translucent</string>
+    <string name="clock_style_handwritten">Brush Script</string>
+    <string name="clock_style_minimal">Clean Minimal</string>
+    <string name="clock_setting_show_alarm">Show active alarm</string>
+    <string name="clock_setting_show_alarm_desc">Display your next scheduled alarm in the clock status line</string>
+    <string name="clock_setting_show_battery">Show battery percent</string>
+    <string name="clock_setting_show_battery_desc">Display current battery percentage in the clock status line</string>
+    <string name="clock_open_system_alarms">Open Clock &amp; Alarms</string>
+    <string name="cd_active_alarm">Next active alarm</string>
+
+    <string name="settings_list_alignment">Favorites &amp; folder alignment</string>
+    <string name="settings_list_alignment_desc">Justify favorites and folder items to the left or right edge</string>
+    <string name="alignment_left">Left</string>
+    <string name="alignment_right">Right</string>
+
+    <string name="picker_selected_order_label">Selected order (tap arrows to reorder)</string>
+    <string name="cd_move_up">Move up</string>
+    <string name="cd_move_down">Move down</string>
+    <string name="action_move_up">Move up</string>
+    <string name="action_move_down">Move down</string>
+
+    <string name="action_rename_app">Rename</string>
+    <string name="rename_dialog_title">Rename App</string>
+    <string name="rename_dialog_label">Custom name</string>
+    <string name="rename_dialog_original_hint">Original: %1$s</string>
+    <string name="rename_dialog_reset">Reset</string>
+
+    <string name="folder_action_replace_widget">Replace widget</string>
+    <string name="widget_replace_dialog_title">Replace Folder Widget?</string>
+    <string name="widget_replace_dialog_body">That widget is already placed on your home screen or the folder widget slot could not add another page. Replace it on this folder?</string>
+    <string name="widget_replace_confirm">Replace widget</string>
+
+    <string name="notification_preview_default_message">New notification</string>
+    <string name="settings_icon_style">App icons &amp; icon pack</string>
+    <string name="settings_icon_style_monochrome">Veil Monochrome (Default)</string>
+    <string name="settings_icon_style_original">Original app colors</string>
+    <string name="settings_icon_style_pack_prefix">Icon pack: %1$s</string>
+    <string name="picker_icon_style_title">App Icons &amp; Icon Pack</string>
+    <string name="picker_icon_pack_section">Installed Icon Packs</string>
+    <string name="picker_icon_pack_none">No external icon packs installed — install any Nova/ADW-compatible pack from Google Play to select it here.</string>
+    <string name="picker_folder_pack_icon">Choose from icon pack</string>
+    <string name="picker_folder_pack_icon_selected">Pack icon: %1$s</string>
+    <string name="picker_folder_pack_icon_clear">Use built-in line icon</string>
+    <string name="picker_pack_icon_search">Search icons…</string>
+    <string name="picker_pack_icon_empty">No named icons found in this icon pack</string>
+
+    <string name="folder_action_reorder_apps">Reorder apps</string>
+    <string name="folder_reorder_banner">Hold &amp; drag apps to reorder</string>
+    <string name="folder_reorder_done">Done</string>
+    <string name="widget_another_launcher_title">Widget Active in Another Launcher</string>
+    <string name="widget_another_launcher_body">%1$s could not be added because it appears to still be placed in another launcher. Open your other launcher, remove the widget from its home screen, and try again.</string>
+    <string name="widget_another_launcher_ok">OK</string>
+
+    <string name="settings_alerts_clear_all">Clear all active alerts</string>
+    <string name="settings_alerts_status_default_home">Default Home active: automatic LauncherApps badge detection enabled.</string>
+    <string name="settings_alerts_status_need_default_home">Set Veil as your default Home app below to enable automatic LauncherApps badge detection.</string>
+    <string name="settings_alerts_automation_hint">Automation (Tasker / MacroDroid): send action com.example.ACTION_UPDATE_BADGE with extras package_name, preview_text, and cleared (true/false).</string>
+    <string name="action_change_app_icon">Change icon</string>
+    <string name="picker_app_pack_icon_title">Icon for %1$s</string>
+    <string name="picker_app_pack_icon_reset">Use default</string>
+    <string name="folder_action_clear_alerts">Mark all notifications read</string>
+    <string name="folder_action_reorder_folders">Reorder folders</string>
+    <string name="home_folders_reorder_banner">Hold &amp; drag folders to reorder</string>
+    <string name="clock_font_section_label">Clock font sizes</string>
+    <string name="clock_font_primary_label">Primary text (day / main time)</string>
+    <string name="clock_font_secondary_label">Secondary text (time, date, alarm, battery)</string>
+    <string name="clock_font_reset">Reset sizes</string>
+    <string name="cd_move_action_button">Drag to move button left or right</string>
+    <string name="shade_active_alerts_title">Folder Alerts</string>
+    <string name="shade_clear_all_alerts">Clear all</string>
+    <string name="cd_dismiss_alert">Dismiss alert</string>
+
+    <string name="picker_folder_filter_in_folder">In this folder</string>
+    <string name="picker_folder_filter_unassigned">Unassigned</string>
+    <string name="picker_folder_filter_desc_unassigned">Showing apps not assigned to any folder</string>
+    <string name="picker_folder_filter_desc_in_folder">Showing apps assigned to this folder</string>
+    <string name="picker_folder_apps_label">Apps in folder (%1$d)</string>
+    <string name="picker_folder_apps_empty_unassigned">All installed apps are already assigned to folders</string>
+    <string name="picker_folder_apps_empty_in_folder">No apps assigned to this folder yet</string>
+    <string name="action_reorder_favorites">Reorder favorites</string>
+    <string name="home_favorites_reorder_banner">Hold &amp; drag favorites to reorder</string>
+    <string name="cd_reorder_favorites">Reorder favorites</string>
+</resources>

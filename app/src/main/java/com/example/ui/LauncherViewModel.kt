@@ -1,0 +1,1435 @@
+package com.example.ui
+
+import android.annotation.SuppressLint
+import android.app.AlarmManager
+import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.BatteryManager
+import android.text.format.DateFormat
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.R
+import com.example.data.BadgeUpdateReceiver
+import com.example.data.IconPackRepository
+import com.example.data.InstalledAppsRepository
+import com.example.data.LauncherBadgeObserver
+import com.example.data.LauncherBadgeSnapshot
+import com.example.data.LauncherPreferencesRepository
+import com.example.data.LauncherWidgetHost
+import com.example.data.MediaPlaybackRepository
+import com.example.data.SystemWidgetProviderUi
+import com.example.data.WeatherRepository
+import com.example.model.AppFolder
+import com.example.model.AppItem
+import com.example.model.AppsLoadState
+import com.example.model.CustomAppIconOverride
+import com.example.model.DrawerProfileFilter
+import com.example.model.FolderNotificationItem
+import com.example.model.HomeFolderUi
+import com.example.model.IconPackInfo
+import com.example.model.LauncherPreferences
+import com.example.model.LauncherUiState
+import com.example.model.MusicPlaybackState
+import com.example.model.StackedWidgetPage
+import com.example.model.WeatherState
+import com.example.model.WidgetSlotConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+private data class ClockSnapshot(
+    val timeText: String,
+    val dateText: String,
+    val weekdayShortText: String,
+    val shortDateText: String,
+)
+
+private data class BatterySnapshot(
+    val percent: Int,
+    val isCharging: Boolean,
+)
+
+private data class InteractionState(
+    val expandedFolderIds: Set<String> = emptySet(),
+    val isDrawerOpen: Boolean = false,
+    val drawerSearchQuery: String = "",
+    val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,
+    val isSettingsOpen: Boolean = false,
+    val isClockSettingsOpen: Boolean = false,
+    val editingWidgetKey: String? = null,
+    val reorderingFolderId: String? = null,
+    val isReorderingFolders: Boolean = false,
+    val isReorderingFavorites: Boolean = false,
+    val shadeStage: Int = 0,
+    val statusMessage: String? = null,
+)
+
+class LauncherViewModel(
+    application: Application,
+) : AndroidViewModel(application) {
+
+    private val appContext = application.applicationContext
+    private val appsRepository = InstalledAppsRepository(appContext)
+    private val prefsRepository = LauncherPreferencesRepository(appContext)
+    private val weatherRepository = WeatherRepository(appContext)
+    private val mediaPlaybackRepository = MediaPlaybackRepository(appContext)
+    private val iconPackRepository = IconPackRepository(appContext)
+    private val badgeObserver = LauncherBadgeObserver(appContext)
+    val widgetHost = LauncherWidgetHost(appContext)
+
+    private val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    private val weatherStateFlow = MutableStateFlow<WeatherState>(
+        if (weatherRepository.hasLocationPermission()) WeatherState.Loading else WeatherState.NeedsPermission,
+    )
+    private val nextAlarmFlow = MutableStateFlow(readNextAlarmFormatted())
+    private val interactionStateFlow = MutableStateFlow(InteractionState())
+    private val installedIconPacksFlow = MutableStateFlow<List<IconPackInfo>>(emptyList())
+    private val dismissedBadgeTimestampsFlow = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val latestShortcutTimestamps = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private var lastSystemShadeExpandMs: Long = 0L
+
+    private val installedAppsFlow = appsRepository.observeInstalledApps()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val appPackIconsFlow: StateFlow<Map<String, ImageBitmap>> = combine(
+        installedAppsFlow,
+        prefsRepository.preferencesFlow.map { it.iconPackPackage }.distinctUntilChanged(),
+        prefsRepository.preferencesFlow.map { it.customAppIcons }.distinctUntilChanged(),
+    ) { apps, packPkg, customAppIcons ->
+        val base = if (packPkg.isNullOrBlank() || apps.isEmpty()) {
+            emptyMap()
+        } else {
+            iconPackRepository.loadPackIconsForApps(packPkg, apps)
+        }
+        if (customAppIcons.isEmpty()) {
+            base
+        } else {
+            val merged = base.toMutableMap()
+            customAppIcons.forEach { (componentKey, override) ->
+                val bmp = iconPackRepository.loadBitmapForDrawable(
+                    packPackage = override.packPackage,
+                    drawableName = override.drawableName,
+                )
+                if (bmp != null) {
+                    merged[componentKey] = bmp
+                }
+            }
+            merged
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyMap())
+
+    private val folderPackIconsFlow: StateFlow<Map<String, ImageBitmap>> =
+        prefsRepository.preferencesFlow
+            .map { prefs ->
+                prefs.folders.mapNotNull { folder ->
+                    val pkg = folder.iconPackPackage
+                    val drawable = folder.iconPackDrawable
+                    if (!pkg.isNullOrBlank() && !drawable.isNullOrBlank()) {
+                        Triple(folder.id, pkg, drawable)
+                    } else {
+                        null
+                    }
+                }
+            }
+            .distinctUntilChanged()
+            .map { entries ->
+                entries.mapNotNull { (folderId, pkg, drawable) ->
+                    iconPackRepository.loadBitmapForDrawable(pkg, drawable)?.let { folderId to it }
+                }.toMap()
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyMap())
+
+    private val clockFlow: Flow<ClockSnapshot> = flow {
+        while (true) {
+            emit(currentClockSnapshot())
+            nextAlarmFlow.value = readNextAlarmFormatted()
+            val millisUntilNextMinute = 60_000L - (System.currentTimeMillis() % 60_000L)
+            delay(millisUntilNextMinute.coerceAtLeast(1_000L))
+        }
+    }
+
+    private val batteryFlow: Flow<BatterySnapshot> = callbackFlow {
+        fun parseBattery(intent: Intent?): BatterySnapshot {
+            if (intent == null) return BatterySnapshot(100, false)
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            val percent = if (level >= 0 && scale > 0) (level * 100) / scale else 100
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            return BatterySnapshot(percent.coerceIn(0, 100), charging)
+        }
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                trySend(parseBattery(intent))
+            }
+        }
+        val sticky = appContext.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        trySend(parseBattery(sticky))
+
+        awaitClose {
+            runCatching { appContext.unregisterReceiver(receiver) }
+        }
+    }
+
+    private val alarmChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            nextAlarmFlow.value = readNextAlarmFormatted()
+        }
+    }
+
+    private val systemBadgeSnapshotFlow: Flow<LauncherBadgeSnapshot> =
+        badgeObserver.observeSystemShortcutBadges()
+
+    val uiState: StateFlow<LauncherUiState> = combine(
+        clockFlow,
+        batteryFlow,
+        weatherStateFlow,
+        installedAppsFlow,
+        prefsRepository.preferencesFlow,
+        interactionStateFlow,
+        mediaPlaybackRepository.observePlaybackState(),
+        installedIconPacksFlow,
+        appPackIconsFlow,
+        folderPackIconsFlow,
+        nextAlarmFlow,
+        systemBadgeSnapshotFlow,
+        dismissedBadgeTimestampsFlow,
+    ) { values ->
+        val clock = values[0] as ClockSnapshot
+        val battery = values[1] as BatterySnapshot
+        val weather = values[2] as WeatherState
+        @Suppress("UNCHECKED_CAST")
+        val rawApps = values[3] as List<AppItem>
+        val prefs = values[4] as LauncherPreferences
+        val ui = values[5] as InteractionState
+        val musicPlayback = values[6] as MusicPlaybackState
+        @Suppress("UNCHECKED_CAST")
+        val installedPacks = values[7] as List<IconPackInfo>
+        @Suppress("UNCHECKED_CAST")
+        val appPackIcons = values[8] as Map<String, ImageBitmap>
+        @Suppress("UNCHECKED_CAST")
+        val folderPackIcons = values[9] as Map<String, ImageBitmap>
+        val nextAlarmText = values[10] as String?
+        val badgeSnapshot = values[11] as LauncherBadgeSnapshot
+        @Suppress("UNCHECKED_CAST")
+        val dismissedTimestamps = values[12] as Map<String, Long>
+
+        latestShortcutTimestamps.value = badgeSnapshot.activeBadgeTimestamps
+
+        // Apply user-defined custom app labels cleanly while keeping originalLabel intact
+        val labeledApps = rawApps.map { app ->
+            val customName = prefs.customAppLabels[app.componentKey]?.trim()?.takeIf { it.isNotEmpty() }
+            if (customName != null) {
+                app.copy(label = customName, originalLabel = app.label)
+            } else {
+                app.copy(originalLabel = app.label)
+            }
+        }.sortedWith(
+            compareBy<AppItem> { it.label.lowercase() }.thenBy { it.isWorkProfile },
+        )
+
+        val appByKey = labeledApps.associateBy { it.componentKey }
+        val activeUnread = if (prefs.showNotificationDots) {
+            val shortcutDetected = badgeSnapshot.activeBadgeTimestamps
+                .filter { (badgeKey, signalTs) -> signalTs > (dismissedTimestamps[badgeKey] ?: 0L) }
+                .keys
+            prefs.unreadAppKeys + shortcutDetected
+        } else {
+            emptySet()
+        }
+
+        val defaultPreviewMessage = appContext.getString(R.string.notification_preview_default_message)
+        val unreadMessages = buildMap {
+            activeUnread.forEach { badgeKey ->
+                val broadcastMsg = prefs.unreadPreviews[badgeKey]?.message?.trim().orEmpty()
+                val shortcutHint = badgeSnapshot.badgeHints[badgeKey]?.trim().orEmpty()
+                val resolved = broadcastMsg.ifEmpty { shortcutHint }.ifEmpty { defaultPreviewMessage }
+                put(badgeKey, resolved)
+            }
+        }
+
+        val favoriteApps = prefs.favoriteAppKeys.mapNotNull { appByKey[it] }
+        val homeFolders = prefs.folders.map { folder ->
+            val folderApps = folder.appKeys.mapNotNull { appByKey[it] }
+            val unreadFolderApps = folderApps.filter { it.badgeKey() in activeUnread }
+            val folderUnreadKeys = unreadFolderApps.map { it.badgeKey() }.toSet()
+            val notifications = unreadFolderApps.map { app ->
+                FolderNotificationItem(
+                    app = app,
+                    message = unreadMessages[app.badgeKey()] ?: defaultPreviewMessage,
+                )
+            }
+            HomeFolderUi(
+                folder = folder,
+                apps = folderApps,
+                isExpanded = folder.id in ui.expandedFolderIds,
+                hasUnread = folderUnreadKeys.isNotEmpty(),
+                unreadBadgeKeys = folderUnreadKeys,
+                unreadNotifications = notifications,
+            )
+        }
+        val activeAlerts = if (prefs.showNotificationDots) {
+            val seen = mutableSetOf<String>()
+            buildList {
+                homeFolders.forEach { folderUi ->
+                    folderUi.unreadNotifications.forEach { item ->
+                        if (seen.add(item.app.badgeKey())) add(item)
+                    }
+                }
+                favoriteApps.forEach { app ->
+                    val bKey = app.badgeKey()
+                    if (bKey in activeUnread && seen.add(bKey)) {
+                        add(
+                            FolderNotificationItem(
+                                app = app,
+                                message = unreadMessages[bKey] ?: defaultPreviewMessage,
+                            ),
+                        )
+                    }
+                }
+                labeledApps.forEach { app ->
+                    val bKey = app.badgeKey()
+                    if (bKey in activeUnread && seen.add(bKey)) {
+                        add(
+                            FolderNotificationItem(
+                                app = app,
+                                message = unreadMessages[bKey] ?: defaultPreviewMessage,
+                            ),
+                        )
+                    }
+                }
+            }
+        } else {
+            emptyList()
+        }
+        val primaryApp = prefs.primaryButtonAppKey?.let { appByKey[it] }
+        val secondaryApp = prefs.secondaryButtonAppKey?.let { appByKey[it] }
+        val swipeLeftApp = prefs.buttonSwipeLeftAppKey?.let { appByKey[it] }
+        val swipeDownApp = prefs.buttonSwipeDownAppKey?.let { appByKey[it] }
+        val swipeRightApp = prefs.buttonSwipeRightAppKey?.let { appByKey[it] }
+        val musicApp = prefs.musicAppKey?.let { appByKey[it] }
+        val hasWorkProfile = labeledApps.any { it.isWorkProfile } || appsRepository.hasMultipleProfiles()
+
+        LauncherUiState(
+            timeText = clock.timeText,
+            dateText = clock.dateText,
+            weekdayShortText = clock.weekdayShortText,
+            shortDateText = clock.shortDateText,
+            nextAlarmText = nextAlarmText,
+            batteryPercent = battery.percent,
+            isCharging = battery.isCharging,
+            weatherState = weather,
+            musicPlayback = musicPlayback,
+            musicApp = musicApp,
+            appsLoadState = if (labeledApps.isEmpty()) AppsLoadState.Loading else AppsLoadState.Ready(labeledApps),
+            preferences = prefs,
+            favoriteApps = favoriteApps,
+            homeFolders = homeFolders,
+            activeAlerts = activeAlerts,
+            unreadBadgeKeys = activeUnread,
+            unreadMessagesByBadgeKey = unreadMessages,
+            isDefaultHomeApp = badgeSnapshot.isDefaultLauncher,
+            primaryButtonApp = primaryApp,
+            secondaryButtonApp = secondaryApp,
+            swipeLeftButtonApp = swipeLeftApp,
+            swipeDownButtonApp = swipeDownApp,
+            swipeRightButtonApp = swipeRightApp,
+            hasWorkProfile = hasWorkProfile,
+            installedIconPacks = installedPacks,
+            appPackIcons = appPackIcons,
+            folderPackIcons = folderPackIcons,
+            isDrawerOpen = ui.isDrawerOpen,
+            drawerSearchQuery = ui.drawerSearchQuery,
+            drawerProfileFilter = ui.drawerProfileFilter,
+            isSettingsOpen = ui.isSettingsOpen,
+            isClockSettingsOpen = ui.isClockSettingsOpen,
+            editingWidgetKey = ui.editingWidgetKey,
+            reorderingFolderId = ui.reorderingFolderId,
+            isReorderingFolders = ui.isReorderingFolders,
+            isReorderingFavorites = ui.isReorderingFavorites,
+            shadeStage = ui.shadeStage,
+            statusMessage = ui.statusMessage,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = currentClockSnapshot().let { snap ->
+            LauncherUiState(
+                timeText = snap.timeText,
+                dateText = snap.dateText,
+                weekdayShortText = snap.weekdayShortText,
+                shortDateText = snap.shortDateText,
+                nextAlarmText = nextAlarmFlow.value,
+                isDefaultHomeApp = badgeObserver.isDefaultLauncher(),
+            )
+        },
+    )
+
+    init {
+        runCatching {
+            appContext.registerReceiver(
+                alarmChangeReceiver,
+                IntentFilter(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED),
+            )
+        }
+        viewModelScope.launch {
+            BadgeUpdateReceiver.events.collect { event ->
+                val prefix = "${event.packageName}|"
+                if (event.cleared) {
+                    dismissedBadgeTimestampsFlow.update { current ->
+                        val next = current.toMutableMap()
+                        latestShortcutTimestamps.value.keys
+                            .filter { it == event.packageName || it.startsWith(prefix) }
+                            .forEach { key ->
+                                next[key] = maxOf(
+                                    event.timestampMs,
+                                    latestShortcutTimestamps.value[key] ?: 0L,
+                                )
+                            }
+                        next
+                    }
+                } else {
+                    dismissedBadgeTimestampsFlow.update { current ->
+                        current.filterKeys { key -> key != event.packageName && !key.startsWith(prefix) }
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            installedAppsFlow.collect { apps ->
+                if (apps.isNotEmpty()) {
+                    prefsRepository.seedDefaultsIfNeeded(apps)
+                }
+                installedIconPacksFlow.value = iconPackRepository.getInstalledIconPacks()
+            }
+        }
+        viewModelScope.launch {
+            installedIconPacksFlow.value = iconPackRepository.getInstalledIconPacks()
+        }
+        if (weatherRepository.hasLocationPermission()) {
+            refreshWeather()
+        }
+    }
+
+    override fun onCleared() {
+        runCatching { appContext.unregisterReceiver(alarmChangeReceiver) }
+        super.onCleared()
+    }
+
+    fun refreshBadgeDetection() {
+        badgeObserver.triggerRefresh()
+    }
+
+    fun refreshNextAlarm() {
+        nextAlarmFlow.value = readNextAlarmFormatted()
+    }
+
+    private fun readNextAlarmFormatted(): String? {
+        val nextAlarm = runCatching { alarmManager.nextAlarmClock }.getOrNull() ?: return null
+        val triggerMs = nextAlarm.triggerTime
+        if (triggerMs <= 0L) return null
+        val is24Hour = DateFormat.is24HourFormat(appContext)
+        val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+        return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(triggerMs))
+    }
+
+    private fun currentClockSnapshot(): ClockSnapshot {
+        val now = Date()
+        val is24Hour = DateFormat.is24HourFormat(appContext)
+        val timePattern = if (is24Hour) "HH:mm" else "h:mm"
+        val timeText = SimpleDateFormat(timePattern, Locale.getDefault()).format(now)
+        val dateText = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now).uppercase(Locale.getDefault())
+        val weekdayShortText = SimpleDateFormat("EEE", Locale.getDefault()).format(now)
+        val shortDateText = SimpleDateFormat("MMM d", Locale.getDefault()).format(now)
+        return ClockSnapshot(
+            timeText = timeText,
+            dateText = dateText,
+            weekdayShortText = weekdayShortText,
+            shortDateText = shortDateText,
+        )
+    }
+
+    fun loadSystemWidgetProviders(): List<SystemWidgetProviderUi> = widgetHost.loadInstalledProviders()
+
+    fun refreshWeather() {
+        viewModelScope.launch {
+            if (!weatherRepository.hasLocationPermission()) {
+                weatherStateFlow.value = WeatherState.NeedsPermission
+                return@launch
+            }
+            weatherStateFlow.value = WeatherState.Loading
+            weatherStateFlow.value = weatherRepository.fetchCurrentWeather()
+        }
+    }
+
+    fun onLocationPermissionResult(granted: Boolean) {
+        if (granted) {
+            refreshWeather()
+        } else {
+            weatherStateFlow.value = WeatherState.NeedsPermission
+        }
+    }
+
+    fun launchApp(app: AppItem) {
+        val launched = appsRepository.launchApp(app)
+        if (!launched) {
+            interactionStateFlow.update {
+                it.copy(statusMessage = appContext.getString(R.string.error_launch_app, app.label))
+            }
+        } else {
+            val badgeKey = app.badgeKey()
+            markBadgeKeyDismissedUntilNew(badgeKey)
+            viewModelScope.launch { prefsRepository.clearAppUnread(badgeKey) }
+            interactionStateFlow.update {
+                it.copy(isDrawerOpen = false, drawerSearchQuery = "")
+            }
+        }
+    }
+
+    fun openMusicApp() {
+        uiState.value.musicApp?.let { launchApp(it) }
+    }
+
+    fun mediaPlayPause() {
+        mediaPlaybackRepository.togglePlayPause()
+    }
+
+    fun mediaNext() {
+        mediaPlaybackRepository.skipNext()
+    }
+
+    fun mediaPrevious() {
+        mediaPlaybackRepository.skipPrevious()
+    }
+
+    private fun launchButtonAppOrOpenSettings(app: AppItem?) {
+        if (app != null) {
+            launchApp(app)
+        } else {
+            interactionStateFlow.update {
+                it.copy(
+                    isSettingsOpen = true,
+                    statusMessage = appContext.getString(R.string.dual_button_unassigned_hint),
+                )
+            }
+        }
+    }
+
+    fun launchPrimaryOrOpenSettings() = launchButtonAppOrOpenSettings(uiState.value.primaryButtonApp)
+
+    fun launchSecondaryOrOpenSettings() = launchButtonAppOrOpenSettings(uiState.value.secondaryButtonApp)
+
+    fun launchButtonSwipeLeftOrOpenSettings() = launchButtonAppOrOpenSettings(uiState.value.swipeLeftButtonApp)
+
+    fun launchButtonSwipeDownOrOpenSettings() = launchButtonAppOrOpenSettings(uiState.value.swipeDownButtonApp)
+
+    fun launchButtonSwipeRightOrOpenSettings() = launchButtonAppOrOpenSettings(uiState.value.swipeRightButtonApp)
+
+    fun openAppInfo(app: AppItem) {
+        appsRepository.openAppInfo(app)
+    }
+
+    fun uninstallApp(app: AppItem) {
+        val launched = appsRepository.uninstallApp(app)
+        if (!launched) {
+            interactionStateFlow.update {
+                it.copy(statusMessage = appContext.getString(R.string.error_uninstall_app, app.label))
+            }
+        }
+    }
+
+    fun onHomeSwipeDown() {
+        val currentStage = interactionStateFlow.value.shadeStage
+        val now = System.currentTimeMillis()
+        val isSecondQuickSwipe = (now - lastSystemShadeExpandMs) in 120L..4_500L
+
+        if (currentStage == 1) {
+            if (tryExpandSystemStatusBar(expandSettings = true)) {
+                lastSystemShadeExpandMs = now
+                interactionStateFlow.update { it.copy(shadeStage = 0) }
+            } else {
+                interactionStateFlow.update { it.copy(shadeStage = 2) }
+            }
+            return
+        }
+
+        if (currentStage == 2) {
+            tryExpandSystemStatusBar(expandSettings = true)
+            return
+        }
+
+        val expandSettings = isSecondQuickSwipe
+        if (tryExpandSystemStatusBar(expandSettings = expandSettings)) {
+            lastSystemShadeExpandMs = if (expandSettings) 0L else now
+        } else {
+            interactionStateFlow.update {
+                it.copy(shadeStage = 1, editingWidgetKey = null)
+            }
+        }
+    }
+
+    fun collapseShadeStep() {
+        interactionStateFlow.update {
+            when (it.shadeStage) {
+                2 -> it.copy(shadeStage = 1)
+                else -> it.copy(shadeStage = 0)
+            }
+        }
+    }
+
+    fun closeShade() {
+        interactionStateFlow.update { it.copy(shadeStage = 0) }
+    }
+
+    @SuppressLint("WrongConstant")
+    private fun tryExpandSystemStatusBar(expandSettings: Boolean): Boolean {
+        return runCatching {
+            val service = appContext.getSystemService("statusbar") ?: return@runCatching false
+            val clazz = Class.forName("android.app.StatusBarManager")
+            val methodName = if (expandSettings) "expandSettingsPanel" else "expandNotificationsPanel"
+            val method = runCatching { clazz.getMethod(methodName) }.getOrNull()
+                ?: if (expandSettings) {
+                    runCatching { clazz.getMethod("expandSettingsPanel", String::class.java) }.getOrNull()
+                } else {
+                    null
+                }
+                ?: return@runCatching false
+            if (method.parameterCount == 1) {
+                method.invoke(service, null as String?)
+            } else {
+                method.invoke(service)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun toggleFolder(folderId: String) {
+        interactionStateFlow.update { state ->
+            val updated = if (folderId in state.expandedFolderIds) {
+                emptySet()
+            } else {
+                setOf(folderId)
+            }
+            state.copy(
+                expandedFolderIds = updated,
+                editingWidgetKey = null,
+                reorderingFolderId = null,
+                isReorderingFolders = false,
+                isReorderingFavorites = false,
+            )
+        }
+    }
+
+    fun startReorderFavorites() {
+        interactionStateFlow.update {
+            it.copy(
+                expandedFolderIds = emptySet(),
+                reorderingFolderId = null,
+                isReorderingFolders = false,
+                isReorderingFavorites = true,
+                editingWidgetKey = null,
+            )
+        }
+    }
+
+    fun stopReorderFavorites() {
+        interactionStateFlow.update { it.copy(isReorderingFavorites = false) }
+    }
+
+    fun reorderFavorites(orderedAppKeys: List<String>) {
+        viewModelScope.launch {
+            prefsRepository.reorderFavorites(orderedAppKeys)
+        }
+    }
+
+    fun startReorderFolders() {
+        interactionStateFlow.update {
+            it.copy(
+                expandedFolderIds = emptySet(),
+                reorderingFolderId = null,
+                isReorderingFolders = true,
+                isReorderingFavorites = false,
+                editingWidgetKey = null,
+            )
+        }
+    }
+
+    fun stopReorderFolders() {
+        interactionStateFlow.update { it.copy(isReorderingFolders = false) }
+    }
+
+    fun reorderFolders(orderedFolderIds: List<String>) {
+        viewModelScope.launch {
+            prefsRepository.reorderFolders(orderedFolderIds)
+        }
+    }
+
+    fun startReorderFolderApps(folderId: String) {
+        interactionStateFlow.update {
+            it.copy(
+                expandedFolderIds = setOf(folderId),
+                reorderingFolderId = folderId,
+                isReorderingFolders = false,
+                isReorderingFavorites = false,
+                editingWidgetKey = null,
+            )
+        }
+    }
+
+    fun stopReorderFolderApps() {
+        interactionStateFlow.update { it.copy(reorderingFolderId = null) }
+    }
+
+    fun reorderFolderApps(folderId: String, orderedAppKeys: List<String>) {
+        viewModelScope.launch {
+            prefsRepository.reorderFolderApps(folderId, orderedAppKeys)
+        }
+    }
+
+    fun openDrawer() {
+        interactionStateFlow.update {
+            it.copy(
+                isDrawerOpen = true,
+                isSettingsOpen = false,
+                isClockSettingsOpen = false,
+                editingWidgetKey = null,
+                reorderingFolderId = null,
+                isReorderingFolders = false,
+                isReorderingFavorites = false,
+                shadeStage = 0,
+            )
+        }
+    }
+
+    fun closeDrawer() {
+        interactionStateFlow.update {
+            it.copy(isDrawerOpen = false, drawerSearchQuery = "")
+        }
+    }
+
+    fun goToHomeScreen() {
+        interactionStateFlow.update {
+            it.copy(
+                isDrawerOpen = false,
+                drawerSearchQuery = "",
+                isSettingsOpen = false,
+                isClockSettingsOpen = false,
+                expandedFolderIds = emptySet(),
+                editingWidgetKey = null,
+                reorderingFolderId = null,
+                isReorderingFolders = false,
+                isReorderingFavorites = false,
+                shadeStage = 0,
+            )
+        }
+    }
+
+    fun collapseAllFolders() {
+        interactionStateFlow.update {
+            it.copy(
+                expandedFolderIds = emptySet(),
+                editingWidgetKey = null,
+                reorderingFolderId = null,
+            )
+        }
+    }
+
+    fun enterWidgetEditMode(widgetKey: String) {
+        interactionStateFlow.update {
+            it.copy(
+                editingWidgetKey = widgetKey,
+                isReorderingFolders = false,
+                isReorderingFavorites = false,
+            )
+        }
+    }
+
+    fun exitWidgetEditMode() {
+        interactionStateFlow.update {
+            it.copy(editingWidgetKey = null)
+        }
+    }
+
+    fun updateDrawerSearchQuery(query: String) {
+        interactionStateFlow.update { it.copy(drawerSearchQuery = query) }
+    }
+
+    fun updateDrawerProfileFilter(filter: DrawerProfileFilter) {
+        interactionStateFlow.update { it.copy(drawerProfileFilter = filter) }
+    }
+
+    fun openSettings() {
+        interactionStateFlow.update {
+            it.copy(
+                isSettingsOpen = true,
+                isClockSettingsOpen = false,
+                isDrawerOpen = false,
+                editingWidgetKey = null,
+                reorderingFolderId = null,
+                isReorderingFolders = false,
+                isReorderingFavorites = false,
+            )
+        }
+    }
+
+    fun closeSettings() {
+        interactionStateFlow.update { it.copy(isSettingsOpen = false) }
+    }
+
+    fun openClockSettings() {
+        interactionStateFlow.update {
+            it.copy(isClockSettingsOpen = true, editingWidgetKey = null)
+        }
+    }
+
+    fun closeClockSettings() {
+        interactionStateFlow.update { it.copy(isClockSettingsOpen = false) }
+    }
+
+    fun showStatusMessage(message: String) {
+        interactionStateFlow.update { it.copy(statusMessage = message) }
+    }
+
+    fun clearStatusMessage() {
+        interactionStateFlow.update { it.copy(statusMessage = null) }
+    }
+
+    fun setShowBuiltInClock(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowBuiltInClock(show) }
+    }
+
+    fun setShowBuiltInWeather(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowBuiltInWeather(show) }
+    }
+
+    fun setClockSettings(
+        clockStyleId: String,
+        showAlarm: Boolean,
+        showBattery: Boolean,
+    ) {
+        viewModelScope.launch {
+            prefsRepository.setClockSettings(
+                clockStyleId = clockStyleId,
+                showAlarm = showAlarm,
+                showBattery = showBattery,
+            )
+        }
+    }
+
+    fun setClockFontScales(
+        primaryScale: Float,
+        secondaryScale: Float,
+    ) {
+        viewModelScope.launch {
+            prefsRepository.setClockFontScales(
+                primaryScale = primaryScale,
+                secondaryScale = secondaryScale,
+            )
+        }
+    }
+
+    fun setBuiltInHeaderStackable(stackable: Boolean) {
+        viewModelScope.launch { prefsRepository.setBuiltInHeaderStackable(stackable) }
+    }
+
+    fun addPageToBuiltInHeader(slot: WidgetSlotConfig) {
+        viewModelScope.launch {
+            val existingPages = uiState.value.preferences.builtInHeaderStackedPages
+            if (existingPages.size + 1 >= WidgetSlotConfig.MAX_HEADER_STACK_SIZE) {
+                if (slot.type == WidgetSlotConfig.TYPE_APPWIDGET && slot.appWidgetId > 0) {
+                    widgetHost.deleteAppWidgetId(slot.appWidgetId)
+                }
+                showStatusMessage(appContext.getString(R.string.widget_stack_full, WidgetSlotConfig.MAX_HEADER_STACK_SIZE))
+                return@launch
+            }
+            prefsRepository.appendPageToBuiltInHeader(slot.toRootPage())
+        }
+    }
+
+    fun removePageFromBuiltInHeader(page: StackedWidgetPage) {
+        viewModelScope.launch {
+            if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                widgetHost.deleteAppWidgetId(page.appWidgetId)
+            }
+            prefsRepository.removePageFromBuiltInHeader(page.id)
+        }
+    }
+
+    fun setHeaderTopOffsetDp(offsetDp: Float) {
+        viewModelScope.launch { prefsRepository.setHeaderTopOffsetDp(offsetDp) }
+    }
+
+    fun setBuiltInHeaderTransform(
+        topOffsetDp: Float,
+        offsetXDp: Float,
+        fontScale: Float,
+        widthFraction: Float,
+    ) {
+        viewModelScope.launch {
+            prefsRepository.setBuiltInHeaderTransform(
+                topOffsetDp = topOffsetDp,
+                offsetXDp = offsetXDp,
+                fontScale = fontScale,
+                widthFraction = widthFraction,
+            )
+        }
+    }
+
+    fun setFolderSectionOffsetDp(offsetDp: Float) {
+        viewModelScope.launch { prefsRepository.setFolderSectionOffsetDp(offsetDp) }
+    }
+
+    fun setShowMusicPlayerOnHome(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowMusicPlayerOnHome(show) }
+    }
+
+    fun setMusicAppKey(componentKey: String?) {
+        viewModelScope.launch { prefsRepository.setMusicAppKey(componentKey) }
+    }
+
+    fun addHeaderBuiltInWidget(builtInId: String, label: String) {
+        viewModelScope.launch {
+            prefsRepository.addHeaderWidget(
+                WidgetSlotConfig(
+                    id = "w_${UUID.randomUUID()}",
+                    type = WidgetSlotConfig.TYPE_BUILTIN,
+                    builtInId = builtInId,
+                    label = label,
+                ),
+            )
+        }
+    }
+
+    fun addHeaderAppWidget(appWidgetId: Int, label: String, minHeightDp: Int) {
+        viewModelScope.launch {
+            prefsRepository.addHeaderWidget(
+                WidgetSlotConfig(
+                    id = "w_${UUID.randomUUID()}",
+                    type = WidgetSlotConfig.TYPE_APPWIDGET,
+                    appWidgetId = appWidgetId,
+                    label = label,
+                    minHeightDp = minHeightDp,
+                ),
+            )
+        }
+    }
+
+    fun removeHeaderWidget(widget: WidgetSlotConfig) {
+        viewModelScope.launch {
+            widget.resolvedPages().forEach { page ->
+                if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                    widgetHost.deleteAppWidgetId(page.appWidgetId)
+                }
+            }
+            prefsRepository.removeHeaderWidget(widget.id)
+            interactionStateFlow.update {
+                if (it.editingWidgetKey == "header_${widget.id}") it.copy(editingWidgetKey = null) else it
+            }
+        }
+    }
+
+    fun updateHeaderWidgetLayout(
+        widgetId: String,
+        widthFraction: Float,
+        customHeightDp: Int?,
+        offsetXdp: Float,
+        offsetYdp: Float,
+    ) {
+        viewModelScope.launch {
+            prefsRepository.updateHeaderWidgetLayout(
+                widgetId = widgetId,
+                widthFraction = widthFraction,
+                customHeightDp = customHeightDp,
+                offsetXdp = offsetXdp,
+                offsetYdp = offsetYdp,
+            )
+        }
+    }
+
+    fun setHeaderWidgetStackable(widgetId: String, stackable: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setHeaderWidgetStackable(widgetId, stackable)
+        }
+    }
+
+    fun addPageToHeaderWidget(widgetId: String, slot: WidgetSlotConfig) {
+        viewModelScope.launch {
+            val current = uiState.value.preferences.headerWidgets.firstOrNull { it.id == widgetId }
+            if (current != null && current.resolvedPages().size >= WidgetSlotConfig.MAX_HEADER_STACK_SIZE) {
+                if (slot.type == WidgetSlotConfig.TYPE_APPWIDGET && slot.appWidgetId > 0) {
+                    widgetHost.deleteAppWidgetId(slot.appWidgetId)
+                }
+                showStatusMessage(appContext.getString(R.string.widget_stack_full, WidgetSlotConfig.MAX_HEADER_STACK_SIZE))
+                return@launch
+            }
+            prefsRepository.appendPageToHeaderWidget(widgetId, slot.toRootPage())
+        }
+    }
+
+    fun removePageFromHeaderWidget(widgetId: String, page: StackedWidgetPage) {
+        viewModelScope.launch {
+            if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                widgetHost.deleteAppWidgetId(page.appWidgetId)
+            }
+            prefsRepository.removePageFromHeaderWidget(widgetId, page.id)
+        }
+    }
+
+    fun mergeHeaderWidgets(targetWidgetId: String, sourceWidgetId: String) {
+        viewModelScope.launch {
+            val headerWidgets = uiState.value.preferences.headerWidgets
+            val target = headerWidgets.firstOrNull { it.id == targetWidgetId } ?: return@launch
+            val source = headerWidgets.firstOrNull { it.id == sourceWidgetId } ?: return@launch
+            val capacity = WidgetSlotConfig.MAX_HEADER_STACK_SIZE - target.resolvedPages().size
+            if (capacity <= 0) {
+                showStatusMessage(appContext.getString(R.string.widget_stack_full, WidgetSlotConfig.MAX_HEADER_STACK_SIZE))
+                return@launch
+            }
+            val droppedPages = source.resolvedPages().drop(capacity)
+            droppedPages.forEach { page ->
+                if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                    widgetHost.deleteAppWidgetId(page.appWidgetId)
+                }
+            }
+            prefsRepository.mergeHeaderWidgets(targetWidgetId, sourceWidgetId)
+            interactionStateFlow.update {
+                it.copy(editingWidgetKey = "header_$targetWidgetId")
+            }
+        }
+    }
+
+    /**
+     * Checks if a built-in widget ID or Android widget provider ComponentName is already present on Home
+     * (in headerWidgets or builtInHeaderStackedPages).
+     */
+    fun hasWidgetConflictOnHome(
+        builtInId: String? = null,
+        providerComponent: ComponentName? = null,
+    ): Boolean {
+        val prefs = uiState.value.preferences
+        val allHomePages = buildList {
+            addAll(prefs.builtInHeaderStackedPages)
+            prefs.headerWidgets.forEach { addAll(it.resolvedPages()) }
+        }
+        return allHomePages.any { page ->
+            when {
+                builtInId != null && page.type == WidgetSlotConfig.TYPE_BUILTIN ->
+                    page.builtInId == builtInId
+                providerComponent != null && page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0 ->
+                    widgetHost.getAppWidgetInfo(page.appWidgetId)?.provider == providerComponent
+                else -> false
+            }
+        }
+    }
+
+    /**
+     * Removes any matching built-in widget or provider widget from the home screen header/stacks.
+     */
+    fun clearHomeWidgetConflicts(
+        builtInId: String? = null,
+        providerComponent: ComponentName? = null,
+    ) {
+        viewModelScope.launch {
+            clearHomeWidgetConflictsInternal(builtInId, providerComponent)
+        }
+    }
+
+    private suspend fun clearHomeWidgetConflictsInternal(
+        builtInId: String? = null,
+        providerComponent: ComponentName? = null,
+    ) {
+        val prefs = uiState.value.preferences
+
+        // Remove matching pages from built-in header stack
+        prefs.builtInHeaderStackedPages.forEach { page ->
+            val matches = when {
+                builtInId != null && page.type == WidgetSlotConfig.TYPE_BUILTIN -> page.builtInId == builtInId
+                providerComponent != null && page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0 ->
+                    widgetHost.getAppWidgetInfo(page.appWidgetId)?.provider == providerComponent
+                else -> false
+            }
+            if (matches) {
+                if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                    widgetHost.deleteAppWidgetId(page.appWidgetId)
+                }
+                prefsRepository.removePageFromBuiltInHeader(page.id)
+            }
+        }
+
+        // Remove matching pages/slots from headerWidgets
+        prefs.headerWidgets.forEach { slot ->
+            slot.resolvedPages().forEach { page ->
+                val matches = when {
+                    builtInId != null && page.type == WidgetSlotConfig.TYPE_BUILTIN -> page.builtInId == builtInId
+                    providerComponent != null && page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0 ->
+                        widgetHost.getAppWidgetInfo(page.appWidgetId)?.provider == providerComponent
+                    else -> false
+                }
+                if (matches) {
+                    if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                        widgetHost.deleteAppWidgetId(page.appWidgetId)
+                    }
+                    prefsRepository.removePageFromHeaderWidget(slot.id, page.id)
+                }
+            }
+        }
+    }
+
+    /**
+     * Removes any matching built-in widget or provider widget from the home screen header/stacks,
+     * then sets the widget as the folder's top widget (replacing any previous top widget on that folder).
+     */
+    fun replaceHomeConflictsAndSetFolderWidget(
+        folderId: String,
+        newWidget: WidgetSlotConfig,
+        builtInId: String? = newWidget.builtInId,
+        providerComponent: ComponentName? = null,
+    ) {
+        viewModelScope.launch {
+            clearHomeWidgetConflictsInternal(builtInId, providerComponent)
+
+            // Replace folder's top widget cleanly
+            val previous = uiState.value.preferences.folders.firstOrNull { it.id == folderId }?.topWidget
+            previous?.resolvedPages()?.forEach { page ->
+                if (page.type == WidgetSlotConfig.TYPE_APPWIDGET &&
+                    page.appWidgetId > 0 && page.appWidgetId != newWidget.appWidgetId
+                ) {
+                    widgetHost.deleteAppWidgetId(page.appWidgetId)
+                }
+            }
+            prefsRepository.updateFolderTopWidget(folderId, newWidget)
+        }
+    }
+
+    fun setFolderTopWidget(folderId: String, newWidget: WidgetSlotConfig?) {
+        viewModelScope.launch {
+            val previous = uiState.value.preferences.folders.firstOrNull { it.id == folderId }?.topWidget
+            val keepIds = newWidget?.resolvedPages()?.map { it.appWidgetId }?.toSet().orEmpty()
+            previous?.resolvedPages()?.forEach { page ->
+                if (page.type == WidgetSlotConfig.TYPE_APPWIDGET &&
+                    page.appWidgetId > 0 && page.appWidgetId !in keepIds
+                ) {
+                    widgetHost.deleteAppWidgetId(page.appWidgetId)
+                }
+            }
+            prefsRepository.updateFolderTopWidget(folderId, newWidget)
+            if (newWidget == null) {
+                interactionStateFlow.update {
+                    if (it.editingWidgetKey == "folder_$folderId") it.copy(editingWidgetKey = null) else it
+                }
+            }
+        }
+    }
+
+    fun updateFolderWidgetLayout(
+        folderId: String,
+        widthFraction: Float,
+        customHeightDp: Int?,
+        offsetXdp: Float,
+        offsetYdp: Float,
+    ) {
+        viewModelScope.launch {
+            prefsRepository.updateFolderWidgetLayout(
+                folderId = folderId,
+                widthFraction = widthFraction,
+                customHeightDp = customHeightDp,
+                offsetXdp = offsetXdp,
+                offsetYdp = offsetYdp,
+            )
+        }
+    }
+
+    fun setFolderWidgetStackable(folderId: String, stackable: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setFolderWidgetStackable(folderId, stackable)
+        }
+    }
+
+    fun addPageToFolderWidget(folderId: String, slot: WidgetSlotConfig) {
+        viewModelScope.launch {
+            val folder = uiState.value.preferences.folders.firstOrNull { it.id == folderId }
+            val current = folder?.topWidget
+            if (current == null) {
+                prefsRepository.updateFolderTopWidget(folderId, slot.copy(isStackable = true))
+                return@launch
+            }
+            if (current.resolvedPages().size >= WidgetSlotConfig.MAX_FOLDER_STACK_SIZE) {
+                if (slot.type == WidgetSlotConfig.TYPE_APPWIDGET && slot.appWidgetId > 0) {
+                    widgetHost.deleteAppWidgetId(slot.appWidgetId)
+                }
+                showStatusMessage(appContext.getString(R.string.widget_stack_full, WidgetSlotConfig.MAX_FOLDER_STACK_SIZE))
+                return@launch
+            }
+            prefsRepository.appendPageToFolderWidget(folderId, slot.toRootPage())
+        }
+    }
+
+    fun removePageFromFolderWidget(folderId: String, page: StackedWidgetPage) {
+        viewModelScope.launch {
+            if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                widgetHost.deleteAppWidgetId(page.appWidgetId)
+            }
+            prefsRepository.removePageFromFolderWidget(folderId, page.id)
+        }
+    }
+
+    fun setShowAppLabels(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowAppLabels(show) }
+    }
+
+    fun setShowFolderLabels(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowFolderLabels(show) }
+    }
+
+    fun setListAlignment(alignment: String) {
+        viewModelScope.launch { prefsRepository.setListAlignment(alignment) }
+    }
+
+    fun renameApp(componentKey: String, customLabel: String?) {
+        viewModelScope.launch { prefsRepository.renameApp(componentKey, customLabel) }
+    }
+
+    fun setCustomAppIcon(componentKey: String, packPackage: String?, drawableName: String?) {
+        viewModelScope.launch {
+            val override = if (!packPackage.isNullOrBlank() && !drawableName.isNullOrBlank()) {
+                CustomAppIconOverride(packPackage = packPackage, drawableName = drawableName)
+            } else {
+                null
+            }
+            prefsRepository.setCustomAppIcon(componentKey, override)
+        }
+    }
+
+    fun moveFavorite(componentKey: String, delta: Int) {
+        viewModelScope.launch { prefsRepository.moveFavorite(componentKey, delta) }
+    }
+
+    fun moveFolderApp(folderId: String, componentKey: String, delta: Int) {
+        viewModelScope.launch { prefsRepository.moveFolderApp(folderId, componentKey, delta) }
+    }
+
+    fun setMenuIconScale(scale: Float) {
+        viewModelScope.launch { prefsRepository.setMenuIconScale(scale) }
+    }
+
+    fun setIconStyle(useMonochrome: Boolean, iconPackPackage: String?) {
+        viewModelScope.launch { prefsRepository.setIconStyle(useMonochrome, iconPackPackage) }
+    }
+
+    suspend fun loadPackDrawableNames(packPackage: String): List<String> =
+        iconPackRepository.loadPackDrawableNames(packPackage)
+
+    suspend fun loadPackDrawableBitmap(packPackage: String, drawableName: String): ImageBitmap? =
+        iconPackRepository.loadBitmapForDrawable(packPackage, drawableName)
+
+    fun setShowSystemBars(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowSystemBars(show) }
+    }
+
+    fun setHeaderFontScale(scale: Float) {
+        viewModelScope.launch { prefsRepository.setHeaderFontScale(scale) }
+    }
+
+    fun setUseFahrenheit(useFahrenheit: Boolean) {
+        viewModelScope.launch { prefsRepository.setUseFahrenheit(useFahrenheit) }
+    }
+
+    fun setShowNotificationDots(show: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setShowNotificationDots(show)
+            if (show) {
+                badgeObserver.triggerRefresh()
+            }
+        }
+    }
+
+    private fun markBadgeKeyDismissedUntilNew(badgeKey: String) {
+        val currentSignalTs = latestShortcutTimestamps.value[badgeKey] ?: 0L
+        val dismissedAt = maxOf(currentSignalTs, System.currentTimeMillis())
+        dismissedBadgeTimestampsFlow.update { it + (badgeKey to dismissedAt) }
+    }
+
+    fun clearAlertsForFolder(folderId: String) {
+        viewModelScope.launch {
+            val folderBadgeKeys = uiState.value.homeFolders
+                .firstOrNull { it.folder.id == folderId }
+                ?.apps
+                ?.map { it.badgeKey() }
+                ?.toSet()
+                .orEmpty()
+            if (folderBadgeKeys.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                dismissedBadgeTimestampsFlow.update { current ->
+                    val next = current.toMutableMap()
+                    folderBadgeKeys.forEach { key ->
+                        next[key] = maxOf(latestShortcutTimestamps.value[key] ?: 0L, now)
+                    }
+                    next
+                }
+                prefsRepository.clearAppsUnreadBatch(folderBadgeKeys)
+            }
+        }
+    }
+
+    fun dismissAppAlert(badgeKey: String) {
+        markBadgeKeyDismissedUntilNew(badgeKey)
+        viewModelScope.launch {
+            prefsRepository.clearAppUnread(badgeKey)
+        }
+    }
+
+    fun clearAllAlerts() {
+        val allUnread = uiState.value.unreadBadgeKeys
+        val now = System.currentTimeMillis()
+        dismissedBadgeTimestampsFlow.update { current ->
+            val next = current.toMutableMap()
+            (allUnread + latestShortcutTimestamps.value.keys).forEach { key ->
+                next[key] = maxOf(latestShortcutTimestamps.value[key] ?: 0L, now)
+            }
+            next
+        }
+        viewModelScope.launch {
+            prefsRepository.clearAllUnread()
+        }
+    }
+
+    fun setFavoriteApps(keys: List<String>) {
+        viewModelScope.launch { prefsRepository.setFavorites(keys) }
+    }
+
+    fun toggleFavorite(componentKey: String) {
+        viewModelScope.launch { prefsRepository.toggleFavorite(componentKey) }
+    }
+
+    fun saveFolder(folder: AppFolder) {
+        viewModelScope.launch {
+            val previous = uiState.value.preferences.folders.firstOrNull { it.id == folder.id }?.topWidget
+            val keepIds = folder.topWidget?.resolvedPages()?.map { it.appWidgetId }?.toSet().orEmpty()
+            previous?.resolvedPages()?.forEach { page ->
+                if (page.type == WidgetSlotConfig.TYPE_APPWIDGET &&
+                    page.appWidgetId > 0 && page.appWidgetId !in keepIds
+                ) {
+                    widgetHost.deleteAppWidgetId(page.appWidgetId)
+                }
+            }
+            prefsRepository.upsertFolder(folder)
+        }
+    }
+
+    fun deleteFolder(folderId: String) {
+        viewModelScope.launch {
+            val existingWidget = uiState.value.preferences.folders.firstOrNull { it.id == folderId }?.topWidget
+            existingWidget?.resolvedPages()?.forEach { page ->
+                if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
+                    widgetHost.deleteAppWidgetId(page.appWidgetId)
+                }
+            }
+            prefsRepository.deleteFolder(folderId)
+            interactionStateFlow.update {
+                it.copy(
+                    expandedFolderIds = it.expandedFolderIds - folderId,
+                    editingWidgetKey = if (it.editingWidgetKey == "folder_$folderId") null else it.editingWidgetKey,
+                )
+            }
+        }
+    }
+
+    fun addAppToFolder(folderId: String, componentKey: String) {
+        viewModelScope.launch { prefsRepository.addAppToFolder(folderId, componentKey) }
+    }
+
+    fun removeAppFromFolder(folderId: String, componentKey: String) {
+        viewModelScope.launch { prefsRepository.removeAppFromFolder(folderId, componentKey) }
+    }
+
+    fun setPrimaryButtonApp(componentKey: String?) {
+        viewModelScope.launch { prefsRepository.setPrimaryButtonApp(componentKey) }
+    }
+
+    fun setSecondaryButtonApp(componentKey: String?) {
+        viewModelScope.launch { prefsRepository.setSecondaryButtonApp(componentKey) }
+    }
+
+    fun setButtonSwipeLeftApp(componentKey: String?) {
+        viewModelScope.launch { prefsRepository.setButtonSwipeLeftApp(componentKey) }
+    }
+
+    fun setButtonSwipeDownApp(componentKey: String?) {
+        viewModelScope.launch { prefsRepository.setButtonSwipeDownApp(componentKey) }
+    }
+
+    fun setButtonSwipeRightApp(componentKey: String?) {
+        viewModelScope.launch { prefsRepository.setButtonSwipeRightApp(componentKey) }
+    }
+
+    fun setDualButtonIconKey(iconKey: String) {
+        viewModelScope.launch { prefsRepository.setDualButtonIconKey(iconKey) }
+    }
+
+    fun setActionButtonHorizontalBias(bias: Float) {
+        viewModelScope.launch { prefsRepository.setActionButtonHorizontalBias(bias) }
+    }
+
+    fun exportBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = prefsRepository.exportBackupJson()
+                    appContext.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: return@runCatching false
+                    true
+                }.getOrDefault(false)
+            }
+            showStatusMessage(
+                appContext.getString(
+                    if (saved) R.string.status_backup_exported else R.string.status_backup_error,
+                ),
+            )
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val restored = withContext(Dispatchers.IO) {
+                runCatching {
+                    val raw = appContext.contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: return@runCatching false
+                    prefsRepository.importBackupJson(raw)
+                }.getOrDefault(false)
+            }
+            showStatusMessage(
+                appContext.getString(
+                    if (restored) R.string.status_backup_restored else R.string.status_backup_error,
+                ),
+            )
+        }
+    }
+}

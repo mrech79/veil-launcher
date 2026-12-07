@@ -1,0 +1,6 @@
+{
+  "name": "Veil",
+  "description": "Minimalist transparent Android home screen launcher with live wallpaper support, inline expandable folders, searchable all-apps drawer including Work Profile apps, and customizable dual-action button.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
