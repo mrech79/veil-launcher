@@ -132,7 +132,6 @@ class MainActivity : ComponentActivity() {
         wasPaused = false
         lastResumedElapsedMs = SystemClock.elapsedRealtime()
         viewModel.refreshNextAlarm()
-        viewModel.refreshBadgeDetection()
     }
 
     override fun onPause() {

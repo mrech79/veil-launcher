@@ -777,38 +777,6 @@ class LauncherPreferencesRepository(
         setAppUnread(badgeKey, unread = false)
     }
 
-    suspend fun setAppsUnreadBatch(
-        apps: List<Pair<String, String>>,
-        defaultMessage: String,
-    ) {
-        if (apps.isEmpty()) return
-        context.launcherDataStore.edit { prefs ->
-            val currentKeys = prefs[Keys.UNREAD_APP_KEYS_JSON]?.let {
-                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
-            }.orEmpty().toMutableSet()
-            val currentPreviews = prefs[Keys.UNREAD_PREVIEWS_JSON]?.let {
-                runCatching { unreadPreviewMapAdapter.fromJson(it) }.getOrNull()
-            }.orEmpty().toMutableMap()
-
-            val now = System.currentTimeMillis()
-            apps.forEach { (badgeKey, appLabel) ->
-                currentKeys.add(badgeKey)
-                val existing = currentPreviews[badgeKey]
-                if (existing == null || existing.message.isBlank()) {
-                    currentPreviews[badgeKey] = UnreadPreview(
-                        badgeKey = badgeKey,
-                        appLabel = appLabel,
-                        message = defaultMessage,
-                        timestampMs = now,
-                    )
-                }
-            }
-
-            prefs[Keys.UNREAD_APP_KEYS_JSON] = stringListAdapter.toJson(currentKeys.toList())
-            prefs[Keys.UNREAD_PREVIEWS_JSON] = unreadPreviewMapAdapter.toJson(currentPreviews)
-        }
-    }
-
     suspend fun clearAppsUnreadBatch(badgeKeys: Set<String>) {
         if (badgeKeys.isEmpty()) return
         context.launcherDataStore.edit { prefs ->

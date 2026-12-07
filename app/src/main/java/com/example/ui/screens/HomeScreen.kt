@@ -1806,7 +1806,7 @@ private fun FolderNotificationPreviewRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (showMessageBody) {
+                if (showMessageBody && notification.message.isNotBlank()) {
                     Text(
                         text = notification.message,
                         style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
@@ -1860,7 +1860,7 @@ private fun FolderNotificationPreviewRow(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.End,
                 )
-                if (showMessageBody) {
+                if (showMessageBody && notification.message.isNotBlank()) {
                     Text(
                         text = notification.message,
                         style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),

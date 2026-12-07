@@ -529,7 +529,9 @@ fun QuickControlsDropdown(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            if (notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL) {
+                                            if (notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL &&
+                                                alert.message.isNotBlank()
+                                            ) {
                                                 Text(
                                                     text = alert.message,
                                                     style = MaterialTheme.typography.bodySmall,

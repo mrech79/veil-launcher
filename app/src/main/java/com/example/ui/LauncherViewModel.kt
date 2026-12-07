@@ -15,11 +15,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
-import com.example.data.BadgeUpdateReceiver
 import com.example.data.IconPackRepository
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherBadgeObserver
-import com.example.data.LauncherBadgeSnapshot
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.LauncherWidgetHost
 import com.example.data.MediaPlaybackRepository
@@ -109,8 +107,6 @@ class LauncherViewModel(
     private val nextAlarmFlow = MutableStateFlow(readNextAlarmFormatted())
     private val interactionStateFlow = MutableStateFlow(InteractionState())
     private val installedIconPacksFlow = MutableStateFlow<List<IconPackInfo>>(emptyList())
-    private val dismissedBadgeTimestampsFlow = MutableStateFlow<Map<String, Long>>(emptyMap())
-    private val latestShortcutTimestamps = MutableStateFlow<Map<String, Long>>(emptyMap())
     private var lastSystemShadeExpandMs: Long = 0L
 
     private val installedAppsFlow = appsRepository.observeInstalledApps()
@@ -204,9 +200,6 @@ class LauncherViewModel(
         }
     }
 
-    private val systemBadgeSnapshotFlow: Flow<LauncherBadgeSnapshot> =
-        badgeObserver.observeSystemShortcutBadges()
-
     val uiState: StateFlow<LauncherUiState> = combine(
         clockFlow,
         batteryFlow,
@@ -219,8 +212,6 @@ class LauncherViewModel(
         appPackIconsFlow,
         folderPackIconsFlow,
         nextAlarmFlow,
-        systemBadgeSnapshotFlow,
-        dismissedBadgeTimestampsFlow,
     ) { values ->
         val clock = values[0] as ClockSnapshot
         val battery = values[1] as BatterySnapshot
@@ -237,11 +228,6 @@ class LauncherViewModel(
         @Suppress("UNCHECKED_CAST")
         val folderPackIcons = values[9] as Map<String, ImageBitmap>
         val nextAlarmText = values[10] as String?
-        val badgeSnapshot = values[11] as LauncherBadgeSnapshot
-        @Suppress("UNCHECKED_CAST")
-        val dismissedTimestamps = values[12] as Map<String, Long>
-
-        latestShortcutTimestamps.value = badgeSnapshot.activeBadgeTimestamps
 
         // Apply user-defined custom app labels cleanly while keeping originalLabel intact
         val labeledApps = rawApps.map { app ->
@@ -257,22 +243,22 @@ class LauncherViewModel(
 
         val appByKey = labeledApps.associateBy { it.componentKey }
         val activeUnread = if (prefs.showNotificationDots) {
-            val shortcutDetected = badgeSnapshot.activeBadgeTimestamps
-                .filter { (badgeKey, signalTs) -> signalTs > (dismissedTimestamps[badgeKey] ?: 0L) }
-                .keys
-            prefs.unreadAppKeys + shortcutDetected
+            prefs.unreadAppKeys
         } else {
             emptySet()
         }
 
-        val defaultPreviewMessage = appContext.getString(R.string.notification_preview_default_message)
-        val unreadMessages = buildMap {
-            activeUnread.forEach { badgeKey ->
-                val broadcastMsg = prefs.unreadPreviews[badgeKey]?.message?.trim().orEmpty()
-                val shortcutHint = badgeSnapshot.badgeHints[badgeKey]?.trim().orEmpty()
-                val resolved = broadcastMsg.ifEmpty { shortcutHint }.ifEmpty { defaultPreviewMessage }
-                put(badgeKey, resolved)
+        val unreadMessages = if (prefs.showNotificationDots) {
+            buildMap {
+                activeUnread.forEach { badgeKey ->
+                    val broadcastMsg = prefs.unreadPreviews[badgeKey]?.message?.trim().orEmpty()
+                    if (broadcastMsg.isNotEmpty()) {
+                        put(badgeKey, broadcastMsg)
+                    }
+                }
             }
+        } else {
+            emptyMap()
         }
 
         val favoriteApps = prefs.favoriteAppKeys.mapNotNull { appByKey[it] }
@@ -283,7 +269,7 @@ class LauncherViewModel(
             val notifications = unreadFolderApps.map { app ->
                 FolderNotificationItem(
                     app = app,
-                    message = unreadMessages[app.badgeKey()] ?: defaultPreviewMessage,
+                    message = unreadMessages[app.badgeKey()].orEmpty(),
                 )
             }
             HomeFolderUi(
@@ -309,7 +295,7 @@ class LauncherViewModel(
                         add(
                             FolderNotificationItem(
                                 app = app,
-                                message = unreadMessages[bKey] ?: defaultPreviewMessage,
+                                message = unreadMessages[bKey].orEmpty(),
                             ),
                         )
                     }
@@ -320,7 +306,7 @@ class LauncherViewModel(
                         add(
                             FolderNotificationItem(
                                 app = app,
-                                message = unreadMessages[bKey] ?: defaultPreviewMessage,
+                                message = unreadMessages[bKey].orEmpty(),
                             ),
                         )
                     }
@@ -362,7 +348,7 @@ class LauncherViewModel(
             activeAlerts = activeAlerts,
             unreadBadgeKeys = activeUnread,
             unreadMessagesByBadgeKey = unreadMessages,
-            isDefaultHomeApp = badgeSnapshot.isDefaultLauncher,
+            isDefaultHomeApp = badgeObserver.isDefaultLauncher(),
             primaryButtonApp = primaryApp,
             secondaryButtonApp = secondaryApp,
             swipeLeftButtonApp = swipeLeftApp,
@@ -407,29 +393,6 @@ class LauncherViewModel(
             )
         }
         viewModelScope.launch {
-            BadgeUpdateReceiver.events.collect { event ->
-                val prefix = "${event.packageName}|"
-                if (event.cleared) {
-                    dismissedBadgeTimestampsFlow.update { current ->
-                        val next = current.toMutableMap()
-                        latestShortcutTimestamps.value.keys
-                            .filter { it == event.packageName || it.startsWith(prefix) }
-                            .forEach { key ->
-                                next[key] = maxOf(
-                                    event.timestampMs,
-                                    latestShortcutTimestamps.value[key] ?: 0L,
-                                )
-                            }
-                        next
-                    }
-                } else {
-                    dismissedBadgeTimestampsFlow.update { current ->
-                        current.filterKeys { key -> key != event.packageName && !key.startsWith(prefix) }
-                    }
-                }
-            }
-        }
-        viewModelScope.launch {
             installedAppsFlow.collect { apps ->
                 if (apps.isNotEmpty()) {
                     prefsRepository.seedDefaultsIfNeeded(apps)
@@ -450,9 +413,7 @@ class LauncherViewModel(
         super.onCleared()
     }
 
-    fun refreshBadgeDetection() {
-        badgeObserver.triggerRefresh()
-    }
+    fun refreshBadgeDetection() = Unit
 
     fun refreshNextAlarm() {
         nextAlarmFlow.value = readNextAlarmFormatted()
@@ -512,7 +473,6 @@ class LauncherViewModel(
             }
         } else {
             val badgeKey = app.badgeKey()
-            markBadgeKeyDismissedUntilNew(badgeKey)
             viewModelScope.launch { prefsRepository.clearAppUnread(badgeKey) }
             interactionStateFlow.update {
                 it.copy(isDrawerOpen = false, drawerSearchQuery = "")
@@ -1308,9 +1268,6 @@ class LauncherViewModel(
     fun setShowNotificationDots(show: Boolean) {
         viewModelScope.launch {
             prefsRepository.setShowNotificationDots(show)
-            if (show) {
-                badgeObserver.triggerRefresh()
-            }
         }
     }
 
@@ -1326,12 +1283,6 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setAutoOpenDrawerKeyboard(enabled) }
     }
 
-    private fun markBadgeKeyDismissedUntilNew(badgeKey: String) {
-        val currentSignalTs = latestShortcutTimestamps.value[badgeKey] ?: 0L
-        val dismissedAt = maxOf(currentSignalTs, System.currentTimeMillis())
-        dismissedBadgeTimestampsFlow.update { it + (badgeKey to dismissedAt) }
-    }
-
     fun clearAlertsForFolder(folderId: String) {
         viewModelScope.launch {
             val folderBadgeKeys = uiState.value.homeFolders
@@ -1341,36 +1292,18 @@ class LauncherViewModel(
                 ?.toSet()
                 .orEmpty()
             if (folderBadgeKeys.isNotEmpty()) {
-                val now = System.currentTimeMillis()
-                dismissedBadgeTimestampsFlow.update { current ->
-                    val next = current.toMutableMap()
-                    folderBadgeKeys.forEach { key ->
-                        next[key] = maxOf(latestShortcutTimestamps.value[key] ?: 0L, now)
-                    }
-                    next
-                }
                 prefsRepository.clearAppsUnreadBatch(folderBadgeKeys)
             }
         }
     }
 
     fun dismissAppAlert(badgeKey: String) {
-        markBadgeKeyDismissedUntilNew(badgeKey)
         viewModelScope.launch {
             prefsRepository.clearAppUnread(badgeKey)
         }
     }
 
     fun clearAllAlerts() {
-        val allUnread = uiState.value.unreadBadgeKeys
-        val now = System.currentTimeMillis()
-        dismissedBadgeTimestampsFlow.update { current ->
-            val next = current.toMutableMap()
-            (allUnread + latestShortcutTimestamps.value.keys).forEach { key ->
-                next[key] = maxOf(latestShortcutTimestamps.value[key] ?: 0L, now)
-            }
-            next
-        }
         viewModelScope.launch {
             prefsRepository.clearAllUnread()
         }
