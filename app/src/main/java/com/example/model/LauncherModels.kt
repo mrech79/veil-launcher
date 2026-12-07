@@ -242,12 +242,25 @@ object FolderIconPalette {
 }
 
 @Immutable
+@JsonClass(generateAdapter = true)
+data class ActiveMedia(
+    val packageName: String,
+    val title: String? = null,
+    val artist: String? = null,
+    val isPlaying: Boolean = false,
+    val isExternalSource: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Immutable
 data class MusicPlaybackState(
     val isPlaying: Boolean = false,
     val hasActiveSession: Boolean = false,
     val activePackageName: String? = null,
     val mediaTitle: String? = null,
     val mediaArtist: String? = null,
+    val isExternalSource: Boolean = false,
+    val updatedAt: Long = 0L,
 )
 
 object NotificationPreviewPrivacy {
@@ -315,6 +328,7 @@ data class LauncherPreferences(
     val autoOpenDrawerKeyboard: Boolean = false,
     val unreadAppKeys: Set<String> = emptySet(),
     val unreadPreviews: Map<String, UnreadPreview> = emptyMap(),
+    val activeMedia: ActiveMedia? = null,
     val hasInitializedDefaults: Boolean = false,
 )
 

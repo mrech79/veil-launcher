@@ -8,9 +8,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.SystemClock
 import android.text.format.DateFormat
+import android.view.KeyEvent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,8 +25,11 @@ import com.example.data.LauncherBadgeObserver
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.LauncherWidgetHost
 import com.example.data.MediaPlaybackRepository
+import com.example.data.MediaUpdateReceiver
+import com.example.data.NativeSessionSnapshot
 import com.example.data.SystemWidgetProviderUi
 import com.example.data.WeatherRepository
+import com.example.model.ActiveMedia
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
@@ -46,6 +53,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -100,6 +108,7 @@ class LauncherViewModel(
     val widgetHost = LauncherWidgetHost(appContext)
 
     private val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private val weatherStateFlow = MutableStateFlow<WeatherState>(
         if (weatherRepository.hasLocationPermission()) WeatherState.Loading else WeatherState.NeedsPermission,
@@ -111,6 +120,9 @@ class LauncherViewModel(
 
     private val installedAppsFlow = appsRepository.observeInstalledApps()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val nativeSessionFlow: StateFlow<NativeSessionSnapshot> = mediaPlaybackRepository.observeNativeSession()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, NativeSessionSnapshot())
 
     private val appPackIconsFlow: StateFlow<Map<String, ImageBitmap>> = combine(
         installedAppsFlow,
@@ -207,7 +219,7 @@ class LauncherViewModel(
         installedAppsFlow,
         prefsRepository.preferencesFlow,
         interactionStateFlow,
-        mediaPlaybackRepository.observePlaybackState(),
+        nativeSessionFlow,
         installedIconPacksFlow,
         appPackIconsFlow,
         folderPackIconsFlow,
@@ -220,7 +232,7 @@ class LauncherViewModel(
         val rawApps = values[3] as List<AppItem>
         val prefs = values[4] as LauncherPreferences
         val ui = values[5] as InteractionState
-        val musicPlayback = values[6] as MusicPlaybackState
+        val nativeSession = values[6] as NativeSessionSnapshot
         @Suppress("UNCHECKED_CAST")
         val installedPacks = values[7] as List<IconPackInfo>
         @Suppress("UNCHECKED_CAST")
@@ -228,6 +240,64 @@ class LauncherViewModel(
         @Suppress("UNCHECKED_CAST")
         val folderPackIcons = values[9] as Map<String, ImageBitmap>
         val nextAlarmText = values[10] as String?
+
+        val storedMedia = prefs.activeMedia
+        val nowMs = System.currentTimeMillis()
+        val isStoredExternalExpired = storedMedia != null &&
+            storedMedia.isExternalSource &&
+            !storedMedia.isPlaying &&
+            (nowMs - storedMedia.updatedAt) >= LauncherPreferencesRepository.PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS
+
+        val musicPlayback = when {
+            nativeSession.hasBoundController && !nativeSession.packageName.isNullOrBlank() && nativeSession.isPlaying -> {
+                val preservedUpdatedAt = storedMedia
+                    ?.takeIf { !it.isExternalSource && it.packageName == nativeSession.packageName && it.isPlaying }
+                    ?.updatedAt ?: nowMs
+                MusicPlaybackState(
+                    isPlaying = true,
+                    hasActiveSession = true,
+                    activePackageName = nativeSession.packageName,
+                    mediaTitle = nativeSession.title,
+                    mediaArtist = nativeSession.artist,
+                    isExternalSource = false,
+                    updatedAt = preservedUpdatedAt,
+                )
+            }
+            storedMedia != null && !isStoredExternalExpired && (storedMedia.isExternalSource || nativeSession.hasBoundController) -> {
+                MusicPlaybackState(
+                    isPlaying = storedMedia.isPlaying,
+                    hasActiveSession = true,
+                    activePackageName = storedMedia.packageName,
+                    mediaTitle = storedMedia.title,
+                    mediaArtist = storedMedia.artist,
+                    isExternalSource = storedMedia.isExternalSource,
+                    updatedAt = storedMedia.updatedAt,
+                )
+            }
+            nativeSession.hasBoundController && !nativeSession.packageName.isNullOrBlank() -> {
+                MusicPlaybackState(
+                    isPlaying = nativeSession.isPlaying,
+                    hasActiveSession = true,
+                    activePackageName = nativeSession.packageName,
+                    mediaTitle = nativeSession.title,
+                    mediaArtist = nativeSession.artist,
+                    isExternalSource = false,
+                    updatedAt = nowMs,
+                )
+            }
+            nativeSession.isAudioFallbackPlaying -> {
+                MusicPlaybackState(
+                    isPlaying = true,
+                    hasActiveSession = true,
+                    activePackageName = nativeSession.audioFallbackPackageName,
+                    mediaTitle = null,
+                    mediaArtist = null,
+                    isExternalSource = false,
+                    updatedAt = 0L,
+                )
+            }
+            else -> MusicPlaybackState()
+        }
 
         // Apply user-defined custom app labels cleanly while keeping originalLabel intact
         val labeledApps = rawApps.map { app ->
@@ -403,6 +473,88 @@ class LauncherViewModel(
         viewModelScope.launch {
             installedIconPacksFlow.value = iconPackRepository.getInstalledIconPacks()
         }
+        viewModelScope.launch {
+            nativeSessionFlow.collect { native ->
+                val currentStored = prefsRepository.getActiveMedia()
+                val now = System.currentTimeMillis()
+                if (native.hasBoundController && !native.packageName.isNullOrBlank()) {
+                    if (native.isPlaying) {
+                        val unchanged = currentStored != null &&
+                            !currentStored.isExternalSource &&
+                            currentStored.isPlaying &&
+                            currentStored.packageName == native.packageName &&
+                            currentStored.title == native.title &&
+                            currentStored.artist == native.artist
+                        if (!unchanged) {
+                            prefsRepository.setActiveMedia(
+                                ActiveMedia(
+                                    packageName = native.packageName,
+                                    title = native.title,
+                                    artist = native.artist,
+                                    isPlaying = true,
+                                    isExternalSource = false,
+                                    updatedAt = now,
+                                ),
+                            )
+                        }
+                    } else {
+                        val isExternalPlaying = currentStored?.isExternalSource == true && currentStored.isPlaying
+                        if (!isExternalPlaying && (currentStored == null || !currentStored.isExternalSource)) {
+                            val unchanged = currentStored != null &&
+                                !currentStored.isExternalSource &&
+                                !currentStored.isPlaying &&
+                                currentStored.packageName == native.packageName &&
+                                currentStored.title == native.title &&
+                                currentStored.artist == native.artist
+                            if (!unchanged) {
+                                prefsRepository.setActiveMedia(
+                                    ActiveMedia(
+                                        packageName = native.packageName,
+                                        title = native.title,
+                                        artist = native.artist,
+                                        isPlaying = false,
+                                        isExternalSource = false,
+                                        updatedAt = now,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                } else if (currentStored != null) {
+                    if (currentStored.isExternalSource) {
+                        if (!currentStored.isPlaying &&
+                            (now - currentStored.updatedAt) >= LauncherPreferencesRepository.PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS
+                        ) {
+                            prefsRepository.setActiveMedia(null)
+                            MediaUpdateReceiver.clearExternalState()
+                        }
+                    } else {
+                        prefsRepository.setActiveMedia(null)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            prefsRepository.activeMediaFlow.collectLatest { media ->
+                if (media != null && media.isExternalSource && !media.isPlaying) {
+                    val elapsed = (System.currentTimeMillis() - media.updatedAt).coerceAtLeast(0L)
+                    val remaining = (LauncherPreferencesRepository.PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS - elapsed)
+                        .coerceAtLeast(0L)
+                    if (remaining > 0L) {
+                        delay(remaining)
+                    }
+                    val latest = prefsRepository.getActiveMedia()
+                    if (latest != null &&
+                        latest.isExternalSource &&
+                        !latest.isPlaying &&
+                        (System.currentTimeMillis() - latest.updatedAt) >= LauncherPreferencesRepository.PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS
+                    ) {
+                        prefsRepository.setActiveMedia(null)
+                        MediaUpdateReceiver.clearExternalState()
+                    }
+                }
+            }
+        }
         if (weatherRepository.hasLocationPermission()) {
             refreshWeather()
         }
@@ -495,16 +647,64 @@ class LauncherViewModel(
         runCatching { appContext.startActivity(launchIntent) }
     }
 
-    fun mediaPlayPause() {
-        mediaPlaybackRepository.togglePlayPause()
+    fun mediaPlayPause() = togglePlayPause()
+
+    fun mediaNext() = skipNext()
+
+    fun mediaPrevious() = skipPrevious()
+
+    fun togglePlayPause() {
+        val activeMedia = uiState.value.preferences.activeMedia
+        val targetPkg = activeMedia?.packageName ?: uiState.value.musicPlayback.activePackageName
+        val controller = mediaPlaybackRepository.findActiveMediaController(targetPkg)
+        if (controller != null) {
+            val pbState = controller.playbackState?.state
+            val currentlyPlaying = pbState == PlaybackState.STATE_PLAYING ||
+                pbState == PlaybackState.STATE_BUFFERING
+            if (currentlyPlaying) {
+                controller.transportControls.pause()
+            } else {
+                controller.transportControls.play()
+            }
+        } else {
+            dispatchMediaKeyEventFallback(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            viewModelScope.launch {
+                val updated = prefsRepository.toggleActiveMediaPlayPause()
+                if (updated != null && updated.isExternalSource) {
+                    MediaUpdateReceiver.syncOptimisticPlayState(updated.packageName, updated.isPlaying)
+                }
+            }
+        }
     }
 
-    fun mediaNext() {
-        mediaPlaybackRepository.skipNext()
+    fun skipNext() {
+        val activeMedia = uiState.value.preferences.activeMedia
+        val targetPkg = activeMedia?.packageName ?: uiState.value.musicPlayback.activePackageName
+        val controller = mediaPlaybackRepository.findActiveMediaController(targetPkg)
+        if (controller != null) {
+            controller.transportControls.skipToNext()
+        } else {
+            dispatchMediaKeyEventFallback(KeyEvent.KEYCODE_MEDIA_NEXT)
+        }
     }
 
-    fun mediaPrevious() {
-        mediaPlaybackRepository.skipPrevious()
+    fun skipPrevious() {
+        val activeMedia = uiState.value.preferences.activeMedia
+        val targetPkg = activeMedia?.packageName ?: uiState.value.musicPlayback.activePackageName
+        val controller = mediaPlaybackRepository.findActiveMediaController(targetPkg)
+        if (controller != null) {
+            controller.transportControls.skipToPrevious()
+        } else {
+            dispatchMediaKeyEventFallback(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
+    }
+
+    private fun dispatchMediaKeyEventFallback(keyCode: Int) {
+        val now = SystemClock.uptimeMillis()
+        runCatching {
+            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        }
     }
 
     private fun launchButtonAppOrOpenSettings(app: AppItem?) {

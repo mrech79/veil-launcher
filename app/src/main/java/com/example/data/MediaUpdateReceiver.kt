@@ -3,9 +3,13 @@ package com.example.data
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 data class MediaBroadcastEvent(
     val packageName: String?,
@@ -29,8 +33,42 @@ class MediaUpdateReceiver : BroadcastReceiver() {
         private val _latestEvent = MutableStateFlow<MediaBroadcastEvent?>(null)
         val latestEvent: StateFlow<MediaBroadcastEvent?> = _latestEvent.asStateFlow()
 
-        fun updateFromExternalBroadcast(intent: Intent?) {
-            val action = intent?.action ?: return
+        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        fun clearExternalState() {
+            _latestEvent.value = MediaBroadcastEvent(
+                packageName = null,
+                isPlaying = false,
+                title = null,
+                artist = null,
+                cleared = true,
+                timestampMs = System.currentTimeMillis(),
+            )
+        }
+
+        fun syncOptimisticPlayState(packageName: String, isPlaying: Boolean) {
+            val prev = _latestEvent.value
+            _latestEvent.value = MediaBroadcastEvent(
+                packageName = packageName,
+                isPlaying = isPlaying,
+                title = prev?.takeIf { !it.cleared && it.packageName == packageName }?.title,
+                artist = prev?.takeIf { !it.cleared && it.packageName == packageName }?.artist,
+                cleared = false,
+                timestampMs = System.currentTimeMillis(),
+            )
+        }
+
+        fun handleBroadcast(
+            context: Context,
+            intent: Intent?,
+            onFinished: (() -> Unit)? = null,
+        ) {
+            val action = intent?.action
+            if (action == null) {
+                onFinished?.invoke()
+                return
+            }
+
             val explicitPkg = (intent.getStringExtra("package_name")
                 ?: intent.getStringExtra("packageName")
                 ?: intent.getStringExtra("app_package"))
@@ -60,18 +98,72 @@ class MediaUpdateReceiver : BroadcastReceiver() {
             val cleared = parseOptionalBoolean(intent, "cleared") == true
 
             if (inferredPkg == null && title == null && playing == null && !cleared) {
+                onFinished?.invoke()
                 return
             }
 
-            val prev = _latestEvent.value
-            _latestEvent.value = MediaBroadcastEvent(
-                packageName = if (cleared) null else (inferredPkg ?: prev?.packageName),
-                isPlaying = if (cleared) false else (playing ?: prev?.isPlaying),
-                title = if (cleared) null else (title ?: prev?.title),
-                artist = if (cleared) null else (artist ?: prev?.artist),
-                cleared = cleared,
-                timestampMs = System.currentTimeMillis(),
-            )
+            val appContext = context.applicationContext
+            val lastExternalPkg = _latestEvent.value?.takeIf { !it.cleared }?.packageName
+                ?: LauncherPreferencesRepository.latestActiveMediaSnapshot()
+                    ?.takeIf { it.isExternalSource }
+                    ?.packageName
+
+            val isNativePlayingSync = LauncherPreferencesRepository.isNativeMediaSessionPlayingSync() ||
+                MediaPlaybackRepository.isNativeMediaSessionPlaying(appContext)
+
+            if (isNativePlayingSync) {
+                // Ignore external broadcasts while a native MediaSession is actively playing,
+                // unless clearing that previously tracked external package.
+                if (cleared && inferredPkg != null && inferredPkg == lastExternalPkg) {
+                    clearExternalState()
+                }
+                onFinished?.invoke()
+                return
+            }
+
+            receiverScope.launch {
+                try {
+                    val prefsRepo = LauncherPreferencesRepository(appContext)
+                    val isNativePlayingPersisted = prefsRepo.isNativeMediaSessionPlaying() ||
+                        MediaPlaybackRepository.isNativeMediaSessionPlaying(appContext)
+
+                    if (isNativePlayingPersisted) {
+                        if (cleared && inferredPkg != null && inferredPkg == lastExternalPkg) {
+                            clearExternalState()
+                        }
+                        return@launch
+                    }
+
+                    val applied = prefsRepo.updateActiveMediaFromBroadcast(
+                        packageName = inferredPkg,
+                        title = title,
+                        artist = artist,
+                        isPlaying = playing,
+                        cleared = cleared,
+                        lastExternalPackage = lastExternalPkg,
+                    )
+
+                    if (applied) {
+                        if (cleared) {
+                            clearExternalState()
+                        } else {
+                            val prev = _latestEvent.value?.takeIf { !it.cleared }
+                            val targetPkg = inferredPkg ?: prev?.packageName
+                            val samePkg = targetPkg != null && prev?.packageName == targetPkg
+                            _latestEvent.value = MediaBroadcastEvent(
+                                packageName = targetPkg,
+                                isPlaying = playing ?: (if (samePkg) prev?.isPlaying else null) ?: true,
+                                title = title ?: if (samePkg) prev?.title else null,
+                                artist = artist ?: if (samePkg) prev?.artist else null,
+                                cleared = false,
+                                timestampMs = System.currentTimeMillis(),
+                            )
+                        }
+                    }
+                } finally {
+                    onFinished?.invoke()
+                }
+            }
         }
 
         private fun isValidPackageName(pkg: String): Boolean {
@@ -97,6 +189,9 @@ class MediaUpdateReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
-        updateFromExternalBroadcast(intent)
+        val pendingResult = goAsync()
+        handleBroadcast(context, intent) {
+            pendingResult.finish()
+        }
     }
 }

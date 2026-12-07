@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.ActiveMedia
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.ClockStyleId
@@ -25,6 +26,7 @@ import com.example.model.WidgetSlotConfig
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -38,6 +40,17 @@ class LauncherPreferencesRepository(
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 9
+        const val PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS = 20L * 60L * 1000L
+
+        @Volatile
+        private var cachedActiveMedia: ActiveMedia? = null
+
+        fun isNativeMediaSessionPlayingSync(): Boolean {
+            val cached = cachedActiveMedia ?: return false
+            return !cached.isExternalSource && cached.isPlaying
+        }
+
+        fun latestActiveMediaSnapshot(): ActiveMedia? = cachedActiveMedia
     }
 
     private val moshi: Moshi = Moshi.Builder().build()
@@ -62,6 +75,7 @@ class LauncherPreferencesRepository(
     private val unreadPreviewMapAdapter = moshi.adapter<Map<String, UnreadPreview>>(
         Types.newParameterizedType(Map::class.java, String::class.java, UnreadPreview::class.java),
     )
+    private val activeMediaAdapter = moshi.adapter(ActiveMedia::class.java)
     private val backupAdapter = moshi.adapter(LauncherBackupSnapshot::class.java).indent("  ")
 
     private object Keys {
@@ -108,6 +122,7 @@ class LauncherPreferencesRepository(
         val AUTO_OPEN_DRAWER_KEYBOARD = booleanPreferencesKey("auto_open_drawer_keyboard")
         val UNREAD_APP_KEYS_JSON = stringPreferencesKey("unread_app_keys_json")
         val UNREAD_PREVIEWS_JSON = stringPreferencesKey("unread_previews_json")
+        val ACTIVE_MEDIA_JSON = stringPreferencesKey("active_media_json")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -143,6 +158,11 @@ class LauncherPreferencesRepository(
         val unreadPreviews = prefs[Keys.UNREAD_PREVIEWS_JSON]?.let { json ->
             runCatching { unreadPreviewMapAdapter.fromJson(json) }.getOrNull()
         }.orEmpty()
+
+        val activeMedia = prefs[Keys.ACTIVE_MEDIA_JSON]?.let { json ->
+            runCatching { activeMediaAdapter.fromJson(json) }.getOrNull()
+        }?.takeIf { it.packageName.isNotBlank() }
+        cachedActiveMedia = activeMedia
 
         val clockStyle = prefs[Keys.CLOCK_STYLE_ID]?.takeIf { it in ClockStyleId.allIds }
             ?: ClockStyleId.STACKED_THIN
@@ -198,8 +218,119 @@ class LauncherPreferencesRepository(
             autoOpenDrawerKeyboard = prefs[Keys.AUTO_OPEN_DRAWER_KEYBOARD] ?: false,
             unreadAppKeys = unreadAppKeys,
             unreadPreviews = unreadPreviews,
+            activeMedia = activeMedia,
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
+    }
+
+    val activeMediaFlow: Flow<ActiveMedia?> = preferencesFlow
+        .map { it.activeMedia }
+        .distinctUntilChanged()
+
+    val isNativeMediaSessionPlayingFlow: Flow<Boolean> = activeMediaFlow
+        .map { media -> media != null && !media.isExternalSource && media.isPlaying }
+        .distinctUntilChanged()
+
+    suspend fun getActiveMedia(): ActiveMedia? {
+        val current = preferencesFlow.first().activeMedia
+        cachedActiveMedia = current
+        return current
+    }
+
+    suspend fun isNativeMediaSessionPlaying(): Boolean {
+        val current = getActiveMedia()
+        return current != null && !current.isExternalSource && current.isPlaying
+    }
+
+    suspend fun setActiveMedia(media: ActiveMedia?) {
+        context.launcherDataStore.edit { prefs ->
+            if (media == null || media.packageName.isBlank()) {
+                prefs.remove(Keys.ACTIVE_MEDIA_JSON)
+                cachedActiveMedia = null
+            } else {
+                val normalized = media.copy(
+                    updatedAt = media.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                )
+                prefs[Keys.ACTIVE_MEDIA_JSON] = activeMediaAdapter.toJson(normalized)
+                cachedActiveMedia = normalized
+            }
+        }
+    }
+
+    suspend fun toggleActiveMediaPlayPause(): ActiveMedia? {
+        var updated: ActiveMedia? = null
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.ACTIVE_MEDIA_JSON]?.let { json ->
+                runCatching { activeMediaAdapter.fromJson(json) }.getOrNull()
+            }?.takeIf { it.packageName.isNotBlank() } ?: return@edit
+            val flipped = current.copy(
+                isPlaying = !current.isPlaying,
+                updatedAt = System.currentTimeMillis(),
+            )
+            prefs[Keys.ACTIVE_MEDIA_JSON] = activeMediaAdapter.toJson(flipped)
+            cachedActiveMedia = flipped
+            updated = flipped
+        }
+        return updated
+    }
+
+    /**
+     * Atomically updates DataStore ActiveMedia from an external broadcast (MacroDroid / Tasker).
+     * Ignores updates while a native MediaSession (isExternalSource == false) is actively playing,
+     * unless clearing the matching external package cache without disturbing the native session.
+     */
+    suspend fun updateActiveMediaFromBroadcast(
+        packageName: String?,
+        title: String?,
+        artist: String?,
+        isPlaying: Boolean?,
+        cleared: Boolean,
+        lastExternalPackage: String?,
+    ): Boolean {
+        var applied = false
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.ACTIVE_MEDIA_JSON]?.let { json ->
+                runCatching { activeMediaAdapter.fromJson(json) }.getOrNull()
+            }?.takeIf { it.packageName.isNotBlank() }
+
+            val isNativePlaying = current != null && !current.isExternalSource && current.isPlaying
+            if (isNativePlaying) {
+                applied = cleared && packageName != null && packageName == lastExternalPackage
+                return@edit
+            }
+
+            if (cleared) {
+                val shouldClearStored = current != null && (
+                    packageName == null ||
+                        current.packageName == packageName ||
+                        current.isExternalSource
+                    )
+                if (shouldClearStored) {
+                    prefs.remove(Keys.ACTIVE_MEDIA_JSON)
+                    cachedActiveMedia = null
+                }
+                applied = true
+                return@edit
+            }
+
+            val targetPkg = packageName?.takeIf { it.isNotBlank() }
+                ?: current?.takeIf { it.isExternalSource }?.packageName
+                ?: return@edit
+
+            val samePackage = current?.packageName == targetPkg
+            val nextMedia = ActiveMedia(
+                packageName = targetPkg,
+                title = title ?: if (samePackage) current?.title else null,
+                artist = artist ?: if (samePackage) current?.artist else null,
+                isPlaying = isPlaying ?: if (samePackage) (current?.isPlaying ?: true) else true,
+                isExternalSource = true,
+                updatedAt = System.currentTimeMillis(),
+            )
+            prefs[Keys.ACTIVE_MEDIA_JSON] = activeMediaAdapter.toJson(nextMedia)
+            cachedActiveMedia = nextMedia
+            applied = true
+        }
+        return applied
     }
 
     suspend fun seedDefaultsIfNeeded(installedApps: List<AppItem>) {
