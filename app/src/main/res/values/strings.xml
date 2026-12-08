@@ -63,7 +63,7 @@
     <string name="settings_menu_icon_size">Favorites &amp; folder icon size</string>
     <string name="settings_menu_icon_size_desc">Adjust icon size across favorites, folders, and subfolders</string>
     <string name="settings_show_system_bars">Show top status bar</string>
-    <string name="settings_show_system_bars_desc">Reveal top status bar while keeping the stock bottom swipe bar active</string>
+    <string name="settings_show_system_bars_desc">Keep the top status bar visible; when off, it hides until you swipe down</string>
     <string name="settings_use_fahrenheit">Fahrenheit (°F)</string>
     <string name="settings_use_fahrenheit_desc">Switch between °F and °C for local weather</string>
 
@@ -348,4 +348,10 @@
     <string name="edge_panel_clear_confirm_title">Clear Edge Panel?</string>
     <string name="edge_panel_clear_confirm_message">Remove all pinned shortcuts from the right edge panel?</string>
     <string name="edge_panel_empty_hint">Add apps</string>
+    <string name="settings_edge_panel_show_over_apps">Show Over Open Apps</string>
+    <string name="settings_edge_panel_show_over_apps_desc">Display the edge handle and shortcut panel floating over other apps</string>
+    <string name="settings_edge_panel_overlay_permission_needed">Requires Display over other apps permission</string>
+    <string name="edge_panel_service_channel_name">Edge Shortcut Panel</string>
+    <string name="edge_panel_service_notification_title">Veil Edge Panel active</string>
+    <string name="edge_panel_service_notification_text">Swipe left on the right edge to open shortcuts</string>
 </resources>

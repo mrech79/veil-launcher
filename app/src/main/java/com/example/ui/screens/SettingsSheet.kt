@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -240,6 +241,8 @@ fun SettingsBottomSheet(
     onSetDualButtonIconKey: (String) -> Unit,
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
     onSetEdgePanelAutoHideIdle: (Boolean) -> Unit = {},
+    onSetEdgePanelShowOverApps: (Boolean) -> Unit = {},
+    hasOverlayPermission: Boolean = false,
     onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
     onSetEdgePanelHandleHeightFraction: (Float) -> Unit = {},
     onSetEdgePanelHandleOffsetYFraction: (Float) -> Unit = {},
@@ -347,6 +350,7 @@ fun SettingsBottomSheet(
     val edgePanelPositionTitle = stringResource(R.string.settings_edge_panel_position)
     val edgePanelOpacityTitle = stringResource(R.string.settings_edge_panel_opacity)
     val edgePanelAutoFadeTitle = stringResource(R.string.settings_edge_panel_auto_fade)
+    val edgePanelShowOverAppsTitle = stringResource(R.string.settings_edge_panel_show_over_apps)
     val edgePanelAppsTitle = stringResource(R.string.settings_edge_panel_apps)
 
     val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "media", "music", "edge", "panel")
@@ -366,6 +370,7 @@ fun SettingsBottomSheet(
         edgePanelPositionTitle,
         edgePanelOpacityTitle,
         edgePanelAutoFadeTitle,
+        edgePanelShowOverAppsTitle,
         edgePanelAppsTitle,
         "edge",
         "panel",
@@ -377,6 +382,11 @@ fun SettingsBottomSheet(
         "thickness",
         "width",
         "length",
+        "overlay",
+        "over",
+        "apps",
+        "float",
+        "permission",
     )
     val showGroupHomeFolders = !isSearching ||
         favoritesMatch ||
@@ -435,7 +445,7 @@ fun SettingsBottomSheet(
     val systemHeaderMatch = matchesFilter(trimmedQuery, systemGroupTitle, "notification", "system", "backup", "privacy", "keyboard", "drawer")
     val dotsMatch = systemHeaderMatch || matchesFilter(trimmedQuery, dotsTitle, "notification", "dot", "badge", "alert", "clear", "tasker", "macrodroid")
     val privacyMatch = systemHeaderMatch || matchesFilter(trimmedQuery, privacyTitle, "privacy", "preview", "notification", "alert")
-    val statusBarMatch = systemHeaderMatch || matchesFilter(trimmedQuery, statusBarTitle, "status bar", "system bar", "fullscreen")
+    val statusBarMatch = systemHeaderMatch || matchesFilter(trimmedQuery, statusBarTitle, "status bar", "system bar", "fullscreen", "hide", "swipe")
     val autoKeyboardMatch = systemHeaderMatch || matchesFilter(trimmedQuery, autoKeyboardTitle, "keyboard", "drawer", "all apps", "search")
     val defaultHomeMatch = systemHeaderMatch || matchesFilter(trimmedQuery, defaultHomeTitle, "default", "home", "launcher")
     val backupMatch = systemHeaderMatch || matchesFilter(trimmedQuery, exportBackupTitle, importBackupTitle, "backup", "export", "import", "restore", "json")
@@ -1325,6 +1335,17 @@ fun SettingsBottomSheet(
                                     checked = state.preferences.edgePanelAutoHideIdle,
                                     onCheckedChange = onSetEdgePanelAutoHideIdle,
                                     testTag = "setting_edge_panel_auto_fade",
+                                )
+                                SettingsSwitchRow(
+                                    title = edgePanelShowOverAppsTitle,
+                                    subtitle = if (hasOverlayPermission) {
+                                        stringResource(R.string.settings_edge_panel_show_over_apps_desc)
+                                    } else {
+                                        stringResource(R.string.settings_edge_panel_overlay_permission_needed)
+                                    },
+                                    checked = state.preferences.edgePanelShowOverApps && hasOverlayPermission,
+                                    onCheckedChange = onSetEdgePanelShowOverApps,
+                                    testTag = "setting_edge_panel_show_over_apps",
                                 )
                                 SettingsActionRow(
                                     title = edgePanelAppsTitle,

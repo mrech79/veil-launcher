@@ -131,6 +131,7 @@ class LauncherPreferencesRepository(
         val EDGE_PANEL_HANDLE_OFFSET_Y_FRACTION = floatPreferencesKey("edge_panel_handle_offset_y_fraction")
         val EDGE_PANEL_HANDLE_OPACITY = floatPreferencesKey("edge_panel_handle_opacity")
         val EDGE_PANEL_AUTO_HIDE_IDLE = booleanPreferencesKey("edge_panel_auto_hide_idle")
+        val EDGE_PANEL_SHOW_OVER_APPS = booleanPreferencesKey("edge_panel_show_over_apps")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -246,6 +247,7 @@ class LauncherPreferencesRepository(
                 prefs[Keys.EDGE_PANEL_HANDLE_OPACITY] ?: EdgePanelDefaults.DEFAULT_HANDLE_OPACITY
                 ).coerceIn(0f, 1f),
             edgePanelAutoHideIdle = prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] ?: false,
+            edgePanelShowOverApps = prefs[Keys.EDGE_PANEL_SHOW_OVER_APPS] ?: false,
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -527,6 +529,7 @@ class LauncherPreferencesRepository(
             edgePanelHandleOffsetYFraction = current.edgePanelHandleOffsetYFraction,
             edgePanelHandleOpacity = current.edgePanelHandleOpacity,
             edgePanelAutoHideIdle = current.edgePanelAutoHideIdle,
+            edgePanelShowOverApps = current.edgePanelShowOverApps,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -604,6 +607,7 @@ class LauncherPreferencesRepository(
             )
             prefs[Keys.EDGE_PANEL_HANDLE_OPACITY] = parsed.edgePanelHandleOpacity.coerceIn(0f, 1f)
             prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] = parsed.edgePanelAutoHideIdle
+            prefs[Keys.EDGE_PANEL_SHOW_OVER_APPS] = parsed.edgePanelShowOverApps
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -1329,6 +1333,10 @@ class LauncherPreferencesRepository(
 
     suspend fun setEdgePanelAutoHideIdle(enabled: Boolean) {
         context.launcherDataStore.edit { it[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] = enabled }
+    }
+
+    suspend fun setEdgePanelShowOverApps(showOverApps: Boolean) {
+        context.launcherDataStore.edit { it[Keys.EDGE_PANEL_SHOW_OVER_APPS] = showOverApps }
     }
 
     suspend fun setEdgePanelHandleWidthDp(widthDp: Float) {

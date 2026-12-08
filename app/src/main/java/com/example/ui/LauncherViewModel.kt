@@ -13,6 +13,7 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.ImageBitmap
@@ -98,6 +99,14 @@ private data class InteractionState(
 class LauncherViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
+
+    companion object {
+        private const val STATUS_BAR_ICON_BLACKLIST =
+            "clock,wifi,mobile,battery,bluetooth,alarm_clock,volume,cast,hotspot,location,zen,nfc,rotate,vpn,data_saver,headset,ethernet"
+    }
+
+    @Volatile
+    private var hasLoadedPreferences = false
 
     private val appContext = application.applicationContext
     private val appsRepository = InstalledAppsRepository(appContext)
@@ -476,6 +485,17 @@ class LauncherViewModel(
         }
         viewModelScope.launch {
             installedIconPacksFlow.value = iconPackRepository.getInstalledIconPacks()
+        }
+        viewModelScope.launch {
+            combine(
+                prefsRepository.preferencesFlow.map { it.showSystemBars }.distinctUntilChanged(),
+                interactionStateFlow.map { it.shadeStage > 0 }.distinctUntilChanged(),
+            ) { showBars, shadeOpen ->
+                hasLoadedPreferences = true
+                showBars || shadeOpen
+            }.distinctUntilChanged().collect { shouldShowStatusBar ->
+                applySystemWideStatusBarPolicy(showStatusBar = shouldShowStatusBar)
+            }
         }
         viewModelScope.launch {
             nativeSessionFlow.collect { native ->
@@ -1486,6 +1506,37 @@ class LauncherViewModel(
 
     fun setShowSystemBars(show: Boolean) {
         viewModelScope.launch { prefsRepository.setShowSystemBars(show) }
+        applySystemWideStatusBarPolicy(
+            showStatusBar = show || interactionStateFlow.value.shadeStage > 0,
+        )
+    }
+
+    fun syncSystemWideStatusBarPolicy() {
+        if (!hasLoadedPreferences) return
+        val snapshot = uiState.value
+        applySystemWideStatusBarPolicy(
+            showStatusBar = snapshot.preferences.showSystemBars || snapshot.shadeStage > 0,
+        )
+    }
+
+    private fun applySystemWideStatusBarPolicy(showStatusBar: Boolean) {
+        val hideSystemWide = !showStatusBar
+        try {
+            Settings.Secure.putString(
+                appContext.contentResolver,
+                "icon_blacklist",
+                if (hideSystemWide) STATUS_BAR_ICON_BLACKLIST else "",
+            )
+            runCatching {
+                Settings.Global.putString(
+                    appContext.contentResolver,
+                    "policy_control",
+                    if (hideSystemWide) "immersive.status=*" else "",
+                )
+            }
+        } catch (_: SecurityException) {
+            // WRITE_SECURE_SETTINGS not granted; in-app WindowInsetsControllerCompat still applies.
+        }
     }
 
     fun setHeaderFontScale(scale: Float) {
@@ -1628,6 +1679,10 @@ class LauncherViewModel(
 
     fun setEdgePanelAutoHideIdle(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setEdgePanelAutoHideIdle(enabled) }
+    }
+
+    fun setEdgePanelShowOverApps(showOverApps: Boolean) {
+        viewModelScope.launch { prefsRepository.setEdgePanelShowOverApps(showOverApps) }
     }
 
     fun setEdgePanelHandleWidthDp(widthDp: Float) {

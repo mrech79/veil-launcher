@@ -239,6 +239,7 @@ fun HomeScreen(
     onRequestReplaceFolderWidget: (AppFolder) -> Unit,
     onRemoveAppFromFolder: (folderId: String, AppItem) -> Unit,
     homeResumeSignal: Int = 0,
+    isSystemEdgeOverlayActive: Boolean = false,
     onOpenEdgePanel: () -> Unit = {},
     onCloseEdgePanel: () -> Unit = {},
     onRequestManageEdgePanelApps: () -> Unit = {},
@@ -1085,6 +1086,7 @@ fun HomeScreen(
         }
 
         val showEdgeHandle = state.preferences.edgePanelEnabled &&
+            !isSystemEdgeOverlayActive &&
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
@@ -1969,6 +1971,7 @@ private fun PinnedOpenFolderOverlay(
     onRefreshWeather: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
+    val isRightAligned = state.preferences.listAlignment == ListAlignment.RIGHT
     val isReordering = state.reorderingFolderId == folderUi.folder.id
 
     BackHandler(enabled = state.editingWidgetKey == null) {
@@ -2196,6 +2199,7 @@ private fun PinnedOpenFolderOverlay(
 
                     LazyColumn(
                         state = folderListState,
+                        horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
@@ -2236,6 +2240,7 @@ private fun PinnedOpenFolderOverlay(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = minFolderAppRowHeight)
@@ -2322,64 +2327,134 @@ private fun PinnedOpenFolderOverlay(
                                         .padding(horizontal = 6.dp, vertical = 6.dp)
                                         .testTag("folder_app_${app.packageName}"),
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        // Color icons always rendered inside open folders
-                                        MonochromeAppIcon(
-                                            app = app,
-                                            size = folderAppIconSize,
-                                            packBitmap = state.appPackIcons[app.componentKey],
-                                            monochrome = false,
-                                        )
-                                        if (appHasUnread && !isReordering) {
-                                            UnreadIndicatorDot(
-                                                size = 8.dp,
-                                                withDarkBorder = true,
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .offset(x = 2.dp, y = (-2).dp)
-                                                    .testTag("folder_app_unread_dot_${app.packageName}"),
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = app.label,
-                                                style = MaterialTheme.typography.bodyLarge.copy(
-                                                    fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Normal,
-                                                ),
-                                                color = VeilSilver,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false),
+                                    if (!isRightAligned) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            // Color icons always rendered inside open folders
+                                            MonochromeAppIcon(
+                                                app = app,
+                                                size = folderAppIconSize,
+                                                packBitmap = state.appPackIcons[app.componentKey],
+                                                monochrome = false,
                                             )
                                             if (appHasUnread && !isReordering) {
-                                                Spacer(modifier = Modifier.width(8.dp))
                                                 UnreadIndicatorDot(
-                                                    size = 6.dp,
-                                                    modifier = Modifier.testTag("folder_app_label_unread_dot_${app.packageName}"),
+                                                    size = 8.dp,
+                                                    withDarkBorder = true,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .offset(x = 2.dp, y = (-2).dp)
+                                                        .testTag("folder_app_unread_dot_${app.packageName}"),
                                                 )
                                             }
                                         }
-                                        if (!previewText.isNullOrBlank() && !isReordering) {
-                                            Text(
-                                                text = previewText,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = VeilMutedSilver,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = app.label,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Normal,
+                                                    ),
+                                                    color = VeilSilver,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                if (appHasUnread && !isReordering) {
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    UnreadIndicatorDot(
+                                                        size = 6.dp,
+                                                        modifier = Modifier.testTag("folder_app_label_unread_dot_${app.packageName}"),
+                                                    )
+                                                }
+                                            }
+                                            if (!previewText.isNullOrBlank() && !isReordering) {
+                                                Text(
+                                                    text = previewText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = VeilMutedSilver,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        if (isReordering) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Icon(
+                                                imageVector = Icons.Rounded.DragHandle,
+                                                contentDescription = stringResource(R.string.folder_action_reorder_apps),
+                                                tint = if (isDragged) accentColor else VeilMutedSilver,
+                                                modifier = Modifier.size(20.dp),
                                             )
                                         }
-                                    }
-                                    if (isReordering) {
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Icon(
-                                            imageVector = Icons.Rounded.DragHandle,
-                                            contentDescription = stringResource(R.string.folder_action_reorder_apps),
-                                            tint = if (isDragged) accentColor else VeilMutedSilver,
-                                            modifier = Modifier.size(20.dp),
-                                        )
+                                    } else {
+                                        if (isReordering) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DragHandle,
+                                                contentDescription = stringResource(R.string.folder_action_reorder_apps),
+                                                tint = if (isDragged) accentColor else VeilMutedSilver,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                        }
+                                        Column(
+                                            horizontalAlignment = Alignment.End,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.End,
+                                            ) {
+                                                if (appHasUnread && !isReordering) {
+                                                    UnreadIndicatorDot(
+                                                        size = 6.dp,
+                                                        modifier = Modifier.testTag("folder_app_label_unread_dot_${app.packageName}"),
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                }
+                                                Text(
+                                                    text = app.label,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Normal,
+                                                    ),
+                                                    color = VeilSilver,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.End,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                            }
+                                            if (!previewText.isNullOrBlank() && !isReordering) {
+                                                Text(
+                                                    text = previewText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = VeilMutedSilver,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.End,
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Box(contentAlignment = Alignment.Center) {
+                                            // Color icons always rendered inside open folders
+                                            MonochromeAppIcon(
+                                                app = app,
+                                                size = folderAppIconSize,
+                                                packBitmap = state.appPackIcons[app.componentKey],
+                                                monochrome = false,
+                                            )
+                                            if (appHasUnread && !isReordering) {
+                                                UnreadIndicatorDot(
+                                                    size = 8.dp,
+                                                    withDarkBorder = true,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .offset(x = 2.dp, y = (-2).dp)
+                                                        .testTag("folder_app_unread_dot_${app.packageName}"),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
 

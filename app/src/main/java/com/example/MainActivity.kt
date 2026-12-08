@@ -5,9 +5,11 @@ import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -49,16 +51,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.SystemWidgetProviderUi
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
 import com.example.model.EdgePanelDefaults
+import com.example.model.LauncherPreferences
 import com.example.model.WidgetSlotConfig
+import com.example.service.EdgePanelOverlayService
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ClockSettingsDialog
 import com.example.ui.components.QuickControlsDropdown
@@ -98,6 +104,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val REQUEST_CONFIGURE_WIDGET = 9001
+        const val ACTION_OPEN_EDGE_PANEL_PICKER = "com.example.ACTION_OPEN_EDGE_PANEL_PICKER"
     }
 
     private val viewModel: LauncherViewModel by viewModels()
@@ -106,6 +113,9 @@ class MainActivity : ComponentActivity() {
     private var wasPaused: Boolean = false
     private var lastResumedElapsedMs: Long = 0L
     private var homeResumeTick by mutableIntStateOf(0)
+    private var hasOverlayPermission by mutableStateOf(false)
+    private var pendingOverlayPermissionReturn: Boolean = false
+    private var openEdgePanelPickerRequested by mutableStateOf(false)
 
     private val bindWidgetLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -136,6 +146,43 @@ class MainActivity : ComponentActivity() {
         lastResumedElapsedMs = SystemClock.elapsedRealtime()
         homeResumeTick++
         viewModel.refreshNextAlarm()
+        viewModel.syncSystemWideStatusBarPolicy()
+        val resumeSnapshot = viewModel.uiState.value
+        syncSystemBars(resumeSnapshot.preferences.showSystemBars || resumeSnapshot.shadeStage > 0)
+
+        val canDraw = Settings.canDrawOverlays(this)
+        hasOverlayPermission = canDraw
+        if (pendingOverlayPermissionReturn) {
+            pendingOverlayPermissionReturn = false
+            if (!canDraw) {
+                viewModel.setEdgePanelShowOverApps(false)
+            }
+        }
+        syncEdgePanelOverlayService(resumeSnapshot.preferences, canDraw)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            val snapshot = viewModel.uiState.value
+            syncSystemBars(snapshot.preferences.showSystemBars || snapshot.shadeStage > 0)
+        }
+    }
+
+    private fun syncSystemBars(showStatusBar: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        // Keep the stock bottom navigation/gesture bar visible and active at all times
+        controller.show(WindowInsetsCompat.Type.navigationBars())
+        if (showStatusBar) {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        }
     }
 
     override fun onPause() {
@@ -151,6 +198,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == ACTION_OPEN_EDGE_PANEL_PICKER) {
+            viewModel.goToHomeScreen()
+            openEdgePanelPickerRequested = true
+            return
+        }
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             val snapshot = viewModel.uiState.value
             val hasOpenOverlay = snapshot.isDrawerOpen ||
@@ -168,6 +220,16 @@ class MainActivity : ComponentActivity() {
                 viewModel.goToHomeScreen()
             }
             wasPaused = false
+        }
+    }
+
+    private fun syncEdgePanelOverlayService(prefs: LauncherPreferences, canDraw: Boolean) {
+        val shouldRun = prefs.edgePanelEnabled && prefs.edgePanelShowOverApps && canDraw
+        val serviceIntent = Intent(this, EdgePanelOverlayService::class.java)
+        if (shouldRun) {
+            runCatching { ContextCompat.startForegroundService(this, serviceIntent) }
+        } else {
+            runCatching { stopService(serviceIntent) }
         }
     }
 
@@ -259,6 +321,10 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
+        hasOverlayPermission = Settings.canDrawOverlays(this)
+        if (intent?.action == ACTION_OPEN_EDGE_PANEL_PICKER) {
+            openEdgePanelPickerRequested = true
+        }
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -270,6 +336,23 @@ class MainActivity : ComponentActivity() {
             var changeAppIconTarget by remember { mutableStateOf<AppItem?>(null) }
             var pendingHomeFolderReplace by remember { mutableStateOf<PendingFolderWidgetReplace?>(null) }
             var showEdgePanelAppPicker by remember { mutableStateOf(false) }
+
+            LaunchedEffect(openEdgePanelPickerRequested) {
+                if (openEdgePanelPickerRequested) {
+                    showEdgePanelAppPicker = true
+                    openEdgePanelPickerRequested = false
+                }
+            }
+
+            LaunchedEffect(
+                state.preferences.edgePanelEnabled,
+                state.preferences.edgePanelShowOverApps,
+                hasOverlayPermission,
+            ) {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    syncEdgePanelOverlayService(state.preferences, hasOverlayPermission)
+                }
+            }
 
             BackHandler(enabled = state.isDrawerOpen) {
                 viewModel.closeDrawer()
@@ -319,20 +402,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(state.preferences.showSystemBars) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    window.isNavigationBarContrastEnforced = false
-                }
-                val controller = WindowInsetsControllerCompat(window, window.decorView)
-                controller.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                // Keep the stock bottom navigation/gesture bar visible and active at all times
-                controller.show(WindowInsetsCompat.Type.navigationBars())
-                if (state.preferences.showSystemBars) {
-                    controller.show(WindowInsetsCompat.Type.statusBars())
-                } else {
-                    controller.hide(WindowInsetsCompat.Type.statusBars())
-                }
+            LaunchedEffect(state.preferences.showSystemBars, state.shadeStage) {
+                syncSystemBars(state.preferences.showSystemBars || state.shadeStage > 0)
             }
 
             LaunchedEffect(state.statusMessage) {
@@ -454,6 +525,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel.removeAppFromFolder(folderId, app.componentKey)
                             },
                             homeResumeSignal = homeResumeTick,
+                            isSystemEdgeOverlayActive = state.preferences.edgePanelShowOverApps && hasOverlayPermission,
                             onOpenEdgePanel = viewModel::openEdgePanel,
                             onCloseEdgePanel = viewModel::closeEdgePanel,
                             onRequestManageEdgePanelApps = {
@@ -574,6 +646,24 @@ class MainActivity : ComponentActivity() {
                             onSetDualButtonIconKey = viewModel::setDualButtonIconKey,
                             onSetEdgePanelEnabled = viewModel::setEdgePanelEnabled,
                             onSetEdgePanelAutoHideIdle = viewModel::setEdgePanelAutoHideIdle,
+                            onSetEdgePanelShowOverApps = { enabled ->
+                                if (!enabled) {
+                                    pendingOverlayPermissionReturn = false
+                                    viewModel.setEdgePanelShowOverApps(false)
+                                } else if (Settings.canDrawOverlays(this@MainActivity)) {
+                                    hasOverlayPermission = true
+                                    viewModel.setEdgePanelShowOverApps(true)
+                                } else {
+                                    pendingOverlayPermissionReturn = true
+                                    viewModel.setEdgePanelShowOverApps(true)
+                                    val permIntent = Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.parse("package:$packageName"),
+                                    )
+                                    runCatching { startActivity(permIntent) }
+                                }
+                            },
+                            hasOverlayPermission = hasOverlayPermission,
                             onSetEdgePanelHandleWidthDp = viewModel::setEdgePanelHandleWidthDp,
                             onSetEdgePanelHandleHeightFraction = viewModel::setEdgePanelHandleHeightFraction,
                             onSetEdgePanelHandleOffsetYFraction = viewModel::setEdgePanelHandleOffsetYFraction,

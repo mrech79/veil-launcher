@@ -350,6 +350,7 @@ data class LauncherPreferences(
     val edgePanelHandleOffsetYFraction: Float = EdgePanelDefaults.DEFAULT_HANDLE_OFFSET_Y_FRACTION,
     val edgePanelHandleOpacity: Float = EdgePanelDefaults.DEFAULT_HANDLE_OPACITY,
     val edgePanelAutoHideIdle: Boolean = false,
+    val edgePanelShowOverApps: Boolean = false,
     val hasInitializedDefaults: Boolean = false,
 )
 
@@ -403,6 +404,7 @@ data class LauncherBackupSnapshot(
     val edgePanelHandleOffsetYFraction: Float = EdgePanelDefaults.DEFAULT_HANDLE_OFFSET_Y_FRACTION,
     val edgePanelHandleOpacity: Float = EdgePanelDefaults.DEFAULT_HANDLE_OPACITY,
     val edgePanelAutoHideIdle: Boolean = false,
+    val edgePanelShowOverApps: Boolean = false,
 )
 
 sealed interface WeatherState {
