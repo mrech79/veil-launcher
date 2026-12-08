@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +57,7 @@ import com.example.data.SystemWidgetProviderUi
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
+import com.example.model.EdgePanelDefaults
 import com.example.model.WidgetSlotConfig
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ClockSettingsDialog
@@ -103,6 +105,7 @@ class MainActivity : ComponentActivity() {
     private var externalLauncherConflictProvider by mutableStateOf<SystemWidgetProviderUi?>(null)
     private var wasPaused: Boolean = false
     private var lastResumedElapsedMs: Long = 0L
+    private var homeResumeTick by mutableIntStateOf(0)
 
     private val bindWidgetLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -131,6 +134,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         wasPaused = false
         lastResumedElapsedMs = SystemClock.elapsedRealtime()
+        homeResumeTick++
         viewModel.refreshNextAlarm()
     }
 
@@ -151,6 +155,7 @@ class MainActivity : ComponentActivity() {
             val snapshot = viewModel.uiState.value
             val hasOpenOverlay = snapshot.isDrawerOpen ||
                 snapshot.isSettingsOpen ||
+                snapshot.isEdgePanelOpen ||
                 snapshot.homeFolders.any { it.isExpanded } ||
                 snapshot.editingWidgetKey != null ||
                 snapshot.isReorderingFolders ||
@@ -264,12 +269,21 @@ class MainActivity : ComponentActivity() {
             var renameAppTarget by remember { mutableStateOf<AppItem?>(null) }
             var changeAppIconTarget by remember { mutableStateOf<AppItem?>(null) }
             var pendingHomeFolderReplace by remember { mutableStateOf<PendingFolderWidgetReplace?>(null) }
+            var showEdgePanelAppPicker by remember { mutableStateOf(false) }
 
             BackHandler(enabled = state.isDrawerOpen) {
                 viewModel.closeDrawer()
             }
             BackHandler(enabled = state.isSettingsOpen && !state.isDrawerOpen) {
                 viewModel.closeSettings()
+            }
+            BackHandler(
+                enabled = state.isEdgePanelOpen &&
+                    !state.isDrawerOpen &&
+                    !state.isSettingsOpen &&
+                    state.editingWidgetKey == null,
+            ) {
+                viewModel.closeEdgePanel()
             }
             BackHandler(enabled = state.editingWidgetKey != null && !state.isDrawerOpen && !state.isSettingsOpen) {
                 viewModel.exitWidgetEditMode()
@@ -439,6 +453,15 @@ class MainActivity : ComponentActivity() {
                             onRemoveAppFromFolder = { folderId, app ->
                                 viewModel.removeAppFromFolder(folderId, app.componentKey)
                             },
+                            homeResumeSignal = homeResumeTick,
+                            onOpenEdgePanel = viewModel::openEdgePanel,
+                            onCloseEdgePanel = viewModel::closeEdgePanel,
+                            onRequestManageEdgePanelApps = {
+                                showEdgePanelAppPicker = true
+                            },
+                            onRemoveEdgePanelApp = viewModel::removeEdgePanelApp,
+                            onReorderEdgePanelApps = viewModel::reorderEdgePanelApps,
+                            onClearEdgePanelApps = viewModel::clearEdgePanelApps,
                         )
 
                         QuickControlsDropdown(
@@ -549,6 +572,13 @@ class MainActivity : ComponentActivity() {
                             onSetButtonSwipeDownApp = viewModel::setButtonSwipeDownApp,
                             onSetButtonSwipeRightApp = viewModel::setButtonSwipeRightApp,
                             onSetDualButtonIconKey = viewModel::setDualButtonIconKey,
+                            onSetEdgePanelEnabled = viewModel::setEdgePanelEnabled,
+                            onSetEdgePanelAutoHideIdle = viewModel::setEdgePanelAutoHideIdle,
+                            onSetEdgePanelHandleWidthDp = viewModel::setEdgePanelHandleWidthDp,
+                            onSetEdgePanelHandleHeightFraction = viewModel::setEdgePanelHandleHeightFraction,
+                            onSetEdgePanelHandleOffsetYFraction = viewModel::setEdgePanelHandleOffsetYFraction,
+                            onSetEdgePanelHandleOpacity = viewModel::setEdgePanelHandleOpacity,
+                            onSetEdgePanelApps = viewModel::setEdgePanelApps,
                             onExportBackup = {
                                 exportBackupLauncher.launch("veil-launcher-backup.json")
                             },
@@ -819,6 +849,28 @@ class MainActivity : ComponentActivity() {
                                 onSave = { updated ->
                                     viewModel.saveFolder(updated)
                                     homeEditFolderTarget = null
+                                },
+                            )
+                        }
+
+                        if (showEdgePanelAppPicker) {
+                            val allApps = remember(state.appsLoadState) {
+                                when (val load = state.appsLoadState) {
+                                    is AppsLoadState.Ready -> load.apps
+                                    AppsLoadState.Loading -> emptyList()
+                                }
+                            }
+                            MultiAppPickerDialog(
+                                title = stringResource(R.string.picker_edge_panel_title),
+                                allApps = allApps,
+                                initialSelected = state.preferences.edgePanelAppKeys,
+                                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                                appPackIcons = state.appPackIcons,
+                                maxSelectionCount = EdgePanelDefaults.MAX_APPS,
+                                onDismiss = { showEdgePanelAppPicker = false },
+                                onSave = { selected ->
+                                    viewModel.setEdgePanelApps(selected)
+                                    showEdgePanelAppPicker = false
                                 },
                             )
                         }

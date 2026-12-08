@@ -158,6 +158,20 @@ object DualButtonIconKey {
     val allKeys = listOf(AUTO, BOLT, DOT, APPS, COMPASS, SPARK, SEARCH, PHONE, CAMERA, TERMINAL)
 }
 
+object EdgePanelDefaults {
+    const val MAX_APPS = 16
+    const val MIN_HANDLE_WIDTH_DP = 4f
+    const val MAX_HANDLE_WIDTH_DP = 20f
+    const val DEFAULT_HANDLE_WIDTH_DP = 8f
+    const val MIN_HANDLE_HEIGHT_FRACTION = 0.12f
+    const val MAX_HANDLE_HEIGHT_FRACTION = 0.65f
+    const val DEFAULT_HANDLE_HEIGHT_FRACTION = 0.28f
+    const val MIN_HANDLE_OFFSET_Y_FRACTION = 0.15f
+    const val MAX_HANDLE_OFFSET_Y_FRACTION = 0.85f
+    const val DEFAULT_HANDLE_OFFSET_Y_FRACTION = 0.5f
+    const val DEFAULT_HANDLE_OPACITY = 0.45f
+}
+
 @Immutable
 @JsonClass(generateAdapter = true)
 data class AppFolder(
@@ -329,6 +343,13 @@ data class LauncherPreferences(
     val unreadAppKeys: Set<String> = emptySet(),
     val unreadPreviews: Map<String, UnreadPreview> = emptyMap(),
     val activeMedia: ActiveMedia? = null,
+    val edgePanelEnabled: Boolean = false,
+    val edgePanelAppKeys: List<String> = emptyList(),
+    val edgePanelHandleWidthDp: Float = EdgePanelDefaults.DEFAULT_HANDLE_WIDTH_DP,
+    val edgePanelHandleHeightFraction: Float = EdgePanelDefaults.DEFAULT_HANDLE_HEIGHT_FRACTION,
+    val edgePanelHandleOffsetYFraction: Float = EdgePanelDefaults.DEFAULT_HANDLE_OFFSET_Y_FRACTION,
+    val edgePanelHandleOpacity: Float = EdgePanelDefaults.DEFAULT_HANDLE_OPACITY,
+    val edgePanelAutoHideIdle: Boolean = false,
     val hasInitializedDefaults: Boolean = false,
 )
 
@@ -375,6 +396,13 @@ data class LauncherBackupSnapshot(
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
     val dynamicWallpaperAccent: Boolean = true,
     val autoOpenDrawerKeyboard: Boolean = false,
+    val edgePanelEnabled: Boolean = false,
+    val edgePanelAppKeys: List<String> = emptyList(),
+    val edgePanelHandleWidthDp: Float = EdgePanelDefaults.DEFAULT_HANDLE_WIDTH_DP,
+    val edgePanelHandleHeightFraction: Float = EdgePanelDefaults.DEFAULT_HANDLE_HEIGHT_FRACTION,
+    val edgePanelHandleOffsetYFraction: Float = EdgePanelDefaults.DEFAULT_HANDLE_OFFSET_Y_FRACTION,
+    val edgePanelHandleOpacity: Float = EdgePanelDefaults.DEFAULT_HANDLE_OPACITY,
+    val edgePanelAutoHideIdle: Boolean = false,
 )
 
 sealed interface WeatherState {
@@ -431,6 +459,7 @@ data class LauncherUiState(
     val appsLoadState: AppsLoadState = AppsLoadState.Loading,
     val preferences: LauncherPreferences = LauncherPreferences(),
     val favoriteApps: List<AppItem> = emptyList(),
+    val edgePanelApps: List<AppItem> = emptyList(),
     val homeFolders: List<HomeFolderUi> = emptyList(),
     val activeAlerts: List<FolderNotificationItem> = emptyList(),
     val unreadBadgeKeys: Set<String> = emptySet(),
@@ -450,6 +479,7 @@ data class LauncherUiState(
     val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,
     val isSettingsOpen: Boolean = false,
     val isClockSettingsOpen: Boolean = false,
+    val isEdgePanelOpen: Boolean = false,
     val editingWidgetKey: String? = null,
     val reorderingFolderId: String? = null,
     val isReorderingFolders: Boolean = false,

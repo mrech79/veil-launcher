@@ -155,7 +155,42 @@ class MediaPlaybackRepository(
     }
 
     fun observeNativeSession(): Flow<NativeSessionSnapshot> = callbackFlow {
-        trySend(readNativeSessionSnapshot())
+        var observedController: MediaController? = null
+        val controllerCallback = object : MediaController.Callback() {
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                trySend(readNativeSessionSnapshot())
+            }
+
+            override fun onMetadataChanged(metadata: MediaMetadata?) {
+                trySend(readNativeSessionSnapshot())
+            }
+
+            override fun onSessionDestroyed() {
+                trySend(readNativeSessionSnapshot())
+            }
+        }
+
+        fun syncControllerCallback() {
+            val top = findActiveMediaController(targetPackageName = null)
+            if (top?.sessionToken != observedController?.sessionToken) {
+                observedController?.let { prev ->
+                    runCatching { prev.unregisterCallback(controllerCallback) }
+                }
+                observedController = top
+                if (top != null) {
+                    runCatching {
+                        top.registerCallback(controllerCallback, Handler(Looper.getMainLooper()))
+                    }
+                }
+            }
+        }
+
+        fun emitSnapshot(configs: List<AudioPlaybackConfiguration>? = null) {
+            syncControllerCallback()
+            trySend(readNativeSessionSnapshot(configs))
+        }
+
+        emitSnapshot()
 
         val dynamicMediaFilter = IntentFilter().apply {
             addAction(MediaUpdateReceiver.ACTION_UPDATE_MEDIA)
@@ -169,7 +204,7 @@ class MediaPlaybackRepository(
         val dynamicReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 MediaUpdateReceiver.handleBroadcast(appContext, intent)
-                trySend(readNativeSessionSnapshot())
+                emitSnapshot()
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -180,7 +215,7 @@ class MediaPlaybackRepository(
         }
 
         val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener {
-            trySend(readNativeSessionSnapshot())
+            emitSnapshot()
         }
         val sessionListenerRegistered = runCatching {
             mediaSessionManager?.addOnActiveSessionsChangedListener(
@@ -194,7 +229,7 @@ class MediaPlaybackRepository(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val callback = object : AudioManager.AudioPlaybackCallback() {
                 override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
-                    trySend(readNativeSessionSnapshot(configs))
+                    emitSnapshot(configs)
                 }
             }
             audioManager.registerAudioPlaybackCallback(callback, Handler(Looper.getMainLooper()))
@@ -202,12 +237,15 @@ class MediaPlaybackRepository(
             val poller = launch {
                 while (true) {
                     delay(2_500L)
-                    trySend(readNativeSessionSnapshot())
+                    emitSnapshot()
                 }
             }
 
             awaitClose {
                 poller.cancel()
+                observedController?.let { prev ->
+                    runCatching { prev.unregisterCallback(controllerCallback) }
+                }
                 if (sessionListenerRegistered) {
                     runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionListener) }
                 }
@@ -218,11 +256,14 @@ class MediaPlaybackRepository(
             val poller = launch {
                 while (true) {
                     delay(2_000L)
-                    trySend(readNativeSessionSnapshot())
+                    emitSnapshot()
                 }
             }
             awaitClose {
                 poller.cancel()
+                observedController?.let { prev ->
+                    runCatching { prev.unregisterCallback(controllerCallback) }
+                }
                 if (sessionListenerRegistered) {
                     runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionListener) }
                 }

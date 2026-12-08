@@ -86,6 +86,7 @@ private data class InteractionState(
     val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,
     val isSettingsOpen: Boolean = false,
     val isClockSettingsOpen: Boolean = false,
+    val isEdgePanelOpen: Boolean = false,
     val editingWidgetKey: String? = null,
     val reorderingFolderId: String? = null,
     val isReorderingFolders: Boolean = false,
@@ -332,6 +333,7 @@ class LauncherViewModel(
         }
 
         val favoriteApps = prefs.favoriteAppKeys.mapNotNull { appByKey[it] }
+        val edgePanelApps = prefs.edgePanelAppKeys.take(16).mapNotNull { appByKey[it] }
         val homeFolders = prefs.folders.map { folder ->
             val folderApps = folder.appKeys.mapNotNull { appByKey[it] }
             val unreadFolderApps = folderApps.filter { it.badgeKey() in activeUnread }
@@ -414,6 +416,7 @@ class LauncherViewModel(
             appsLoadState = if (labeledApps.isEmpty()) AppsLoadState.Loading else AppsLoadState.Ready(labeledApps),
             preferences = prefs,
             favoriteApps = favoriteApps,
+            edgePanelApps = edgePanelApps,
             homeFolders = homeFolders,
             activeAlerts = activeAlerts,
             unreadBadgeKeys = activeUnread,
@@ -433,6 +436,7 @@ class LauncherViewModel(
             drawerProfileFilter = ui.drawerProfileFilter,
             isSettingsOpen = ui.isSettingsOpen,
             isClockSettingsOpen = ui.isClockSettingsOpen,
+            isEdgePanelOpen = ui.isEdgePanelOpen,
             editingWidgetKey = ui.editingWidgetKey,
             reorderingFolderId = ui.reorderingFolderId,
             isReorderingFolders = ui.isReorderingFolders,
@@ -766,9 +770,10 @@ class LauncherViewModel(
         val expandSettings = isSecondQuickSwipe
         if (tryExpandSystemStatusBar(expandSettings = expandSettings)) {
             lastSystemShadeExpandMs = if (expandSettings) 0L else now
+            interactionStateFlow.update { it.copy(isEdgePanelOpen = false) }
         } else {
             interactionStateFlow.update {
-                it.copy(shadeStage = 1, editingWidgetKey = null)
+                it.copy(shadeStage = 1, isEdgePanelOpen = false, editingWidgetKey = null)
             }
         }
     }
@@ -817,6 +822,7 @@ class LauncherViewModel(
             }
             state.copy(
                 expandedFolderIds = updated,
+                isEdgePanelOpen = false,
                 editingWidgetKey = null,
                 reorderingFolderId = null,
                 isReorderingFolders = false,
@@ -897,6 +903,7 @@ class LauncherViewModel(
                 isDrawerOpen = true,
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
+                isEdgePanelOpen = false,
                 editingWidgetKey = null,
                 reorderingFolderId = null,
                 isReorderingFolders = false,
@@ -912,6 +919,27 @@ class LauncherViewModel(
         }
     }
 
+    fun openEdgePanel() {
+        interactionStateFlow.update {
+            it.copy(
+                isEdgePanelOpen = true,
+                isDrawerOpen = false,
+                isSettingsOpen = false,
+                isClockSettingsOpen = false,
+                expandedFolderIds = emptySet(),
+                editingWidgetKey = null,
+                reorderingFolderId = null,
+                isReorderingFolders = false,
+                isReorderingFavorites = false,
+                shadeStage = 0,
+            )
+        }
+    }
+
+    fun closeEdgePanel() {
+        interactionStateFlow.update { it.copy(isEdgePanelOpen = false) }
+    }
+
     fun goToHomeScreen() {
         interactionStateFlow.update {
             it.copy(
@@ -919,6 +947,7 @@ class LauncherViewModel(
                 drawerSearchQuery = "",
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
+                isEdgePanelOpen = false,
                 expandedFolderIds = emptySet(),
                 editingWidgetKey = null,
                 reorderingFolderId = null,
@@ -962,6 +991,7 @@ class LauncherViewModel(
                 isSettingsOpen = false,
                 isDrawerOpen = false,
                 isClockSettingsOpen = false,
+                isEdgePanelOpen = false,
                 expandedFolderIds = emptySet(),
                 editingWidgetKey = targetWidgetKey,
                 isReorderingFolders = false,
@@ -991,6 +1021,7 @@ class LauncherViewModel(
                 isSettingsOpen = true,
                 isClockSettingsOpen = false,
                 isDrawerOpen = false,
+                isEdgePanelOpen = false,
                 editingWidgetKey = null,
                 reorderingFolderId = null,
                 isReorderingFolders = false,
@@ -1584,6 +1615,55 @@ class LauncherViewModel(
 
     fun setActionButtonHorizontalBias(bias: Float) {
         viewModelScope.launch { prefsRepository.setActionButtonHorizontalBias(bias) }
+    }
+
+    fun setEdgePanelEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setEdgePanelEnabled(enabled)
+            if (!enabled) {
+                interactionStateFlow.update { it.copy(isEdgePanelOpen = false) }
+            }
+        }
+    }
+
+    fun setEdgePanelAutoHideIdle(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setEdgePanelAutoHideIdle(enabled) }
+    }
+
+    fun setEdgePanelHandleWidthDp(widthDp: Float) {
+        viewModelScope.launch { prefsRepository.setEdgePanelHandleWidthDp(widthDp) }
+    }
+
+    fun setEdgePanelHandleHeightFraction(fraction: Float) {
+        viewModelScope.launch { prefsRepository.setEdgePanelHandleHeightFraction(fraction) }
+    }
+
+    fun setEdgePanelHandleOffsetYFraction(fraction: Float) {
+        viewModelScope.launch { prefsRepository.setEdgePanelHandleOffsetYFraction(fraction) }
+    }
+
+    fun setEdgePanelHandleOpacity(opacity: Float) {
+        viewModelScope.launch { prefsRepository.setEdgePanelHandleOpacity(opacity) }
+    }
+
+    fun setEdgePanelApps(keys: List<String>) {
+        viewModelScope.launch { prefsRepository.setEdgePanelAppKeys(keys) }
+    }
+
+    fun addEdgePanelApp(componentKey: String) {
+        viewModelScope.launch { prefsRepository.addEdgePanelAppKey(componentKey) }
+    }
+
+    fun removeEdgePanelApp(componentKey: String) {
+        viewModelScope.launch { prefsRepository.removeEdgePanelAppKey(componentKey) }
+    }
+
+    fun reorderEdgePanelApps(orderedKeys: List<String>) {
+        viewModelScope.launch { prefsRepository.reorderEdgePanelAppKeys(orderedKeys) }
+    }
+
+    fun clearEdgePanelApps() {
+        viewModelScope.launch { prefsRepository.clearEdgePanelAppKeys() }
     }
 
     fun exportBackupToUri(uri: Uri) {

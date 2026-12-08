@@ -327,4 +327,25 @@
     <string name="settings_cross_pad_left">Left</string>
     <string name="settings_cross_pad_right">Right</string>
     <string name="settings_cross_pad_hint">Tap any node to assign or clear its app shortcut</string>
+
+    <string name="settings_edge_panel_title">Right Edge Shortcut Panel</string>
+    <string name="settings_edge_panel_desc">Swipe left from a subtle right-edge handle to launch pinned apps</string>
+    <string name="settings_edge_panel_width">Edge Bar Thickness</string>
+    <string name="settings_edge_panel_length">Edge Bar Length</string>
+    <string name="settings_edge_panel_position">Edge Bar Position</string>
+    <string name="settings_edge_panel_opacity">Edge Bar Opacity</string>
+    <string name="settings_edge_panel_auto_fade">Auto-Fade Handle When Idle</string>
+    <string name="settings_edge_panel_auto_fade_desc">Dim handle after 3 seconds of inactivity on Home; restores on touch</string>
+    <string name="settings_edge_panel_apps">Manage Edge Panel Apps</string>
+    <string name="settings_edge_panel_apps_count">%1$d/16 apps</string>
+    <string name="picker_edge_panel_title">Edge Panel Apps</string>
+    <string name="picker_selection_cap">%1$d/%2$d selected</string>
+    <string name="edge_panel_handle_cd">Open right edge shortcut panel</string>
+    <string name="edge_panel_add_cd">Add Edge Panel apps</string>
+    <string name="edge_panel_edit_cd">Toggle Edge Panel edit mode</string>
+    <string name="edge_panel_remove_app_cd">Remove %1$s from Edge Panel</string>
+    <string name="edge_panel_clear_all">Clear</string>
+    <string name="edge_panel_clear_confirm_title">Clear Edge Panel?</string>
+    <string name="edge_panel_clear_confirm_message">Remove all pinned shortcuts from the right edge panel?</string>
+    <string name="edge_panel_empty_hint">Add apps</string>
 </resources>

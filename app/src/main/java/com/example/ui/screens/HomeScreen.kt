@@ -142,6 +142,8 @@ import com.example.model.NotificationPreviewPrivacy
 import com.example.model.StackedWidgetPage
 import com.example.model.WidgetSlotConfig
 import com.example.ui.components.DualActionButton
+import com.example.ui.components.EdgePanelOverlay
+import com.example.ui.components.EdgePanelTriggerHandle
 import com.example.ui.components.HomeMusicPlayerCard
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.TopHeaderWidget
@@ -236,6 +238,13 @@ fun HomeScreen(
     onRequestAddFolderWidget: (AppFolder) -> Unit,
     onRequestReplaceFolderWidget: (AppFolder) -> Unit,
     onRemoveAppFromFolder: (folderId: String, AppItem) -> Unit,
+    homeResumeSignal: Int = 0,
+    onOpenEdgePanel: () -> Unit = {},
+    onCloseEdgePanel: () -> Unit = {},
+    onRequestManageEdgePanelApps: () -> Unit = {},
+    onRemoveEdgePanelApp: (String) -> Unit = {},
+    onReorderEdgePanelApps: (List<String>) -> Unit = {},
+    onClearEdgePanelApps: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -259,9 +268,12 @@ fun HomeScreen(
     var homeRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var listBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var dualButtonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var edgeHandleBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var edgeHandleActivityTick by remember { mutableIntStateOf(0) }
 
     val latestListBounds by rememberUpdatedState(listBoundsInRoot)
     val latestDualButtonBounds by rememberUpdatedState(dualButtonBoundsInRoot)
+    val latestEdgeHandleBounds by rememberUpdatedState(edgeHandleBoundsInRoot)
     val latestHomeCoords by rememberUpdatedState(homeRootCoords)
     val canListScrollBackward by remember { derivedStateOf { listState.canScrollBackward } }
     val canListScrollForward by remember { derivedStateOf { listState.canScrollForward } }
@@ -357,19 +369,27 @@ fun HomeScreen(
                 state.isReorderingFolders,
                 state.reorderingFolderId,
                 hasExpandedFolder,
+                state.isEdgePanelOpen,
                 sideExclusionPx,
                 bottomExclusionPx,
             ) {
-                if (state.isReorderingFavorites || state.isReorderingFolders || state.reorderingFolderId != null || hasExpandedFolder) {
+                if (state.isReorderingFavorites ||
+                    state.isReorderingFolders ||
+                    state.reorderingFolderId != null ||
+                    hasExpandedFolder ||
+                    state.isEdgePanelOpen
+                ) {
                     return@pointerInput
                 }
                 detectTapGestures(
                     onTap = {
+                        edgeHandleActivityTick++
                         if (state.editingWidgetKey != null) {
                             onExitWidgetEditMode()
                         }
                     },
                     onLongPress = { offset ->
+                        edgeHandleActivityTick++
                         val inEdgeZone = offset.x < sideExclusionPx ||
                             offset.x > (size.width - sideExclusionPx) ||
                             offset.y > (size.height - bottomExclusionPx)
@@ -396,6 +416,7 @@ fun HomeScreen(
                 state.isReorderingFolders,
                 state.reorderingFolderId,
                 hasExpandedFolder,
+                state.isEdgePanelOpen,
             ) {
                 if (state.editingWidgetKey != null ||
                     state.shadeStage > 0 ||
@@ -404,7 +425,8 @@ fun HomeScreen(
                     state.isReorderingFavorites ||
                     state.isReorderingFolders ||
                     state.reorderingFolderId != null ||
-                    hasExpandedFolder
+                    hasExpandedFolder ||
+                    state.isEdgePanelOpen
                 ) {
                     return@pointerInput
                 }
@@ -413,6 +435,10 @@ fun HomeScreen(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val rootPos = latestHomeCoords?.localToRoot(down.position) ?: down.position
+                    if (latestEdgeHandleBounds != Rect.Zero && latestEdgeHandleBounds.contains(rootPos)) {
+                        return@awaitEachGesture
+                    }
+                    edgeHandleActivityTick++
                     if (latestDualButtonBounds != Rect.Zero && latestDualButtonBounds.contains(rootPos)) {
                         return@awaitEachGesture
                     }
@@ -1057,6 +1083,40 @@ fun HomeScreen(
                 )
             }
         }
+
+        val showEdgeHandle = state.preferences.edgePanelEnabled &&
+            !state.isDrawerOpen &&
+            !state.isSettingsOpen &&
+            !state.isClockSettingsOpen &&
+            !hasExpandedFolder &&
+            state.shadeStage == 0 &&
+            !state.isEdgePanelOpen
+        EdgePanelTriggerHandle(
+            visible = showEdgeHandle,
+            handleWidthDp = state.preferences.edgePanelHandleWidthDp,
+            handleHeightFraction = state.preferences.edgePanelHandleHeightFraction,
+            handleOffsetYFraction = state.preferences.edgePanelHandleOffsetYFraction,
+            handleOpacity = state.preferences.edgePanelHandleOpacity,
+            autoHideIdle = state.preferences.edgePanelAutoHideIdle,
+            activitySignal = homeResumeSignal + edgeHandleActivityTick,
+            onOpenEdgePanel = onOpenEdgePanel,
+            onBoundsChanged = { bounds -> edgeHandleBoundsInRoot = bounds },
+        )
+
+        EdgePanelOverlay(
+            isOpen = state.isEdgePanelOpen,
+            apps = state.edgePanelApps,
+            useMonochromeIcons = state.preferences.useMonochromeIcons,
+            appPackIcons = state.appPackIcons,
+            showNotificationDots = state.preferences.showNotificationDots,
+            unreadBadgeKeys = state.unreadBadgeKeys,
+            onDismiss = onCloseEdgePanel,
+            onLaunchApp = onLaunchApp,
+            onRequestAddApps = onRequestManageEdgePanelApps,
+            onRemoveApp = onRemoveEdgePanelApp,
+            onReorderApps = onReorderEdgePanelApps,
+            onClearAllApps = onClearEdgePanelApps,
+        )
     }
 }
 

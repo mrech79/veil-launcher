@@ -15,6 +15,7 @@ import com.example.model.AppItem
 import com.example.model.ClockStyleId
 import com.example.model.CustomAppIconOverride
 import com.example.model.DualButtonIconKey
+import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
 import com.example.model.LauncherBackupSnapshot
 import com.example.model.LauncherPreferences
@@ -123,6 +124,13 @@ class LauncherPreferencesRepository(
         val UNREAD_APP_KEYS_JSON = stringPreferencesKey("unread_app_keys_json")
         val UNREAD_PREVIEWS_JSON = stringPreferencesKey("unread_previews_json")
         val ACTIVE_MEDIA_JSON = stringPreferencesKey("active_media_json")
+        val EDGE_PANEL_ENABLED = booleanPreferencesKey("edge_panel_enabled")
+        val EDGE_PANEL_APP_KEYS_JSON = stringPreferencesKey("edge_panel_app_keys_json")
+        val EDGE_PANEL_HANDLE_WIDTH_DP = floatPreferencesKey("edge_panel_handle_width_dp")
+        val EDGE_PANEL_HANDLE_HEIGHT_FRACTION = floatPreferencesKey("edge_panel_handle_height_fraction")
+        val EDGE_PANEL_HANDLE_OFFSET_Y_FRACTION = floatPreferencesKey("edge_panel_handle_offset_y_fraction")
+        val EDGE_PANEL_HANDLE_OPACITY = floatPreferencesKey("edge_panel_handle_opacity")
+        val EDGE_PANEL_AUTO_HIDE_IDLE = booleanPreferencesKey("edge_panel_auto_hide_idle")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -163,6 +171,10 @@ class LauncherPreferencesRepository(
             runCatching { activeMediaAdapter.fromJson(json) }.getOrNull()
         }?.takeIf { it.packageName.isNotBlank() }
         cachedActiveMedia = activeMedia
+
+        val edgePanelAppKeys = prefs[Keys.EDGE_PANEL_APP_KEYS_JSON]?.let { json ->
+            runCatching { stringListAdapter.fromJson(json) }.getOrNull()
+        }.orEmpty().distinct().take(EdgePanelDefaults.MAX_APPS)
 
         val clockStyle = prefs[Keys.CLOCK_STYLE_ID]?.takeIf { it in ClockStyleId.allIds }
             ?: ClockStyleId.STACKED_THIN
@@ -219,6 +231,21 @@ class LauncherPreferencesRepository(
             unreadAppKeys = unreadAppKeys,
             unreadPreviews = unreadPreviews,
             activeMedia = activeMedia,
+            edgePanelEnabled = prefs[Keys.EDGE_PANEL_ENABLED] ?: false,
+            edgePanelAppKeys = edgePanelAppKeys,
+            edgePanelHandleWidthDp = (
+                prefs[Keys.EDGE_PANEL_HANDLE_WIDTH_DP] ?: EdgePanelDefaults.DEFAULT_HANDLE_WIDTH_DP
+                ).coerceIn(EdgePanelDefaults.MIN_HANDLE_WIDTH_DP, EdgePanelDefaults.MAX_HANDLE_WIDTH_DP),
+            edgePanelHandleHeightFraction = (
+                prefs[Keys.EDGE_PANEL_HANDLE_HEIGHT_FRACTION] ?: EdgePanelDefaults.DEFAULT_HANDLE_HEIGHT_FRACTION
+                ).coerceIn(EdgePanelDefaults.MIN_HANDLE_HEIGHT_FRACTION, EdgePanelDefaults.MAX_HANDLE_HEIGHT_FRACTION),
+            edgePanelHandleOffsetYFraction = (
+                prefs[Keys.EDGE_PANEL_HANDLE_OFFSET_Y_FRACTION] ?: EdgePanelDefaults.DEFAULT_HANDLE_OFFSET_Y_FRACTION
+                ).coerceIn(EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION, EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION),
+            edgePanelHandleOpacity = (
+                prefs[Keys.EDGE_PANEL_HANDLE_OPACITY] ?: EdgePanelDefaults.DEFAULT_HANDLE_OPACITY
+                ).coerceIn(0f, 1f),
+            edgePanelAutoHideIdle = prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] ?: false,
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -493,6 +520,13 @@ class LauncherPreferencesRepository(
             notificationPreviewPrivacy = current.notificationPreviewPrivacy,
             dynamicWallpaperAccent = current.dynamicWallpaperAccent,
             autoOpenDrawerKeyboard = current.autoOpenDrawerKeyboard,
+            edgePanelEnabled = current.edgePanelEnabled,
+            edgePanelAppKeys = current.edgePanelAppKeys,
+            edgePanelHandleWidthDp = current.edgePanelHandleWidthDp,
+            edgePanelHandleHeightFraction = current.edgePanelHandleHeightFraction,
+            edgePanelHandleOffsetYFraction = current.edgePanelHandleOffsetYFraction,
+            edgePanelHandleOpacity = current.edgePanelHandleOpacity,
+            edgePanelAutoHideIdle = current.edgePanelAutoHideIdle,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -552,6 +586,24 @@ class LauncherPreferencesRepository(
                 ?: NotificationPreviewPrivacy.FULL
             prefs[Keys.DYNAMIC_WALLPAPER_ACCENT] = parsed.dynamicWallpaperAccent
             prefs[Keys.AUTO_OPEN_DRAWER_KEYBOARD] = parsed.autoOpenDrawerKeyboard
+            prefs[Keys.EDGE_PANEL_ENABLED] = parsed.edgePanelEnabled
+            prefs[Keys.EDGE_PANEL_APP_KEYS_JSON] = stringListAdapter.toJson(
+                parsed.edgePanelAppKeys.distinct().take(EdgePanelDefaults.MAX_APPS),
+            )
+            prefs[Keys.EDGE_PANEL_HANDLE_WIDTH_DP] = parsed.edgePanelHandleWidthDp.coerceIn(
+                EdgePanelDefaults.MIN_HANDLE_WIDTH_DP,
+                EdgePanelDefaults.MAX_HANDLE_WIDTH_DP,
+            )
+            prefs[Keys.EDGE_PANEL_HANDLE_HEIGHT_FRACTION] = parsed.edgePanelHandleHeightFraction.coerceIn(
+                EdgePanelDefaults.MIN_HANDLE_HEIGHT_FRACTION,
+                EdgePanelDefaults.MAX_HANDLE_HEIGHT_FRACTION,
+            )
+            prefs[Keys.EDGE_PANEL_HANDLE_OFFSET_Y_FRACTION] = parsed.edgePanelHandleOffsetYFraction.coerceIn(
+                EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION,
+                EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION,
+            )
+            prefs[Keys.EDGE_PANEL_HANDLE_OPACITY] = parsed.edgePanelHandleOpacity.coerceIn(0f, 1f)
+            prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] = parsed.edgePanelAutoHideIdle
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -1268,6 +1320,96 @@ class LauncherPreferencesRepository(
                 }
             }
             prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(reordered)
+        }
+    }
+
+    suspend fun setEdgePanelEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.EDGE_PANEL_ENABLED] = enabled }
+    }
+
+    suspend fun setEdgePanelAutoHideIdle(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] = enabled }
+    }
+
+    suspend fun setEdgePanelHandleWidthDp(widthDp: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.EDGE_PANEL_HANDLE_WIDTH_DP] = widthDp.coerceIn(
+                EdgePanelDefaults.MIN_HANDLE_WIDTH_DP,
+                EdgePanelDefaults.MAX_HANDLE_WIDTH_DP,
+            )
+        }
+    }
+
+    suspend fun setEdgePanelHandleHeightFraction(fraction: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.EDGE_PANEL_HANDLE_HEIGHT_FRACTION] = fraction.coerceIn(
+                EdgePanelDefaults.MIN_HANDLE_HEIGHT_FRACTION,
+                EdgePanelDefaults.MAX_HANDLE_HEIGHT_FRACTION,
+            )
+        }
+    }
+
+    suspend fun setEdgePanelHandleOffsetYFraction(fraction: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.EDGE_PANEL_HANDLE_OFFSET_Y_FRACTION] = fraction.coerceIn(
+                EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION,
+                EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION,
+            )
+        }
+    }
+
+    suspend fun setEdgePanelHandleOpacity(opacity: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.EDGE_PANEL_HANDLE_OPACITY] = opacity.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun setEdgePanelAppKeys(keys: List<String>) {
+        context.launcherDataStore.edit {
+            it[Keys.EDGE_PANEL_APP_KEYS_JSON] = stringListAdapter.toJson(
+                keys.distinct().take(EdgePanelDefaults.MAX_APPS),
+            )
+        }
+    }
+
+    suspend fun addEdgePanelAppKey(key: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.EDGE_PANEL_APP_KEYS_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().distinct().toMutableList()
+            if (key !in current && current.size < EdgePanelDefaults.MAX_APPS) {
+                current.add(key)
+                prefs[Keys.EDGE_PANEL_APP_KEYS_JSON] = stringListAdapter.toJson(current)
+            }
+        }
+    }
+
+    suspend fun removeEdgePanelAppKey(key: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.EDGE_PANEL_APP_KEYS_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().filterNot { it == key }
+            prefs[Keys.EDGE_PANEL_APP_KEYS_JSON] = stringListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun reorderEdgePanelAppKeys(orderedKeys: List<String>) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.EDGE_PANEL_APP_KEYS_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty()
+            if (current.size <= 1) return@edit
+            val validDistinct = orderedKeys.distinct().filter { it in current }
+            val remaining = current.filterNot { it in validDistinct }
+            prefs[Keys.EDGE_PANEL_APP_KEYS_JSON] = stringListAdapter.toJson(
+                (validDistinct + remaining).take(EdgePanelDefaults.MAX_APPS),
+            )
+        }
+    }
+
+    suspend fun clearEdgePanelAppKeys() {
+        context.launcherDataStore.edit {
+            it[Keys.EDGE_PANEL_APP_KEYS_JSON] = stringListAdapter.toJson(emptyList())
         }
     }
 }

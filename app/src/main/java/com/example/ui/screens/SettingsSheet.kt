@@ -126,6 +126,7 @@ import com.example.model.AppItem
 import com.example.model.AppsLoadState
 import com.example.model.ClockStyleId
 import com.example.model.DualButtonIconKey
+import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
 import com.example.model.FolderIconPalette
 import com.example.model.IconPackInfo
@@ -160,6 +161,7 @@ private sealed interface SettingsSubDialog {
     data object PickMusicApp : SettingsSubDialog
     data object PickIconStyle : SettingsSubDialog
     data object PickHeaderWidget : SettingsSubDialog
+    data object PickEdgePanelApps : SettingsSubDialog
     data class AddHeaderStackPage(val widgetId: String) : SettingsSubDialog
     data class PickFolderWidget(val folderId: String) : SettingsSubDialog
     data class AddFolderStackPage(val folderId: String) : SettingsSubDialog
@@ -236,6 +238,13 @@ fun SettingsBottomSheet(
     onSetButtonSwipeDownApp: (String?) -> Unit,
     onSetButtonSwipeRightApp: (String?) -> Unit,
     onSetDualButtonIconKey: (String) -> Unit,
+    onSetEdgePanelEnabled: (Boolean) -> Unit = {},
+    onSetEdgePanelAutoHideIdle: (Boolean) -> Unit = {},
+    onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
+    onSetEdgePanelHandleHeightFraction: (Float) -> Unit = {},
+    onSetEdgePanelHandleOffsetYFraction: (Float) -> Unit = {},
+    onSetEdgePanelHandleOpacity: (Float) -> Unit = {},
+    onSetEdgePanelApps: (List<String>) -> Unit = {},
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
 ) {
@@ -332,8 +341,15 @@ fun SettingsBottomSheet(
     val folderSpacingTitle = stringResource(R.string.settings_folder_section_position)
     val showMediaTitle = stringResource(R.string.settings_show_active_media)
     val idleFallbackTitle = stringResource(R.string.settings_idle_fallback_player)
+    val edgePanelTitle = stringResource(R.string.settings_edge_panel_title)
+    val edgePanelWidthTitle = stringResource(R.string.settings_edge_panel_width)
+    val edgePanelLengthTitle = stringResource(R.string.settings_edge_panel_length)
+    val edgePanelPositionTitle = stringResource(R.string.settings_edge_panel_position)
+    val edgePanelOpacityTitle = stringResource(R.string.settings_edge_panel_opacity)
+    val edgePanelAutoFadeTitle = stringResource(R.string.settings_edge_panel_auto_fade)
+    val edgePanelAppsTitle = stringResource(R.string.settings_edge_panel_apps)
 
-    val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "media", "music")
+    val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "media", "music", "edge", "panel")
     val favoritesMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, favoritesTitle, "favorites", "pinned", "apps")
     val foldersListMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, foldersTitle, "folder", "create", "edit", "widget") ||
         state.preferences.folders.any { it.name.contains(trimmedQuery, ignoreCase = true) }
@@ -342,7 +358,35 @@ fun SettingsBottomSheet(
     val folderSpacingMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, folderSpacingTitle, "folder", "spacing", "position", "offset")
     val showMediaMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, showMediaTitle, "media", "music", "player", "spotify", "audio")
     val idleFallbackMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, idleFallbackTitle, "music", "media", "fallback", "idle", "player")
-    val showGroupHomeFolders = !isSearching || favoritesMatch || foldersListMatch || alignmentMatch || folderLabelsMatch || folderSpacingMatch || showMediaMatch || idleFallbackMatch
+    val edgePanelMatch = homeFoldersHeaderMatch || matchesFilter(
+        trimmedQuery,
+        edgePanelTitle,
+        edgePanelWidthTitle,
+        edgePanelLengthTitle,
+        edgePanelPositionTitle,
+        edgePanelOpacityTitle,
+        edgePanelAutoFadeTitle,
+        edgePanelAppsTitle,
+        "edge",
+        "panel",
+        "handle",
+        "bar",
+        "sidebar",
+        "opacity",
+        "fade",
+        "thickness",
+        "width",
+        "length",
+    )
+    val showGroupHomeFolders = !isSearching ||
+        favoritesMatch ||
+        foldersListMatch ||
+        alignmentMatch ||
+        folderLabelsMatch ||
+        folderSpacingMatch ||
+        showMediaMatch ||
+        idleFallbackMatch ||
+        edgePanelMatch
 
     // Group 3 labels
     val iconsThemeGroupTitle = stringResource(R.string.settings_group_icons_theme)
@@ -1226,6 +1270,73 @@ fun SettingsBottomSheet(
                                 testTag = "setting_music_app",
                             )
                         }
+
+                        if (!isSearching || edgePanelMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+                            SettingsSwitchRow(
+                                title = edgePanelTitle,
+                                subtitle = stringResource(R.string.settings_edge_panel_desc),
+                                checked = state.preferences.edgePanelEnabled,
+                                onCheckedChange = onSetEdgePanelEnabled,
+                                testTag = "setting_edge_panel_enabled",
+                            )
+
+                            if (state.preferences.edgePanelEnabled || isSearching) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                EdgePanelSliderControl(
+                                    label = edgePanelWidthTitle,
+                                    valueText = "${state.preferences.edgePanelHandleWidthDp.roundToInt()} dp",
+                                    value = state.preferences.edgePanelHandleWidthDp,
+                                    valueRange = EdgePanelDefaults.MIN_HANDLE_WIDTH_DP..EdgePanelDefaults.MAX_HANDLE_WIDTH_DP,
+                                    accentColor = accentColor,
+                                    onValueChange = onSetEdgePanelHandleWidthDp,
+                                    testTag = "setting_edge_panel_width_slider",
+                                )
+                                EdgePanelSliderControl(
+                                    label = edgePanelLengthTitle,
+                                    valueText = "${(state.preferences.edgePanelHandleHeightFraction * 100f).roundToInt()}%",
+                                    value = state.preferences.edgePanelHandleHeightFraction,
+                                    valueRange = EdgePanelDefaults.MIN_HANDLE_HEIGHT_FRACTION..EdgePanelDefaults.MAX_HANDLE_HEIGHT_FRACTION,
+                                    accentColor = accentColor,
+                                    onValueChange = onSetEdgePanelHandleHeightFraction,
+                                    testTag = "setting_edge_panel_length_slider",
+                                )
+                                EdgePanelSliderControl(
+                                    label = edgePanelPositionTitle,
+                                    valueText = "${(state.preferences.edgePanelHandleOffsetYFraction * 100f).roundToInt()}%",
+                                    value = state.preferences.edgePanelHandleOffsetYFraction,
+                                    valueRange = EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION..EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION,
+                                    accentColor = accentColor,
+                                    onValueChange = onSetEdgePanelHandleOffsetYFraction,
+                                    testTag = "setting_edge_panel_position_slider",
+                                )
+                                EdgePanelSliderControl(
+                                    label = edgePanelOpacityTitle,
+                                    valueText = "${(state.preferences.edgePanelHandleOpacity * 100f).roundToInt()}%",
+                                    value = state.preferences.edgePanelHandleOpacity,
+                                    valueRange = 0f..1f,
+                                    accentColor = accentColor,
+                                    onValueChange = onSetEdgePanelHandleOpacity,
+                                    testTag = "setting_edge_panel_opacity_slider",
+                                )
+                                SettingsSwitchRow(
+                                    title = edgePanelAutoFadeTitle,
+                                    subtitle = stringResource(R.string.settings_edge_panel_auto_fade_desc),
+                                    checked = state.preferences.edgePanelAutoHideIdle,
+                                    onCheckedChange = onSetEdgePanelAutoHideIdle,
+                                    testTag = "setting_edge_panel_auto_fade",
+                                )
+                                SettingsActionRow(
+                                    title = edgePanelAppsTitle,
+                                    subtitle = stringResource(
+                                        R.string.settings_edge_panel_apps_count,
+                                        state.preferences.edgePanelAppKeys.size,
+                                    ),
+                                    onClick = { subDialog = SettingsSubDialog.PickEdgePanelApps },
+                                    testTag = "setting_edge_panel_apps",
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1821,6 +1932,21 @@ fun SettingsBottomSheet(
                 onDismiss = { subDialog = null },
                 onSave = { selected ->
                     onSetFavorites(selected)
+                    subDialog = null
+                },
+            )
+        }
+        SettingsSubDialog.PickEdgePanelApps -> {
+            MultiAppPickerDialog(
+                title = stringResource(R.string.picker_edge_panel_title),
+                allApps = allApps,
+                initialSelected = state.preferences.edgePanelAppKeys,
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                appPackIcons = state.appPackIcons,
+                maxSelectionCount = EdgePanelDefaults.MAX_APPS,
+                onDismiss = { subDialog = null },
+                onSave = { selected ->
+                    onSetEdgePanelApps(selected)
                     subDialog = null
                 },
             )
@@ -2452,6 +2578,47 @@ private fun SettingsActionRow(
 }
 
 @Composable
+private fun EdgePanelSliderControl(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    accentColor: Color,
+    onValueChange: (Float) -> Unit,
+    testTag: String,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = VeilSilver,
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium,
+                color = accentColor,
+            )
+        }
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = { onValueChange(it.coerceIn(valueRange.start, valueRange.endInclusive)) },
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(
+                thumbColor = accentColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = VeilHairlineStrong,
+            ),
+            modifier = Modifier.testTag(testTag),
+        )
+    }
+}
+
+@Composable
 fun MultiAppPickerDialog(
     title: String,
     allApps: List<AppItem>,
@@ -2461,11 +2628,16 @@ fun MultiAppPickerDialog(
     showReorder: Boolean = true,
     enableFolderFilterToggle: Boolean = false,
     otherFolderAppKeys: Set<String> = emptySet(),
+    maxSelectionCount: Int? = null,
     onDismiss: () -> Unit,
     onSave: (List<String>) -> Unit,
 ) {
-    val selectedKeys = remember { mutableStateListOf<String>().apply { addAll(initialSelected) } }
-    val initialSelectedSet = remember(initialSelected) { initialSelected.toSet() }
+    val accentColor = LocalVeilAccent.current
+    val initialCapped = remember(initialSelected, maxSelectionCount) {
+        if (maxSelectionCount != null) initialSelected.take(maxSelectionCount) else initialSelected
+    }
+    val selectedKeys = remember { mutableStateListOf<String>().apply { addAll(initialCapped) } }
+    val initialSelectedSet = remember(initialCapped) { initialCapped.toSet() }
     val initiallyAssignedAnyFolder = remember(otherFolderAppKeys, initialSelectedSet) {
         otherFolderAppKeys + initialSelectedSet
     }
@@ -2473,6 +2645,7 @@ fun MultiAppPickerDialog(
     val appByKey = remember(allApps) { allApps.associateBy { it.componentKey } }
     var search by remember { mutableStateOf("") }
     val selectedSnapshot = selectedKeys.toSet()
+    val isAtCap = maxSelectionCount != null && selectedKeys.size >= maxSelectionCount
     val filtered = remember(
         allApps,
         search,
@@ -2510,18 +2683,38 @@ fun MultiAppPickerDialog(
             border = BorderStroke(1.dp, VeilHairlineStrong),
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = VeilSilver,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = VeilSilver,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (maxSelectionCount != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.picker_selection_cap,
+                                selectedKeys.size,
+                                maxSelectionCount,
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isAtCap) accentColor else VeilMutedSilver,
+                            modifier = Modifier.testTag("picker_selection_cap_text"),
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(10.dp))
 
                 if (showReorder && selectedKeys.isNotEmpty()) {
                     Text(
                         text = stringResource(R.string.picker_selected_order_label),
                         style = MaterialTheme.typography.labelMedium,
-                        color = VeilIceCyan,
+                        color = accentColor,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
@@ -2608,15 +2801,19 @@ fun MultiAppPickerDialog(
                     } else {
                         items(filtered, key = { it.componentKey }) { app ->
                             val checked = app.componentKey in selectedKeys
+                            val canToggle = checked || !isAtCap
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        if (checked) selectedKeys.remove(app.componentKey)
-                                        else selectedKeys.add(app.componentKey)
+                                    .clickable(enabled = canToggle) {
+                                        if (checked) {
+                                            selectedKeys.remove(app.componentKey)
+                                        } else if (maxSelectionCount == null || selectedKeys.size < maxSelectionCount) {
+                                            selectedKeys.add(app.componentKey)
+                                        }
                                     }
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                             ) {
@@ -2630,22 +2827,27 @@ fun MultiAppPickerDialog(
                                 Text(
                                     text = app.label,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = VeilSilver,
+                                    color = if (canToggle) VeilSilver else VeilMutedSilver.copy(alpha = 0.55f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Checkbox(
                                     checked = checked,
+                                    enabled = canToggle,
                                     onCheckedChange = { isNowChecked ->
                                         if (isNowChecked) {
-                                            if (app.componentKey !in selectedKeys) selectedKeys.add(app.componentKey)
+                                            if (app.componentKey !in selectedKeys &&
+                                                (maxSelectionCount == null || selectedKeys.size < maxSelectionCount)
+                                            ) {
+                                                selectedKeys.add(app.componentKey)
+                                            }
                                         } else {
                                             selectedKeys.remove(app.componentKey)
                                         }
                                     },
                                     colors = CheckboxDefaults.colors(
-                                        checkedColor = VeilIceCyan,
+                                        checkedColor = accentColor,
                                         checkmarkColor = Color(0xFF06131A),
                                         uncheckedColor = VeilMutedSilver,
                                     ),
@@ -2665,9 +2867,16 @@ fun MultiAppPickerDialog(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
-                        onClick = { onSave(selectedKeys.toList()) },
+                        onClick = {
+                            val result = if (maxSelectionCount != null) {
+                                selectedKeys.take(maxSelectionCount)
+                            } else {
+                                selectedKeys.toList()
+                            }
+                            onSave(result)
+                        },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = VeilIceCyan,
+                            containerColor = accentColor,
                             contentColor = Color(0xFF06131A),
                         ),
                     ) {

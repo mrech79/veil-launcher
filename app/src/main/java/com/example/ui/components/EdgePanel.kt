@@ -1,0 +1,838 @@
+package com.example.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.example.R
+import com.example.model.AppItem
+import com.example.model.EdgePanelDefaults
+import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.VeilCardGlass
+import com.example.ui.theme.VeilDarkGlassDeep
+import com.example.ui.theme.VeilErrorSoft
+import com.example.ui.theme.VeilHairline
+import com.example.ui.theme.VeilHairlineStrong
+import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilSilver
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Composable
+fun EdgePanelTriggerHandle(
+    visible: Boolean,
+    handleWidthDp: Float,
+    handleHeightFraction: Float,
+    handleOffsetYFraction: Float,
+    handleOpacity: Float,
+    autoHideIdle: Boolean,
+    activitySignal: Int,
+    onOpenEdgePanel: () -> Unit,
+    onBoundsChanged: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!visible) {
+        LaunchedEffect(visible) {
+            onBoundsChanged(Rect.Zero)
+        }
+        return
+    }
+
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val accentColor = LocalVeilAccent.current
+    val swipeLeftThresholdPx = with(density) { 24.dp.toPx() }
+    val clampedWidthDp = handleWidthDp.coerceIn(
+        EdgePanelDefaults.MIN_HANDLE_WIDTH_DP,
+        EdgePanelDefaults.MAX_HANDLE_WIDTH_DP,
+    )
+    val clampedHeightFraction = handleHeightFraction.coerceIn(
+        EdgePanelDefaults.MIN_HANDLE_HEIGHT_FRACTION,
+        EdgePanelDefaults.MAX_HANDLE_HEIGHT_FRACTION,
+    )
+    val clampedOffsetYFraction = handleOffsetYFraction.coerceIn(
+        EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION,
+        EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION,
+    )
+    val clampedOpacity = handleOpacity.coerceIn(0f, 1f)
+
+    var localTouchTick by remember { mutableIntStateOf(0) }
+    var isIdleFaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(visible, autoHideIdle, activitySignal, localTouchTick) {
+        isIdleFaded = false
+        if (visible && autoHideIdle) {
+            delay(3_000L)
+            isIdleFaded = true
+        }
+    }
+
+    val targetAlpha = if (autoHideIdle && isIdleFaded) {
+        0.05f.coerceAtMost(clampedOpacity.coerceAtLeast(0.05f))
+    } else {
+        clampedOpacity
+    }
+    val animatedAlpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(durationMillis = 320),
+        label = "edge_panel_handle_alpha",
+    )
+
+    val latestOnOpen by rememberUpdatedState(onOpenEdgePanel)
+    val handleCd = stringResource(R.string.edge_panel_handle_cd)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars),
+    ) {
+        val containerHeightPx = with(density) { maxHeight.toPx() }
+        val handleHeightDp = maxHeight * clampedHeightFraction
+        val handleHeightPx = containerHeightPx * clampedHeightFraction
+        val topOffsetPx = ((containerHeightPx * clampedOffsetYFraction) - (handleHeightPx / 2f))
+            .coerceIn(0f, (containerHeightPx - handleHeightPx).coerceAtLeast(0f))
+        val touchStripWidthDp = (clampedWidthDp + 16f).coerceAtLeast(28f).dp
+        val pillShape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)
+
+        Box(
+            contentAlignment = Alignment.CenterEnd,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset { IntOffset(x = 0, y = topOffsetPx.roundToInt()) }
+                .width(touchStripWidthDp)
+                .height(handleHeightDp)
+                .systemGestureExclusion()
+                .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) }
+                .semantics { contentDescription = handleCd }
+                .pointerInput(swipeLeftThresholdPx) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        localTouchTick++
+                        var totalDx = 0f
+                        var totalDy = 0f
+                        var lastPos = down.position
+                        var triggered = false
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+
+                            val delta = change.position - lastPos
+                            lastPos = change.position
+                            totalDx += delta.x
+                            totalDy += delta.y
+
+                            if (!triggered &&
+                                totalDx < -swipeLeftThresholdPx &&
+                                abs(totalDx) > abs(totalDy) * 0.9f
+                            ) {
+                                triggered = true
+                                change.consume()
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnOpen()
+                                break
+                            } else if (abs(totalDx) > 8f && abs(totalDx) > abs(totalDy)) {
+                                change.consume()
+                            }
+                        }
+                    }
+                }
+                .testTag("edge_panel_trigger_handle"),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(clampedWidthDp.dp)
+                    .fillMaxHeight()
+                    .graphicsLayer { alpha = animatedAlpha }
+                    .clip(pillShape)
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                VeilDarkGlassDeep.copy(alpha = 0.92f),
+                                accentColor.copy(alpha = 0.28f),
+                                VeilDarkGlassDeep.copy(alpha = 0.92f),
+                            ),
+                        ),
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = accentColor.copy(alpha = 0.55f),
+                        shape = pillShape,
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+fun EdgePanelOverlay(
+    isOpen: Boolean,
+    apps: List<AppItem>,
+    useMonochromeIcons: Boolean,
+    appPackIcons: Map<String, ImageBitmap>,
+    showNotificationDots: Boolean,
+    unreadBadgeKeys: Set<String>,
+    onDismiss: () -> Unit,
+    onLaunchApp: (AppItem) -> Unit,
+    onRequestAddApps: () -> Unit,
+    onRemoveApp: (String) -> Unit,
+    onReorderApps: (List<String>) -> Unit,
+    onClearAllApps: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val accentColor = LocalVeilAccent.current
+    val swipeRightDismissPx = with(density) { 28.dp.toPx() }
+
+    var isEditMode by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isOpen) {
+        if (!isOpen) {
+            isEditMode = false
+            showClearConfirm = false
+        }
+    }
+
+    val displayApps = remember(apps) { apps.take(EdgePanelDefaults.MAX_APPS) }
+    val draggableApps = remember { displayApps.toMutableStateList() }
+    var draggedIndex by remember { mutableIntStateOf(-1) }
+    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var cellWidthPx by remember { mutableFloatStateOf(with(density) { 52.dp.toPx() }) }
+    var cellHeightPx by remember { mutableFloatStateOf(with(density) { 52.dp.toPx() }) }
+
+    LaunchedEffect(displayApps, draggedIndex) {
+        if (draggedIndex == -1) {
+            draggableApps.clear()
+            draggableApps.addAll(displayApps)
+        }
+    }
+
+    BackHandler(enabled = isOpen) {
+        if (showClearConfirm) {
+            showClearConfirm = false
+        } else {
+            onDismiss()
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = isOpen,
+            enter = fadeIn(animationSpec = tween(180)),
+            exit = fadeOut(animationSpec = tween(180)),
+        ) {
+            val scrimInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                        onClick = onDismiss,
+                    )
+                    .testTag("edge_panel_scrim"),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = isOpen,
+            enter = slideInHorizontally(
+                initialOffsetX = { it },
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ) + fadeIn(animationSpec = tween(160)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { it },
+                animationSpec = tween(180),
+            ) + fadeOut(animationSpec = tween(150)),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(end = 10.dp, top = 18.dp, bottom = 18.dp),
+        ) {
+            val isTwoColumns = draggableApps.size > 8
+            val panelWidth by animateDpAsState(
+                targetValue = if (isTwoColumns) 128.dp else 72.dp,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "edge_panel_width",
+            )
+            val panelShape = RoundedCornerShape(24.dp)
+            val cellSpacingDp = 6.dp
+            val cellSpacingPx = with(density) { cellSpacingDp.toPx() }
+            val latestOnDismiss by rememberUpdatedState(onDismiss)
+
+            Surface(
+                shape = panelShape,
+                color = VeilDarkGlassDeep,
+                border = BorderStroke(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = 0.45f),
+                            VeilHairlineStrong,
+                            accentColor.copy(alpha = 0.30f),
+                        ),
+                    ),
+                ),
+                shadowElevation = 14.dp,
+                modifier = Modifier
+                    .width(panelWidth)
+                    .heightIn(min = 124.dp, max = 580.dp)
+                    .pointerInput(swipeRightDismissPx, draggedIndex) {
+                        if (draggedIndex != -1) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            var totalDx = 0f
+                            var totalDy = 0f
+                            var lastPos = down.position
+                            var dismissed = false
+
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+
+                                val delta = change.position - lastPos
+                                lastPos = change.position
+                                totalDx += delta.x
+                                totalDy += delta.y
+
+                                if (!dismissed &&
+                                    draggedIndex == -1 &&
+                                    totalDx > swipeRightDismissPx &&
+                                    abs(totalDx) > abs(totalDy) * 1.15f
+                                ) {
+                                    dismissed = true
+                                    change.consume()
+                                    latestOnDismiss()
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    .testTag("edge_panel_overlay"),
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                ) {
+                    if (draggableApps.isEmpty()) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 18.dp, horizontal = 4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.edge_panel_empty_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VeilMutedSilver,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    } else {
+                        val rows = draggableApps.chunked(if (isTwoColumns) 2 else 1)
+                        val scrollState = rememberScrollState()
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(cellSpacingDp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(scrollState),
+                        ) {
+                            rows.forEachIndexed { rowIdx, rowApps ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(
+                                        space = cellSpacingDp,
+                                        alignment = Alignment.CenterHorizontally,
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    rowApps.forEachIndexed { colIdx, app ->
+                                        val colCount = if (isTwoColumns) 2 else 1
+                                        val globalIndex = rowIdx * colCount + colIdx
+                                        val isDragged = draggedIndex == globalIndex
+                                        val hasUnread = showNotificationDots && app.badgeKey() in unreadBadgeKeys
+
+                                        EdgePanelAppTile(
+                                            app = app,
+                                            packBitmap = appPackIcons[app.componentKey],
+                                            useMonochromeIcons = useMonochromeIcons,
+                                            hasUnread = hasUnread,
+                                            isEditMode = isEditMode,
+                                            isDragged = isDragged,
+                                            dragOffsetX = if (isDragged) dragOffsetX else 0f,
+                                            dragOffsetY = if (isDragged) dragOffsetY else 0f,
+                                            accentColor = accentColor,
+                                            onMeasured = { wPx, hPx ->
+                                                if (wPx > 0f) cellWidthPx = wPx
+                                                if (hPx > 0f) cellHeightPx = hPx
+                                            },
+                                            onClick = {
+                                                if (isEditMode) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onRemoveApp(app.componentKey)
+                                                } else {
+                                                    onDismiss()
+                                                    onLaunchApp(app)
+                                                }
+                                            },
+                                            onRemoveClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onRemoveApp(app.componentKey)
+                                            },
+                                            onStartDrag = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                val idx = draggableApps.indexOfFirst { it.componentKey == app.componentKey }
+                                                draggedIndex = idx
+                                                dragOffsetX = 0f
+                                                dragOffsetY = 0f
+                                            },
+                                            onDragDelta = { dx, dy ->
+                                                val from = draggedIndex
+                                                if (from < 0 || from >= draggableApps.size) return@EdgePanelAppTile
+                                                dragOffsetX += dx
+                                                dragOffsetY += dy
+
+                                                val stepX = (cellWidthPx + cellSpacingPx).coerceAtLeast(36f)
+                                                val stepY = (cellHeightPx + cellSpacingPx).coerceAtLeast(36f)
+                                                val col = from % colCount
+
+                                                if (isTwoColumns && dragOffsetX > stepX * 0.55f && col == 0 && from + 1 < draggableApps.size) {
+                                                    val moved = draggableApps.removeAt(from)
+                                                    draggableApps.add(from + 1, moved)
+                                                    draggedIndex = from + 1
+                                                    dragOffsetX -= stepX
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                } else if (isTwoColumns && dragOffsetX < -stepX * 0.55f && col == 1) {
+                                                    val moved = draggableApps.removeAt(from)
+                                                    draggableApps.add(from - 1, moved)
+                                                    draggedIndex = from - 1
+                                                    dragOffsetX += stepX
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                } else if (dragOffsetY > stepY * 0.55f && from + colCount < draggableApps.size) {
+                                                    val target = from + colCount
+                                                    val moved = draggableApps.removeAt(from)
+                                                    draggableApps.add(target, moved)
+                                                    draggedIndex = target
+                                                    dragOffsetY -= stepY
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                } else if (dragOffsetY < -stepY * 0.55f && from - colCount >= 0) {
+                                                    val target = from - colCount
+                                                    val moved = draggableApps.removeAt(from)
+                                                    draggableApps.add(target, moved)
+                                                    draggedIndex = target
+                                                    dragOffsetY += stepY
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                            },
+                                            onFinishDrag = {
+                                                if (draggedIndex != -1) {
+                                                    val committed = draggableApps.map { it.componentKey }
+                                                    draggedIndex = -1
+                                                    dragOffsetX = 0f
+                                                    dragOffsetY = 0f
+                                                    onReorderApps(committed)
+                                                }
+                                            },
+                                        )
+                                    }
+                                    if (isTwoColumns && rowApps.size == 1) {
+                                        Spacer(modifier = Modifier.size(50.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = isEditMode && draggableApps.isNotEmpty()) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = VeilErrorSoft.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, VeilErrorSoft.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { showClearConfirm = true }
+                                    .testTag("edge_panel_clear_all"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = stringResource(R.string.edge_panel_clear_all),
+                                        tint = VeilErrorSoft,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    if (isTwoColumns) {
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = stringResource(R.string.edge_panel_clear_all),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = VeilErrorSoft,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        color = VeilHairline,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+
+                    val canAddMore = draggableApps.size < EdgePanelDefaults.MAX_APPS
+                    if (isTwoColumns) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            EdgePanelFooterButton(
+                                icon = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.edge_panel_add_cd),
+                                enabled = canAddMore,
+                                highlighted = false,
+                                accentColor = accentColor,
+                                onClick = onRequestAddApps,
+                                testTag = "edge_panel_add_button",
+                            )
+                            EdgePanelFooterButton(
+                                icon = if (isEditMode) Icons.Rounded.Check else Icons.Outlined.Edit,
+                                contentDescription = stringResource(R.string.edge_panel_edit_cd),
+                                enabled = true,
+                                highlighted = isEditMode,
+                                accentColor = accentColor,
+                                onClick = { isEditMode = !isEditMode },
+                                testTag = "edge_panel_edit_toggle",
+                            )
+                        }
+                    } else {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            EdgePanelFooterButton(
+                                icon = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.edge_panel_add_cd),
+                                enabled = canAddMore,
+                                highlighted = false,
+                                accentColor = accentColor,
+                                onClick = onRequestAddApps,
+                                testTag = "edge_panel_add_button",
+                            )
+                            EdgePanelFooterButton(
+                                icon = if (isEditMode) Icons.Rounded.Check else Icons.Outlined.Edit,
+                                contentDescription = stringResource(R.string.edge_panel_edit_cd),
+                                enabled = true,
+                                highlighted = isEditMode,
+                                accentColor = accentColor,
+                                onClick = { isEditMode = !isEditMode },
+                                testTag = "edge_panel_edit_toggle",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = Color(0xF510141D),
+            titleContentColor = VeilSilver,
+            textContentColor = VeilMutedSilver,
+            title = { Text(stringResource(R.string.edge_panel_clear_confirm_title)) },
+            text = { Text(stringResource(R.string.edge_panel_clear_confirm_message)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearConfirm = false
+                        isEditMode = false
+                        onClearAllApps()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VeilErrorSoft,
+                        contentColor = Color(0xFF2B0705),
+                    ),
+                    modifier = Modifier.testTag("edge_panel_clear_confirm_yes"),
+                ) {
+                    Text(stringResource(R.string.edge_panel_clear_all))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun EdgePanelAppTile(
+    app: AppItem,
+    packBitmap: ImageBitmap?,
+    useMonochromeIcons: Boolean,
+    hasUnread: Boolean,
+    isEditMode: Boolean,
+    isDragged: Boolean,
+    dragOffsetX: Float,
+    dragOffsetY: Float,
+    accentColor: Color,
+    onMeasured: (widthPx: Float, heightPx: Float) -> Unit,
+    onClick: () -> Unit,
+    onRemoveClick: () -> Unit,
+    onStartDrag: () -> Unit,
+    onDragDelta: (dx: Float, dy: Float) -> Unit,
+    onFinishDrag: () -> Unit,
+) {
+    val tileShape = RoundedCornerShape(14.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(50.dp)
+            .zIndex(if (isDragged) 10f else 0f)
+            .graphicsLayer {
+                translationX = if (isDragged) dragOffsetX else 0f
+                translationY = if (isDragged) dragOffsetY else 0f
+                scaleX = if (isDragged) 1.08f else 1f
+                scaleY = if (isDragged) 1.08f else 1f
+            }
+            .onSizeChanged { sz ->
+                if (sz.width > 0 && sz.height > 0) {
+                    onMeasured(sz.width.toFloat(), sz.height.toFloat())
+                }
+            }
+            .clip(tileShape)
+            .then(
+                if (isDragged) {
+                    Modifier
+                        .background(Color(0xFF1A2232))
+                        .border(1.5.dp, accentColor, tileShape)
+                } else if (isEditMode) {
+                    Modifier
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .border(0.75.dp, VeilHairlineStrong, tileShape)
+                } else {
+                    Modifier.background(Color.White.copy(alpha = 0.03f))
+                },
+            )
+            .clickable(onClick = onClick)
+            .pointerInput(app.componentKey) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { onStartDrag() },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        onDragDelta(dragAmount.x, dragAmount.y)
+                    },
+                    onDragEnd = { onFinishDrag() },
+                    onDragCancel = { onFinishDrag() },
+                )
+            }
+            .testTag("edge_panel_app_${app.packageName}"),
+    ) {
+        MonochromeAppIcon(
+            app = app,
+            size = 36.dp,
+            packBitmap = packBitmap,
+            monochrome = useMonochromeIcons,
+        )
+
+        if (hasUnread && !isEditMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 5.dp, end = 5.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+                    .border(1.5.dp, VeilDarkGlassDeep, CircleShape)
+                    .testTag("edge_panel_unread_dot_${app.packageName}"),
+            )
+        }
+
+        if (isEditMode) {
+            val removeCd = stringResource(R.string.edge_panel_remove_app_cd, app.label)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(2.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(VeilErrorSoft)
+                    .border(1.dp, VeilDarkGlassDeep, CircleShape)
+                    .clickable(onClick = onRemoveClick)
+                    .semantics { contentDescription = removeCd }
+                    .testTag("edge_panel_remove_${app.packageName}"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = Color(0xFF2B0705),
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EdgePanelFooterButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    highlighted: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(
+                when {
+                    highlighted -> accentColor.copy(alpha = 0.22f)
+                    enabled -> Color.White.copy(alpha = 0.06f)
+                    else -> Color.White.copy(alpha = 0.02f)
+                },
+            )
+            .border(
+                width = 1.dp,
+                color = if (highlighted) accentColor else VeilHairline,
+                shape = CircleShape,
+            )
+            .testTag(testTag),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = when {
+                highlighted -> accentColor
+                enabled -> VeilSilver
+                else -> VeilMutedSilver.copy(alpha = 0.35f)
+            },
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
