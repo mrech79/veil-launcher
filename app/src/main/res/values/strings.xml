@@ -19,6 +19,7 @@
     <string name="weather_tap_enable">Enable weather</string>
     <string name="weather_loading">Syncing weather…</string>
     <string name="weather_unavailable">Weather offline</string>
+    <string name="weather_now">Now</string>
 
     <string name="empty_home_title">Your space is clear</string>
     <string name="empty_home_hint">Long-press anywhere to pick favorites &amp; folders, or swipe up for all apps.</string>
@@ -72,7 +73,7 @@
     <string name="settings_favorites_count">%1$d selected</string>
 
     <string name="settings_section_folders">Folders</string>
-    <string name="settings_folder_section_position">Folder section position</string>
+    <string name="settings_folder_section_position">Folder &amp; drawer position</string>
     <string name="settings_create_folder">Create folder</string>
     <string name="settings_folder_apps_count">%1$d apps</string>
     <string name="settings_folder_widget_prefix">Top widget: %1$s</string>
@@ -134,6 +135,7 @@
     <string name="widget_unavailable_placeholder">Widget unavailable</string>
 
     <string name="error_launch_app">Unable to launch %1$s</string>
+    <string name="error_open_weather_app">No weather app found on device</string>
     <string name="error_bind_widget">Could not bind widget %1$s</string>
     <string name="dual_button_unassigned_hint">Swipe or tap action not set — opening settings</string>
 
@@ -193,17 +195,27 @@
     <string name="settings_clock_style_desc">Choose weekday typography, active alarm, and battery display</string>
     <string name="clock_settings_title">Clock Widget Settings</string>
     <string name="clock_settings_styles_label">Clock style</string>
+    <string name="clock_style_analog_forecast">Analog Forecast</string>
+    <string name="clock_style_digital_forecast">Digital Forecast</string>
+    <string name="clock_style_bold_numeric_day">Bold Numeric</string>
+    <string name="clock_style_chrono_mono">Chrono Mono</string>
     <string name="clock_style_stacked_thin">Stacked Thin</string>
     <string name="clock_style_stacked_soft">Stacked Silver</string>
     <string name="clock_style_cursive">Cursive Script</string>
     <string name="clock_style_bold_block">Bold Block</string>
-    <string name="clock_style_ghost_block">Dark Translucent</string>
     <string name="clock_style_handwritten">Brush Script</string>
     <string name="clock_style_minimal">Clean Minimal</string>
+    <string name="clock_setting_dark_translucent">Dark translucent</string>
+    <string name="clock_setting_dark_translucent_desc">Apply dark translucent glass &amp; ink to clock and widgets</string>
+    <string name="clock_setting_card_color">Widget background color</string>
+    <string name="clock_setting_card_color_desc">Shifts card backdrop, center dial, hands, and text contrast</string>
+    <string name="clock_setting_card_color_default">Red</string>
     <string name="clock_setting_show_alarm">Show active alarm</string>
     <string name="clock_setting_show_alarm_desc">Display your next scheduled alarm in the clock status line</string>
     <string name="clock_setting_show_battery">Show battery percent</string>
     <string name="clock_setting_show_battery_desc">Display current battery percentage in the clock status line</string>
+    <string name="clock_setting_show_weather">Show weather</string>
+    <string name="clock_setting_show_weather_desc">Display local weather summary below the clock</string>
     <string name="clock_open_system_alarms">Open Clock &amp; Alarms</string>
     <string name="cd_active_alarm">Next active alarm</string>
 
@@ -354,4 +366,69 @@
     <string name="edge_panel_service_channel_name">Edge Shortcut Panel</string>
     <string name="edge_panel_service_notification_title">Veil Edge Panel active</string>
     <string name="edge_panel_service_notification_text">Swipe left on the right edge to open shortcuts</string>
+    <string name="settings_folder_popup_layout">Pop-up &amp; drawer layout</string>
+    <string name="settings_folder_popup_layout_desc">Choose vertical List or multi-column Tile grid for folders and All Apps</string>
+    <string name="folder_popup_layout_list">List</string>
+    <string name="folder_popup_layout_tile">Tile</string>
+    <string name="settings_folder_popup_columns">Tile columns</string>
+    <string name="settings_folder_popup_columns_desc">Number of columns shown in Tile pop-ups and All Apps</string>
+    <string name="folder_popup_columns_3">3 Columns</string>
+    <string name="folder_popup_columns_4">4 Columns</string>
+    <string name="settings_folder_popup_show_labels">Show app names in pop-ups</string>
+    <string name="settings_folder_popup_show_labels_desc">Display names under icons in open folder pop-ups; hide for a compact grid</string>
+    <string name="settings_drawer_show_app_names">Show app names in All Apps</string>
+    <string name="settings_drawer_show_app_names_desc">Display app names inside the All Apps list and grid</string>
+    <string name="settings_folder_popup_opacity">Pop-up &amp; drawer opacity</string>
+    <string name="cd_folder_reorder_toggle">Toggle app reorder mode</string>
+    <string name="folder_reorder_remove_drop_zone">Drop here to remove from category</string>
+    <string name="settings_action_button_dynamic_color">Dynamic wallpaper color</string>
+    <string name="settings_action_button_dynamic_color_desc">Blend the button backdrop and tint automatically with your wallpaper</string>
+    <string name="settings_action_button_color_label">Button color</string>
+    <string name="settings_action_button_color_default">Glass</string>
+    <string name="cd_action_button_color_swatch">Select button color</string>
+    <string name="settings_action_button_icon_color_label">Button icon color</string>
+    <string name="settings_action_button_icon_color_default">Default</string>
+    <string name="cd_action_button_icon_color_scale">Drag or tap to select button icon color</string>
+
+    <string name="home_menu_add_widget">Add widget</string>
+    <string name="home_menu_add_app">Add app</string>
+    <string name="home_menu_add_folder">Add folder</string>
+    <string name="home_menu_wallpaper_style">Wallpaper &amp; style</string>
+    <string name="home_menu_veil_settings">Veil settings</string>
+
+    <string name="action_remove_from_home">Remove from Home</string>
+    <string name="folder_action_delete_folder">Delete folder</string>
+    <string name="widget_action_customize">Customize</string>
+    <string name="widget_action_resize_stack">Resize &amp; stack</string>
+    <string name="widget_action_add_to_stack">Add to stack</string>
+    <string name="widget_action_remove">Remove</string>
+    <string name="widget_action_remove_page">Remove displayed widget</string>
+
+    <string name="picker_add_app_home_title">Add App to Home</string>
+
+    <string name="clock_font_primary_family_label">Primary font</string>
+    <string name="clock_font_secondary_family_label">Secondary font</string>
+    <string name="clock_font_preset">Preset</string>
+    <string name="clock_font_outfit">Outfit</string>
+    <string name="clock_font_plus_jakarta">Plus Jakarta</string>
+    <string name="clock_font_jetbrains_mono">Mono</string>
+    <string name="clock_font_rubik">Rubik</string>
+    <string name="clock_font_pacifico">Pacifico</string>
+    <string name="clock_font_caveat">Caveat</string>
+    <string name="clock_alignment_label">Text &amp; weather alignment</string>
+    <string name="clock_alignment_left">Left</string>
+    <string name="clock_alignment_center">Center</string>
+    <string name="clock_alignment_right">Right</string>
+
+    <string name="settings_global_folder_color_title">Folder icon color</string>
+    <string name="settings_global_folder_color_desc">Default color applied to folder icons across Home and open headers</string>
+    <string name="settings_app_icon_color_title">App icon color</string>
+    <string name="settings_app_icon_color_desc">Tint app icons across Home, Drawer, and Edge Panel</string>
+    <string name="settings_label_font_color_title">Label &amp; font color</string>
+    <string name="settings_label_font_color_desc">Color for app names and folder labels across Home and Drawer</string>
+    <string name="settings_color_default">Default</string>
+    <string name="cd_unified_color_scale">Drag or tap to select color from white to black</string>
+    <string name="picker_folder_color_follow_global">Follow global</string>
+    <string name="picker_folder_color_follow_global_desc">Following global folder icon color</string>
+    <string name="picker_folder_color_custom_desc">Using custom color for this folder</string>
 </resources>

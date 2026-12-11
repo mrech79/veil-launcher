@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import com.example.model.DailyWeatherForecast
 import com.example.model.WeatherState
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -31,6 +32,7 @@ import kotlin.coroutines.resume
 @JsonClass(generateAdapter = true)
 data class OpenMeteoResponse(
     @Json(name = "current") val current: CurrentWeatherDto?,
+    @Json(name = "daily") val daily: DailyWeatherDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -40,12 +42,21 @@ data class CurrentWeatherDto(
     @Json(name = "is_day") val isDay: Int = 1,
 )
 
+@JsonClass(generateAdapter = true)
+data class DailyWeatherDto(
+    @Json(name = "weather_code") val weatherCode: List<Int> = emptyList(),
+    @Json(name = "temperature_2m_max") val temperature2mMax: List<Double> = emptyList(),
+)
+
 interface OpenMeteoService {
     @GET("forecast")
     suspend fun getCurrentWeather(
         @Query("latitude") latitude: Double,
         @Query("longitude") longitude: Double,
         @Query("current") current: String = "temperature_2m,weather_code,is_day",
+        @Query("daily") daily: String = "weather_code,temperature_2m_max",
+        @Query("timezone") timezone: String = "auto",
+        @Query("forecast_days") forecastDays: Int = 3,
     ): OpenMeteoResponse
 }
 
@@ -88,11 +99,21 @@ class WeatherRepository(
                 longitude = location.longitude,
             )
             val current = response.current ?: return@withContext WeatherState.Unavailable
+            val dailyForecasts = response.daily?.let { d ->
+                val count = minOf(d.weatherCode.size, d.temperature2mMax.size)
+                (0 until count).map { idx ->
+                    DailyWeatherForecast(
+                        weatherCode = d.weatherCode[idx],
+                        temperatureMaxC = d.temperature2mMax[idx],
+                    )
+                }
+            }.orEmpty()
             WeatherState.Loaded(
                 temperatureC = current.temperature2m,
                 weatherCode = current.weatherCode,
                 summary = wmoSummary(current.weatherCode),
                 isDay = current.isDay == 1,
+                dailyForecasts = dailyForecasts,
             )
         } catch (_: Exception) {
             WeatherState.Unavailable

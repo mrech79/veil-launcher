@@ -35,6 +35,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -77,6 +81,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -91,23 +96,30 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
 import com.example.model.DrawerProfileFilter
+import com.example.model.FolderPopupDefaults
+import com.example.model.FolderPopupLayout
+import com.example.model.UnifiedVeilColorScale
 import com.example.ui.components.MonochromeAppIcon
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
-import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.resolveAdaptiveContrastColor
 import kotlinx.coroutines.delay
 
 @Composable
@@ -125,6 +137,12 @@ fun AllAppsDrawer(
     appPackIcons: Map<String, ImageBitmap>,
     folders: List<AppFolder>,
     autoOpenKeyboard: Boolean = false,
+    popupLayout: String = FolderPopupDefaults.DEFAULT_LAYOUT,
+    showAppNames: Boolean = true,
+    popupOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
+    sectionTopOffsetDp: Float = 12f,
+    appIconColorArgb: Long? = null,
+    labelFontColorArgb: Long? = null,
     onSearchQueryChange: (String) -> Unit,
     onProfileFilterChange: (DrawerProfileFilter) -> Unit,
     onLaunchApp: (AppItem) -> Unit,
@@ -163,6 +181,37 @@ fun AllAppsDrawer(
         modifier = modifier,
     ) {
         val listState = rememberLazyListState()
+        val gridState = rememberLazyGridState()
+        val isTileLayout = popupLayout == FolderPopupLayout.TILE
+        val safeTileColumns = 4
+        val adaptiveContrast = LocalAdaptiveContrast.current
+        val customAppIconTint = remember(appIconColorArgb, adaptiveContrast) {
+            UnifiedVeilColorScale.colorFromArgb(appIconColorArgb)?.let {
+                resolveAdaptiveContrastColor(it, adaptiveContrast)
+            }
+        }
+        val effectiveLabelColor = remember(labelFontColorArgb, adaptiveContrast) {
+            resolveAdaptiveContrastColor(
+                UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb) ?: VeilSilver,
+                adaptiveContrast,
+            )
+        }
+        val clampedOpacity = popupOpacity.coerceIn(
+            FolderPopupDefaults.MIN_OPACITY,
+            FolderPopupDefaults.MAX_OPACITY,
+        )
+        val topSectionOffsetDp = sectionTopOffsetDp.coerceIn(0f, 240f)
+        val textShadow = remember(clampedOpacity) {
+            if (clampedOpacity < 0.72f) {
+                Shadow(
+                    color = Color.Black.copy(alpha = 0.68f),
+                    offset = Offset(0f, 1.5f),
+                    blurRadius = 8f,
+                )
+            } else {
+                null
+            }
+        }
         val haptics = LocalHapticFeedback.current
         val density = LocalDensity.current
         val swipeUpThresholdPx = with(density) { 28.dp.toPx() }
@@ -192,7 +241,7 @@ fun AllAppsDrawer(
         }
 
         // Allow pulling down at top OR swiping up at bottom/overscroll to return to Home screen
-        val drawerNestedScroll = remember(listState, swipeUpThresholdPx) {
+        val drawerNestedScroll = remember(isTileLayout, listState, gridState, swipeUpThresholdPx) {
             var pulledDown = 0f
             var pushedUp = 0f
             var closedOnDrag = false
@@ -202,9 +251,18 @@ fun AllAppsDrawer(
                     available: Offset,
                     source: NestedScrollSource,
                 ): Offset {
-                    val atTop = listState.firstVisibleItemIndex == 0 &&
-                        listState.firstVisibleItemScrollOffset == 0
-                    val atBottom = !listState.canScrollForward
+                    val atTop = if (isTileLayout) {
+                        gridState.firstVisibleItemIndex == 0 &&
+                            gridState.firstVisibleItemScrollOffset == 0
+                    } else {
+                        listState.firstVisibleItemIndex == 0 &&
+                            listState.firstVisibleItemScrollOffset == 0
+                    }
+                    val atBottom = if (isTileLayout) {
+                        !gridState.canScrollForward
+                    } else {
+                        !listState.canScrollForward
+                    }
                     if (atTop && source == NestedScrollSource.UserInput && available.y > 0f && consumed.y == 0f) {
                         pulledDown += available.y
                         pushedUp = 0f
@@ -246,7 +304,7 @@ fun AllAppsDrawer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(VeilDarkGlassDeep)
+                .background(VeilPopupBase.copy(alpha = clampedOpacity))
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
@@ -368,7 +426,7 @@ fun AllAppsDrawer(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     if (filteredApps.isEmpty()) {
                         Box(
@@ -379,9 +437,54 @@ fun AllAppsDrawer(
                         ) {
                             Text(
                                 text = stringResource(R.string.drawer_empty_results),
-                                style = MaterialTheme.typography.bodyLarge,
+                                style = MaterialTheme.typography.bodyLarge.copy(shadow = textShadow),
                                 color = VeilMutedSilver,
                             )
+                        }
+                    } else if (isTileLayout) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(safeTileColumns),
+                            state = gridState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .nestedScroll(drawerNestedScroll)
+                                .testTag("drawer_app_grid"),
+                            contentPadding = PaddingValues(top = topSectionOffsetDp.dp, bottom = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (safeTileColumns == 4) 8.dp else 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (showAppNames) 12.dp else 10.dp),
+                        ) {
+                            gridItems(
+                                items = filteredApps,
+                                key = { it.componentKey },
+                            ) { app ->
+                                DrawerAppTile(
+                                    app = app,
+                                    columns = safeTileColumns,
+                                    showLabel = showAppNames,
+                                    textShadow = textShadow,
+                                    isFavorite = app.componentKey in favoriteKeys,
+                                    hasUnread = showNotificationDots && app.badgeKey() in unreadAppKeys,
+                                    useMonochromeIcons = useMonochromeIcons,
+                                    appIconTint = customAppIconTint,
+                                    labelColor = effectiveLabelColor,
+                                    packBitmap = appPackIcons[app.componentKey],
+                                    folders = folders,
+                                    onLaunch = { onLaunchApp(app) },
+                                    onToggleFavorite = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleFavorite(app.componentKey)
+                                    },
+                                    onDismissUnread = { onDismissAlert(app.badgeKey()) },
+                                    onRenameApp = { onRenameApp(app) },
+                                    onChangeAppIcon = { onChangeAppIcon(app) },
+                                    onAddToFolder = { folderId ->
+                                        onAddAppToFolder(folderId, app.componentKey)
+                                    },
+                                    onOpenAppInfo = { onOpenAppInfo(app) },
+                                    onUninstallApp = { onUninstallApp(app) },
+                                )
+                            }
                         }
                     } else {
                         // Clean vertical list with NO A-Z alphabet scrollbar
@@ -392,7 +495,7 @@ fun AllAppsDrawer(
                                 .weight(1f)
                                 .nestedScroll(drawerNestedScroll)
                                 .testTag("drawer_app_list"),
-                            contentPadding = PaddingValues(bottom = 24.dp),
+                            contentPadding = PaddingValues(top = topSectionOffsetDp.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             items(
@@ -401,12 +504,16 @@ fun AllAppsDrawer(
                             ) { app ->
                                 DrawerAppRow(
                                     app = app,
+                                    showLabel = showAppNames,
                                     isFavorite = app.componentKey in favoriteKeys,
                                     hasUnread = showNotificationDots && app.badgeKey() in unreadAppKeys,
                                     menuIconScale = menuIconScale,
                                     useMonochromeIcons = useMonochromeIcons,
+                                    appIconTint = customAppIconTint,
+                                    labelColor = effectiveLabelColor,
                                     packBitmap = appPackIcons[app.componentKey],
                                     folders = folders,
+                                    textShadow = textShadow,
                                     onLaunch = { onLaunchApp(app) },
                                     onToggleFavorite = {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -463,14 +570,123 @@ private fun DrawerFilterChip(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+private fun DrawerAppTile(
+    app: AppItem,
+    columns: Int,
+    showLabel: Boolean,
+    textShadow: Shadow?,
+    isFavorite: Boolean,
+    hasUnread: Boolean,
+    useMonochromeIcons: Boolean,
+    appIconTint: Color?,
+    labelColor: Color,
+    packBitmap: ImageBitmap?,
+    folders: List<AppFolder>,
+    onLaunch: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDismissUnread: () -> Unit,
+    onRenameApp: () -> Unit,
+    onChangeAppIcon: () -> Unit,
+    onAddToFolder: (String) -> Unit,
+    onOpenAppInfo: () -> Unit,
+    onUninstallApp: () -> Unit,
+) {
+    val accentColor = LocalVeilAccent.current
+    var menuExpanded by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val cdUnread = stringResource(R.string.cd_unread_indicator)
+    val tileIconSize = if (columns == 4) 45.dp else 50.dp
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .combinedClickable(
+                    onClick = onLaunch,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuExpanded = true
+                    },
+                )
+                .padding(horizontal = 4.dp, vertical = if (showLabel) 6.dp else 4.dp)
+                .testTag("drawer_app_${app.packageName}"),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                MonochromeAppIcon(
+                    app = app,
+                    size = tileIconSize,
+                    tint = appIconTint ?: VeilSilver,
+                    packBitmap = packBitmap,
+                    monochrome = useMonochromeIcons,
+                    tintBitmap = appIconTint != null,
+                )
+                if (hasUnread) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 2.dp, y = (-2).dp)
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(accentColor)
+                            .border(1.5.dp, Color(0xFF0A0D12), CircleShape)
+                            .semantics { contentDescription = cdUnread }
+                            .testTag("drawer_app_unread_dot_${app.packageName}"),
+                    )
+                }
+            }
+            if (showLabel) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = app.label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.sp,
+                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Medium,
+                        shadow = textShadow,
+                    ),
+                    color = labelColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        DrawerAppContextMenu(
+            expanded = menuExpanded,
+            app = app,
+            isFavorite = isFavorite,
+            hasUnread = hasUnread,
+            folders = folders,
+            accentColor = accentColor,
+            onDismiss = { menuExpanded = false },
+            onToggleFavorite = onToggleFavorite,
+            onRenameApp = onRenameApp,
+            onChangeAppIcon = onChangeAppIcon,
+            onDismissUnread = onDismissUnread,
+            onAddToFolder = onAddToFolder,
+            onOpenAppInfo = onOpenAppInfo,
+            onUninstallApp = onUninstallApp,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun DrawerAppRow(
     app: AppItem,
+    showLabel: Boolean,
     isFavorite: Boolean,
     hasUnread: Boolean,
     menuIconScale: Float,
     useMonochromeIcons: Boolean,
+    appIconTint: Color?,
+    labelColor: Color,
     packBitmap: ImageBitmap?,
     folders: List<AppFolder>,
+    textShadow: Shadow? = null,
     onLaunch: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDismissUnread: () -> Unit,
@@ -508,8 +724,10 @@ private fun DrawerAppRow(
                 MonochromeAppIcon(
                     app = app,
                     size = iconSizeDp,
+                    tint = appIconTint ?: VeilSilver,
                     packBitmap = packBitmap,
                     monochrome = useMonochromeIcons,
+                    tintBitmap = appIconTint != null,
                 )
                 if (hasUnread) {
                     Box(
@@ -525,17 +743,22 @@ private fun DrawerAppRow(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(14.dp))
-            Text(
-                text = app.label,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Normal,
-                ),
-                color = VeilSilver,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            if (showLabel) {
+                Spacer(modifier = Modifier.width(14.dp))
+                Text(
+                    text = app.label,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Normal,
+                        shadow = textShadow,
+                    ),
+                    color = labelColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
             if (app.isWorkProfile) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(
@@ -556,160 +779,195 @@ private fun DrawerAppRow(
             }
         }
 
-        DropdownMenu(
+        DrawerAppContextMenu(
             expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-            modifier = Modifier.background(Color(0xFF151A24)),
-        ) {
+            app = app,
+            isFavorite = isFavorite,
+            hasUnread = hasUnread,
+            folders = folders,
+            accentColor = accentColor,
+            onDismiss = { menuExpanded = false },
+            onToggleFavorite = onToggleFavorite,
+            onRenameApp = onRenameApp,
+            onChangeAppIcon = onChangeAppIcon,
+            onDismissUnread = onDismissUnread,
+            onAddToFolder = onAddToFolder,
+            onOpenAppInfo = onOpenAppInfo,
+            onUninstallApp = onUninstallApp,
+        )
+    }
+}
+
+@Composable
+private fun DrawerAppContextMenu(
+    expanded: Boolean,
+    app: AppItem,
+    isFavorite: Boolean,
+    hasUnread: Boolean,
+    folders: List<AppFolder>,
+    accentColor: Color,
+    onDismiss: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onRenameApp: () -> Unit,
+    onChangeAppIcon: () -> Unit,
+    onDismissUnread: () -> Unit,
+    onAddToFolder: (String) -> Unit,
+    onOpenAppInfo: () -> Unit,
+    onUninstallApp: () -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.background(Color(0xFF151A24)),
+    ) {
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = if (isFavorite) {
+                        stringResource(R.string.drawer_action_unfavorite)
+                    } else {
+                        stringResource(R.string.drawer_action_favorite)
+                    },
+                    color = VeilSilver,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = null,
+                    tint = accentColor,
+                )
+            },
+            onClick = {
+                onDismiss()
+                onToggleFavorite()
+            },
+        )
+
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = stringResource(R.string.action_rename_app),
+                    color = VeilSilver,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = null,
+                    tint = accentColor,
+                )
+            },
+            onClick = {
+                onDismiss()
+                onRenameApp()
+            },
+        )
+
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = stringResource(R.string.action_change_app_icon),
+                    color = VeilSilver,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.Palette,
+                    contentDescription = null,
+                    tint = accentColor,
+                )
+            },
+            onClick = {
+                onDismiss()
+                onChangeAppIcon()
+            },
+        )
+
+        if (hasUnread) {
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = if (isFavorite) {
-                            stringResource(R.string.drawer_action_unfavorite)
-                        } else {
-                            stringResource(R.string.drawer_action_favorite)
-                        },
+                        text = stringResource(R.string.action_dismiss_notification),
                         color = VeilSilver,
                     )
                 },
                 leadingIcon = {
                     Icon(
-                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                        imageVector = Icons.Outlined.NotificationsOff,
                         contentDescription = null,
                         tint = accentColor,
                     )
                 },
                 onClick = {
-                    menuExpanded = false
-                    onToggleFavorite()
+                    onDismiss()
+                    onDismissUnread()
                 },
             )
+        }
 
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.action_rename_app),
-                        color = VeilSilver,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = null,
-                        tint = accentColor,
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onRenameApp()
-                },
-            )
-
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.action_change_app_icon),
-                        color = VeilSilver,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Palette,
-                        contentDescription = null,
-                        tint = accentColor,
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onChangeAppIcon()
-                },
-            )
-
-            if (hasUnread) {
+        folders.forEach { folder ->
+            if (app.componentKey !in folder.appKeys) {
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = stringResource(R.string.action_dismiss_notification),
+                            text = "${stringResource(R.string.drawer_action_add_folder)}: ${folder.name}",
                             color = VeilSilver,
                         )
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.NotificationsOff,
+                            imageVector = Icons.Outlined.Folder,
                             contentDescription = null,
-                            tint = accentColor,
+                            tint = VeilMutedSilver,
                         )
                     },
                     onClick = {
-                        menuExpanded = false
-                        onDismissUnread()
+                        onDismiss()
+                        onAddToFolder(folder.id)
                     },
                 )
             }
-
-            folders.forEach { folder ->
-                if (app.componentKey !in folder.appKeys) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = "${stringResource(R.string.drawer_action_add_folder)}: ${folder.name}",
-                                color = VeilSilver,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.Folder,
-                                contentDescription = null,
-                                tint = VeilMutedSilver,
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onAddToFolder(folder.id)
-                        },
-                    )
-                }
-            }
-
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.drawer_action_app_info),
-                        color = VeilSilver,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        tint = VeilMutedSilver,
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onOpenAppInfo()
-                },
-            )
-
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.drawer_action_uninstall),
-                        color = VeilErrorSoft,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = null,
-                        tint = VeilErrorSoft,
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onUninstallApp()
-                },
-            )
         }
+
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = stringResource(R.string.drawer_action_app_info),
+                    color = VeilSilver,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = VeilMutedSilver,
+                )
+            },
+            onClick = {
+                onDismiss()
+                onOpenAppInfo()
+            },
+        )
+
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = stringResource(R.string.drawer_action_uninstall),
+                    color = VeilErrorSoft,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = null,
+                    tint = VeilErrorSoft,
+                )
+            },
+            onClick = {
+                onDismiss()
+                onUninstallApp()
+            },
+        )
     }
 }

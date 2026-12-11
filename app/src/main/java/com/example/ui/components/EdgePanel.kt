@@ -98,6 +98,7 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.AppItem
 import com.example.model.EdgePanelDefaults
+import com.example.model.UnifiedVeilColorScale
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
@@ -290,6 +291,7 @@ fun EdgePanelOverlay(
     isOpen: Boolean,
     apps: List<AppItem>,
     useMonochromeIcons: Boolean,
+    appIconColorArgb: Long? = null,
     appPackIcons: Map<String, ImageBitmap>,
     showNotificationDots: Boolean,
     unreadBadgeKeys: Set<String>,
@@ -360,6 +362,7 @@ fun EdgePanelOverlay(
                 isActive = isOpen,
                 apps = apps,
                 useMonochromeIcons = useMonochromeIcons,
+                appIconColorArgb = appIconColorArgb,
                 appPackIcons = appPackIcons,
                 showNotificationDots = showNotificationDots,
                 unreadBadgeKeys = unreadBadgeKeys,
@@ -412,6 +415,7 @@ fun EdgePanelCard(
     isActive: Boolean,
     apps: List<AppItem>,
     useMonochromeIcons: Boolean,
+    appIconColorArgb: Long? = null,
     appPackIcons: Map<String, ImageBitmap>,
     showNotificationDots: Boolean,
     unreadBadgeKeys: Set<String>,
@@ -619,6 +623,7 @@ fun EdgePanelCard(
                                         app = app,
                                         packBitmap = appPackIcons[app.componentKey],
                                         useMonochromeIcons = useMonochromeIcons,
+                                        appIconColorArgb = appIconColorArgb,
                                         hasUnread = hasUnread,
                                         isEditMode = isEditMode,
                                         isDragged = isDragged,
@@ -818,6 +823,7 @@ private fun EdgePanelAppTile(
     app: AppItem,
     packBitmap: ImageBitmap?,
     useMonochromeIcons: Boolean,
+    appIconColorArgb: Long?,
     hasUnread: Boolean,
     isEditMode: Boolean,
     isDragged: Boolean,
@@ -876,11 +882,14 @@ private fun EdgePanelAppTile(
             }
             .testTag("edge_panel_app_${app.packageName}"),
     ) {
+        val customAppTint = UnifiedVeilColorScale.colorFromArgb(appIconColorArgb)
         MonochromeAppIcon(
             app = app,
             size = 36.dp,
+            tint = customAppTint ?: VeilSilver,
             packBitmap = packBitmap,
             monochrome = useMonochromeIcons,
+            tintBitmap = customAppTint != null,
         )
 
         if (hasUnread && !isEditMode) {

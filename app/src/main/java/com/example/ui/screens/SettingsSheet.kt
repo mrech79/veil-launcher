@@ -16,8 +16,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -99,22 +103,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -129,17 +139,18 @@ import com.example.model.ClockStyleId
 import com.example.model.DualButtonIconKey
 import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
-import com.example.model.FolderIconPalette
+import com.example.model.FolderPopupDefaults
+import com.example.model.FolderPopupLayout
 import com.example.model.IconPackInfo
 import com.example.model.LauncherUiState
-import com.example.model.ListAlignment
 import com.example.model.NotificationPreviewPrivacy
-import com.example.model.StackedWidgetPage
+import com.example.model.UnifiedVeilColorScale
 import com.example.model.WidgetSlotConfig
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.WidgetPickerDialog
 import com.example.ui.components.dualButtonVectorForKey
 import com.example.ui.components.folderIconForKey
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
@@ -149,11 +160,11 @@ import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.resolveAdaptiveContrastColor
 import java.util.UUID
 import kotlin.math.roundToInt
 
 private sealed interface SettingsSubDialog {
-    data object PickFavorites : SettingsSubDialog
     data object PickPrimaryButton : SettingsSubDialog
     data object PickSecondaryButton : SettingsSubDialog
     data object PickSwipeLeftButton : SettingsSubDialog
@@ -161,12 +172,7 @@ private sealed interface SettingsSubDialog {
     data object PickSwipeRightButton : SettingsSubDialog
     data object PickMusicApp : SettingsSubDialog
     data object PickIconStyle : SettingsSubDialog
-    data object PickHeaderWidget : SettingsSubDialog
     data object PickEdgePanelApps : SettingsSubDialog
-    data class AddHeaderStackPage(val widgetId: String) : SettingsSubDialog
-    data class PickFolderWidget(val folderId: String) : SettingsSubDialog
-    data class AddFolderStackPage(val folderId: String) : SettingsSubDialog
-    data class EditFolder(val existing: AppFolder?) : SettingsSubDialog
 }
 
 data class PendingFolderWidgetReplace(
@@ -193,56 +199,39 @@ private fun matchesFilter(query: String, vararg terms: String): Boolean {
 @Composable
 fun SettingsBottomSheet(
     state: LauncherUiState,
-    systemWidgetProviders: () -> List<SystemWidgetProviderUi>,
     onDismiss: () -> Unit,
     onSetShowBuiltInClock: (Boolean) -> Unit,
     onSetShowBuiltInWeather: (Boolean) -> Unit,
     onSetUseFahrenheit: (Boolean) -> Unit,
-    onOpenClockSettings: () -> Unit,
-    onEnterHomeLayoutEditMode: () -> Unit,
-    onSetFolderSectionOffsetDp: (Float) -> Unit,
     onSetShowMusicPlayerOnHome: (Boolean) -> Unit,
     onSetMusicAppKey: (String?) -> Unit,
-    onAddHeaderBuiltInWidget: (builtInId: String, label: String) -> Unit,
-    onBindSystemWidget: (SystemWidgetProviderUi, (WidgetSlotConfig) -> Unit) -> Unit,
-    onAddHeaderAppWidget: (WidgetSlotConfig) -> Unit,
-    onRemoveHeaderWidget: (WidgetSlotConfig) -> Unit,
-    onSetHeaderWidgetStackable: (widgetId: String, stackable: Boolean) -> Unit,
-    onAddPageToHeaderWidget: (widgetId: String, WidgetSlotConfig) -> Unit,
-    onRemovePageFromHeaderWidget: (widgetId: String, StackedWidgetPage) -> Unit,
-    hasWidgetConflictOnHome: (builtInId: String?, providerComponent: ComponentName?) -> Boolean,
-    onClearHomeWidgetConflicts: (builtInId: String?, providerComponent: ComponentName?) -> Unit,
-    onReplaceFolderWidget: (folderId: String, newWidget: WidgetSlotConfig, builtInId: String?, providerComponent: ComponentName?) -> Unit,
-    onSetFolderTopWidget: (folderId: String, WidgetSlotConfig?) -> Unit,
-    onSetFolderWidgetStackable: (folderId: String, stackable: Boolean) -> Unit,
-    onAddPageToFolderWidget: (folderId: String, WidgetSlotConfig) -> Unit,
-    onRemovePageFromFolderWidget: (folderId: String, StackedWidgetPage) -> Unit,
     onSetShowFolderLabels: (Boolean) -> Unit,
-    onSetListAlignment: (String) -> Unit,
+    onSetFolderPopupLayout: (String) -> Unit = {},
+    onSetFolderPopupShowLabels: (Boolean) -> Unit = {},
+    onSetDrawerShowAppNames: (Boolean) -> Unit = {},
+    onSetFolderPopupOpacity: (Float) -> Unit = {},
     onSetMenuIconScale: (Float) -> Unit,
     onSetIconStyle: (useMonochrome: Boolean, iconPackPackage: String?) -> Unit,
     onSetUseMonochromeIcons: (Boolean) -> Unit,
+    onSetGlobalFolderColorArgb: (Long?) -> Unit = {},
+    onSetAppIconColorArgb: (Long?) -> Unit = {},
+    onSetLabelFontColorArgb: (Long?) -> Unit = {},
     onSetDynamicWallpaperAccent: (Boolean) -> Unit,
-    loadPackDrawableNames: suspend (String) -> List<String>,
-    loadPackDrawableBitmap: suspend (String, String) -> ImageBitmap?,
     onSetShowNotificationDots: (Boolean) -> Unit,
     onSetNotificationPreviewPrivacy: (String) -> Unit,
-    onClearAllAlerts: () -> Unit,
     onSetShowSystemBars: (Boolean) -> Unit,
     onSetAutoOpenDrawerKeyboard: (Boolean) -> Unit,
-    onSetFavorites: (List<String>) -> Unit,
-    onSaveFolder: (AppFolder) -> Unit,
-    onDeleteFolder: (String) -> Unit,
     onSetPrimaryButtonApp: (String?) -> Unit,
     onSetSecondaryButtonApp: (String?) -> Unit,
     onSetButtonSwipeLeftApp: (String?) -> Unit,
     onSetButtonSwipeDownApp: (String?) -> Unit,
     onSetButtonSwipeRightApp: (String?) -> Unit,
     onSetDualButtonIconKey: (String) -> Unit,
+    onSetActionButtonDynamicColor: (Boolean) -> Unit = {},
+    onSetActionButtonColorArgb: (Long?) -> Unit = {},
+    onSetActionButtonIconColorArgb: (Long?) -> Unit = {},
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
     onSetEdgePanelAutoHideIdle: (Boolean) -> Unit = {},
-    onSetEdgePanelShowOverApps: (Boolean) -> Unit = {},
-    hasOverlayPermission: Boolean = false,
     onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
     onSetEdgePanelHandleHeightFraction: (Float) -> Unit = {},
     onSetEdgePanelHandleOffsetYFraction: (Float) -> Unit = {},
@@ -263,7 +252,6 @@ fun SettingsBottomSheet(
     val swipeUpThresholdPx = with(density) { 48.dp.toPx() }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var subDialog by remember { mutableStateOf<SettingsSubDialog?>(null) }
-    var pendingFolderReplace by remember { mutableStateOf<PendingFolderWidgetReplace?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var expandedGroups by remember { mutableStateOf(emptySet<String>()) }
 
@@ -319,29 +307,23 @@ fun SettingsBottomSheet(
 
     // Group 1 labels
     val clockGroupTitle = stringResource(R.string.settings_group_clock_header)
-    val clockStyleTitle = stringResource(R.string.settings_clock_style)
     val showClockTitle = stringResource(R.string.settings_show_clock)
     val showWeatherTitle = stringResource(R.string.settings_show_weather)
     val tempUnitTitle = stringResource(R.string.settings_temp_unit)
-    val headerWidgetsTitle = stringResource(R.string.settings_add_header_widget)
-    val editHomeLayoutTitle = stringResource(R.string.settings_edit_home_layout)
 
     val clockHeaderMatch = matchesFilter(trimmedQuery, clockGroupTitle, "clock", "header", "time", "date", "font")
-    val clockStyleMatch = clockHeaderMatch || matchesFilter(trimmedQuery, clockStyleTitle, "clock", "style", "font", "alarm", "battery")
     val showClockMatch = clockHeaderMatch || matchesFilter(trimmedQuery, showClockTitle, "clock", "built-in")
     val showWeatherMatch = clockHeaderMatch || matchesFilter(trimmedQuery, showWeatherTitle, "weather", "forecast", "temperature")
     val tempUnitMatch = clockHeaderMatch || matchesFilter(trimmedQuery, tempUnitTitle, "fahrenheit", "celsius", "temperature", "unit", "weather")
-    val headerWidgetsMatch = clockHeaderMatch || matchesFilter(trimmedQuery, headerWidgetsTitle, "widget", "stack", "header")
-    val editHomeLayoutMatch = clockHeaderMatch || matchesFilter(trimmedQuery, editHomeLayoutTitle, "edit", "layout", "drag", "resize", "home")
-    val showGroupClockHeader = !isSearching || clockStyleMatch || showClockMatch || showWeatherMatch || tempUnitMatch || headerWidgetsMatch || editHomeLayoutMatch
+    val showGroupClockHeader = !isSearching || showClockMatch || showWeatherMatch || tempUnitMatch
 
     // Group 2 labels
     val homeFoldersGroupTitle = stringResource(R.string.settings_group_home_folders)
-    val favoritesTitle = stringResource(R.string.settings_pick_favorites)
-    val foldersTitle = stringResource(R.string.settings_section_folders)
-    val alignmentTitle = stringResource(R.string.settings_list_alignment)
     val folderLabelsTitle = stringResource(R.string.settings_show_folder_labels)
-    val folderSpacingTitle = stringResource(R.string.settings_folder_section_position)
+    val folderPopupLayoutTitle = stringResource(R.string.settings_folder_popup_layout)
+    val folderPopupShowLabelsTitle = stringResource(R.string.settings_folder_popup_show_labels)
+    val drawerShowAppNamesTitle = stringResource(R.string.settings_drawer_show_app_names)
+    val folderPopupOpacityTitle = stringResource(R.string.settings_folder_popup_opacity)
     val showMediaTitle = stringResource(R.string.settings_show_active_media)
     val idleFallbackTitle = stringResource(R.string.settings_idle_fallback_player)
     val edgePanelTitle = stringResource(R.string.settings_edge_panel_title)
@@ -350,16 +332,59 @@ fun SettingsBottomSheet(
     val edgePanelPositionTitle = stringResource(R.string.settings_edge_panel_position)
     val edgePanelOpacityTitle = stringResource(R.string.settings_edge_panel_opacity)
     val edgePanelAutoFadeTitle = stringResource(R.string.settings_edge_panel_auto_fade)
-    val edgePanelShowOverAppsTitle = stringResource(R.string.settings_edge_panel_show_over_apps)
     val edgePanelAppsTitle = stringResource(R.string.settings_edge_panel_apps)
 
-    val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "media", "music", "edge", "panel")
-    val favoritesMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, favoritesTitle, "favorites", "pinned", "apps")
-    val foldersListMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, foldersTitle, "folder", "create", "edit", "widget") ||
-        state.preferences.folders.any { it.name.contains(trimmedQuery, ignoreCase = true) }
-    val alignmentMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, alignmentTitle, "alignment", "left", "right")
+    val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "media", "music", "edge", "panel", "popup", "tile", "drawer")
     val folderLabelsMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, folderLabelsTitle, "folder", "labels", "names")
-    val folderSpacingMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, folderSpacingTitle, "folder", "spacing", "position", "offset")
+    val folderPopupLayoutMatch = homeFoldersHeaderMatch || matchesFilter(
+        trimmedQuery,
+        folderPopupLayoutTitle,
+        "popup",
+        "pop-up",
+        "drawer",
+        "all apps",
+        "layout",
+        "list",
+        "tile",
+        "grid",
+        "folder",
+    )
+    val folderPopupShowLabelsMatch = homeFoldersHeaderMatch || matchesFilter(
+        trimmedQuery,
+        folderPopupShowLabelsTitle,
+        "names",
+        "labels",
+        "popup",
+        "pop-up",
+        "tile",
+        "icon",
+    )
+    val drawerShowAppNamesMatch = homeFoldersHeaderMatch || matchesFilter(
+        trimmedQuery,
+        drawerShowAppNamesTitle,
+        "drawer",
+        "all apps",
+        "names",
+        "labels",
+        "app",
+        "list",
+        "tile",
+    )
+    val folderPopupOpacityMatch = homeFoldersHeaderMatch || matchesFilter(
+        trimmedQuery,
+        folderPopupOpacityTitle,
+        "opacity",
+        "transparency",
+        "transparent",
+        "clear",
+        "blur",
+        "glass",
+        "frost",
+        "popup",
+        "pop-up",
+        "drawer",
+        "all apps",
+    )
     val showMediaMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, showMediaTitle, "media", "music", "player", "spotify", "audio")
     val idleFallbackMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, idleFallbackTitle, "music", "media", "fallback", "idle", "player")
     val edgePanelMatch = homeFoldersHeaderMatch || matchesFilter(
@@ -370,7 +395,6 @@ fun SettingsBottomSheet(
         edgePanelPositionTitle,
         edgePanelOpacityTitle,
         edgePanelAutoFadeTitle,
-        edgePanelShowOverAppsTitle,
         edgePanelAppsTitle,
         "edge",
         "panel",
@@ -383,17 +407,15 @@ fun SettingsBottomSheet(
         "width",
         "length",
         "overlay",
-        "over",
         "apps",
         "float",
-        "permission",
     )
     val showGroupHomeFolders = !isSearching ||
-        favoritesMatch ||
-        foldersListMatch ||
-        alignmentMatch ||
         folderLabelsMatch ||
-        folderSpacingMatch ||
+        folderPopupLayoutMatch ||
+        folderPopupShowLabelsMatch ||
+        drawerShowAppNamesMatch ||
+        folderPopupOpacityMatch ||
         showMediaMatch ||
         idleFallbackMatch ||
         edgePanelMatch
@@ -403,14 +425,56 @@ fun SettingsBottomSheet(
     val iconPackTitle = stringResource(R.string.settings_icon_style)
     val monochromeTitle = stringResource(R.string.settings_use_monochrome_icons)
     val iconSizeTitle = stringResource(R.string.settings_menu_icon_size)
+    val globalFolderColorTitle = stringResource(R.string.settings_global_folder_color_title)
+    val appIconColorTitle = stringResource(R.string.settings_app_icon_color_title)
+    val labelFontColorTitle = stringResource(R.string.settings_label_font_color_title)
     val dynamicAccentTitle = stringResource(R.string.settings_dynamic_wallpaper_accent)
 
     val iconsThemeHeaderMatch = matchesFilter(trimmedQuery, iconsThemeGroupTitle, "icon", "theme", "color", "accent")
     val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw")
     val monochromeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, monochromeTitle, "monochrome", "tint", "grayscale", "icon")
     val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale")
+    val globalFolderColorMatch = iconsThemeHeaderMatch || matchesFilter(
+        trimmedQuery,
+        globalFolderColorTitle,
+        "folder",
+        "white",
+        "black",
+        "color",
+        "scale",
+        "tint",
+    )
+    val appIconColorMatch = iconsThemeHeaderMatch || matchesFilter(
+        trimmedQuery,
+        appIconColorTitle,
+        "app",
+        "icon",
+        "white",
+        "black",
+        "color",
+        "scale",
+        "tint",
+    )
+    val labelFontColorMatch = iconsThemeHeaderMatch || matchesFilter(
+        trimmedQuery,
+        labelFontColorTitle,
+        "label",
+        "font",
+        "text",
+        "white",
+        "black",
+        "color",
+        "scale",
+    )
     val dynamicAccentMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, dynamicAccentTitle, "dynamic", "wallpaper", "accent", "tint", "theme", "color")
-    val showGroupIconsTheme = !isSearching || iconPackMatch || monochromeMatch || iconSizeMatch || dynamicAccentMatch
+    val showGroupIconsTheme = !isSearching ||
+        iconPackMatch ||
+        monochromeMatch ||
+        iconSizeMatch ||
+        globalFolderColorMatch ||
+        appIconColorMatch ||
+        labelFontColorMatch ||
+        dynamicAccentMatch
 
     // Group 4 labels
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
@@ -429,6 +493,13 @@ fun SettingsBottomSheet(
         "down",
         "left",
         "right",
+        "color",
+        "scale",
+        "spectrum",
+        "icon color",
+        "dynamic",
+        "wallpaper",
+        "swatch",
     )
     val showGroupActionButton = !isSearching || actionHeaderMatch
 
@@ -454,11 +525,14 @@ fun SettingsBottomSheet(
     val anyGroupMatched = showGroupClockHeader || showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupNotificationsSystem
 
     val clockStyleLabel = when (state.preferences.clockStyleId) {
+        ClockStyleId.ANALOG_FORECAST_CARD -> stringResource(R.string.clock_style_analog_forecast)
+        ClockStyleId.DIGITAL_FORECAST_CARD -> stringResource(R.string.clock_style_digital_forecast)
+        ClockStyleId.BOLD_NUMERIC_DAY -> stringResource(R.string.clock_style_bold_numeric_day)
+        ClockStyleId.CHRONO_MONO -> stringResource(R.string.clock_style_chrono_mono)
         ClockStyleId.STACKED_THIN -> stringResource(R.string.clock_style_stacked_thin)
         ClockStyleId.STACKED_SOFT -> stringResource(R.string.clock_style_stacked_soft)
         ClockStyleId.CURSIVE -> stringResource(R.string.clock_style_cursive)
         ClockStyleId.BOLD_BLOCK -> stringResource(R.string.clock_style_bold_block)
-        ClockStyleId.GHOST_BLOCK -> stringResource(R.string.clock_style_ghost_block)
         ClockStyleId.HANDWRITTEN -> stringResource(R.string.clock_style_handwritten)
         ClockStyleId.MINIMAL -> stringResource(R.string.clock_style_minimal)
         else -> stringResource(R.string.clock_style_stacked_thin)
@@ -621,14 +695,6 @@ fun SettingsBottomSheet(
                         onToggle = { toggleGroup(SettingsGroupId.CLOCK_HEADER) },
                         testTag = "settings_card_clock_header",
                     ) {
-                        if (!isSearching || clockStyleMatch) {
-                            SettingsActionRow(
-                                title = clockStyleTitle,
-                                subtitle = stringResource(R.string.settings_clock_style_desc),
-                                onClick = onOpenClockSettings,
-                                testTag = "setting_clock_style",
-                            )
-                        }
 
                         if (!isSearching || showClockMatch) {
                             SettingsSwitchRow(
@@ -700,185 +766,6 @@ fun SettingsBottomSheet(
                                 }
                             }
                         }
-
-                        if (!isSearching || headerWidgetsMatch) {
-                            SettingsActionRow(
-                                title = headerWidgetsTitle,
-                                subtitle = if (state.preferences.headerWidgets.isEmpty()) {
-                                    stringResource(R.string.settings_add_header_widget_desc)
-                                } else {
-                                    stringResource(
-                                        R.string.settings_header_widgets_count,
-                                        state.preferences.headerWidgets.size,
-                                    )
-                                },
-                                onClick = { subDialog = SettingsSubDialog.PickHeaderWidget },
-                                testTag = "setting_add_header_widget",
-                            )
-
-                            if (state.preferences.headerWidgets.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    state.preferences.headerWidgets.forEach { widget ->
-                                        val pages = widget.resolvedPages()
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = Color.White.copy(alpha = 0.04f),
-                                            border = BorderStroke(1.dp, VeilHairline),
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.Widgets,
-                                                        contentDescription = null,
-                                                        tint = accentColor,
-                                                        modifier = Modifier.size(18.dp),
-                                                    )
-                                                    Spacer(modifier = Modifier.width(10.dp))
-                                                    Text(
-                                                        text = widget.label.ifBlank {
-                                                            widget.builtInId ?: stringResource(R.string.picker_widget_title)
-                                                        },
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = VeilSilver,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    IconButton(
-                                                        onClick = { onSetHeaderWidgetStackable(widget.id, !widget.isStackable) },
-                                                        modifier = Modifier.size(34.dp),
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.Layers,
-                                                            contentDescription = stringResource(R.string.widget_stack_toggle),
-                                                            tint = if (widget.isStackable || pages.size > 1) accentColor else VeilMutedSilver,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
-                                                    }
-                                                    if (pages.size < WidgetSlotConfig.MAX_HEADER_STACK_SIZE) {
-                                                        IconButton(
-                                                            onClick = { subDialog = SettingsSubDialog.AddHeaderStackPage(widget.id) },
-                                                            modifier = Modifier.size(34.dp),
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Outlined.Add,
-                                                                contentDescription = stringResource(R.string.widget_stack_add),
-                                                                tint = accentColor,
-                                                                modifier = Modifier.size(18.dp),
-                                                            )
-                                                        }
-                                                    }
-                                                    IconButton(
-                                                        onClick = { onRemoveHeaderWidget(widget) },
-                                                        modifier = Modifier.size(34.dp),
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.DeleteOutline,
-                                                            contentDescription = stringResource(R.string.cd_remove_widget),
-                                                            tint = VeilErrorSoft,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
-                                                    }
-                                                }
-
-                                                if (widget.isStackable || pages.size > 1) {
-                                                    Spacer(modifier = Modifier.height(6.dp))
-                                                    Text(
-                                                        text = stringResource(
-                                                            R.string.widget_stack_count,
-                                                            pages.size,
-                                                            WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
-                                                        ),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = accentColor,
-                                                    )
-                                                    Spacer(modifier = Modifier.height(4.dp))
-                                                    LazyRow(
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                    ) {
-                                                        items(pages, key = { it.id }) { page ->
-                                                            Surface(
-                                                                shape = RoundedCornerShape(10.dp),
-                                                                color = Color.White.copy(alpha = 0.06f),
-                                                                border = BorderStroke(0.75.dp, VeilHairlineStrong),
-                                                            ) {
-                                                                Row(
-                                                                    verticalAlignment = Alignment.CenterVertically,
-                                                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                                                ) {
-                                                                    Text(
-                                                                        text = page.label.ifBlank { page.builtInId ?: "Widget" },
-                                                                        style = MaterialTheme.typography.labelSmall,
-                                                                        color = VeilSilver,
-                                                                        maxLines = 1,
-                                                                    )
-                                                                    if (pages.size > 1) {
-                                                                        IconButton(
-                                                                            onClick = { onRemovePageFromHeaderWidget(widget.id, page) },
-                                                                            modifier = Modifier.size(20.dp),
-                                                                        ) {
-                                                                            Icon(
-                                                                                imageVector = Icons.Rounded.Close,
-                                                                                contentDescription = stringResource(R.string.widget_stack_remove_page),
-                                                                                tint = VeilMutedSilver,
-                                                                                modifier = Modifier.size(13.dp),
-                                                                            )
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (!isSearching || editHomeLayoutMatch) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = onEnterHomeLayoutEditMode,
-                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("setting_edit_home_layout"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Edit,
-                                    contentDescription = null,
-                                    tint = accentColor,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = editHomeLayoutTitle,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = accentColor,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.settings_edit_home_layout_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = VeilMutedSilver,
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -898,312 +785,6 @@ fun SettingsBottomSheet(
                         onToggle = { toggleGroup(SettingsGroupId.HOME_FOLDERS) },
                         testTag = "settings_card_home_folders",
                     ) {
-                        if (!isSearching || favoritesMatch) {
-                            SettingsActionRow(
-                                title = favoritesTitle,
-                                subtitle = stringResource(R.string.settings_favorites_count, state.favoriteApps.size),
-                                onClick = { subDialog = SettingsSubDialog.PickFavorites },
-                                testTag = "setting_pick_favorites",
-                            )
-                        }
-
-                        if (!isSearching || foldersListMatch) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp),
-                            ) {
-                                SettingsSectionHeader(foldersTitle)
-                                TextButton(
-                                    onClick = { subDialog = SettingsSubDialog.EditFolder(null) },
-                                    modifier = Modifier.testTag("setting_create_folder_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Add,
-                                        contentDescription = null,
-                                        tint = accentColor,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = stringResource(R.string.settings_create_folder),
-                                        color = accentColor,
-                                    )
-                                }
-                            }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                state.preferences.folders.forEach { folder ->
-                                    val folderTint = FolderIconPalette.colorFromArgb(folder.iconColorArgb, accentColor)
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = Color.White.copy(alpha = 0.04f),
-                                        border = BorderStroke(1.dp, VeilHairline),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.fillMaxWidth(),
-                                            ) {
-                                                val folderPackBmp = state.folderPackIcons[folder.id]
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .background(folderTint.copy(alpha = 0.16f)),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    if (folderPackBmp != null) {
-                                                        Image(
-                                                            bitmap = folderPackBmp,
-                                                            contentDescription = null,
-                                                            contentScale = ContentScale.Fit,
-                                                            modifier = Modifier.size(22.dp),
-                                                        )
-                                                    } else {
-                                                        Icon(
-                                                            imageVector = folderIconForKey(folder.iconKey),
-                                                            contentDescription = null,
-                                                            tint = folderTint,
-                                                            modifier = Modifier.size(20.dp),
-                                                        )
-                                                    }
-                                                }
-                                                Spacer(modifier = Modifier.width(12.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = folder.name,
-                                                        style = MaterialTheme.typography.bodyLarge,
-                                                        color = VeilSilver,
-                                                    )
-                                                    Text(
-                                                        text = stringResource(R.string.settings_folder_apps_count, folder.appKeys.size),
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = VeilMutedSilver,
-                                                    )
-                                                }
-                                                IconButton(
-                                                    onClick = { subDialog = SettingsSubDialog.EditFolder(folder) },
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.Edit,
-                                                        contentDescription = stringResource(R.string.cd_edit_folder),
-                                                        tint = VeilMutedSilver,
-                                                        modifier = Modifier.size(19.dp),
-                                                    )
-                                                }
-                                                IconButton(
-                                                    onClick = { onDeleteFolder(folder.id) },
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.DeleteOutline,
-                                                        contentDescription = stringResource(R.string.cd_delete_folder),
-                                                        tint = VeilErrorSoft,
-                                                        modifier = Modifier.size(19.dp),
-                                                    )
-                                                }
-                                            }
-
-                                            HorizontalDivider(
-                                                color = VeilHairline,
-                                                modifier = Modifier.padding(vertical = 8.dp),
-                                            )
-
-                                            val topWidget = folder.topWidget
-                                            val folderPages = topWidget?.resolvedPages().orEmpty()
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .clickable {
-                                                        subDialog = SettingsSubDialog.PickFolderWidget(folder.id)
-                                                    }
-                                                    .padding(vertical = 4.dp, horizontal = 4.dp)
-                                                    .testTag("folder_top_widget_${folder.id}"),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Widgets,
-                                                    contentDescription = null,
-                                                    tint = if (topWidget != null) accentColor else VeilMutedSilver,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(
-                                                    text = when {
-                                                        topWidget == null -> stringResource(R.string.settings_folder_add_widget)
-                                                        folderPages.size > 1 || topWidget.isStackable -> stringResource(
-                                                            R.string.settings_folder_widget_stack_count,
-                                                            folderPages.size,
-                                                        )
-                                                        else -> stringResource(
-                                                            R.string.settings_folder_widget_prefix,
-                                                            topWidget.label.ifBlank {
-                                                                topWidget.builtInId ?: ""
-                                                            },
-                                                        )
-                                                    },
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = if (topWidget != null) accentColor else VeilMutedSilver,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                if (topWidget != null) {
-                                                    IconButton(
-                                                        onClick = {
-                                                            onSetFolderWidgetStackable(folder.id, !topWidget.isStackable)
-                                                        },
-                                                        modifier = Modifier.size(30.dp),
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.Layers,
-                                                            contentDescription = stringResource(R.string.widget_stack_toggle),
-                                                            tint = if (topWidget.isStackable || folderPages.size > 1) accentColor else VeilMutedSilver,
-                                                            modifier = Modifier.size(16.dp),
-                                                        )
-                                                    }
-                                                    if (folderPages.size < WidgetSlotConfig.MAX_FOLDER_STACK_SIZE) {
-                                                        IconButton(
-                                                            onClick = {
-                                                                subDialog = SettingsSubDialog.AddFolderStackPage(folder.id)
-                                                            },
-                                                            modifier = Modifier.size(30.dp),
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Outlined.Add,
-                                                                contentDescription = stringResource(
-                                                                    R.string.settings_folder_add_stack_widget,
-                                                                    folderPages.size,
-                                                                ),
-                                                                tint = accentColor,
-                                                                modifier = Modifier.size(16.dp),
-                                                            )
-                                                        }
-                                                    }
-                                                    IconButton(
-                                                        onClick = { onSetFolderTopWidget(folder.id, null) },
-                                                        modifier = Modifier.size(28.dp),
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Close,
-                                                            contentDescription = stringResource(R.string.cd_remove_widget),
-                                                            tint = VeilMutedSilver,
-                                                            modifier = Modifier.size(16.dp),
-                                                        )
-                                                    }
-                                                } else {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.ChevronRight,
-                                                        contentDescription = null,
-                                                        tint = VeilMutedSilver,
-                                                        modifier = Modifier.size(18.dp),
-                                                    )
-                                                }
-                                            }
-
-                                            if (topWidget != null && (topWidget.isStackable || folderPages.size > 1)) {
-                                                Spacer(modifier = Modifier.height(6.dp))
-                                                LazyRow(
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                ) {
-                                                    items(folderPages, key = { it.id }) { page ->
-                                                        Surface(
-                                                            shape = RoundedCornerShape(10.dp),
-                                                            color = Color.White.copy(alpha = 0.06f),
-                                                            border = BorderStroke(0.75.dp, VeilHairlineStrong),
-                                                        ) {
-                                                            Row(
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                                            ) {
-                                                                Text(
-                                                                    text = page.label.ifBlank { page.builtInId ?: "Widget" },
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = VeilSilver,
-                                                                    maxLines = 1,
-                                                                )
-                                                                IconButton(
-                                                                    onClick = { onRemovePageFromFolderWidget(folder.id, page) },
-                                                                    modifier = Modifier.size(20.dp),
-                                                                ) {
-                                                                    Icon(
-                                                                        imageVector = Icons.Rounded.Close,
-                                                                        contentDescription = stringResource(R.string.widget_stack_remove_page),
-                                                                        tint = VeilMutedSilver,
-                                                                        modifier = Modifier.size(13.dp),
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (!isSearching || alignmentMatch) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = alignmentTitle,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = VeilSilver,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.settings_list_alignment_desc),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = VeilMutedSilver,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    val isLeft = state.preferences.listAlignment != ListAlignment.RIGHT
-                                    FilterChip(
-                                        selected = isLeft,
-                                        onClick = { onSetListAlignment(ListAlignment.LEFT) },
-                                        label = { Text(stringResource(R.string.alignment_left)) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = Color.Transparent,
-                                            labelColor = VeilMutedSilver,
-                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
-                                            selectedLabelColor = accentColor,
-                                        ),
-                                        modifier = Modifier.testTag("setting_alignment_left"),
-                                    )
-                                    FilterChip(
-                                        selected = !isLeft,
-                                        onClick = { onSetListAlignment(ListAlignment.RIGHT) },
-                                        label = { Text(stringResource(R.string.alignment_right)) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = Color.Transparent,
-                                            labelColor = VeilMutedSilver,
-                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
-                                            selectedLabelColor = accentColor,
-                                        ),
-                                        modifier = Modifier.testTag("setting_alignment_right"),
-                                    )
-                                }
-                            }
-                        }
 
                         if (!isSearching || folderLabelsMatch) {
                             SettingsSwitchRow(
@@ -1215,34 +796,87 @@ fun SettingsBottomSheet(
                             )
                         }
 
-                        if (!isSearching || folderSpacingMatch) {
+                        if (!isSearching || folderPopupLayoutMatch) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
                             ) {
-                                Text(
-                                    text = folderSpacingTitle,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = VeilSilver,
-                                )
-                                Text(
-                                    text = "${state.preferences.folderSectionOffsetDp.roundToInt()} dp",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = accentColor,
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = folderPopupLayoutTitle,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = VeilSilver,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_folder_popup_layout_desc),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = VeilMutedSilver,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val isTile = state.preferences.folderPopupLayout == FolderPopupLayout.TILE
+                                    FilterChip(
+                                        selected = !isTile,
+                                        onClick = { onSetFolderPopupLayout(FolderPopupLayout.LIST) },
+                                        label = { Text(stringResource(R.string.folder_popup_layout_list)) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = Color.Transparent,
+                                            labelColor = VeilMutedSilver,
+                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
+                                            selectedLabelColor = accentColor,
+                                        ),
+                                        modifier = Modifier.testTag("setting_folder_popup_layout_list"),
+                                    )
+                                    FilterChip(
+                                        selected = isTile,
+                                        onClick = { onSetFolderPopupLayout(FolderPopupLayout.TILE) },
+                                        label = { Text(stringResource(R.string.folder_popup_layout_tile)) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = Color.Transparent,
+                                            labelColor = VeilMutedSilver,
+                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
+                                            selectedLabelColor = accentColor,
+                                        ),
+                                        modifier = Modifier.testTag("setting_folder_popup_layout_tile"),
+                                    )
+                                }
                             }
-                            Slider(
-                                value = state.preferences.folderSectionOffsetDp,
-                                onValueChange = onSetFolderSectionOffsetDp,
-                                valueRange = 0f..240f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = VeilHairlineStrong,
-                                ),
-                                modifier = Modifier.testTag("setting_folder_section_position_slider"),
+                        }
+
+                        if (!isSearching || folderPopupShowLabelsMatch) {
+                            SettingsSwitchRow(
+                                title = folderPopupShowLabelsTitle,
+                                subtitle = stringResource(R.string.settings_folder_popup_show_labels_desc),
+                                checked = state.preferences.folderPopupShowLabels,
+                                onCheckedChange = onSetFolderPopupShowLabels,
+                                testTag = "setting_folder_popup_show_labels",
+                            )
+                        }
+
+                        if (!isSearching || drawerShowAppNamesMatch) {
+                            SettingsSwitchRow(
+                                title = drawerShowAppNamesTitle,
+                                subtitle = stringResource(R.string.settings_drawer_show_app_names_desc),
+                                checked = state.preferences.drawerShowAppNames,
+                                onCheckedChange = onSetDrawerShowAppNames,
+                                testTag = "setting_drawer_show_app_names",
+                            )
+                        }
+
+                        if (!isSearching || folderPopupOpacityMatch) {
+                            EdgePanelSliderControl(
+                                label = folderPopupOpacityTitle,
+                                valueText = "${(state.preferences.folderPopupOpacity * 100f).roundToInt()}%",
+                                value = state.preferences.folderPopupOpacity,
+                                valueRange = FolderPopupDefaults.MIN_OPACITY..FolderPopupDefaults.MAX_OPACITY,
+                                accentColor = accentColor,
+                                onValueChange = onSetFolderPopupOpacity,
+                                testTag = "setting_folder_popup_opacity_slider",
                             )
                         }
 
@@ -1336,17 +970,6 @@ fun SettingsBottomSheet(
                                     onCheckedChange = onSetEdgePanelAutoHideIdle,
                                     testTag = "setting_edge_panel_auto_fade",
                                 )
-                                SettingsSwitchRow(
-                                    title = edgePanelShowOverAppsTitle,
-                                    subtitle = if (hasOverlayPermission) {
-                                        stringResource(R.string.settings_edge_panel_show_over_apps_desc)
-                                    } else {
-                                        stringResource(R.string.settings_edge_panel_overlay_permission_needed)
-                                    },
-                                    checked = state.preferences.edgePanelShowOverApps && hasOverlayPermission,
-                                    onCheckedChange = onSetEdgePanelShowOverApps,
-                                    testTag = "setting_edge_panel_show_over_apps",
-                                )
                                 SettingsActionRow(
                                     title = edgePanelAppsTitle,
                                     subtitle = stringResource(
@@ -1431,7 +1054,110 @@ fun SettingsBottomSheet(
                             )
                         }
 
+                        val adaptiveContrast = LocalAdaptiveContrast.current
+                        if (!isSearching || globalFolderColorMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+                            UnifiedColorScaleControl(
+                                label = globalFolderColorTitle,
+                                subtitle = stringResource(R.string.settings_global_folder_color_desc),
+                                selectedArgb = state.preferences.globalFolderColorArgb,
+                                defaultLabel = stringResource(R.string.settings_color_default),
+                                onSelectArgb = onSetGlobalFolderColorArgb,
+                                defaultTestTag = "setting_global_folder_color_default",
+                                scaleTestTag = "setting_global_folder_color_scale",
+                                previewContent = { previewColor ->
+                                    val resolved = resolveAdaptiveContrastColor(
+                                        previewColor ?: VeilIceCyan,
+                                        adaptiveContrast,
+                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(VeilCardGlass)
+                                            .border(1.dp, VeilHairlineStrong, CircleShape),
+                                    ) {
+                                        Icon(
+                                            imageVector = folderIconForKey(FolderIconKey.DEFAULT),
+                                            contentDescription = null,
+                                            tint = resolved,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+
+                        if (!isSearching || appIconColorMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+                            UnifiedColorScaleControl(
+                                label = appIconColorTitle,
+                                subtitle = stringResource(R.string.settings_app_icon_color_desc),
+                                selectedArgb = state.preferences.appIconColorArgb,
+                                defaultLabel = stringResource(R.string.settings_color_default),
+                                onSelectArgb = onSetAppIconColorArgb,
+                                defaultTestTag = "setting_app_icon_color_default",
+                                scaleTestTag = "setting_app_icon_color_scale",
+                                previewContent = { previewColor ->
+                                    val resolved = resolveAdaptiveContrastColor(
+                                        previewColor ?: VeilSilver,
+                                        adaptiveContrast,
+                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(VeilCardGlass)
+                                            .border(1.dp, VeilHairlineStrong, CircleShape),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Apps,
+                                            contentDescription = null,
+                                            tint = resolved,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+
+                        if (!isSearching || labelFontColorMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+                            UnifiedColorScaleControl(
+                                label = labelFontColorTitle,
+                                subtitle = stringResource(R.string.settings_label_font_color_desc),
+                                selectedArgb = state.preferences.labelFontColorArgb,
+                                defaultLabel = stringResource(R.string.settings_color_default),
+                                onSelectArgb = onSetLabelFontColorArgb,
+                                defaultTestTag = "setting_label_font_color_default",
+                                scaleTestTag = "setting_label_font_color_scale",
+                                previewContent = { previewColor ->
+                                    val resolved = resolveAdaptiveContrastColor(
+                                        previewColor ?: VeilSilver,
+                                        adaptiveContrast,
+                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(VeilCardGlass)
+                                            .border(1.dp, VeilHairlineStrong, CircleShape),
+                                    ) {
+                                        Text(
+                                            text = "Aa",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = resolved,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+
                         if (!isSearching || dynamicAccentMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
                             SettingsSwitchRow(
                                 title = dynamicAccentTitle,
                                 subtitle = stringResource(R.string.settings_dynamic_wallpaper_accent_desc),
@@ -1604,6 +1330,81 @@ fun SettingsBottomSheet(
                                 }
                             }
                         }
+
+                        HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_action_button_dynamic_color),
+                            subtitle = stringResource(R.string.settings_action_button_dynamic_color_desc),
+                            checked = state.preferences.actionButtonDynamicColor,
+                            onCheckedChange = onSetActionButtonDynamicColor,
+                            testTag = "setting_action_button_dynamic_color",
+                        )
+
+                        val adaptiveContrast = LocalAdaptiveContrast.current
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        UnifiedColorScaleControl(
+                            label = stringResource(R.string.settings_action_button_color_label),
+                            selectedArgb = if (state.preferences.actionButtonDynamicColor) {
+                                null
+                            } else {
+                                state.preferences.actionButtonColorArgb
+                            },
+                            isDefaultSelected = !state.preferences.actionButtonDynamicColor &&
+                                state.preferences.actionButtonColorArgb == null,
+                            defaultLabel = stringResource(R.string.settings_action_button_color_default),
+                            onSelectArgb = onSetActionButtonColorArgb,
+                            defaultTestTag = "setting_action_button_color_default",
+                            scaleTestTag = "setting_action_button_color_scale",
+                            previewContent = { previewColor ->
+                                val resolved = resolveAdaptiveContrastColor(
+                                    previewColor ?: VeilCardGlass,
+                                    adaptiveContrast,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(resolved)
+                                        .border(1.dp, VeilHairlineStrong, CircleShape),
+                                )
+                            },
+                        )
+
+                        HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+                        val previewVector = dualButtonVectorForKey(state.preferences.dualButtonIconKey)
+                            ?: Icons.Outlined.TouchApp
+                        UnifiedColorScaleControl(
+                            label = stringResource(R.string.settings_action_button_icon_color_label),
+                            selectedArgb = state.preferences.actionButtonIconColorArgb,
+                            defaultLabel = stringResource(R.string.settings_action_button_icon_color_default),
+                            onSelectArgb = onSetActionButtonIconColorArgb,
+                            defaultTestTag = "setting_action_button_icon_color_default",
+                            scaleTestTag = "setting_action_button_icon_color_scale",
+                            previewContent = { previewColor ->
+                                val resolved = resolveAdaptiveContrastColor(
+                                    previewColor ?: VeilSilver,
+                                    adaptiveContrast,
+                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(VeilCardGlass)
+                                        .border(1.dp, VeilHairlineStrong, CircleShape),
+                                ) {
+                                    Icon(
+                                        imageVector = previewVector,
+                                        contentDescription = null,
+                                        tint = resolved,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            },
+                        )
                     }
                 }
 
@@ -1725,19 +1526,6 @@ fun SettingsBottomSheet(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = VeilMutedSilver,
                                     )
-                                    if (state.activeAlerts.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        FilterChip(
-                                            selected = false,
-                                            onClick = onClearAllAlerts,
-                                            label = { Text(stringResource(R.string.settings_alerts_clear_all)) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                containerColor = Color.White.copy(alpha = 0.06f),
-                                                labelColor = accentColor,
-                                            ),
-                                            modifier = Modifier.testTag("setting_clear_all_alerts"),
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -1943,20 +1731,6 @@ fun SettingsBottomSheet(
     }
 
     when (val current = subDialog) {
-        SettingsSubDialog.PickFavorites -> {
-            MultiAppPickerDialog(
-                title = stringResource(R.string.picker_favorites_title),
-                allApps = allApps,
-                initialSelected = state.preferences.favoriteAppKeys,
-                useMonochromeIcons = state.preferences.useMonochromeIcons,
-                appPackIcons = state.appPackIcons,
-                onDismiss = { subDialog = null },
-                onSave = { selected ->
-                    onSetFavorites(selected)
-                    subDialog = null
-                },
-            )
-        }
         SettingsSubDialog.PickEdgePanelApps -> {
             MultiAppPickerDialog(
                 title = stringResource(R.string.picker_edge_panel_title),
@@ -2068,207 +1842,7 @@ fun SettingsBottomSheet(
                 onDismiss = { subDialog = null },
             )
         }
-        SettingsSubDialog.PickHeaderWidget -> {
-            val providers = remember { systemWidgetProviders() }
-            WidgetPickerDialog(
-                systemProviders = providers,
-                allowClear = false,
-                onSelectBuiltIn = { builtInId, label ->
-                    onAddHeaderBuiltInWidget(builtInId, label)
-                    subDialog = null
-                },
-                onSelectSystemProvider = { provider ->
-                    subDialog = null
-                    onBindSystemWidget(provider) { slot ->
-                        onAddHeaderAppWidget(slot)
-                    }
-                },
-                onClear = { subDialog = null },
-                onDismiss = { subDialog = null },
-            )
-        }
-        is SettingsSubDialog.AddHeaderStackPage -> {
-            val providers = remember { systemWidgetProviders() }
-            WidgetPickerDialog(
-                systemProviders = providers,
-                allowClear = false,
-                onSelectBuiltIn = { builtInId, label ->
-                    onAddPageToHeaderWidget(
-                        current.widgetId,
-                        WidgetSlotConfig(
-                            id = "ws_${UUID.randomUUID()}",
-                            type = WidgetSlotConfig.TYPE_BUILTIN,
-                            builtInId = builtInId,
-                            label = label,
-                        ),
-                    )
-                    subDialog = null
-                },
-                onSelectSystemProvider = { provider ->
-                    val targetWidgetId = current.widgetId
-                    subDialog = null
-                    onBindSystemWidget(provider) { slot ->
-                        onAddPageToHeaderWidget(targetWidgetId, slot)
-                    }
-                },
-                onClear = { subDialog = null },
-                onDismiss = { subDialog = null },
-            )
-        }
-        is SettingsSubDialog.PickFolderWidget -> {
-            val providers = remember { systemWidgetProviders() }
-            val existingFolder = state.preferences.folders.firstOrNull { it.id == current.folderId }
-            WidgetPickerDialog(
-                systemProviders = providers,
-                allowClear = existingFolder?.topWidget != null,
-                onSelectBuiltIn = { builtInId, label ->
-                    subDialog = null
-                    if (hasWidgetConflictOnHome(builtInId, null)) {
-                        pendingFolderReplace = PendingFolderWidgetReplace(
-                            folderId = current.folderId,
-                            builtInId = builtInId,
-                            builtInLabel = label,
-                        )
-                    } else {
-                        onSetFolderTopWidget(
-                            current.folderId,
-                            WidgetSlotConfig(
-                                id = "fw_${UUID.randomUUID()}",
-                                type = WidgetSlotConfig.TYPE_BUILTIN,
-                                builtInId = builtInId,
-                                label = label,
-                            ),
-                        )
-                    }
-                },
-                onSelectSystemProvider = { provider ->
-                    val folderId = current.folderId
-                    subDialog = null
-                    if (hasWidgetConflictOnHome(null, provider.provider)) {
-                        pendingFolderReplace = PendingFolderWidgetReplace(
-                            folderId = folderId,
-                            provider = provider,
-                        )
-                    } else {
-                        onBindSystemWidget(provider) { slot ->
-                            onSetFolderTopWidget(folderId, slot)
-                        }
-                    }
-                },
-                onClear = {
-                    onSetFolderTopWidget(current.folderId, null)
-                    subDialog = null
-                },
-                onDismiss = { subDialog = null },
-            )
-        }
-        is SettingsSubDialog.AddFolderStackPage -> {
-            val providers = remember { systemWidgetProviders() }
-            val existingFolder = state.preferences.folders.firstOrNull { it.id == current.folderId }
-            val isStackFull = (existingFolder?.topWidget?.resolvedPages()?.size ?: 0) >= WidgetSlotConfig.MAX_FOLDER_STACK_SIZE
-            WidgetPickerDialog(
-                systemProviders = providers,
-                allowClear = false,
-                onSelectBuiltIn = { builtInId, label ->
-                    subDialog = null
-                    if (hasWidgetConflictOnHome(builtInId, null) || isStackFull) {
-                        pendingFolderReplace = PendingFolderWidgetReplace(
-                            folderId = current.folderId,
-                            builtInId = builtInId,
-                            builtInLabel = label,
-                        )
-                    } else {
-                        onAddPageToFolderWidget(
-                            current.folderId,
-                            WidgetSlotConfig(
-                                id = "fws_${UUID.randomUUID()}",
-                                type = WidgetSlotConfig.TYPE_BUILTIN,
-                                builtInId = builtInId,
-                                label = label,
-                            ),
-                        )
-                    }
-                },
-                onSelectSystemProvider = { provider ->
-                    val folderId = current.folderId
-                    subDialog = null
-                    if (hasWidgetConflictOnHome(null, provider.provider) || isStackFull) {
-                        pendingFolderReplace = PendingFolderWidgetReplace(
-                            folderId = folderId,
-                            provider = provider,
-                        )
-                    } else {
-                        onBindSystemWidget(provider) { slot ->
-                            onAddPageToFolderWidget(folderId, slot)
-                        }
-                    }
-                },
-                onClear = { subDialog = null },
-                onDismiss = { subDialog = null },
-            )
-        }
-        is SettingsSubDialog.EditFolder -> {
-            val otherFolderAppKeys = remember(state.preferences.folders, current.existing?.id) {
-                state.preferences.folders
-                    .asSequence()
-                    .filter { it.id != current.existing?.id }
-                    .flatMap { it.appKeys.asSequence() }
-                    .toSet()
-            }
-            FolderEditorDialog(
-                existing = current.existing,
-                allApps = allApps,
-                otherFolderAppKeys = otherFolderAppKeys,
-                installedIconPacks = state.installedIconPacks,
-                defaultIconPackPackage = state.preferences.iconPackPackage,
-                useMonochromeIcons = state.preferences.useMonochromeIcons,
-                appPackIcons = state.appPackIcons,
-                loadPackDrawableNames = loadPackDrawableNames,
-                loadPackDrawableBitmap = loadPackDrawableBitmap,
-                systemWidgetProviders = systemWidgetProviders,
-                hasWidgetConflictOnHome = hasWidgetConflictOnHome,
-                onClearHomeWidgetConflicts = onClearHomeWidgetConflicts,
-                onBindSystemWidget = onBindSystemWidget,
-                onDismiss = { subDialog = null },
-                onSave = { folder ->
-                    onSaveFolder(folder)
-                    subDialog = null
-                },
-            )
-        }
         null -> Unit
-    }
-
-    val pendingReplace = pendingFolderReplace
-    if (pendingReplace != null) {
-        ReplaceFolderWidgetDialog(
-            onConfirmReplace = {
-                pendingFolderReplace = null
-                if (pendingReplace.builtInId != null) {
-                    onReplaceFolderWidget(
-                        pendingReplace.folderId,
-                        WidgetSlotConfig(
-                            id = "fw_${UUID.randomUUID()}",
-                            type = WidgetSlotConfig.TYPE_BUILTIN,
-                            builtInId = pendingReplace.builtInId,
-                            label = pendingReplace.builtInLabel.orEmpty(),
-                        ),
-                        pendingReplace.builtInId,
-                        null,
-                    )
-                } else if (pendingReplace.provider != null) {
-                    onBindSystemWidget(pendingReplace.provider) { slot ->
-                        onReplaceFolderWidget(
-                            pendingReplace.folderId,
-                            slot,
-                            null,
-                            pendingReplace.provider.provider,
-                        )
-                    }
-                }
-            },
-            onDismiss = { pendingFolderReplace = null },
-        )
     }
 }
 
@@ -2636,6 +2210,163 @@ private fun EdgePanelSliderControl(
             ),
             modifier = Modifier.testTag(testTag),
         )
+    }
+}
+
+@Composable
+internal fun UnifiedColorScaleControl(
+    label: String,
+    selectedArgb: Long?,
+    defaultLabel: String,
+    onSelectArgb: (Long?) -> Unit,
+    defaultTestTag: String,
+    scaleTestTag: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    isDefaultSelected: Boolean = selectedArgb == null,
+    dimmed: Boolean = false,
+    previewContent: (@Composable (Color?) -> Unit)? = null,
+) {
+    val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val density = LocalDensity.current
+    val scaleDescription = stringResource(R.string.cd_unified_color_scale)
+    val rawSelectedColor = remember(selectedArgb) {
+        UnifiedVeilColorScale.colorFromArgb(selectedArgb)
+    }
+    val selectedFraction = remember(selectedArgb, isDefaultSelected) {
+        if (isDefaultSelected) null else UnifiedVeilColorScale.fractionForArgb(selectedArgb)
+    }
+    val thumbColor = remember(rawSelectedColor, adaptiveContrast) {
+        rawSelectedColor?.let { resolveAdaptiveContrastColor(it, adaptiveContrast) } ?: VeilSilver
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = VeilSilver,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VeilMutedSilver,
+                        )
+                    }
+                }
+                if (previewContent != null) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    previewContent(rawSelectedColor)
+                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Surface(
+                onClick = { onSelectArgb(null) },
+                shape = RoundedCornerShape(24.dp),
+                color = if (isDefaultSelected) accentColor.copy(alpha = 0.22f) else VeilCardGlass,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isDefaultSelected) accentColor else VeilHairline,
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag(defaultTestTag),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = defaultLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isDefaultSelected) accentColor else VeilSilver,
+                    )
+                }
+            }
+        }
+
+        BoxWithConstraints(
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .alpha(if (dimmed) 0.48f else 1f)
+                .semantics { contentDescription = scaleDescription }
+                .testTag(scaleTestTag),
+        ) {
+            val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .pointerInput(widthPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            val initialFraction = (down.position.x / widthPx).coerceIn(0f, 1f)
+                            onSelectArgb(UnifiedVeilColorScale.sampleArgb(initialFraction))
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                change.consume()
+                                val dragFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
+                                onSelectArgb(UnifiedVeilColorScale.sampleArgb(dragFraction))
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(18.dp)
+                        .clip(CircleShape)
+                        .background(Brush.horizontalGradient(UnifiedVeilColorScale.stops))
+                        .border(1.dp, VeilHairlineStrong, CircleShape),
+                )
+
+                if (selectedFraction != null) {
+                    val thumbSize = 24.dp
+                    val thumbSizePx = with(density) { thumbSize.toPx() }
+                    val usableWidthPx = (widthPx - thumbSizePx).coerceAtLeast(0f)
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    x = (usableWidthPx * selectedFraction).roundToInt(),
+                                    y = 0,
+                                )
+                            }
+                            .size(thumbSize)
+                            .clip(CircleShape)
+                            .background(thumbColor)
+                            .border(2.5.dp, VeilSilver, CircleShape)
+                            .border(1.dp, VeilDarkGlassDeep.copy(alpha = 0.7f), CircleShape),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -3058,7 +2789,7 @@ private fun SelectedReorderRow(
 }
 
 @Composable
-private fun SingleAppPickerDialog(
+fun SingleAppPickerDialog(
     title: String,
     allApps: List<AppItem>,
     selectedKey: String?,
@@ -3169,6 +2900,7 @@ fun FolderEditorDialog(
     otherFolderAppKeys: Set<String> = emptySet(),
     installedIconPacks: List<IconPackInfo>,
     defaultIconPackPackage: String?,
+    globalFolderColorArgb: Long? = null,
     useMonochromeIcons: Boolean,
     appPackIcons: Map<String, ImageBitmap>,
     loadPackDrawableNames: suspend (String) -> List<String>,
@@ -3183,6 +2915,7 @@ fun FolderEditorDialog(
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var iconKey by remember { mutableStateOf(existing?.iconKey ?: FolderIconKey.DEFAULT) }
     var iconColorArgb by remember { mutableStateOf(existing?.iconColorArgb) }
+    var followGlobalColor by remember { mutableStateOf(existing?.followGlobalColor ?: true) }
     var iconPackPackage by remember { mutableStateOf(existing?.iconPackPackage) }
     var iconPackDrawable by remember { mutableStateOf(existing?.iconPackDrawable) }
     var topWidget by remember { mutableStateOf(existing?.topWidget) }
@@ -3235,9 +2968,11 @@ fun FolderEditorDialog(
         }
     }
 
-    val previewTint = FolderIconPalette.colorFromArgb(
-        iconColorArgb,
-        Color(FolderIconPalette.presets.first().toInt()),
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val effectiveColorArgb = if (followGlobalColor) globalFolderColorArgb else iconColorArgb
+    val previewTint = resolveAdaptiveContrastColor(
+        UnifiedVeilColorScale.colorFromArgb(effectiveColorArgb) ?: VeilIceCyan,
+        adaptiveContrast,
     )
 
     Dialog(
@@ -3427,39 +3162,94 @@ fun FolderEditorDialog(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(horizontal = 2.dp),
-                            modifier = Modifier.testTag("folder_color_palette"),
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = VeilCardGlass,
+                            border = BorderStroke(
+                                1.dp,
+                                if (followGlobalColor) VeilIceCyan else VeilHairline,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { followGlobalColor = !followGlobalColor }
+                                .testTag("folder_color_follow_global"),
                         ) {
-                            items(FolderIconPalette.presets) { argb ->
-                                val swatchColor = Color(argb.toInt())
-                                val isSelected = (iconColorArgb ?: FolderIconPalette.presets.first()) == argb
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(swatchColor)
-                                        .border(
-                                            width = if (isSelected) 2.5.dp else 1.dp,
-                                            color = if (isSelected) Color.White else VeilHairlineStrong,
-                                            shape = CircleShape,
-                                        )
-                                        .clickable { iconColorArgb = argb }
-                                        .testTag("folder_color_swatch_${argb.toString(16)}"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = Color(0xFF0A0D12),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.picker_folder_color_follow_global),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = VeilSilver,
+                                    )
+                                    Text(
+                                        text = if (followGlobalColor) {
+                                            stringResource(R.string.picker_folder_color_follow_global_desc)
+                                        } else {
+                                            stringResource(R.string.picker_folder_color_custom_desc)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (followGlobalColor) VeilIceCyan else VeilMutedSilver,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = followGlobalColor,
+                                    onCheckedChange = { followGlobalColor = it },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color(0xFF06131A),
+                                        checkedTrackColor = VeilIceCyan,
+                                        uncheckedThumbColor = VeilSilver,
+                                        uncheckedTrackColor = VeilHairlineStrong,
+                                    ),
+                                    modifier = Modifier.testTag("folder_color_follow_global_switch"),
+                                )
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        UnifiedColorScaleControl(
+                            label = stringResource(R.string.picker_folder_color_custom_desc),
+                            selectedArgb = if (followGlobalColor) null else iconColorArgb,
+                            isDefaultSelected = !followGlobalColor && iconColorArgb == null,
+                            defaultLabel = stringResource(R.string.settings_color_default),
+                            onSelectArgb = { argb ->
+                                followGlobalColor = false
+                                iconColorArgb = argb
+                            },
+                            defaultTestTag = "folder_color_default",
+                            scaleTestTag = "folder_color_palette",
+                            dimmed = followGlobalColor,
+                            previewContent = { previewColor ->
+                                val resolved = resolveAdaptiveContrastColor(
+                                    previewColor ?: previewTint,
+                                    adaptiveContrast,
+                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(VeilCardGlass)
+                                        .border(1.dp, VeilHairlineStrong, CircleShape),
+                                ) {
+                                    Icon(
+                                        imageVector = folderIconForKey(iconKey),
+                                        contentDescription = null,
+                                        tint = resolved,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            },
+                        )
                         Spacer(modifier = Modifier.height(12.dp))
                     }
 
@@ -3730,10 +3520,13 @@ fun FolderEditorDialog(
                                     name = name.trim(),
                                     iconKey = iconKey,
                                     iconColorArgb = iconColorArgb,
+                                    followGlobalColor = followGlobalColor,
                                     iconPackPackage = iconPackPackage,
                                     iconPackDrawable = iconPackDrawable,
                                     topWidget = topWidget,
                                     appKeys = selectedKeys.toList(),
+                                    offsetXdp = existing?.offsetXdp,
+                                    offsetYdp = existing?.offsetYdp,
                                 ),
                             )
                         },

@@ -18,6 +18,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,9 +50,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -77,6 +82,8 @@ import com.example.ui.screens.MultiAppPickerDialog
 import com.example.ui.screens.PendingFolderWidgetReplace
 import com.example.ui.screens.ReplaceFolderWidgetDialog
 import com.example.ui.screens.SettingsBottomSheet
+import com.example.ui.screens.SingleAppPickerDialog
+import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.VeilDarkGlassDeep
@@ -116,6 +123,7 @@ class MainActivity : ComponentActivity() {
     private var hasOverlayPermission by mutableStateOf(false)
     private var pendingOverlayPermissionReturn: Boolean = false
     private var openEdgePanelPickerRequested by mutableStateOf(false)
+    private var currentLightSystemBars: Boolean = false
 
     private val bindWidgetLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -146,17 +154,18 @@ class MainActivity : ComponentActivity() {
         lastResumedElapsedMs = SystemClock.elapsedRealtime()
         homeResumeTick++
         viewModel.refreshNextAlarm()
+        viewModel.refreshWeatherIfStale()
         viewModel.syncSystemWideStatusBarPolicy()
         val resumeSnapshot = viewModel.uiState.value
-        syncSystemBars(resumeSnapshot.preferences.showSystemBars || resumeSnapshot.shadeStage > 0)
+        syncSystemBars(
+            showStatusBar = resumeSnapshot.preferences.showSystemBars || resumeSnapshot.shadeStage > 0,
+            useLightSystemBars = currentLightSystemBars,
+        )
 
         val canDraw = Settings.canDrawOverlays(this)
         hasOverlayPermission = canDraw
         if (pendingOverlayPermissionReturn) {
             pendingOverlayPermissionReturn = false
-            if (!canDraw) {
-                viewModel.setEdgePanelShowOverApps(false)
-            }
         }
         syncEdgePanelOverlayService(resumeSnapshot.preferences, canDraw)
     }
@@ -165,17 +174,48 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             val snapshot = viewModel.uiState.value
-            syncSystemBars(snapshot.preferences.showSystemBars || snapshot.shadeStage > 0)
+            syncSystemBars(
+                showStatusBar = snapshot.preferences.showSystemBars || snapshot.shadeStage > 0,
+                useLightSystemBars = currentLightSystemBars,
+            )
         }
     }
 
-    private fun syncSystemBars(showStatusBar: Boolean) {
+    private fun syncSystemBars(
+        showStatusBar: Boolean,
+        useLightSystemBars: Boolean = currentLightSystemBars,
+    ) {
+        currentLightSystemBars = useLightSystemBars
+        // Use 1/255 alpha (invisible) so SystemUI honors isAppearanceLightNavigationBars cleanly
+        // based on wallpaper contrast instead of oscillating via live pixel region-sampling.
+        val navTint = if (useLightSystemBars) {
+            AndroidColor.argb(1, 255, 255, 255)
+        } else {
+            AndroidColor.argb(1, 0, 0, 0)
+        }
+        enableEdgeToEdge(
+            statusBarStyle = if (useLightSystemBars) {
+                SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+            } else {
+                SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            },
+            navigationBarStyle = if (useLightSystemBars) {
+                SystemBarStyle.light(navTint, navTint)
+            } else {
+                SystemBarStyle.dark(navTint)
+            },
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
         val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.systemBarsBehavior =
+        controller.isAppearanceLightNavigationBars = useLightSystemBars
+        controller.isAppearanceLightStatusBars = useLightSystemBars
+        controller.systemBarsBehavior = if (showStatusBar) {
+            WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        } else {
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
         // Keep the stock bottom navigation/gesture bar visible and active at all times
         controller.show(WindowInsetsCompat.Type.navigationBars())
         if (showStatusBar) {
@@ -224,7 +264,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun syncEdgePanelOverlayService(prefs: LauncherPreferences, canDraw: Boolean) {
-        val shouldRun = prefs.edgePanelEnabled && prefs.edgePanelShowOverApps && canDraw
+        val shouldRun = prefs.edgePanelEnabled && canDraw
         val serviceIntent = Intent(this, EdgePanelOverlayService::class.java)
         if (shouldRun) {
             runCatching { ContextCompat.startForegroundService(this, serviceIntent) }
@@ -316,7 +356,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.argb(1, 0, 0, 0)),
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
@@ -336,6 +376,10 @@ class MainActivity : ComponentActivity() {
             var changeAppIconTarget by remember { mutableStateOf<AppItem?>(null) }
             var pendingHomeFolderReplace by remember { mutableStateOf<PendingFolderWidgetReplace?>(null) }
             var showEdgePanelAppPicker by remember { mutableStateOf(false) }
+            var pendingHomeInsertPosDp by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+            var showAddWidgetToHomePicker by remember { mutableStateOf(false) }
+            var showAddAppToHomePicker by remember { mutableStateOf(false) }
+            var showAddFolderOnHomeDialog by remember { mutableStateOf(false) }
 
             LaunchedEffect(openEdgePanelPickerRequested) {
                 if (openEdgePanelPickerRequested) {
@@ -346,7 +390,6 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(
                 state.preferences.edgePanelEnabled,
-                state.preferences.edgePanelShowOverApps,
                 hasOverlayPermission,
             ) {
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
@@ -402,8 +445,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(state.preferences.showSystemBars, state.shadeStage) {
-                syncSystemBars(state.preferences.showSystemBars || state.shadeStage > 0)
+            val hasExpandedFolder = state.homeFolders.any { it.isExpanded }
+            val density = LocalDensity.current
+            val folderWindowBlurPx = remember(density) { with(density) { 22.dp.toPx().roundToInt() } }
+            val allowFolderWindowBlur = hasExpandedFolder && state.preferences.folderPopupOpacity > 0.02f
+            LaunchedEffect(allowFolderWindowBlur, folderWindowBlurPx) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching {
+                        window.setBackgroundBlurRadius(if (allowFolderWindowBlur) folderWindowBlurPx else 0)
+                    }
+                }
             }
 
             LaunchedEffect(state.statusMessage) {
@@ -414,9 +465,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val homeScreenAlpha by animateFloatAsState(
+                targetValue = if (state.isDrawerOpen) 0f else 1f,
+                animationSpec = tween(durationMillis = 160),
+                label = "home_screen_drawer_alpha",
+            )
+
             MyApplicationTheme(
                 dynamicWallpaperAccent = state.preferences.dynamicWallpaperAccent,
             ) {
+                val isLightWallpaper = LocalIsLightWallpaper.current
+                val hasDarkSurfaceAtBottom = state.isDrawerOpen ||
+                    state.isSettingsOpen ||
+                    state.isClockSettingsOpen ||
+                    state.isEdgePanelOpen ||
+                    state.shadeStage > 0 ||
+                    hasExpandedFolder
+                val useLightSystemBars = isLightWallpaper && !hasDarkSurfaceAtBottom
+                LaunchedEffect(state.preferences.showSystemBars, state.shadeStage, useLightSystemBars) {
+                    syncSystemBars(
+                        showStatusBar = state.preferences.showSystemBars || state.shadeStage > 0,
+                        useLightSystemBars = useLightSystemBars,
+                    )
+                }
                 Scaffold(
                     containerColor = Color.Transparent,
                     snackbarHost = {
@@ -439,6 +510,31 @@ class MainActivity : ComponentActivity() {
                             onSwipeDown = viewModel::onHomeSwipeDown,
                             onOpenSettings = viewModel::openSettings,
                             onOpenClockSettings = viewModel::openClockSettings,
+                            onOpenAddWidgetAtPosition = { x, y ->
+                                pendingHomeInsertPosDp = x to y
+                                showAddWidgetToHomePicker = true
+                            },
+                            onOpenAddAppAtPosition = { x, y ->
+                                pendingHomeInsertPosDp = x to y
+                                showAddAppToHomePicker = true
+                            },
+                            onOpenAddFolderAtPosition = { x, y ->
+                                pendingHomeInsertPosDp = x to y
+                                showAddFolderOnHomeDialog = true
+                            },
+                            onOpenWallpaperAndStyle = {
+                                val wpIntent = Intent(Intent.ACTION_SET_WALLPAPER)
+                                runCatching {
+                                    startActivity(
+                                        Intent.createChooser(
+                                            wpIntent,
+                                            getString(R.string.home_menu_wallpaper_style),
+                                        ),
+                                    )
+                                }.onFailure {
+                                    runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+                                }
+                            },
                             onTapDualButton = viewModel::launchPrimaryOrOpenSettings,
                             onSwipeUpButton = viewModel::launchSecondaryOrOpenSettings,
                             onSwipeLeftButton = viewModel::launchButtonSwipeLeftOrOpenSettings,
@@ -450,11 +546,12 @@ class MainActivity : ComponentActivity() {
                                     Manifest.permission.ACCESS_COARSE_LOCATION,
                                 )
                             },
-                            onRefreshWeather = viewModel::refreshWeather,
+                            onOpenWeatherApp = viewModel::openWeatherApp,
                             onOpenMusicApp = viewModel::openMusicApp,
                             onMediaPrevious = viewModel::mediaPrevious,
                             onMediaPlayPause = viewModel::mediaPlayPause,
                             onMediaNext = viewModel::mediaNext,
+                            onSetMusicPlayerPosition = viewModel::setMusicPlayerPosition,
                             onEnterWidgetEditMode = viewModel::enterWidgetEditMode,
                             onExitWidgetEditMode = viewModel::exitWidgetEditMode,
                             onCommitBuiltInHeaderTransform = viewModel::setBuiltInHeaderTransform,
@@ -462,7 +559,7 @@ class MainActivity : ComponentActivity() {
                             onRequestAddBuiltInStackPage = {
                                 homeStackPickerTarget = HomeStackPickerTarget.BuiltInHeader
                             },
-                            onRemoveBuiltInStackPage = viewModel::removePageFromBuiltInHeader,
+                            onRemoveDisplayedBuiltInHeaderPage = viewModel::removeDisplayedBuiltInHeaderPage,
                             onUpdateHeaderWidgetLayout = viewModel::updateHeaderWidgetLayout,
                             onSetHeaderWidgetStackable = viewModel::setHeaderWidgetStackable,
                             onRequestAddHeaderStackPage = { widgetId ->
@@ -470,7 +567,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onRemoveHeaderStackPage = viewModel::removePageFromHeaderWidget,
                             onMergeHeaderWidgets = viewModel::mergeHeaderWidgets,
-                            onRemoveHeaderWidget = viewModel::removeHeaderWidget,
+                            onRemoveDisplayedHeaderWidget = viewModel::removeDisplayedHeaderWidget,
                             onUpdateFolderWidgetLayout = viewModel::updateFolderWidgetLayout,
                             onSetFolderWidgetStackable = viewModel::setFolderWidgetStackable,
                             onRequestAddFolderStackPage = { folderId ->
@@ -482,24 +579,20 @@ class MainActivity : ComponentActivity() {
                             },
                             onDismissAlert = viewModel::dismissAppAlert,
                             onClearFolderAlerts = viewModel::clearAlertsForFolder,
+                            onSetFavoriteAppPosition = viewModel::setFavoriteAppPosition,
+                            onRemoveFavoriteApp = { app ->
+                                viewModel.removeFavoriteApp(app.componentKey)
+                            },
                             onRenameApp = { app ->
                                 renameAppTarget = app
                             },
                             onChangeAppIcon = { app ->
                                 changeAppIconTarget = app
                             },
-                            onMoveFavorite = { app, delta ->
-                                viewModel.moveFavorite(app.componentKey, delta)
-                            },
-                            onStartReorderFavorites = viewModel::startReorderFavorites,
-                            onStopReorderFavorites = viewModel::stopReorderFavorites,
-                            onCommitFavoritesOrder = viewModel::reorderFavorites,
+                            onSetFolderPosition = viewModel::setFolderPosition,
                             onStartReorderFolderApps = viewModel::startReorderFolderApps,
                             onStopReorderFolderApps = viewModel::stopReorderFolderApps,
                             onCommitFolderOrder = viewModel::reorderFolderApps,
-                            onStartReorderFolders = viewModel::startReorderFolders,
-                            onStopReorderFolders = viewModel::stopReorderFolders,
-                            onCommitFoldersOrder = viewModel::reorderFolders,
                             onOpenAppInfo = viewModel::openAppInfo,
                             onUninstallApp = viewModel::uninstallApp,
                             onRequestEditFolder = { folder ->
@@ -524,8 +617,9 @@ class MainActivity : ComponentActivity() {
                             onRemoveAppFromFolder = { folderId, app ->
                                 viewModel.removeAppFromFolder(folderId, app.componentKey)
                             },
+                            onDeleteFolder = viewModel::deleteFolder,
                             homeResumeSignal = homeResumeTick,
-                            isSystemEdgeOverlayActive = state.preferences.edgePanelShowOverApps && hasOverlayPermission,
+                            isSystemEdgeOverlayActive = hasOverlayPermission,
                             onOpenEdgePanel = viewModel::openEdgePanel,
                             onCloseEdgePanel = viewModel::closeEdgePanel,
                             onRequestManageEdgePanelApps = {
@@ -534,6 +628,7 @@ class MainActivity : ComponentActivity() {
                             onRemoveEdgePanelApp = viewModel::removeEdgePanelApp,
                             onReorderEdgePanelApps = viewModel::reorderEdgePanelApps,
                             onClearEdgePanelApps = viewModel::clearEdgePanelApps,
+                            modifier = Modifier.graphicsLayer { alpha = homeScreenAlpha },
                         )
 
                         QuickControlsDropdown(
@@ -571,6 +666,12 @@ class MainActivity : ComponentActivity() {
                             appPackIcons = state.appPackIcons,
                             folders = state.preferences.folders,
                             autoOpenKeyboard = state.preferences.autoOpenDrawerKeyboard,
+                            popupLayout = state.preferences.folderPopupLayout,
+                            showAppNames = state.preferences.drawerShowAppNames,
+                            popupOpacity = state.preferences.folderPopupOpacity,
+                            sectionTopOffsetDp = state.preferences.folderSectionOffsetDp,
+                            appIconColorArgb = state.preferences.appIconColorArgb,
+                            labelFontColorArgb = state.preferences.labelFontColorArgb,
                             onSearchQueryChange = viewModel::updateDrawerSearchQuery,
                             onProfileFilterChange = viewModel::updateDrawerProfileFilter,
                             onLaunchApp = viewModel::launchApp,
@@ -590,80 +691,55 @@ class MainActivity : ComponentActivity() {
 
                         SettingsBottomSheet(
                             state = state,
-                            systemWidgetProviders = viewModel::loadSystemWidgetProviders,
                             onDismiss = viewModel::goToHomeScreen,
                             onSetShowBuiltInClock = viewModel::setShowBuiltInClock,
                             onSetShowBuiltInWeather = viewModel::setShowBuiltInWeather,
                             onSetUseFahrenheit = viewModel::setUseFahrenheit,
-                            onOpenClockSettings = viewModel::openClockSettings,
-                            onEnterHomeLayoutEditMode = viewModel::enterHomeLayoutEditMode,
-                            onSetFolderSectionOffsetDp = viewModel::setFolderSectionOffsetDp,
                             onSetShowMusicPlayerOnHome = viewModel::setShowMusicPlayerOnHome,
                             onSetMusicAppKey = viewModel::setMusicAppKey,
-                            onAddHeaderBuiltInWidget = viewModel::addHeaderBuiltInWidget,
-                            onBindSystemWidget = { provider, onBound ->
-                                startBindSystemWidget(provider, onBound = onBound)
-                            },
-                            onAddHeaderAppWidget = { slot ->
-                                viewModel.addHeaderAppWidget(
-                                    appWidgetId = slot.appWidgetId,
-                                    label = slot.label,
-                                    minHeightDp = slot.minHeightDp,
-                                )
-                            },
-                            onRemoveHeaderWidget = viewModel::removeHeaderWidget,
-                            onSetHeaderWidgetStackable = viewModel::setHeaderWidgetStackable,
-                            onAddPageToHeaderWidget = viewModel::addPageToHeaderWidget,
-                            onRemovePageFromHeaderWidget = viewModel::removePageFromHeaderWidget,
-                            hasWidgetConflictOnHome = viewModel::hasWidgetConflictOnHome,
-                            onClearHomeWidgetConflicts = viewModel::clearHomeWidgetConflicts,
-                            onReplaceFolderWidget = viewModel::replaceHomeConflictsAndSetFolderWidget,
-                            onSetFolderTopWidget = viewModel::setFolderTopWidget,
-                            onSetFolderWidgetStackable = viewModel::setFolderWidgetStackable,
-                            onAddPageToFolderWidget = viewModel::addPageToFolderWidget,
-                            onRemovePageFromFolderWidget = viewModel::removePageFromFolderWidget,
                             onSetShowFolderLabels = viewModel::setShowFolderLabels,
-                            onSetListAlignment = viewModel::setListAlignment,
+                            onSetFolderPopupLayout = viewModel::setFolderPopupLayout,
+                            onSetFolderPopupShowLabels = viewModel::setFolderPopupShowLabels,
+                            onSetDrawerShowAppNames = viewModel::setDrawerShowAppNames,
+                            onSetFolderPopupOpacity = viewModel::setFolderPopupOpacity,
                             onSetMenuIconScale = viewModel::setMenuIconScale,
                             onSetIconStyle = viewModel::setIconStyle,
                             onSetUseMonochromeIcons = viewModel::setUseMonochromeIcons,
+                            onSetGlobalFolderColorArgb = viewModel::setGlobalFolderColorArgb,
+                            onSetAppIconColorArgb = viewModel::setAppIconColorArgb,
+                            onSetLabelFontColorArgb = viewModel::setLabelFontColorArgb,
                             onSetDynamicWallpaperAccent = viewModel::setDynamicWallpaperAccent,
-                            loadPackDrawableNames = viewModel::loadPackDrawableNames,
-                            loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
                             onSetShowNotificationDots = viewModel::setShowNotificationDots,
                             onSetNotificationPreviewPrivacy = viewModel::setNotificationPreviewPrivacy,
-                            onClearAllAlerts = viewModel::clearAllAlerts,
                             onSetShowSystemBars = viewModel::setShowSystemBars,
                             onSetAutoOpenDrawerKeyboard = viewModel::setAutoOpenDrawerKeyboard,
-                            onSetFavorites = viewModel::setFavoriteApps,
-                            onSaveFolder = viewModel::saveFolder,
-                            onDeleteFolder = viewModel::deleteFolder,
                             onSetPrimaryButtonApp = viewModel::setPrimaryButtonApp,
                             onSetSecondaryButtonApp = viewModel::setSecondaryButtonApp,
                             onSetButtonSwipeLeftApp = viewModel::setButtonSwipeLeftApp,
                             onSetButtonSwipeDownApp = viewModel::setButtonSwipeDownApp,
                             onSetButtonSwipeRightApp = viewModel::setButtonSwipeRightApp,
                             onSetDualButtonIconKey = viewModel::setDualButtonIconKey,
-                            onSetEdgePanelEnabled = viewModel::setEdgePanelEnabled,
-                            onSetEdgePanelAutoHideIdle = viewModel::setEdgePanelAutoHideIdle,
-                            onSetEdgePanelShowOverApps = { enabled ->
-                                if (!enabled) {
-                                    pendingOverlayPermissionReturn = false
-                                    viewModel.setEdgePanelShowOverApps(false)
-                                } else if (Settings.canDrawOverlays(this@MainActivity)) {
-                                    hasOverlayPermission = true
-                                    viewModel.setEdgePanelShowOverApps(true)
+                            onSetActionButtonDynamicColor = viewModel::setActionButtonDynamicColor,
+                            onSetActionButtonColorArgb = viewModel::setActionButtonColorArgb,
+                            onSetActionButtonIconColorArgb = viewModel::setActionButtonIconColorArgb,
+                            onSetEdgePanelEnabled = { enabled ->
+                                viewModel.setEdgePanelEnabled(enabled)
+                                if (enabled) {
+                                    val canDraw = Settings.canDrawOverlays(this@MainActivity)
+                                    hasOverlayPermission = canDraw
+                                    if (!canDraw) {
+                                        pendingOverlayPermissionReturn = true
+                                        val permIntent = Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:$packageName"),
+                                        )
+                                        runCatching { startActivity(permIntent) }
+                                    }
                                 } else {
-                                    pendingOverlayPermissionReturn = true
-                                    viewModel.setEdgePanelShowOverApps(true)
-                                    val permIntent = Intent(
-                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                        Uri.parse("package:$packageName"),
-                                    )
-                                    runCatching { startActivity(permIntent) }
+                                    pendingOverlayPermissionReturn = false
                                 }
                             },
-                            hasOverlayPermission = hasOverlayPermission,
+                            onSetEdgePanelAutoHideIdle = viewModel::setEdgePanelAutoHideIdle,
                             onSetEdgePanelHandleWidthDp = viewModel::setEdgePanelHandleWidthDp,
                             onSetEdgePanelHandleHeightFraction = viewModel::setEdgePanelHandleHeightFraction,
                             onSetEdgePanelHandleOffsetYFraction = viewModel::setEdgePanelHandleOffsetYFraction,
@@ -925,6 +1001,7 @@ class MainActivity : ComponentActivity() {
                                 otherFolderAppKeys = otherFolderAppKeys,
                                 installedIconPacks = state.installedIconPacks,
                                 defaultIconPackPackage = state.preferences.iconPackPackage,
+                                globalFolderColorArgb = state.preferences.globalFolderColorArgb,
                                 useMonochromeIcons = state.preferences.useMonochromeIcons,
                                 appPackIcons = state.appPackIcons,
                                 loadPackDrawableNames = viewModel::loadPackDrawableNames,
@@ -970,12 +1047,21 @@ class MainActivity : ComponentActivity() {
                                 selectedStyleId = state.preferences.clockStyleId,
                                 showAlarm = state.preferences.showClockAlarm,
                                 showBattery = state.preferences.showClockBattery,
-                                primaryFontScale = state.preferences.clockPrimaryFontScale,
-                                secondaryFontScale = state.preferences.clockSecondaryFontScale,
+                                showWeather = state.preferences.showBuiltInWeather,
+                                darkTranslucent = state.preferences.clockDarkTranslucent,
+                                cardColorArgb = state.preferences.clockWidgetColorArgb,
+                                labelFontColorArgb = state.preferences.labelFontColorArgb,
+                                primaryFontFamily = state.preferences.clockPrimaryFontFamily,
+                                secondaryFontFamily = state.preferences.clockSecondaryFontFamily,
+                                textAlignment = state.preferences.clockTextAlignment,
                                 timeText = state.timeText,
                                 dateText = state.dateText,
                                 weekdayShortText = state.weekdayShortText,
+                                weekdayFullText = state.weekdayFullText,
                                 shortDateText = state.shortDateText,
+                                ordinalDateText = state.ordinalDateText,
+                                weatherState = state.weatherState,
+                                useFahrenheit = state.preferences.useFahrenheit,
                                 nextAlarmText = state.nextAlarmText,
                                 batteryPercent = state.batteryPercent,
                                 isCharging = state.isCharging,
@@ -1000,8 +1086,112 @@ class MainActivity : ComponentActivity() {
                                         showBattery = show,
                                     )
                                 },
-                                onSetFontScales = viewModel::setClockFontScales,
+                                onSetShowWeather = viewModel::setShowBuiltInWeather,
+                                onSetDarkTranslucent = viewModel::setClockDarkTranslucent,
+                                onSetCardColorArgb = viewModel::setClockWidgetColorArgb,
+                                onSetFontFamilies = viewModel::setClockFontFamilies,
+                                onSetTextAlignment = viewModel::setClockTextAlignment,
                                 onDismiss = viewModel::closeClockSettings,
+                            )
+                        }
+
+                        if (showAddWidgetToHomePicker) {
+                            val providers = remember { viewModel.loadSystemWidgetProviders() }
+                            val (ox, oy) = pendingHomeInsertPosDp ?: (0f to 220f)
+                            WidgetPickerDialog(
+                                systemProviders = providers,
+                                allowClear = false,
+                                onSelectBuiltIn = { builtInId, label ->
+                                    viewModel.addHeaderBuiltInWidget(
+                                        builtInId = builtInId,
+                                        label = label,
+                                        offsetXdp = ox,
+                                        offsetYdp = oy,
+                                    )
+                                    showAddWidgetToHomePicker = false
+                                },
+                                onSelectSystemProvider = { provider ->
+                                    showAddWidgetToHomePicker = false
+                                    startBindSystemWidget(provider) { slot ->
+                                        viewModel.addHeaderAppWidget(
+                                            appWidgetId = slot.appWidgetId,
+                                            label = slot.label,
+                                            minHeightDp = slot.minHeightDp,
+                                            offsetXdp = ox,
+                                            offsetYdp = oy,
+                                        )
+                                    }
+                                },
+                                onClear = { showAddWidgetToHomePicker = false },
+                                onDismiss = { showAddWidgetToHomePicker = false },
+                            )
+                        }
+
+                        if (showAddAppToHomePicker) {
+                            val allApps = remember(state.appsLoadState) {
+                                when (val load = state.appsLoadState) {
+                                    is AppsLoadState.Ready -> load.apps
+                                    AppsLoadState.Loading -> emptyList()
+                                }
+                            }
+                            val (ox, oy) = pendingHomeInsertPosDp ?: (0f to 240f)
+                            SingleAppPickerDialog(
+                                title = stringResource(R.string.picker_add_app_home_title),
+                                allApps = allApps,
+                                selectedKey = null,
+                                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                                appPackIcons = state.appPackIcons,
+                                onDismiss = { showAddAppToHomePicker = false },
+                                onSelect = { key ->
+                                    if (key != null) {
+                                        viewModel.addFavoriteApp(key, ox, oy)
+                                    }
+                                    showAddAppToHomePicker = false
+                                },
+                            )
+                        }
+
+                        if (showAddFolderOnHomeDialog) {
+                            val allApps = remember(state.appsLoadState) {
+                                when (val load = state.appsLoadState) {
+                                    is AppsLoadState.Ready -> load.apps
+                                    AppsLoadState.Loading -> emptyList()
+                                }
+                            }
+                            val otherFolderAppKeys = remember(state.preferences.folders) {
+                                state.preferences.folders
+                                    .asSequence()
+                                    .flatMap { it.appKeys.asSequence() }
+                                    .toSet()
+                            }
+                            FolderEditorDialog(
+                                existing = null,
+                                allApps = allApps,
+                                otherFolderAppKeys = otherFolderAppKeys,
+                                installedIconPacks = state.installedIconPacks,
+                                defaultIconPackPackage = state.preferences.iconPackPackage,
+                                globalFolderColorArgb = state.preferences.globalFolderColorArgb,
+                                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                                appPackIcons = state.appPackIcons,
+                                loadPackDrawableNames = viewModel::loadPackDrawableNames,
+                                loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
+                                systemWidgetProviders = viewModel::loadSystemWidgetProviders,
+                                hasWidgetConflictOnHome = viewModel::hasWidgetConflictOnHome,
+                                onClearHomeWidgetConflicts = viewModel::clearHomeWidgetConflicts,
+                                onBindSystemWidget = { provider, onBound ->
+                                    startBindSystemWidget(provider, onBound = onBound)
+                                },
+                                onDismiss = { showAddFolderOnHomeDialog = false },
+                                onSave = { created ->
+                                    val (ox, oy) = pendingHomeInsertPosDp ?: (null to null)
+                                    viewModel.saveFolder(
+                                        created.copy(
+                                            offsetXdp = ox,
+                                            offsetYdp = oy,
+                                        ),
+                                    )
+                                    showAddFolderOnHomeDialog = false
+                                },
                             )
                         }
 

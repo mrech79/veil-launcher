@@ -90,7 +90,6 @@ import com.example.model.AppItem
 import com.example.model.FolderNotificationItem
 import com.example.model.MusicPlaybackState
 import com.example.model.NotificationPreviewPrivacy
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
@@ -266,9 +265,7 @@ fun QuickControlsDropdown(
                             )
                             Text(
                                 text = dateText,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                ),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = VeilMutedSilver,
                             )
                         }
@@ -279,9 +276,7 @@ fun QuickControlsDropdown(
                         ) {
                             Text(
                                 text = "$batteryPercent%",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                ),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = accentColor,
                             )
                             IconButton(

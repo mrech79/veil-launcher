@@ -72,7 +72,9 @@ private data class ClockSnapshot(
     val timeText: String,
     val dateText: String,
     val weekdayShortText: String,
+    val weekdayFullText: String,
     val shortDateText: String,
+    val ordinalDateText: String,
 )
 
 private data class BatterySnapshot(
@@ -103,10 +105,27 @@ class LauncherViewModel(
     companion object {
         private const val STATUS_BAR_ICON_BLACKLIST =
             "clock,wifi,mobile,battery,bluetooth,alarm_clock,volume,cast,hotspot,location,zen,nfc,rotate,vpn,data_saver,headset,ethernet"
+        private const val WEATHER_REFRESH_INTERVAL_MS = 30L * 60L * 1000L
+        private val KNOWN_WEATHER_PACKAGES = listOf(
+            "com.google.android.apps.weather",
+            "com.sec.android.daemonapp",
+            "com.miui.weather2",
+            "com.coloros.weather2",
+            "net.oneplus.weather",
+            "com.asus.weathertime",
+            "com.htc.Weather",
+            "com.sonyericsson.androidapp.weather",
+            "org.breezyweather",
+            "com.accuweather.android",
+            "com.weather.Weather",
+        )
     }
 
     @Volatile
     private var hasLoadedPreferences = false
+
+    @Volatile
+    private var lastWeatherFetchElapsedMs = 0L
 
     private val appContext = application.applicationContext
     private val appsRepository = InstalledAppsRepository(appContext)
@@ -415,7 +434,9 @@ class LauncherViewModel(
             timeText = clock.timeText,
             dateText = clock.dateText,
             weekdayShortText = clock.weekdayShortText,
+            weekdayFullText = clock.weekdayFullText,
             shortDateText = clock.shortDateText,
+            ordinalDateText = clock.ordinalDateText,
             nextAlarmText = nextAlarmText,
             batteryPercent = battery.percent,
             isCharging = battery.isCharging,
@@ -461,7 +482,9 @@ class LauncherViewModel(
                 timeText = snap.timeText,
                 dateText = snap.dateText,
                 weekdayShortText = snap.weekdayShortText,
+                weekdayFullText = snap.weekdayFullText,
                 shortDateText = snap.shortDateText,
+                ordinalDateText = snap.ordinalDateText,
                 nextAlarmText = nextAlarmFlow.value,
                 isDefaultHomeApp = badgeObserver.isDefaultLauncher(),
             )
@@ -582,6 +605,14 @@ class LauncherViewModel(
         if (weatherRepository.hasLocationPermission()) {
             refreshWeather()
         }
+        viewModelScope.launch {
+            while (true) {
+                delay(WEATHER_REFRESH_INTERVAL_MS)
+                if (weatherRepository.hasLocationPermission()) {
+                    refreshWeather(silentIfLoaded = true)
+                }
+            }
+        }
     }
 
     override fun onCleared() {
@@ -606,30 +637,110 @@ class LauncherViewModel(
 
     private fun currentClockSnapshot(): ClockSnapshot {
         val now = Date()
+        val locale = Locale.getDefault()
         val is24Hour = DateFormat.is24HourFormat(appContext)
         val timePattern = if (is24Hour) "HH:mm" else "h:mm"
-        val timeText = SimpleDateFormat(timePattern, Locale.getDefault()).format(now)
-        val dateText = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now).uppercase(Locale.getDefault())
-        val weekdayShortText = SimpleDateFormat("EEE", Locale.getDefault()).format(now)
-        val shortDateText = SimpleDateFormat("MMM d", Locale.getDefault()).format(now)
+        val timeText = SimpleDateFormat(timePattern, locale).format(now)
+        val dateText = SimpleDateFormat("EEE, MMM d", locale).format(now).uppercase(locale)
+        val weekdayShortText = SimpleDateFormat("EEE", locale).format(now)
+        val weekdayFullText = SimpleDateFormat("EEEE", locale).format(now)
+        val shortDateText = SimpleDateFormat("MMM d", locale).format(now)
+        val cal = java.util.Calendar.getInstance().apply { time = now }
+        val day = cal.get(java.util.Calendar.DAY_OF_MONTH)
+        val suffix = if (day in 11..13) {
+            "th"
+        } else {
+            when (day % 10) {
+                1 -> "st"
+                2 -> "nd"
+                3 -> "rd"
+                else -> "th"
+            }
+        }
+        val monthFull = SimpleDateFormat("MMMM", locale).format(now)
+        val ordinalDateText = "$monthFull $day$suffix"
         return ClockSnapshot(
             timeText = timeText,
             dateText = dateText,
             weekdayShortText = weekdayShortText,
+            weekdayFullText = weekdayFullText,
             shortDateText = shortDateText,
+            ordinalDateText = ordinalDateText,
         )
     }
 
     fun loadSystemWidgetProviders(): List<SystemWidgetProviderUi> = widgetHost.loadInstalledProviders()
 
-    fun refreshWeather() {
+    fun refreshWeather(silentIfLoaded: Boolean = false) {
         viewModelScope.launch {
             if (!weatherRepository.hasLocationPermission()) {
                 weatherStateFlow.value = WeatherState.NeedsPermission
                 return@launch
             }
-            weatherStateFlow.value = WeatherState.Loading
-            weatherStateFlow.value = weatherRepository.fetchCurrentWeather()
+            val hadLoaded = weatherStateFlow.value is WeatherState.Loaded
+            if (!silentIfLoaded || !hadLoaded) {
+                weatherStateFlow.value = WeatherState.Loading
+            }
+            val fetched = weatherRepository.fetchCurrentWeather()
+            lastWeatherFetchElapsedMs = SystemClock.elapsedRealtime()
+            if (fetched is WeatherState.Loaded || !hadLoaded) {
+                weatherStateFlow.value = fetched
+            }
+        }
+    }
+
+    fun refreshWeatherIfStale() {
+        if (!weatherRepository.hasLocationPermission()) return
+        val elapsedSinceFetch = SystemClock.elapsedRealtime() - lastWeatherFetchElapsedMs
+        if (lastWeatherFetchElapsedMs == 0L || elapsedSinceFetch >= WEATHER_REFRESH_INTERVAL_MS) {
+            refreshWeather(silentIfLoaded = true)
+        }
+    }
+
+    fun openWeatherApp() {
+        val apps = installedAppsFlow.value
+        val personalFirst = apps.sortedBy { it.isWorkProfile }
+        val knownMatch = KNOWN_WEATHER_PACKAGES.firstNotNullOfOrNull { pkg ->
+            personalFirst.firstOrNull { it.packageName == pkg }
+        }
+        val weatherApp = knownMatch
+            ?: personalFirst.firstOrNull {
+                val lowerLabel = it.label.trim().lowercase(Locale.ROOT)
+                lowerLabel == "weather" || lowerLabel == "pixel weather"
+            }
+            ?: personalFirst.firstOrNull {
+                it.label.contains("weather", ignoreCase = true)
+            }
+            ?: personalFirst.firstOrNull {
+                it.packageName.contains("weather", ignoreCase = true)
+            }
+
+        if (weatherApp != null && appsRepository.launchApp(weatherApp)) {
+            return
+        }
+
+        val categoryOpened = runCatching {
+            val intent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_APP_WEATHER)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (categoryOpened) return
+
+        val webOpened = runCatching {
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://www.google.com/search?q=weather"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            appContext.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (!webOpened) {
+            interactionStateFlow.update {
+                it.copy(statusMessage = appContext.getString(R.string.error_open_weather_app))
+            }
         }
     }
 
@@ -1106,6 +1217,30 @@ class LauncherViewModel(
         }
     }
 
+    fun setClockFontFamilies(
+        primaryFont: String,
+        secondaryFont: String,
+    ) {
+        viewModelScope.launch {
+            prefsRepository.setClockFontFamilies(
+                primaryFont = primaryFont,
+                secondaryFont = secondaryFont,
+            )
+        }
+    }
+
+    fun setClockTextAlignment(alignment: String) {
+        viewModelScope.launch { prefsRepository.setClockTextAlignment(alignment) }
+    }
+
+    fun setClockDarkTranslucent(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setClockDarkTranslucent(enabled) }
+    }
+
+    fun setClockWidgetColorArgb(argb: Long?) {
+        viewModelScope.launch { prefsRepository.setClockWidgetColorArgb(argb) }
+    }
+
     fun setBuiltInHeaderStackable(stackable: Boolean) {
         viewModelScope.launch { prefsRepository.setBuiltInHeaderStackable(stackable) }
     }
@@ -1130,6 +1265,20 @@ class LauncherViewModel(
                 widgetHost.deleteAppWidgetId(page.appWidgetId)
             }
             prefsRepository.removePageFromBuiltInHeader(page.id)
+        }
+    }
+
+    fun removeDisplayedBuiltInHeaderPage(currentExtraPage: StackedWidgetPage?) {
+        if (currentExtraPage != null) {
+            removePageFromBuiltInHeader(currentExtraPage)
+        } else {
+            viewModelScope.launch {
+                prefsRepository.setShowBuiltInClock(false)
+                prefsRepository.setShowBuiltInWeather(false)
+                interactionStateFlow.update {
+                    if (it.editingWidgetKey == BUILTIN_HEADER_WIDGET_KEY) it.copy(editingWidgetKey = null) else it
+                }
+            }
         }
     }
 
@@ -1161,25 +1310,52 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setShowMusicPlayerOnHome(show) }
     }
 
+    fun setMusicPlayerPosition(xDp: Float, yDp: Float) {
+        viewModelScope.launch { prefsRepository.setMusicPlayerPosition(xDp, yDp) }
+    }
+
     fun setMusicAppKey(componentKey: String?) {
         viewModelScope.launch { prefsRepository.setMusicAppKey(componentKey) }
     }
 
-    fun addHeaderBuiltInWidget(builtInId: String, label: String) {
+    fun addHeaderBuiltInWidget(
+        builtInId: String,
+        label: String,
+        offsetXdp: Float = 0f,
+        offsetYdp: Float = 0f,
+    ) {
         viewModelScope.launch {
+            val defaultY = if (offsetYdp > 0f) {
+                offsetYdp
+            } else {
+                220f + uiState.value.preferences.headerWidgets.size * 116f
+            }
             prefsRepository.addHeaderWidget(
                 WidgetSlotConfig(
                     id = "w_${UUID.randomUUID()}",
                     type = WidgetSlotConfig.TYPE_BUILTIN,
                     builtInId = builtInId,
                     label = label,
+                    offsetXdp = offsetXdp,
+                    offsetYdp = defaultY,
                 ),
             )
         }
     }
 
-    fun addHeaderAppWidget(appWidgetId: Int, label: String, minHeightDp: Int) {
+    fun addHeaderAppWidget(
+        appWidgetId: Int,
+        label: String,
+        minHeightDp: Int,
+        offsetXdp: Float = 0f,
+        offsetYdp: Float = 0f,
+    ) {
         viewModelScope.launch {
+            val defaultY = if (offsetYdp > 0f) {
+                offsetYdp
+            } else {
+                220f + uiState.value.preferences.headerWidgets.size * 116f
+            }
             prefsRepository.addHeaderWidget(
                 WidgetSlotConfig(
                     id = "w_${UUID.randomUUID()}",
@@ -1187,6 +1363,8 @@ class LauncherViewModel(
                     appWidgetId = appWidgetId,
                     label = label,
                     minHeightDp = minHeightDp,
+                    offsetXdp = offsetXdp,
+                    offsetYdp = defaultY,
                 ),
             )
         }
@@ -1203,6 +1381,15 @@ class LauncherViewModel(
             interactionStateFlow.update {
                 if (it.editingWidgetKey == "header_${widget.id}") it.copy(editingWidgetKey = null) else it
             }
+        }
+    }
+
+    fun removeDisplayedHeaderWidget(widget: WidgetSlotConfig, displayedPage: StackedWidgetPage?) {
+        val pages = widget.resolvedPages()
+        if (pages.size > 1 && displayedPage != null) {
+            removePageFromHeaderWidget(widget.id, displayedPage)
+        } else {
+            removeHeaderWidget(widget)
         }
     }
 
@@ -1459,8 +1646,44 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setShowFolderLabels(show) }
     }
 
+    fun setFolderPopupLayout(layout: String) {
+        viewModelScope.launch { prefsRepository.setFolderPopupLayout(layout) }
+    }
+
+    fun setFolderPopupTileColumns(columns: Int) {
+        viewModelScope.launch { prefsRepository.setFolderPopupTileColumns(columns) }
+    }
+
+    fun setFolderPopupShowLabels(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setFolderPopupShowLabels(show) }
+    }
+
+    fun setDrawerShowAppNames(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setDrawerShowAppNames(show) }
+    }
+
+    fun setFolderPopupOpacity(opacity: Float) {
+        viewModelScope.launch { prefsRepository.setFolderPopupOpacity(opacity) }
+    }
+
     fun setListAlignment(alignment: String) {
         viewModelScope.launch { prefsRepository.setListAlignment(alignment) }
+    }
+
+    fun setFolderIconColorOverride(mode: String) {
+        viewModelScope.launch { prefsRepository.setFolderIconColorOverride(mode) }
+    }
+
+    fun setGlobalFolderColorArgb(argb: Long?) {
+        viewModelScope.launch { prefsRepository.setGlobalFolderColorArgb(argb) }
+    }
+
+    fun setAppIconColorArgb(argb: Long?) {
+        viewModelScope.launch { prefsRepository.setAppIconColorArgb(argb) }
+    }
+
+    fun setLabelFontColorArgb(argb: Long?) {
+        viewModelScope.launch { prefsRepository.setLabelFontColorArgb(argb) }
     }
 
     fun renameApp(componentKey: String, customLabel: String?) {
@@ -1599,6 +1822,22 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.toggleFavorite(componentKey) }
     }
 
+    fun addFavoriteApp(componentKey: String, xDp: Float? = null, yDp: Float? = null) {
+        viewModelScope.launch { prefsRepository.addFavoriteApp(componentKey, xDp, yDp) }
+    }
+
+    fun removeFavoriteApp(componentKey: String) {
+        viewModelScope.launch { prefsRepository.removeFavoriteApp(componentKey) }
+    }
+
+    fun setFavoriteAppPosition(componentKey: String, xDp: Float, yDp: Float) {
+        viewModelScope.launch { prefsRepository.setFavoriteAppPosition(componentKey, xDp, yDp) }
+    }
+
+    fun setFolderPosition(folderId: String, xDp: Float, yDp: Float) {
+        viewModelScope.launch { prefsRepository.setFolderPosition(folderId, xDp, yDp) }
+    }
+
     fun saveFolder(folder: AppFolder) {
         viewModelScope.launch {
             val previous = uiState.value.preferences.folders.firstOrNull { it.id == folder.id }?.topWidget
@@ -1666,6 +1905,21 @@ class LauncherViewModel(
 
     fun setActionButtonHorizontalBias(bias: Float) {
         viewModelScope.launch { prefsRepository.setActionButtonHorizontalBias(bias) }
+    }
+
+    fun setActionButtonDynamicColor(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setActionButtonDynamicColor(enabled) }
+    }
+
+    fun setActionButtonColorArgb(argb: Long?) {
+        viewModelScope.launch {
+            prefsRepository.setActionButtonColorArgb(argb)
+            prefsRepository.setActionButtonDynamicColor(false)
+        }
+    }
+
+    fun setActionButtonIconColorArgb(argb: Long?) {
+        viewModelScope.launch { prefsRepository.setActionButtonIconColorArgb(argb) }
     }
 
     fun setEdgePanelEnabled(enabled: Boolean) {

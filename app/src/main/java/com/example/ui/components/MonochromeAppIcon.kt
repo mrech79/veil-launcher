@@ -53,10 +53,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppItem
+import com.example.model.FolderIconColorOverride
 import com.example.model.FolderIconKey
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.resolveAdaptiveContrastColor
 
 @Composable
 fun MonochromeAppIcon(
@@ -67,7 +70,11 @@ fun MonochromeAppIcon(
     showGlassBackdrop: Boolean = true,
     packBitmap: ImageBitmap? = null,
     monochrome: Boolean = true,
+    tintBitmap: Boolean = false,
 ) {
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val effectiveTint = resolveAdaptiveContrastColor(tint, adaptiveContrast)
+
     val grayscaleFilter = remember {
         val saturationMatrix = ColorMatrix().apply { setToSaturation(0f) }
         // Slight contrast lift so monochrome icons stay crisp over dark/translucent surfaces
@@ -83,9 +90,21 @@ fun MonochromeAppIcon(
         ColorFilter.colorMatrix(saturationMatrix)
     }
 
+    val tintedBitmapFilter = remember(effectiveTint, tintBitmap) {
+        if (!tintBitmap) {
+            null
+        } else {
+            monochromeTintColorFilter(effectiveTint)
+        }
+    }
+
     val effectiveBitmap = packBitmap ?: app?.iconBitmap
     val useGlass = showGlassBackdrop && packBitmap == null
-    val activeFilter = if (monochrome && packBitmap == null) grayscaleFilter else null
+    val activeFilter = when {
+        tintedBitmapFilter != null -> tintedBitmapFilter
+        monochrome && packBitmap == null -> grayscaleFilter
+        else -> null
+    }
 
     Box(
         modifier = modifier.size(size),
@@ -122,7 +141,7 @@ fun MonochromeAppIcon(
                 Icon(
                     imageVector = Icons.Outlined.Apps,
                     contentDescription = app?.label,
-                    tint = tint,
+                    tint = effectiveTint,
                     modifier = Modifier.size(size * 0.62f),
                 )
             }
@@ -148,6 +167,82 @@ fun MonochromeAppIcon(
                 )
             }
         }
+    }
+}
+
+fun monochromeTintColorFilter(color: Color): ColorFilter {
+    val lumaMatrix = ColorMatrix().apply { setToSaturation(0f) }
+    val tintMatrix = ColorMatrix(
+        floatArrayOf(
+            color.red, 0f, 0f, 0f, 0f,
+            0f, color.green, 0f, 0f, 0f,
+            0f, 0f, color.blue, 0f, 0f,
+            0f, 0f, 0f, color.alpha, 0f,
+        ),
+    )
+    tintMatrix.timesAssign(lumaMatrix)
+    return ColorFilter.colorMatrix(tintMatrix)
+}
+
+fun folderIconTintOverride(
+    overrideMode: String,
+    fallback: Color,
+): Color = when (overrideMode) {
+    FolderIconColorOverride.WHITE -> Color(0xFFF6F9FC)
+    FolderIconColorOverride.BLACK -> Color(0xFF0A0D12)
+    else -> fallback
+}
+
+fun folderIconColorFilter(overrideMode: String): ColorFilter? = when (overrideMode) {
+    FolderIconColorOverride.WHITE -> {
+        val luma = ColorMatrix().apply { setToSaturation(0f) }
+        val lift = ColorMatrix(
+            floatArrayOf(
+                0.35f, 0f, 0f, 0f, 165f,
+                0f, 0.35f, 0f, 0f, 165f,
+                0f, 0f, 0.35f, 0f, 165f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+        lift.timesAssign(luma)
+        ColorFilter.colorMatrix(lift)
+    }
+    FolderIconColorOverride.BLACK -> {
+        val luma = ColorMatrix().apply { setToSaturation(0f) }
+        val crush = ColorMatrix(
+            floatArrayOf(
+                0.13f, 0f, 0f, 0f, 0f,
+                0f, 0.13f, 0f, 0f, 0f,
+                0f, 0f, 0.13f, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+        crush.timesAssign(luma)
+        ColorFilter.colorMatrix(crush)
+    }
+    else -> null
+}
+
+fun resolveFolderEffectiveTint(
+    followGlobalColor: Boolean,
+    globalOverrideMode: String,
+    customColor: Color,
+): Color = if (followGlobalColor) {
+    folderIconTintOverride(globalOverrideMode, customColor)
+} else {
+    customColor
+}
+
+fun resolveFolderPackColorFilter(
+    followGlobalColor: Boolean,
+    globalOverrideMode: String,
+    customColorArgb: Long?,
+): ColorFilter? = if (followGlobalColor) {
+    folderIconColorFilter(globalOverrideMode)
+} else {
+    when (customColorArgb) {
+        com.example.model.FolderIconPalette.BLACK_ARGB -> folderIconColorFilter(FolderIconColorOverride.BLACK)
+        else -> null
     }
 }
 

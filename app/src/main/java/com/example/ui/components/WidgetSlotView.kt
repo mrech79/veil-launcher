@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.Cloud
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Thunderstorm
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Check
@@ -73,8 +75,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -90,11 +94,16 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.LauncherWidgetHost
 import com.example.model.BuiltInWidgetId
+import com.example.model.ClockFontFamilyId
+import com.example.model.ClockStyleId
+import com.example.model.ClockTextAlignment
 import com.example.model.StackedWidgetPage
 import com.example.model.WeatherState
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
@@ -127,9 +136,17 @@ fun WidgetSlotView(
     timeText: String,
     dateText: String,
     weekdayShortText: String = "",
+    weekdayFullText: String = weekdayShortText,
     shortDateText: String = "",
+    ordinalDateText: String = shortDateText,
     nextAlarmText: String? = null,
-    clockStyleId: String = com.example.model.ClockStyleId.MINIMAL,
+    clockStyleId: String = ClockStyleId.MINIMAL,
+    clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
+    clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
+    clockTextAlignment: String = ClockTextAlignment.LEFT,
+    clockDarkTranslucent: Boolean = false,
+    clockWidgetColorArgb: Long? = null,
+    labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean = true,
     showClockBattery: Boolean = true,
     batteryPercent: Int,
@@ -144,6 +161,12 @@ fun WidgetSlotView(
     isEditing: Boolean = false,
     isDropTargetHighlighted: Boolean = false,
     maxStackSize: Int = WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
+    canvasMaxWidthDp: Float? = null,
+    canvasMaxHeightDp: Float? = null,
+    canvasMinYDp: Float = 0f,
+    onSnapDragPosition: ((String, Float, Float, Float, Float) -> Offset)? = null,
+    onItemDragFinished: (() -> Unit)? = null,
+    onReportRestingBounds: ((String, Rect) -> Unit)? = null,
     onEnterEditMode: () -> Unit = {},
     onExitEditMode: () -> Unit = {},
     onCommitLayout: (
@@ -156,12 +179,19 @@ fun WidgetSlotView(
     onRequestAddStackPage: () -> Unit = {},
     onRemoveStackPage: (StackedWidgetPage) -> Unit = {},
     onDeleteWidget: () -> Unit = {},
+    onRemoveDisplayedPage: (StackedWidgetPage?) -> Unit = { displayed ->
+        if (slot.resolvedPages().size > 1 && displayed != null) {
+            onRemoveStackPage(displayed)
+        } else {
+            onDeleteWidget()
+        }
+    },
     onBoundsChanged: (Rect) -> Unit = {},
     onDragCenterChanged: (Offset?) -> Unit = {},
     onDragDroppedAtCenter: (Offset) -> Boolean = { false },
     onOpenClockSettings: () -> Unit = {},
     onRequestWeatherPermission: () -> Unit,
-    onRefreshWeather: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val pages = remember(slot) { slot.resolvedPages() }
@@ -170,6 +200,7 @@ fun WidgetSlotView(
     val coroutineScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val isFreeform = canvasMaxWidthDp != null && canvasMaxHeightDp != null
 
     var liveWidthFraction by remember(slot.id) { mutableFloatStateOf(slot.widthFraction) }
     var liveHeightDp by remember(slot.id) { mutableIntStateOf(slot.effectiveHeightDp()) }
@@ -177,6 +208,10 @@ fun WidgetSlotView(
     var liveOffsetYDp by remember(slot.id) { mutableFloatStateOf(slot.offsetYdp) }
     var isActivelyDragging by remember(slot.id) { mutableStateOf(false) }
     var currentRootBounds by remember(slot.id) { mutableStateOf(Rect.Zero) }
+    var measuredWidthDp by remember(slot.id) { mutableFloatStateOf(canvasMaxWidthDp ?: 240f) }
+    var measuredHeightDp by remember(slot.id) { mutableFloatStateOf(slot.effectiveHeightDp().toFloat()) }
+    var showHoldMenu by remember(slot.id) { mutableStateOf(false) }
+    var holdMenuFocusable by remember(slot.id) { mutableStateOf(false) }
 
     LaunchedEffect(slot.widthFraction, slot.customHeightDp, slot.minHeightDp, slot.offsetXdp, slot.offsetYdp, isActivelyDragging) {
         if (!isActivelyDragging) {
@@ -187,15 +222,33 @@ fun WidgetSlotView(
         }
     }
 
+    var itemCoords by remember(slot.id) { mutableStateOf<LayoutCoordinates?>(null) }
+    val latestCoords by rememberUpdatedState(itemCoords)
+
+    LaunchedEffect(liveOffsetXDp, liveOffsetYDp, measuredWidthDp, measuredHeightDp, isFreeform, isActivelyDragging) {
+        if (isFreeform && !isActivelyDragging && onReportRestingBounds != null) {
+            onReportRestingBounds(
+                widgetKey,
+                Rect(
+                    left = liveOffsetXDp,
+                    top = liveOffsetYDp,
+                    right = liveOffsetXDp + measuredWidthDp,
+                    bottom = liveOffsetYDp + measuredHeightDp,
+                ),
+            )
+        }
+    }
+
     val latestIsEditing by rememberUpdatedState(isEditing)
-    val latestOnEnterEdit by rememberUpdatedState(onEnterEditMode)
     val latestOnBoundsChanged by rememberUpdatedState(onBoundsChanged)
     val latestOnDragCenterChanged by rememberUpdatedState(onDragCenterChanged)
     val latestOnDragDroppedAtCenter by rememberUpdatedState(onDragDroppedAtCenter)
     val latestOnCommit by rememberUpdatedState(onCommitLayout)
+    val latestOnSnapDrag by rememberUpdatedState(onSnapDragPosition)
+    val latestOnDragFinished by rememberUpdatedState(onItemDragFinished)
 
     val editScale by animateFloatAsState(
-        targetValue = if (isEditing) 1.015f else 1f,
+        targetValue = if (isEditing || isActivelyDragging) 1.015f else 1f,
         animationSpec = spring(),
         label = "widget_edit_scale",
     )
@@ -207,40 +260,53 @@ fun WidgetSlotView(
         kotlin.math.abs(slot.offsetXdp) > 1f ||
         kotlin.math.abs(slot.offsetYdp) > 1f
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .zIndex(if (isEditing || isActivelyDragging) 12f else 0f),
-    ) {
-        val containerMaxWidth = maxWidth
-        val targetWidth = (containerMaxWidth * liveWidthFraction.coerceIn(0.45f, 1.0f))
+    val effectiveMaxX = if (canvasMaxWidthDp != null) (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f) else 200f
+    val effectiveMinX = if (canvasMaxWidthDp != null) 0f else -160f
+    val effectiveMinY = if (canvasMaxHeightDp != null) canvasMinYDp else -120f
+    val effectiveMaxY = if (canvasMaxHeightDp != null) (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(effectiveMinY) else 240f
+
+    @Composable
+    fun RenderSlotInner(containerMaxWidthDp: Float) {
+        val targetWidth = (containerMaxWidthDp * liveWidthFraction.coerceIn(0.45f, 1.0f)).coerceAtLeast(110f).dp
+        val clampedX = liveOffsetXDp.coerceIn(effectiveMinX, effectiveMaxX)
+        val clampedY = liveOffsetYDp.coerceIn(effectiveMinY, effectiveMaxY)
 
         Box(
-            modifier = Modifier
+            modifier = (if (isFreeform) modifier else Modifier)
                 .offset {
                     IntOffset(
-                        x = with(density) { liveOffsetXDp.dp.roundToPx() },
-                        y = with(density) { liveOffsetYDp.dp.roundToPx() },
+                        x = with(density) { clampedX.dp.roundToPx() },
+                        y = with(density) { clampedY.dp.roundToPx() },
                     )
                 }
                 .width(targetWidth)
+                .zIndex(if (isEditing || isActivelyDragging || showHoldMenu) 14f else 1f)
                 .graphicsLayer {
                     scaleX = editScale
                     scaleY = editScale
                 }
+                .onSizeChanged { sz ->
+                    measuredWidthDp = sz.width / density.density
+                    measuredHeightDp = sz.height / density.density
+                }
                 .onGloballyPositioned { coords ->
+                    itemCoords = coords
                     val rect = coords.boundsInRoot()
                     currentRootBounds = rect
                     latestOnBoundsChanged(rect)
                 }
-                .pointerInput(widgetKey) {
+                .pointerInput(widgetKey, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
+                    fun toRoot(localPos: Offset): Offset =
+                        latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
+
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         if (latestIsEditing) return@awaitEachGesture
 
                         val touchSlop = viewConfiguration.touchSlop
+                        val dragBreakSlop = (touchSlop * 0.5f).coerceAtLeast(6f)
                         val longPressMs = viewConfiguration.longPressTimeoutMillis
-                        val downPos = down.position
+                        val anchorRootPos = toRoot(down.position)
                         var movedTooFar = false
 
                         val earlyExit = withTimeoutOrNull(longPressMs) {
@@ -248,7 +314,7 @@ fun WidgetSlotView(
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) break
-                                if ((change.position - downPos).getDistance() > touchSlop) {
+                                if ((toRoot(change.position) - anchorRootPos).getDistance() > touchSlop) {
                                     movedTooFar = true
                                     break
                                 }
@@ -258,38 +324,75 @@ fun WidgetSlotView(
 
                         if (earlyExit == null && !movedTooFar) {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            isActivelyDragging = true
-                            latestOnEnterEdit()
+                            showHoldMenu = true
+                            holdMenuFocusable = false
 
-                            var lastPos = downPos
+                            var hasStartedDrag = false
+                            val dragStartX = liveOffsetXDp
+                            val dragStartY = liveOffsetYDp
+                            val dragStartRootPos = anchorRootPos
+
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) {
-                                    val dropCenter = currentRootBounds.center
-                                    latestOnDragCenterChanged(null)
-                                    val merged = latestOnDragDroppedAtCenter(dropCenter)
-                                    isActivelyDragging = false
-                                    if (!merged) {
-                                        val committedHeight = if (liveHeightDp != slot.effectiveHeightDp()) {
-                                            liveHeightDp
-                                        } else {
-                                            slot.customHeightDp
+                                    if (hasStartedDrag) {
+                                        val dropCenter = currentRootBounds.center
+                                        latestOnDragCenterChanged(null)
+                                        latestOnDragFinished?.invoke()
+                                        val merged = latestOnDragDroppedAtCenter(dropCenter)
+                                        isActivelyDragging = false
+                                        if (!merged) {
+                                            val committedHeight = if (liveHeightDp != slot.effectiveHeightDp()) {
+                                                liveHeightDp
+                                            } else {
+                                                slot.customHeightDp
+                                            }
+                                            latestOnCommit(
+                                                liveWidthFraction,
+                                                committedHeight,
+                                                liveOffsetXDp,
+                                                liveOffsetYDp,
+                                            )
                                         }
-                                        latestOnCommit(
-                                            liveWidthFraction,
-                                            committedHeight,
-                                            liveOffsetXDp,
-                                            liveOffsetYDp,
-                                        )
+                                    } else {
+                                        holdMenuFocusable = true
                                     }
                                     break
                                 }
-                                val delta = change.position - lastPos
-                                lastPos = change.position
-                                if (delta != Offset.Zero) {
-                                    liveOffsetXDp = (liveOffsetXDp + delta.x / density.density).coerceIn(-160f, 200f)
-                                    liveOffsetYDp = (liveOffsetYDp + delta.y / density.density).coerceIn(-120f, 240f)
+
+                                val currentRootPos = toRoot(change.position)
+                                if (!hasStartedDrag) {
+                                    if ((currentRootPos - anchorRootPos).getDistance() > dragBreakSlop) {
+                                        hasStartedDrag = true
+                                        showHoldMenu = false
+                                        holdMenuFocusable = false
+                                        isActivelyDragging = true
+                                    }
+                                }
+                                if (hasStartedDrag) {
+                                    val maxX = if (canvasMaxWidthDp != null) (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f) else 200f
+                                    val minX = if (canvasMaxWidthDp != null) 0f else -160f
+                                    val minY = if (canvasMaxHeightDp != null) canvasMinYDp else -120f
+                                    val maxY = if (canvasMaxHeightDp != null) (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(minY) else 240f
+                                    val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
+                                        .coerceIn(minX, maxX)
+                                    val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
+                                        .coerceIn(minY, maxY)
+                                    val snapped = latestOnSnapDrag?.invoke(
+                                        widgetKey,
+                                        rawXdp,
+                                        rawYdp,
+                                        measuredWidthDp,
+                                        measuredHeightDp,
+                                    )
+                                    if (snapped != null) {
+                                        liveOffsetXDp = snapped.x.coerceIn(minX, maxX)
+                                        liveOffsetYDp = snapped.y.coerceIn(minY, maxY)
+                                    } else {
+                                        liveOffsetXDp = rawXdp
+                                        liveOffsetYDp = rawYdp
+                                    }
                                     latestOnDragCenterChanged(currentRootBounds.center)
                                 }
                                 event.changes.forEach { it.consume() }
@@ -327,7 +430,7 @@ fun WidgetSlotView(
                     if (showAsStack) {
                         HorizontalPager(
                             state = pagerState,
-                            userScrollEnabled = !isEditing,
+                            userScrollEnabled = !isEditing && !isActivelyDragging,
                             modifier = Modifier.fillMaxWidth(),
                         ) { pageIndex ->
                             val page = pages[pageIndex]
@@ -343,9 +446,17 @@ fun WidgetSlotView(
                                 timeText = timeText,
                                 dateText = dateText,
                                 weekdayShortText = weekdayShortText,
+                                weekdayFullText = weekdayFullText,
                                 shortDateText = shortDateText,
+                                ordinalDateText = ordinalDateText,
                                 nextAlarmText = nextAlarmText,
                                 clockStyleId = clockStyleId,
+                                clockPrimaryFontFamily = clockPrimaryFontFamily,
+                                clockSecondaryFontFamily = clockSecondaryFontFamily,
+                                clockTextAlignment = clockTextAlignment,
+                                clockDarkTranslucent = clockDarkTranslucent,
+                                clockWidgetColorArgb = clockWidgetColorArgb,
+                                labelFontColorArgb = labelFontColorArgb,
                                 showClockAlarm = showClockAlarm,
                                 showClockBattery = showClockBattery,
                                 batteryPercent = batteryPercent,
@@ -358,7 +469,7 @@ fun WidgetSlotView(
                                 compact = compact,
                                 onOpenClockSettings = onOpenClockSettings,
                                 onRequestWeatherPermission = onRequestWeatherPermission,
-                                onRefreshWeather = onRefreshWeather,
+                                onOpenWeatherApp = onOpenWeatherApp,
                             )
                         }
                     } else {
@@ -373,9 +484,17 @@ fun WidgetSlotView(
                             timeText = timeText,
                             dateText = dateText,
                             weekdayShortText = weekdayShortText,
+                            weekdayFullText = weekdayFullText,
                             shortDateText = shortDateText,
+                            ordinalDateText = ordinalDateText,
                             nextAlarmText = nextAlarmText,
                             clockStyleId = clockStyleId,
+                            clockPrimaryFontFamily = clockPrimaryFontFamily,
+                            clockSecondaryFontFamily = clockSecondaryFontFamily,
+                            clockTextAlignment = clockTextAlignment,
+                            clockDarkTranslucent = clockDarkTranslucent,
+                            clockWidgetColorArgb = clockWidgetColorArgb,
+                            labelFontColorArgb = labelFontColorArgb,
                             showClockAlarm = showClockAlarm,
                             showClockBattery = showClockBattery,
                             batteryPercent = batteryPercent,
@@ -388,7 +507,7 @@ fun WidgetSlotView(
                             compact = compact,
                             onOpenClockSettings = onOpenClockSettings,
                             onRequestWeatherPermission = onRequestWeatherPermission,
-                            onRefreshWeather = onRefreshWeather,
+                            onOpenWeatherApp = onOpenWeatherApp,
                         )
                     }
 
@@ -439,21 +558,100 @@ fun WidgetSlotView(
                     }
                 }
 
+                // Long-press contextual menu (dismisses automatically if user starts dragging)
+                val visibleIsClock = currentVisiblePage?.type == WidgetSlotConfig.TYPE_BUILTIN &&
+                    (currentVisiblePage.builtInId == BuiltInWidgetId.CLOCK ||
+                        currentVisiblePage.builtInId == BuiltInWidgetId.CLOCK_WEATHER)
+                val widgetMenuActions = buildList {
+                    if (visibleIsClock) {
+                        add(
+                            FloatingMenuAction(
+                                id = "customize",
+                                label = stringResource(R.string.widget_action_customize),
+                                icon = Icons.Outlined.Tune,
+                                testTag = "widget_menu_customize_$widgetKey",
+                                onClick = onOpenClockSettings,
+                            ),
+                        )
+                    }
+                    add(
+                        FloatingMenuAction(
+                            id = "resize",
+                            label = stringResource(R.string.widget_action_resize_stack),
+                            icon = Icons.Outlined.AspectRatio,
+                            testTag = "widget_menu_resize_$widgetKey",
+                            onClick = onEnterEditMode,
+                        ),
+                    )
+                    if (pages.size < maxStackSize) {
+                        add(
+                            FloatingMenuAction(
+                                id = "add_stack",
+                                label = stringResource(R.string.widget_action_add_to_stack),
+                                icon = Icons.Outlined.Add,
+                                testTag = "widget_menu_add_stack_$widgetKey",
+                                onClick = onRequestAddStackPage,
+                            ),
+                        )
+                    }
+                    add(
+                        FloatingMenuAction(
+                            id = "remove",
+                            label = stringResource(
+                                if (pages.size > 1) R.string.widget_action_remove_page else R.string.widget_action_remove,
+                            ),
+                            icon = Icons.Outlined.DeleteOutline,
+                            isDestructive = true,
+                            testTag = "widget_menu_remove_$widgetKey",
+                            onClick = { onRemoveDisplayedPage(currentVisiblePage) },
+                        ),
+                    )
+                }
+                val showMenuBelow = clampedY < 140f
+                FloatingGlassActionMenuPopup(
+                    expanded = showHoldMenu && !isEditing,
+                    focusable = holdMenuFocusable,
+                    actions = widgetMenuActions,
+                    onDismiss = {
+                        showHoldMenu = false
+                        holdMenuFocusable = false
+                    },
+                    alignment = if (showMenuBelow) Alignment.BottomCenter else Alignment.TopCenter,
+                    offset = IntOffset(
+                        x = 0,
+                        y = with(density) { if (showMenuBelow) 12.dp.roundToPx() else -12.dp.roundToPx() },
+                    ),
+                    menuTestTag = "widget_action_menu_$widgetKey",
+                )
+
                 // Edit mode body drag catcher + 4 resize handles + floating Pixel action toolbar
                 if (isEditing) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .pointerInput(widgetKey) {
+                            .pointerInput(widgetKey, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
+                                var dragStartX = liveOffsetXDp
+                                var dragStartY = liveOffsetYDp
+                                var dragStartRootPos = Offset.Zero
+                                fun toRoot(localPos: Offset): Offset =
+                                    latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
+
                                 detectDragGestures(
-                                    onDragStart = { isActivelyDragging = true },
+                                    onDragStart = { startOffset ->
+                                        isActivelyDragging = true
+                                        dragStartX = liveOffsetXDp
+                                        dragStartY = liveOffsetYDp
+                                        dragStartRootPos = toRoot(startOffset)
+                                    },
                                     onDragCancel = {
                                         isActivelyDragging = false
                                         latestOnDragCenterChanged(null)
+                                        latestOnDragFinished?.invoke()
                                     },
                                     onDragEnd = {
                                         val dropCenter = currentRootBounds.center
                                         latestOnDragCenterChanged(null)
+                                        latestOnDragFinished?.invoke()
                                         val merged = latestOnDragDroppedAtCenter(dropCenter)
                                         isActivelyDragging = false
                                         if (!merged) {
@@ -470,10 +668,31 @@ fun WidgetSlotView(
                                             )
                                         }
                                     },
-                                    onDrag = { change, dragAmount ->
+                                    onDrag = { change, _ ->
                                         change.consume()
-                                        liveOffsetXDp = (liveOffsetXDp + dragAmount.x / density.density).coerceIn(-160f, 200f)
-                                        liveOffsetYDp = (liveOffsetYDp + dragAmount.y / density.density).coerceIn(-120f, 240f)
+                                        val currentRootPos = toRoot(change.position)
+                                        val maxX = if (canvasMaxWidthDp != null) (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f) else 200f
+                                        val minX = if (canvasMaxWidthDp != null) 0f else -160f
+                                        val minY = if (canvasMaxHeightDp != null) canvasMinYDp else -120f
+                                        val maxY = if (canvasMaxHeightDp != null) (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(minY) else 240f
+                                        val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
+                                            .coerceIn(minX, maxX)
+                                        val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
+                                            .coerceIn(minY, maxY)
+                                        val snapped = latestOnSnapDrag?.invoke(
+                                            widgetKey,
+                                            rawXdp,
+                                            rawYdp,
+                                            measuredWidthDp,
+                                            measuredHeightDp,
+                                        )
+                                        if (snapped != null) {
+                                            liveOffsetXDp = snapped.x.coerceIn(minX, maxX)
+                                            liveOffsetYDp = snapped.y.coerceIn(minY, maxY)
+                                        } else {
+                                            liveOffsetXDp = rawXdp
+                                            liveOffsetYDp = rawYdp
+                                        }
                                         latestOnDragCenterChanged(currentRootBounds.center)
                                     },
                                 )
@@ -490,7 +709,7 @@ fun WidgetSlotView(
                             val nextH = (liveHeightDp - deltaDp).roundToInt().coerceIn(64, 380)
                             val appliedDelta = liveHeightDp - nextH
                             liveHeightDp = nextH
-                            liveOffsetYDp = (liveOffsetYDp + appliedDelta).coerceIn(-120f, 240f)
+                            liveOffsetYDp = (liveOffsetYDp + appliedDelta).coerceIn(effectiveMinY, effectiveMaxY)
                         },
                         onDragFinished = {
                             latestOnCommit(liveWidthFraction, liveHeightDp, liveOffsetXDp, liveOffsetYDp)
@@ -518,7 +737,7 @@ fun WidgetSlotView(
                             .offset(x = 24.dp),
                         onDragDelta = { delta ->
                             val deltaDp = delta.x / density.density
-                            val maxWidthDp = containerMaxWidth.value.coerceAtLeast(120f)
+                            val maxWidthDp = containerMaxWidthDp.coerceAtLeast(120f)
                             liveWidthFraction = (liveWidthFraction + deltaDp / maxWidthDp).coerceIn(0.45f, 1.0f)
                         },
                         onDragFinished = {
@@ -533,12 +752,12 @@ fun WidgetSlotView(
                             .offset(x = (-24).dp),
                         onDragDelta = { delta ->
                             val deltaDp = delta.x / density.density
-                            val maxWidthDp = containerMaxWidth.value.coerceAtLeast(120f)
+                            val maxWidthDp = containerMaxWidthDp.coerceAtLeast(120f)
                             val oldFraction = liveWidthFraction
                             val nextFraction = (oldFraction - deltaDp / maxWidthDp).coerceIn(0.45f, 1.0f)
                             val actualDeltaDp = (oldFraction - nextFraction) * maxWidthDp
                             liveWidthFraction = nextFraction
-                            liveOffsetXDp = (liveOffsetXDp + actualDeltaDp).coerceIn(-160f, 200f)
+                            liveOffsetXDp = (liveOffsetXDp + actualDeltaDp).coerceIn(effectiveMinX, effectiveMaxX)
                         },
                         onDragFinished = {
                             latestOnCommit(liveWidthFraction, liveHeightDp, liveOffsetXDp, liveOffsetYDp)
@@ -563,7 +782,6 @@ fun WidgetSlotView(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             ) {
-                                // Toggle Stackable
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
@@ -589,7 +807,6 @@ fun WidgetSlotView(
                                     )
                                 }
 
-                                // Add another widget to stack (up to maxStackSize)
                                 if (pages.size < maxStackSize) {
                                     IconButton(
                                         onClick = onRequestAddStackPage,
@@ -606,7 +823,6 @@ fun WidgetSlotView(
                                     }
                                 }
 
-                                // Remove current page from stack if >1 pages
                                 if (pages.size > 1 && currentVisiblePage != null) {
                                     IconButton(
                                         onClick = { onRemoveStackPage(currentVisiblePage) },
@@ -623,14 +839,13 @@ fun WidgetSlotView(
                                     }
                                 }
 
-                                // Reset size & offset
                                 if (hasCustomLayout) {
                                     IconButton(
                                         onClick = {
                                             liveWidthFraction = 1.0f
                                             liveOffsetXDp = 0f
-                                            liveOffsetYDp = 0f
-                                            onCommitLayout(1.0f, null, 0f, 0f)
+                                            liveOffsetYDp = if (isFreeform) 200f else 0f
+                                            onCommitLayout(1.0f, null, 0f, liveOffsetYDp)
                                         },
                                         modifier = Modifier
                                             .size(36.dp)
@@ -645,9 +860,8 @@ fun WidgetSlotView(
                                     }
                                 }
 
-                                // Delete entire widget
                                 IconButton(
-                                    onClick = onDeleteWidget,
+                                    onClick = { onRemoveDisplayedPage(currentVisiblePage) },
                                     modifier = Modifier
                                         .size(36.dp)
                                         .testTag("widget_edit_delete"),
@@ -660,7 +874,6 @@ fun WidgetSlotView(
                                     )
                                 }
 
-                                // Done
                                 IconButton(
                                     onClick = onExitEditMode,
                                     modifier = Modifier
@@ -681,6 +894,18 @@ fun WidgetSlotView(
                     }
                 }
             }
+        }
+    }
+
+    if (canvasMaxWidthDp != null) {
+        RenderSlotInner(canvasMaxWidthDp)
+    } else {
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxWidth()
+                .zIndex(if (isEditing || isActivelyDragging) 12f else 0f),
+        ) {
+            RenderSlotInner(maxWidth.value)
         }
     }
 }
@@ -729,9 +954,17 @@ fun SingleWidgetPageContent(
     timeText: String,
     dateText: String,
     weekdayShortText: String = "",
+    weekdayFullText: String = weekdayShortText,
     shortDateText: String = "",
+    ordinalDateText: String = shortDateText,
     nextAlarmText: String? = null,
-    clockStyleId: String = com.example.model.ClockStyleId.MINIMAL,
+    clockStyleId: String = ClockStyleId.MINIMAL,
+    clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
+    clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
+    clockTextAlignment: String = ClockTextAlignment.LEFT,
+    clockDarkTranslucent: Boolean = false,
+    clockWidgetColorArgb: Long? = null,
+    labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean = true,
     showClockBattery: Boolean = true,
     batteryPercent: Int,
@@ -744,7 +977,7 @@ fun SingleWidgetPageContent(
     compact: Boolean,
     onOpenClockSettings: () -> Unit = {},
     onRequestWeatherPermission: () -> Unit,
-    onRefreshWeather: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
 ) {
     if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
         SystemAppWidgetContainer(
@@ -753,6 +986,7 @@ fun SingleWidgetPageContent(
             isEditing = isEditing,
             widgetHost = widgetHost,
             compact = compact,
+            clockDarkTranslucent = clockDarkTranslucent,
         )
     } else {
         BuiltInMinimalWidgetCard(
@@ -760,9 +994,17 @@ fun SingleWidgetPageContent(
             timeText = timeText,
             dateText = dateText,
             weekdayShortText = weekdayShortText,
+            weekdayFullText = weekdayFullText,
             shortDateText = shortDateText,
+            ordinalDateText = ordinalDateText,
             nextAlarmText = nextAlarmText,
             clockStyleId = clockStyleId,
+            clockPrimaryFontFamily = clockPrimaryFontFamily,
+            clockSecondaryFontFamily = clockSecondaryFontFamily,
+            clockTextAlignment = clockTextAlignment,
+            clockDarkTranslucent = clockDarkTranslucent,
+            clockWidgetColorArgb = clockWidgetColorArgb,
+            labelFontColorArgb = labelFontColorArgb,
             showClockAlarm = showClockAlarm,
             showClockBattery = showClockBattery,
             batteryPercent = batteryPercent,
@@ -776,7 +1018,7 @@ fun SingleWidgetPageContent(
             explicitHeightDp = if (useExplicitHeight) explicitHeightDp else null,
             onOpenClockSettings = onOpenClockSettings,
             onRequestWeatherPermission = onRequestWeatherPermission,
-            onRefreshWeather = onRefreshWeather,
+            onOpenWeatherApp = onOpenWeatherApp,
         )
     }
 }
@@ -788,14 +1030,14 @@ private fun SystemAppWidgetContainer(
     isEditing: Boolean,
     widgetHost: LauncherWidgetHost,
     compact: Boolean,
+    clockDarkTranslucent: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val targetHeight = minHeightDp.coerceIn(64, 380).dp
-    // Fully transparent container so system & header widgets float cleanly over live wallpaper
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color.Transparent,
-        border = null,
+        color = if (clockDarkTranslucent) Color(0x9207111C) else Color.Transparent,
+        border = if (clockDarkTranslucent) BorderStroke(1.dp, VeilHairlineStrong) else null,
         modifier = modifier
             .fillMaxWidth()
             .testTag("system_appwidget_$appWidgetId"),
@@ -879,9 +1121,17 @@ private fun BuiltInMinimalWidgetCard(
     timeText: String,
     dateText: String,
     weekdayShortText: String,
+    weekdayFullText: String = weekdayShortText,
     shortDateText: String,
+    ordinalDateText: String = shortDateText,
     nextAlarmText: String?,
     clockStyleId: String,
+    clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
+    clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
+    clockTextAlignment: String = ClockTextAlignment.LEFT,
+    clockDarkTranslucent: Boolean = false,
+    clockWidgetColorArgb: Long? = null,
+    labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean,
     showClockBattery: Boolean,
     batteryPercent: Int,
@@ -895,18 +1145,38 @@ private fun BuiltInMinimalWidgetCard(
     explicitHeightDp: Int?,
     onOpenClockSettings: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
-    onRefreshWeather: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scale = if (compact) 0.9f else fontScale.coerceIn(0.75f, 1.35f)
-    val textShadow = remember(compact) {
-        if (compact) null
+    val textShadow = remember(compact, clockDarkTranslucent) {
+        if (compact || clockDarkTranslucent) null
         else Shadow(
             color = Color.Black.copy(alpha = 0.62f),
             offset = Offset(0f, 1.5f),
             blurRadius = 9f,
         )
     }
+    val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
+    val secondaryScale = scale * 1.0f
+    val horizontalAlign = resolveClockHorizontalAlignment(clockTextAlignment)
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val clockPalette = remember(
+        clockDarkTranslucent,
+        clockWidgetColorArgb,
+        labelFontColorArgb,
+        adaptiveContrast,
+    ) {
+        resolveClockPalette(
+            clockDarkTranslucent = clockDarkTranslucent,
+            clockWidgetColorArgb = clockWidgetColorArgb,
+            labelFontColorArgb = labelFontColorArgb,
+            adaptiveContrast = adaptiveContrast,
+        )
+    }
+    val effectiveOpenColor = if (compact) VeilSilver else clockPalette.openTextForeground
+    val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
+        clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD
 
     // Header widgets (compact == false) are 100% transparent with zero opaque fill or border;
     // folder widgets inside dark folder card keep a barely-visible tint for contrast.
@@ -921,6 +1191,7 @@ private fun BuiltInMinimalWidgetCard(
     ) {
         Column(
             verticalArrangement = Arrangement.Center,
+            horizontalAlignment = horizontalAlign,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
@@ -935,7 +1206,9 @@ private fun BuiltInMinimalWidgetCard(
                         timeText = timeText,
                         dateText = dateText,
                         weekdayShortText = weekdayShortText,
+                        weekdayFullText = weekdayFullText,
                         shortDateText = shortDateText,
+                        ordinalDateText = ordinalDateText,
                         nextAlarmText = nextAlarmText,
                         showAlarm = showClockAlarm,
                         showBattery = showClockBattery,
@@ -944,8 +1217,21 @@ private fun BuiltInMinimalWidgetCard(
                         scale = scale * 0.85f,
                         clockPrimaryFontScale = clockPrimaryFontScale,
                         clockSecondaryFontScale = clockSecondaryFontScale,
+                        clockPrimaryFontFamily = clockPrimaryFontFamily,
+                        clockSecondaryFontFamily = clockSecondaryFontFamily,
+                        clockTextAlignment = clockTextAlignment,
+                        clockDarkTranslucent = clockDarkTranslucent && !compact,
+                        clockWidgetColorArgb = clockWidgetColorArgb,
+                        labelFontColorArgb = if (compact) null else labelFontColorArgb,
+                        weatherState = weatherState,
+                        useFahrenheit = useFahrenheit,
+                        showWeather = false,
+                        animateSeconds = true,
                         textShadow = textShadow,
                         onClick = onOpenClockSettings,
+                        onRequestWeatherPermission = onRequestWeatherPermission,
+                        onOpenWeatherApp = onOpenWeatherApp,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
@@ -953,10 +1239,13 @@ private fun BuiltInMinimalWidgetCard(
                     WeatherInlineSummaryRow(
                         weatherState = weatherState,
                         useFahrenheit = useFahrenheit,
-                        scale = scale,
+                        scale = secondaryScale,
+                        secondaryFont = secondaryFont,
+                        clockTextAlignment = clockTextAlignment,
+                        foregroundColor = effectiveOpenColor,
                         textShadow = textShadow,
                         onRequestWeatherPermission = onRequestWeatherPermission,
-                        onRefreshWeather = onRefreshWeather,
+                        onOpenWeatherApp = onOpenWeatherApp,
                     )
                 }
 
@@ -969,16 +1258,19 @@ private fun BuiltInMinimalWidgetCard(
                         Text(
                             text = dateText,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = (12f * scale).sp,
+                                fontFamily = secondaryFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = (12f * secondaryScale).sp,
                                 shadow = textShadow,
                             ),
-                            color = VeilSilver,
+                            color = effectiveOpenColor,
                         )
                         BatteryInlineBadge(
                             batteryPercent = batteryPercent,
                             isCharging = isCharging,
-                            scale = scale,
+                            scale = secondaryScale,
+                            secondaryFont = secondaryFont,
+                            foregroundColor = effectiveOpenColor,
                             textShadow = textShadow,
                         )
                     }
@@ -986,13 +1278,18 @@ private fun BuiltInMinimalWidgetCard(
 
                 else -> {
                     // CLOCK_WEATHER
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        horizontalAlignment = horizontalAlign,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         StyledClockContent(
                             clockStyleId = clockStyleId,
                             timeText = timeText,
                             dateText = dateText,
                             weekdayShortText = weekdayShortText,
+                            weekdayFullText = weekdayFullText,
                             shortDateText = shortDateText,
+                            ordinalDateText = ordinalDateText,
                             nextAlarmText = nextAlarmText,
                             showAlarm = showClockAlarm,
                             showBattery = showClockBattery,
@@ -1001,18 +1298,36 @@ private fun BuiltInMinimalWidgetCard(
                             scale = scale * 0.85f,
                             clockPrimaryFontScale = clockPrimaryFontScale,
                             clockSecondaryFontScale = clockSecondaryFontScale,
-                            textShadow = textShadow,
-                            onClick = onOpenClockSettings,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        WeatherInlineSummaryRow(
+                            clockPrimaryFontFamily = clockPrimaryFontFamily,
+                            clockSecondaryFontFamily = clockSecondaryFontFamily,
+                            clockTextAlignment = clockTextAlignment,
+                            clockDarkTranslucent = clockDarkTranslucent && !compact,
+                            clockWidgetColorArgb = clockWidgetColorArgb,
+                            labelFontColorArgb = if (compact) null else labelFontColorArgb,
                             weatherState = weatherState,
                             useFahrenheit = useFahrenheit,
-                            scale = scale,
+                            showWeather = true,
+                            animateSeconds = true,
                             textShadow = textShadow,
+                            onClick = onOpenClockSettings,
                             onRequestWeatherPermission = onRequestWeatherPermission,
-                            onRefreshWeather = onRefreshWeather,
+                            onOpenWeatherApp = onOpenWeatherApp,
+                            modifier = Modifier.fillMaxWidth(),
                         )
+                        if (!isForecastCardStyle) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            WeatherInlineSummaryRow(
+                                weatherState = weatherState,
+                                useFahrenheit = useFahrenheit,
+                                scale = secondaryScale,
+                                secondaryFont = secondaryFont,
+                                clockTextAlignment = clockTextAlignment,
+                                foregroundColor = effectiveOpenColor,
+                                textShadow = textShadow,
+                                onRequestWeatherPermission = onRequestWeatherPermission,
+                                onOpenWeatherApp = onOpenWeatherApp,
+                            )
+                        }
                     }
                 }
             }
@@ -1025,8 +1340,11 @@ private fun BatteryInlineBadge(
     batteryPercent: Int,
     isCharging: Boolean,
     scale: Float,
+    secondaryFont: androidx.compose.ui.text.font.FontFamily = PlusJakartaFontFamily,
+    foregroundColor: Color = VeilMutedSilver,
     textShadow: Shadow?,
 ) {
+    val tint = if (isCharging) VeilIceCyan else foregroundColor
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             imageVector = if (isCharging) {
@@ -1039,18 +1357,19 @@ private fun BatteryInlineBadge(
             } else {
                 stringResource(R.string.cd_battery_level)
             },
-            tint = if (isCharging) VeilIceCyan else VeilMutedSilver,
+            tint = tint,
             modifier = Modifier.size((14f * scale).dp),
         )
         Spacer(modifier = Modifier.width(3.dp))
         Text(
             text = "$batteryPercent%",
             style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = secondaryFont,
+                fontWeight = FontWeight.Medium,
                 fontSize = (11f * scale).sp,
                 shadow = textShadow,
             ),
-            color = if (isCharging) VeilIceCyan else VeilMutedSilver,
+            color = tint,
         )
     }
 }
@@ -1060,12 +1379,20 @@ private fun WeatherInlineSummaryRow(
     weatherState: WeatherState,
     useFahrenheit: Boolean,
     scale: Float,
+    secondaryFont: androidx.compose.ui.text.font.FontFamily = PlusJakartaFontFamily,
+    clockTextAlignment: String = ClockTextAlignment.LEFT,
+    foregroundColor: Color = VeilSilver,
     textShadow: Shadow?,
     onRequestWeatherPermission: () -> Unit,
-    onRefreshWeather: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = when (clockTextAlignment) {
+            ClockTextAlignment.CENTER -> Arrangement.Center
+            ClockTextAlignment.RIGHT -> Arrangement.End
+            else -> Arrangement.Start
+        },
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(
@@ -1074,10 +1401,11 @@ private fun WeatherInlineSummaryRow(
             ) {
                 when (weatherState) {
                     is WeatherState.NeedsPermission -> onRequestWeatherPermission()
-                    else -> onRefreshWeather()
+                    else -> onOpenWeatherApp()
                 }
             }
-            .padding(vertical = 2.dp),
+            .padding(vertical = 2.dp)
+            .testTag("weather_inline_button"),
     ) {
         when (weatherState) {
             is WeatherState.Loaded -> {
@@ -1089,25 +1417,31 @@ private fun WeatherInlineSummaryRow(
                 Icon(
                     imageVector = widgetWeatherIconForCode(weatherState.weatherCode),
                     contentDescription = stringResource(R.string.cd_weather_icon),
-                    tint = VeilSilver,
+                    tint = foregroundColor,
                     modifier = Modifier.size((15f * scale).dp),
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = "$displayTemp ${weatherState.summary}",
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = secondaryFont,
+                        fontWeight = FontWeight.Medium,
                         fontSize = (11.5f * scale).sp,
+                        letterSpacing = 0.2.sp,
                         shadow = textShadow,
                     ),
-                    color = VeilSilver,
+                    color = foregroundColor,
                 )
             }
             WeatherState.Loading -> {
                 Text(
                     text = stringResource(R.string.weather_loading),
-                    style = MaterialTheme.typography.labelSmall.copy(shadow = textShadow),
-                    color = VeilMutedSilver,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = secondaryFont,
+                        fontWeight = FontWeight.Medium,
+                        shadow = textShadow,
+                    ),
+                    color = foregroundColor.copy(alpha = 0.78f),
                 )
             }
             WeatherState.NeedsPermission -> {
@@ -1121,8 +1455,10 @@ private fun WeatherInlineSummaryRow(
                 Text(
                     text = stringResource(R.string.weather_tap_enable),
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = secondaryFont,
+                        fontWeight = FontWeight.Medium,
                         fontSize = (11.5f * scale).sp,
+                        letterSpacing = 0.2.sp,
                         shadow = textShadow,
                     ),
                     color = VeilIceCyan,
@@ -1131,8 +1467,12 @@ private fun WeatherInlineSummaryRow(
             WeatherState.Unavailable -> {
                 Text(
                     text = stringResource(R.string.weather_unavailable),
-                    style = MaterialTheme.typography.labelSmall.copy(shadow = textShadow),
-                    color = VeilMutedSilver,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = secondaryFont,
+                        fontWeight = FontWeight.Medium,
+                        shadow = textShadow,
+                    ),
+                    color = foregroundColor.copy(alpha = 0.78f),
                 )
             }
         }

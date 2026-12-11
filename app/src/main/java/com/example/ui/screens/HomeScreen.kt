@@ -1,35 +1,43 @@
 package com.example.ui.screens
 
+import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -47,14 +55,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Edit
@@ -63,8 +76,12 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
@@ -79,11 +96,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -91,6 +110,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -101,12 +122,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -114,51 +135,69 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.LauncherWidgetHost
 import com.example.model.AppFolder
 import com.example.model.AppItem
-import com.example.model.FolderIconPalette
 import com.example.model.FolderNotificationItem
+import com.example.model.FolderPopupLayout
 import com.example.model.HomeFolderUi
 import com.example.model.LauncherUiState
-import com.example.model.ListAlignment
 import com.example.model.NotificationPreviewPrivacy
 import com.example.model.StackedWidgetPage
+import com.example.model.UnifiedVeilColorScale
 import com.example.model.WidgetSlotConfig
+import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
+import com.example.ui.components.BuiltInHeaderCard
 import com.example.ui.components.DualActionButton
 import com.example.ui.components.EdgePanelOverlay
 import com.example.ui.components.EdgePanelTriggerHandle
+import com.example.ui.components.FloatingGlassActionMenuPopup
+import com.example.ui.components.FloatingMenuAction
 import com.example.ui.components.HomeMusicPlayerCard
 import com.example.ui.components.MonochromeAppIcon
-import com.example.ui.components.TopHeaderWidget
 import com.example.ui.components.WidgetSlotView
 import com.example.ui.components.folderIconForKey
+import com.example.ui.components.monochromeTintColorFilter
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.UnreadFolderOrange
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPopupBase
+import com.example.ui.theme.VeilPopupBorder
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.resolveAdaptiveContrastColor
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun HomeScreen(
@@ -171,6 +210,10 @@ fun HomeScreen(
     onSwipeDown: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenClockSettings: () -> Unit,
+    onOpenAddWidgetAtPosition: (Float, Float) -> Unit,
+    onOpenAddAppAtPosition: (Float, Float) -> Unit,
+    onOpenAddFolderAtPosition: (Float, Float) -> Unit,
+    onOpenWallpaperAndStyle: () -> Unit,
     onTapDualButton: () -> Unit,
     onSwipeUpButton: () -> Unit,
     onSwipeLeftButton: () -> Unit,
@@ -178,11 +221,12 @@ fun HomeScreen(
     onSwipeRightButton: () -> Unit,
     onSetActionButtonHorizontalBias: (Float) -> Unit,
     onRequestWeatherPermission: () -> Unit,
-    onRefreshWeather: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
     onOpenMusicApp: () -> Unit,
     onMediaPrevious: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
+    onSetMusicPlayerPosition: (Float, Float) -> Unit,
     onEnterWidgetEditMode: (String) -> Unit,
     onExitWidgetEditMode: () -> Unit,
     onCommitBuiltInHeaderTransform: (
@@ -193,7 +237,7 @@ fun HomeScreen(
     ) -> Unit,
     onSetBuiltInStackable: (Boolean) -> Unit,
     onRequestAddBuiltInStackPage: () -> Unit,
-    onRemoveBuiltInStackPage: (StackedWidgetPage) -> Unit,
+    onRemoveDisplayedBuiltInHeaderPage: (StackedWidgetPage?) -> Unit,
     onUpdateHeaderWidgetLayout: (
         widgetId: String,
         widthFraction: Float,
@@ -205,7 +249,7 @@ fun HomeScreen(
     onRequestAddHeaderStackPage: (widgetId: String) -> Unit,
     onRemoveHeaderStackPage: (widgetId: String, page: StackedWidgetPage) -> Unit,
     onMergeHeaderWidgets: (targetWidgetId: String, sourceWidgetId: String) -> Unit,
-    onRemoveHeaderWidget: (WidgetSlotConfig) -> Unit,
+    onRemoveDisplayedHeaderWidget: (WidgetSlotConfig, StackedWidgetPage?) -> Unit,
     onUpdateFolderWidgetLayout: (
         folderId: String,
         widthFraction: Float,
@@ -219,18 +263,14 @@ fun HomeScreen(
     onClearFolderWidget: (folderId: String) -> Unit,
     onDismissAlert: (String) -> Unit,
     onClearFolderAlerts: (folderId: String) -> Unit,
+    onSetFavoriteAppPosition: (String, Float, Float) -> Unit,
+    onRemoveFavoriteApp: (AppItem) -> Unit,
     onRenameApp: (AppItem) -> Unit,
     onChangeAppIcon: (AppItem) -> Unit,
-    onMoveFavorite: (AppItem, Int) -> Unit,
-    onStartReorderFavorites: () -> Unit = {},
-    onStopReorderFavorites: () -> Unit = {},
-    onCommitFavoritesOrder: (orderedAppKeys: List<String>) -> Unit = {},
+    onSetFolderPosition: (String, Float, Float) -> Unit,
     onStartReorderFolderApps: (folderId: String) -> Unit,
     onStopReorderFolderApps: () -> Unit,
     onCommitFolderOrder: (folderId: String, orderedAppKeys: List<String>) -> Unit,
-    onStartReorderFolders: () -> Unit,
-    onStopReorderFolders: () -> Unit,
-    onCommitFoldersOrder: (orderedFolderIds: List<String>) -> Unit,
     onOpenAppInfo: (AppItem) -> Unit,
     onUninstallApp: (AppItem) -> Unit,
     onRequestEditFolder: (AppFolder) -> Unit,
@@ -238,6 +278,7 @@ fun HomeScreen(
     onRequestAddFolderWidget: (AppFolder) -> Unit,
     onRequestReplaceFolderWidget: (AppFolder) -> Unit,
     onRemoveAppFromFolder: (folderId: String, AppItem) -> Unit,
+    onDeleteFolder: (folderId: String) -> Unit,
     homeResumeSignal: Int = 0,
     isSystemEdgeOverlayActive: Boolean = false,
     onOpenEdgePanel: () -> Unit = {},
@@ -252,92 +293,39 @@ fun HomeScreen(
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val systemGestures = WindowInsets.systemGestures
+    val navInsets = WindowInsets.navigationBars
     val sysLeftPx = systemGestures.getLeft(density, layoutDirection).toFloat()
     val sysRightPx = systemGestures.getRight(density, layoutDirection).toFloat()
     val sysBottomPx = systemGestures.getBottom(density).toFloat()
+    val navBottomPx = navInsets.getBottom(density).toFloat()
+    val safeTopDp = with(density) { WindowInsets.safeDrawing.getTop(this).toDp().value }
+    val canvasMinYDp = -(safeTopDp - 4f).coerceAtLeast(0f)
     val sideExclusionPx = maxOf(sysLeftPx, sysRightPx, with(density) { 24.dp.toPx() })
-    val bottomExclusionPx = maxOf(sysBottomPx, with(density) { 56.dp.toPx() })
-    val bottomCornerGuardPx = maxOf(sysBottomPx, with(density) { 36.dp.toPx() })
+    val bottomExclusionPx = maxOf(navBottomPx, sysBottomPx, with(density) { 56.dp.toPx() })
+    // Full 100%-width bottom navigation gesture guard so system Home / Recents / Circle-to-Search
+    // behave identically to Pixel Launcher without competing with Veil's swipe-up for All Apps.
+    val bottomNavGuardPx = maxOf(navBottomPx, sysBottomPx, with(density) { 40.dp.toPx() })
     val swipeUpThresholdPx = with(density) { 34.dp.toPx() }
     val swipeDownThresholdPx = with(density) { 34.dp.toPx() }
     val quickFlickMinPx = with(density) { 18.dp.toPx() }
-    var overscrollUpAccumulated by remember { mutableFloatStateOf(0f) }
-    var overscrollDownAccumulated by remember { mutableFloatStateOf(0f) }
-    var swipeTriggeredThisGesture by remember { mutableStateOf(false) }
 
-    val listState = rememberLazyListState()
     var homeRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var listBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var canvasBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var dualButtonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var edgeHandleBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var edgeHandleActivityTick by remember { mutableIntStateOf(0) }
+    val folderIconCentersInRoot = remember { mutableStateMapOf<String, Offset>() }
+    val restingBoundsByItem = remember { mutableStateMapOf<String, Rect>() }
 
-    val latestListBounds by rememberUpdatedState(listBoundsInRoot)
+    var emptySpaceMenuExpanded by remember { mutableStateOf(false) }
+    var emptySpaceMenuTouchRootPx by remember { mutableStateOf(Offset.Zero) }
+
     val latestDualButtonBounds by rememberUpdatedState(dualButtonBoundsInRoot)
     val latestEdgeHandleBounds by rememberUpdatedState(edgeHandleBoundsInRoot)
     val latestHomeCoords by rememberUpdatedState(homeRootCoords)
-    val canListScrollBackward by remember { derivedStateOf { listState.canScrollBackward } }
-    val canListScrollForward by remember { derivedStateOf { listState.canScrollForward } }
-    val latestCanScrollBackward by rememberUpdatedState(canListScrollBackward)
-    val latestCanScrollForward by rememberUpdatedState(canListScrollForward)
+    val latestCanvasBounds by rememberUpdatedState(canvasBoundsInRoot)
     val latestOnOpenDrawer by rememberUpdatedState(onOpenDrawer)
     val latestOnSwipeDown by rememberUpdatedState(onSwipeDown)
-
-    LaunchedEffect(state.isDrawerOpen, state.shadeStage) {
-        overscrollUpAccumulated = 0f
-        overscrollDownAccumulated = 0f
-        swipeTriggeredThisGesture = false
-    }
-
-    val nestedScrollConnection = remember(swipeUpThresholdPx, swipeDownThresholdPx) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                if (source == NestedScrollSource.UserInput && abs(consumed.y) <= 0.5f) {
-                    if (available.y < 0f) {
-                        overscrollDownAccumulated = 0f
-                        overscrollUpAccumulated += -available.y
-                        if (!swipeTriggeredThisGesture && overscrollUpAccumulated >= swipeUpThresholdPx) {
-                            swipeTriggeredThisGesture = true
-                            overscrollUpAccumulated = 0f
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            latestOnOpenDrawer()
-                        }
-                    } else if (available.y > 0f) {
-                        overscrollUpAccumulated = 0f
-                        overscrollDownAccumulated += available.y
-                        if (!swipeTriggeredThisGesture && overscrollDownAccumulated >= swipeDownThresholdPx) {
-                            swipeTriggeredThisGesture = true
-                            overscrollDownAccumulated = 0f
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            latestOnSwipeDown()
-                        }
-                    }
-                } else if (abs(consumed.y) > 0.5f) {
-                    overscrollUpAccumulated = 0f
-                    overscrollDownAccumulated = 0f
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (!swipeTriggeredThisGesture && abs(consumed.y) <= 1f) {
-                    if (available.y < -450f) {
-                        latestOnOpenDrawer()
-                    } else if (available.y > 450f) {
-                        latestOnSwipeDown()
-                    }
-                }
-                overscrollUpAccumulated = 0f
-                overscrollDownAccumulated = 0f
-                swipeTriggeredThisGesture = false
-                return Velocity.Zero
-            }
-        }
-    }
 
     val textShadow = remember {
         Shadow(
@@ -348,15 +336,125 @@ fun HomeScreen(
     }
 
     val accentColor = LocalVeilAccent.current
-    val isRightAligned = state.preferences.listAlignment == ListAlignment.RIGHT
-    val hasExpandedFolder = state.homeFolders.any { it.isExpanded }
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val customAppIconTint = remember(state.preferences.appIconColorArgb, adaptiveContrast) {
+        UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb)?.let {
+            resolveAdaptiveContrastColor(it, adaptiveContrast)
+        }
+    }
+    val effectiveLabelColor = remember(state.preferences.labelFontColorArgb, adaptiveContrast) {
+        resolveAdaptiveContrastColor(
+            UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb) ?: VeilSilver,
+            adaptiveContrast,
+        )
+    }
+    val mutedLabelColor = remember(effectiveLabelColor) {
+        effectiveLabelColor.copy(alpha = 0.78f)
+    }
+    val isRightAligned = false
+    val expandedFolder = state.homeFolders.firstOrNull { it.isExpanded }
+    val hasExpandedFolder = expandedFolder != null
 
-    BackHandler(enabled = state.isReorderingFavorites) {
-        onStopReorderFavorites()
+    var visibleFolder by remember { mutableStateOf<HomeFolderUi?>(null) }
+    var isClosingFolder by remember { mutableStateOf(false) }
+    val folderOverlayScale = remember { Animatable(0.85f) }
+    val folderOverlayAlpha = remember { Animatable(0f) }
+    val folderScrimAlpha = remember { Animatable(0f) }
+    val folderBgBlurDp = remember { Animatable(0f) }
+
+    LaunchedEffect(expandedFolder) {
+        if (expandedFolder != null) {
+            visibleFolder = expandedFolder
+        }
     }
 
-    BackHandler(enabled = state.isReorderingFolders) {
-        onStopReorderFolders()
+    LaunchedEffect(
+        state.isDrawerOpen,
+        state.isSettingsOpen,
+        state.isClockSettingsOpen,
+        hasExpandedFolder,
+        state.shadeStage,
+        state.isEdgePanelOpen,
+    ) {
+        if (state.isDrawerOpen ||
+            state.isSettingsOpen ||
+            state.isClockSettingsOpen ||
+            hasExpandedFolder ||
+            state.shadeStage > 0 ||
+            state.isEdgePanelOpen
+        ) {
+            emptySpaceMenuExpanded = false
+        }
+    }
+
+    LaunchedEffect(expandedFolder?.folder?.id) {
+        val targetId = expandedFolder?.folder?.id
+        if (targetId != null) {
+            isClosingFolder = false
+            if (folderOverlayAlpha.value < 0.05f) {
+                folderOverlayScale.snapTo(0.85f)
+            }
+            coroutineScope {
+                launch {
+                    folderOverlayScale.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+                    )
+                }
+                launch {
+                    folderOverlayAlpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing),
+                    )
+                }
+                launch {
+                    folderScrimAlpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing),
+                    )
+                }
+                launch {
+                    folderBgBlurDp.animateTo(
+                        targetValue = if (state.preferences.folderPopupOpacity > 0.02f) 22f else 0f,
+                        animationSpec = tween(durationMillis = 200, easing = LinearOutSlowInEasing),
+                    )
+                }
+            }
+        } else if (visibleFolder != null) {
+            isClosingFolder = true
+            coroutineScope {
+                launch {
+                    folderOverlayScale.animateTo(
+                        targetValue = 0.92f,
+                        animationSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing),
+                    )
+                }
+                launch {
+                    folderOverlayAlpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing),
+                    )
+                }
+                launch {
+                    folderScrimAlpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing),
+                    )
+                }
+                launch {
+                    folderBgBlurDp.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing),
+                    )
+                }
+            }
+            visibleFolder = null
+            isClosingFolder = false
+        }
+    }
+
+    BackHandler(enabled = emptySpaceMenuExpanded) {
+        emptySpaceMenuExpanded = false
     }
 
     Box(
@@ -366,17 +464,14 @@ fun HomeScreen(
             .onGloballyPositioned { coords -> homeRootCoords = coords }
             .pointerInput(
                 state.editingWidgetKey,
-                state.isReorderingFavorites,
-                state.isReorderingFolders,
                 state.reorderingFolderId,
                 hasExpandedFolder,
                 state.isEdgePanelOpen,
+                emptySpaceMenuExpanded,
                 sideExclusionPx,
                 bottomExclusionPx,
             ) {
-                if (state.isReorderingFavorites ||
-                    state.isReorderingFolders ||
-                    state.reorderingFolderId != null ||
+                if (state.reorderingFolderId != null ||
                     hasExpandedFolder ||
                     state.isEdgePanelOpen
                 ) {
@@ -385,7 +480,9 @@ fun HomeScreen(
                 detectTapGestures(
                     onTap = {
                         edgeHandleActivityTick++
-                        if (state.editingWidgetKey != null) {
+                        if (emptySpaceMenuExpanded) {
+                            emptySpaceMenuExpanded = false
+                        } else if (state.editingWidgetKey != null) {
                             onExitWidgetEditMode()
                         }
                     },
@@ -397,9 +494,25 @@ fun HomeScreen(
                         if (inEdgeZone) return@detectTapGestures
                         if (state.editingWidgetKey != null) {
                             onExitWidgetEditMode()
-                        } else {
+                            return@detectTapGestures
+                        }
+                        val rootPos = latestHomeCoords?.localToRoot(offset) ?: offset
+                        if (latestDualButtonBounds != Rect.Zero && latestDualButtonBounds.contains(rootPos)) {
+                            return@detectTapGestures
+                        }
+                        if (latestEdgeHandleBounds != Rect.Zero && latestEdgeHandleBounds.contains(rootPos)) {
+                            return@detectTapGestures
+                        }
+                        val cBounds = latestCanvasBounds
+                        val canvasXdp = (rootPos.x - cBounds.left) / density.density
+                        val canvasYdp = (rootPos.y - cBounds.top) / density.density
+                        val hitItem = restingBoundsByItem.values.any { rect ->
+                            canvasXdp in rect.left..rect.right && canvasYdp in rect.top..rect.bottom
+                        }
+                        if (!hitItem) {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onOpenSettings()
+                            emptySpaceMenuTouchRootPx = rootPos
+                            emptySpaceMenuExpanded = true
                         }
                     },
                 )
@@ -408,26 +521,24 @@ fun HomeScreen(
                 swipeUpThresholdPx,
                 swipeDownThresholdPx,
                 quickFlickMinPx,
-                bottomCornerGuardPx,
+                bottomNavGuardPx,
                 state.editingWidgetKey,
                 state.shadeStage,
                 state.isDrawerOpen,
                 state.isSettingsOpen,
-                state.isReorderingFavorites,
-                state.isReorderingFolders,
                 state.reorderingFolderId,
                 hasExpandedFolder,
                 state.isEdgePanelOpen,
+                emptySpaceMenuExpanded,
             ) {
                 if (state.editingWidgetKey != null ||
                     state.shadeStage > 0 ||
                     state.isDrawerOpen ||
                     state.isSettingsOpen ||
-                    state.isReorderingFavorites ||
-                    state.isReorderingFolders ||
                     state.reorderingFolderId != null ||
                     hasExpandedFolder ||
-                    state.isEdgePanelOpen
+                    state.isEdgePanelOpen ||
+                    emptySpaceMenuExpanded
                 ) {
                     return@pointerInput
                 }
@@ -443,11 +554,9 @@ fun HomeScreen(
                     if (latestDualButtonBounds != Rect.Zero && latestDualButtonBounds.contains(rootPos)) {
                         return@awaitEachGesture
                     }
-                    val inBottomCornerLeft = down.position.y > (size.height - bottomCornerGuardPx) &&
-                        down.position.x < (size.width * 0.22f)
-                    val inBottomCornerRight = down.position.y > (size.height - bottomCornerGuardPx) &&
-                        down.position.x > (size.width * 0.78f)
-                    if (inBottomCornerLeft || inBottomCornerRight) {
+                    // Yield the full 100%-width bottom navigation bar area so Android system
+                    // Home / Recents / Circle-to-Search gestures always take priority.
+                    if (down.position.y > (size.height - bottomNavGuardPx)) {
                         return@awaitEachGesture
                     }
 
@@ -486,22 +595,15 @@ fun HomeScreen(
                         if (!gestureDecidedVertical) {
                             val elapsedSinceDown = change.uptimeMillis - down.uptimeMillis
                             if (elapsedSinceDown >= longPressGuardMs) {
-                                // Long-press hold (widget drag/edit, app/folder menu, settings) — yield to children
                                 break
                             }
                             val dist = hypot(totalDx, totalDy)
                             if (dist <= touchSlop) {
                                 continue
                             }
-                            if (abs(totalDx) >= abs(totalDy)) {
-                                // Horizontal gesture (stacked widget pager, system back edge)
+                            if (abs(totalDx) * 1.35f >= abs(totalDy)) {
+                                // Diagonal or horizontal gesture (stacked widget pager, system back)
                                 break
-                            }
-                            val isDown = totalDy > 0f
-                            val inList = latestListBounds != Rect.Zero && latestListBounds.contains(rootPos)
-                            if (inList) {
-                                if (isDown && latestCanScrollBackward) break
-                                if (!isDown && latestCanScrollForward) break
                             }
                             gestureDecidedVertical = true
                             firstMoveTimeMs = change.uptimeMillis
@@ -525,564 +627,754 @@ fun HomeScreen(
             }
             .testTag("home_screen_root"),
     ) {
-        Column(
+        val activeBlurDp = folderBgBlurDp.value
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 24.dp),
+                .then(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && activeBlurDp > 0.5f) {
+                        Modifier.blur(
+                            radius = activeBlurDp.dp,
+                            edgeTreatment = BlurredEdgeTreatment.Unbounded,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
-            TopHeaderWidget(
-                timeText = state.timeText,
-                dateText = state.dateText,
-                weekdayShortText = state.weekdayShortText,
-                shortDateText = state.shortDateText,
-                nextAlarmText = state.nextAlarmText,
-                clockStyleId = state.preferences.clockStyleId,
-                showClockAlarm = state.preferences.showClockAlarm,
-                showClockBattery = state.preferences.showClockBattery,
-                batteryPercent = state.batteryPercent,
-                isCharging = state.isCharging,
-                weatherState = state.weatherState,
-                useFahrenheit = state.preferences.useFahrenheit,
-                fontScale = state.preferences.headerFontScale,
-                clockPrimaryFontScale = state.preferences.clockPrimaryFontScale,
-                clockSecondaryFontScale = state.preferences.clockSecondaryFontScale,
-                topOffsetDp = state.preferences.headerTopOffsetDp,
-                builtInOffsetXDp = state.preferences.builtInHeaderOffsetXDp,
-                builtInWidthFraction = state.preferences.builtInHeaderWidthFraction,
-                builtInStackable = state.preferences.builtInHeaderStackable,
-                builtInStackedPages = state.preferences.builtInHeaderStackedPages,
-                showBuiltInClock = state.preferences.showBuiltInClock,
-                showBuiltInWeather = state.preferences.showBuiltInWeather,
-                headerWidgets = state.preferences.headerWidgets,
-                editingWidgetKey = state.editingWidgetKey,
-                widgetHost = widgetHost,
-                onEnterWidgetEditMode = onEnterWidgetEditMode,
-                onExitWidgetEditMode = onExitWidgetEditMode,
-                onCommitBuiltInHeaderTransform = onCommitBuiltInHeaderTransform,
-                onSetBuiltInStackable = onSetBuiltInStackable,
-                onRequestAddBuiltInStackPage = onRequestAddBuiltInStackPage,
-                onRemoveBuiltInStackPage = onRemoveBuiltInStackPage,
-                onOpenClockSettings = onOpenClockSettings,
-                onUpdateHeaderWidgetLayout = onUpdateHeaderWidgetLayout,
-                onSetHeaderWidgetStackable = onSetHeaderWidgetStackable,
-                onRequestAddHeaderStackPage = onRequestAddHeaderStackPage,
-                onRemoveHeaderStackPage = onRemoveHeaderStackPage,
-                onMergeHeaderWidgets = onMergeHeaderWidgets,
-                onRemoveHeaderWidget = onRemoveHeaderWidget,
-                onRequestWeatherPermission = onRequestWeatherPermission,
-                onRefreshWeather = onRefreshWeather,
+            BoxWithConstraints(
                 modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .align(Alignment.Start),
-            )
-
-            // Music player shown on home screen when enabled and music app is actively playing
-            AnimatedVisibility(
-                visible = state.preferences.showMusicPlayerOnHome && state.musicPlayback.isPlaying,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 24.dp)
+                    .onGloballyPositioned { coords -> canvasBoundsInRoot = coords.boundsInRoot() },
             ) {
-                Column(modifier = Modifier.widthIn(max = 520.dp)) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HomeMusicPlayerCard(
+                val canvasMaxWidthDp = maxWidth.value.coerceAtLeast(160f)
+                val canvasMaxHeightDp = (maxHeight.value - 8f).coerceAtLeast(180f)
+                val defaultSafeBottomDp = (maxHeight.value - 96f).coerceAtLeast(160f)
+
+                val showMusicCard = state.preferences.showMusicPlayerOnHome && state.musicPlayback.isPlaying
+                val hasBuiltInHeader = state.preferences.showBuiltInClock ||
+                    state.preferences.showBuiltInWeather ||
+                    state.preferences.builtInHeaderStackedPages.isNotEmpty()
+
+                val activeItemIds = remember(
+                    hasBuiltInHeader,
+                    state.preferences.headerWidgets,
+                    showMusicCard,
+                    state.favoriteApps,
+                    state.homeFolders,
+                ) {
+                    buildSet {
+                        if (hasBuiltInHeader) add(BUILTIN_HEADER_WIDGET_KEY)
+                        state.preferences.headerWidgets.forEach { add("header_${it.id}") }
+                        if (showMusicCard) add("music_player")
+                        state.favoriteApps.forEach { add("fav_${it.componentKey}") }
+                        state.homeFolders.forEach { add("folder_${it.folder.id}") }
+                    }
+                }
+                LaunchedEffect(activeItemIds) {
+                    restingBoundsByItem.keys.retainAll(activeItemIds)
+                }
+
+                val widgetBoundsInRoot = remember { mutableStateMapOf<String, Rect>() }
+                LaunchedEffect(state.preferences.headerWidgets) {
+                    val activeWidgetIds = state.preferences.headerWidgets.map { it.id }.toSet()
+                    widgetBoundsInRoot.keys.retainAll(activeWidgetIds)
+                }
+                var draggingWidgetId by remember { mutableStateOf<String?>(null) }
+                var draggingWidgetCenterInRoot by remember { mutableStateOf<Offset?>(null) }
+                val hoveredMergeTargetId = remember(
+                    draggingWidgetId,
+                    draggingWidgetCenterInRoot,
+                    state.preferences.headerWidgets,
+                ) {
+                    val srcId = draggingWidgetId
+                    val center = draggingWidgetCenterInRoot
+                    if (srcId == null || center == null) {
+                        null
+                    } else {
+                        state.preferences.headerWidgets
+                            .firstOrNull { candidate ->
+                                candidate.id != srcId &&
+                                    candidate.resolvedPages().size < WidgetSlotConfig.MAX_HEADER_STACK_SIZE &&
+                                    (widgetBoundsInRoot[candidate.id]?.contains(center) == true)
+                            }
+                            ?.id
+                    }
+                }
+
+                var activeDragGuideXdp by remember { mutableStateOf<Float?>(null) }
+                var activeDragGuideYdp by remember { mutableStateOf<Float?>(null) }
+
+                val snapDragPosition: (String, Float, Float, Float, Float) -> Offset = remember(
+                    canvasMaxWidthDp,
+                    canvasMaxHeightDp,
+                    canvasMinYDp,
+                ) {
+                    { itemId, candidateXdp, candidateYdp, itemWidthDp, itemHeightDp ->
+                        val guideToleranceDp = 6f
+                        val cCenterX = candidateXdp + itemWidthDp / 2f
+                        val cRight = candidateXdp + itemWidthDp
+                        val cCenterY = candidateYdp + itemHeightDp / 2f
+                        val cBottom = candidateYdp + itemHeightDp
+
+                        var bestDx = guideToleranceDp + 0.01f
+                        var guideX: Float? = null
+
+                        fun checkGuideX(candidateEdge: Float, targetLine: Float) {
+                            val d = abs(candidateEdge - targetLine)
+                            if (d < bestDx) {
+                                bestDx = d
+                                guideX = targetLine
+                            }
+                        }
+
+                        var bestDy = guideToleranceDp + 0.01f
+                        var guideY: Float? = null
+
+                        fun checkGuideY(candidateEdge: Float, targetLine: Float) {
+                            val d = abs(candidateEdge - targetLine)
+                            if (d < bestDy) {
+                                bestDy = d
+                                guideY = targetLine
+                            }
+                        }
+
+                        // Canvas structural X/Y center and margin visual guides (no forced snapping)
+                        checkGuideX(candidateXdp, 0f)
+                        checkGuideX(cCenterX, canvasMaxWidthDp / 2f)
+                        checkGuideX(cRight, canvasMaxWidthDp)
+                        checkGuideY(candidateYdp, canvasMinYDp)
+                        checkGuideY(candidateYdp, 0f)
+                        checkGuideY(cCenterY, canvasMaxHeightDp / 2f)
+
+                        restingBoundsByItem.forEach { (otherId, rect) ->
+                            if (otherId != itemId) {
+                                val otherCenterX = (rect.left + rect.right) / 2f
+                                val otherCenterY = (rect.top + rect.bottom) / 2f
+                                checkGuideX(candidateXdp, rect.left)
+                                checkGuideX(candidateXdp, rect.right)
+                                checkGuideX(cCenterX, otherCenterX)
+                                checkGuideX(cRight, rect.left)
+                                checkGuideX(cRight, rect.right)
+
+                                checkGuideY(candidateYdp, rect.top)
+                                checkGuideY(candidateYdp, rect.bottom)
+                                checkGuideY(cCenterY, otherCenterY)
+                                checkGuideY(cBottom, rect.top)
+                                checkGuideY(cBottom, rect.bottom)
+                            }
+                        }
+
+                        activeDragGuideXdp = guideX
+                        activeDragGuideYdp = guideY
+                        // Keep exact dragged coordinates so items can be placed freely anywhere
+                        Offset(candidateXdp, candidateYdp)
+                    }
+                }
+
+                val onItemDragFinished: () -> Unit = remember {
+                    {
+                        activeDragGuideXdp = null
+                        activeDragGuideYdp = null
+                    }
+                }
+
+                val onReportRestingBounds: (String, Rect) -> Unit = remember {
+                    { itemId, rect ->
+                        restingBoundsByItem[itemId] = rect
+                    }
+                }
+
+                // Compute smart non-overlapping default positions for items without saved coordinates
+                val preferredScale = state.preferences.menuIconScale
+                val rowHeightDp = maxOf(48f, 30f * preferredScale + 14f)
+                val rowStepDp = rowHeightDp + 6f
+                var defaultCursorY = if (hasBuiltInHeader) {
+                    state.preferences.headerTopOffsetDp.coerceAtLeast(16f) + 168f
+                } else {
+                    24f
+                }
+                val highestWidgetBottom = state.preferences.headerWidgets
+                    .maxOfOrNull { it.offsetYdp + it.effectiveHeightDp().toFloat() + 16f } ?: 0f
+                if (highestWidgetBottom > defaultCursorY && highestWidgetBottom < defaultSafeBottomDp - 120f) {
+                    defaultCursorY = highestWidgetBottom
+                }
+
+                val defaultMusicXdp = if (isRightAligned) {
+                    (canvasMaxWidthDp - minOf(canvasMaxWidthDp, 320f)).coerceAtLeast(0f)
+                } else {
+                    0f
+                }
+                val resolvedMusicXdp = state.preferences.musicPlayerOffsetXdp ?: defaultMusicXdp
+                val resolvedMusicYdp = state.preferences.musicPlayerOffsetYdp ?: defaultCursorY.also {
+                    if (showMusicCard) defaultCursorY += 88f
+                }
+
+                val favPositions = state.preferences.favoriteAppPositions
+                val defaultFavYMap = remember(state.favoriteApps, favPositions, defaultCursorY, rowStepDp, defaultSafeBottomDp) {
+                    var cursor = defaultCursorY
+                    buildMap {
+                        state.favoriteApps.forEach { app ->
+                            val saved = favPositions[app.componentKey]
+                            if (saved != null) {
+                                put(app.componentKey, saved.yDp)
+                            } else {
+                                val placedY = cursor.coerceIn(0f, (defaultSafeBottomDp - rowHeightDp).coerceAtLeast(0f))
+                                put(app.componentKey, placedY)
+                                cursor = placedY + rowStepDp
+                            }
+                        }
+                    }
+                }
+                val afterFavCursorY = remember(state.favoriteApps, favPositions, defaultFavYMap, defaultCursorY, rowStepDp) {
+                    val unpositionedLast = state.favoriteApps.lastOrNull { it.componentKey !in favPositions }
+                    if (unpositionedLast != null) {
+                        (defaultFavYMap[unpositionedLast.componentKey] ?: defaultCursorY) + rowStepDp
+                    } else {
+                        defaultCursorY
+                    }
+                }
+                val folderNotificationExtraDp = if (
+                    state.preferences.showNotificationDots &&
+                    state.preferences.notificationPreviewPrivacy != NotificationPreviewPrivacy.DOT_ONLY
+                ) {
+                    if (state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL) 34f else 22f
+                } else {
+                    0f
+                }
+                val defaultFolderYMap = remember(
+                    state.homeFolders,
+                    afterFavCursorY,
+                    rowStepDp,
+                    state.preferences.folderSectionOffsetDp,
+                    folderNotificationExtraDp,
+                    defaultSafeBottomDp,
+                ) {
+                    val hasUnpositionedFavs = state.favoriteApps.any { it.componentKey !in favPositions }
+                    var cursor = afterFavCursorY + if (hasUnpositionedFavs) {
+                        state.preferences.folderSectionOffsetDp.coerceAtLeast(8f)
+                    } else {
+                        0f
+                    }
+                    buildMap {
+                        state.homeFolders.forEach { folderUi ->
+                            val savedY = folderUi.folder.offsetYdp
+                            if (savedY != null) {
+                                put(folderUi.folder.id, savedY)
+                            } else {
+                                val extra = folderUi.unreadNotifications.size.coerceAtMost(2) * folderNotificationExtraDp
+                                val itemH = rowHeightDp + extra
+                                val placedY = cursor.coerceIn(0f, (defaultSafeBottomDp - itemH).coerceAtLeast(0f))
+                                put(folderUi.folder.id, placedY)
+                                cursor = placedY + rowStepDp + extra
+                            }
+                        }
+                    }
+                }
+
+                // 1) Built-in Clock / Weather Header (freely draggable across full canvas)
+                BuiltInHeaderCard(
+                    timeText = state.timeText,
+                    dateText = state.dateText,
+                    weekdayShortText = state.weekdayShortText,
+                    weekdayFullText = state.weekdayFullText,
+                    shortDateText = state.shortDateText,
+                    ordinalDateText = state.ordinalDateText,
+                    nextAlarmText = state.nextAlarmText,
+                    clockStyleId = state.preferences.clockStyleId,
+                    clockPrimaryFontFamily = state.preferences.clockPrimaryFontFamily,
+                    clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
+                    clockTextAlignment = state.preferences.clockTextAlignment,
+                    clockDarkTranslucent = state.preferences.clockDarkTranslucent,
+                    clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
+                    labelFontColorArgb = state.preferences.labelFontColorArgb,
+                    showClockAlarm = state.preferences.showClockAlarm,
+                    showClockBattery = state.preferences.showClockBattery,
+                    batteryPercent = state.batteryPercent,
+                    isCharging = state.isCharging,
+                    weatherState = state.weatherState,
+                    useFahrenheit = state.preferences.useFahrenheit,
+                    fontScale = state.preferences.headerFontScale,
+                    clockPrimaryFontScale = state.preferences.clockPrimaryFontScale,
+                    clockSecondaryFontScale = state.preferences.clockSecondaryFontScale,
+                    topOffsetDp = state.preferences.headerTopOffsetDp,
+                    builtInOffsetXDp = state.preferences.builtInHeaderOffsetXDp,
+                    builtInWidthFraction = state.preferences.builtInHeaderWidthFraction,
+                    builtInStackable = state.preferences.builtInHeaderStackable,
+                    builtInStackedPages = state.preferences.builtInHeaderStackedPages,
+                    showBuiltInClock = state.preferences.showBuiltInClock,
+                    showBuiltInWeather = state.preferences.showBuiltInWeather,
+                    canvasMaxWidthDp = canvasMaxWidthDp,
+                    canvasMaxHeightDp = canvasMaxHeightDp,
+                    canvasMinYDp = canvasMinYDp,
+                    editingWidgetKey = state.editingWidgetKey,
+                    widgetHost = widgetHost,
+                    onSnapDragPosition = snapDragPosition,
+                    onItemDragFinished = onItemDragFinished,
+                    onReportRestingBounds = onReportRestingBounds,
+                    onEnterWidgetEditMode = onEnterWidgetEditMode,
+                    onExitWidgetEditMode = onExitWidgetEditMode,
+                    onCommitBuiltInHeaderTransform = onCommitBuiltInHeaderTransform,
+                    onSetBuiltInStackable = onSetBuiltInStackable,
+                    onRequestAddBuiltInStackPage = onRequestAddBuiltInStackPage,
+                    onRemoveDisplayedBuiltInHeaderPage = onRemoveDisplayedBuiltInHeaderPage,
+                    onOpenClockSettings = onOpenClockSettings,
+                    onRequestWeatherPermission = onRequestWeatherPermission,
+                    onOpenWeatherApp = onOpenWeatherApp,
+                )
+
+                // 2) Independently placed widgets
+                state.preferences.headerWidgets.forEach { slot ->
+                    val slotKey = "header_${slot.id}"
+                    WidgetSlotView(
+                        slot = slot,
+                        widgetHost = widgetHost,
+                        timeText = state.timeText,
+                        dateText = state.dateText,
+                        weekdayShortText = state.weekdayShortText,
+                        weekdayFullText = state.weekdayFullText,
+                        shortDateText = state.shortDateText,
+                        ordinalDateText = state.ordinalDateText,
+                        nextAlarmText = state.nextAlarmText,
+                        clockStyleId = state.preferences.clockStyleId,
+                        clockPrimaryFontFamily = state.preferences.clockPrimaryFontFamily,
+                        clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
+                        clockTextAlignment = state.preferences.clockTextAlignment,
+                        clockDarkTranslucent = state.preferences.clockDarkTranslucent,
+                        clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
+                        labelFontColorArgb = state.preferences.labelFontColorArgb,
+                        showClockAlarm = state.preferences.showClockAlarm,
+                        showClockBattery = state.preferences.showClockBattery,
+                        batteryPercent = state.batteryPercent,
+                        isCharging = state.isCharging,
+                        weatherState = state.weatherState,
+                        useFahrenheit = state.preferences.useFahrenheit,
+                        fontScale = state.preferences.headerFontScale,
+                        clockPrimaryFontScale = state.preferences.clockPrimaryFontScale,
+                        clockSecondaryFontScale = state.preferences.clockSecondaryFontScale,
+                        compact = false,
+                        widgetKey = slotKey,
+                        isEditing = state.editingWidgetKey == slotKey,
+                        isDropTargetHighlighted = hoveredMergeTargetId == slot.id,
+                        maxStackSize = WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
+                        canvasMaxWidthDp = canvasMaxWidthDp,
+                        canvasMaxHeightDp = canvasMaxHeightDp,
+                        canvasMinYDp = canvasMinYDp,
+                        onSnapDragPosition = snapDragPosition,
+                        onItemDragFinished = onItemDragFinished,
+                        onReportRestingBounds = onReportRestingBounds,
+                        onEnterEditMode = { onEnterWidgetEditMode(slotKey) },
+                        onExitEditMode = onExitWidgetEditMode,
+                        onCommitLayout = { wf, ch, ox, oy ->
+                            onUpdateHeaderWidgetLayout(slot.id, wf, ch, ox, oy)
+                        },
+                        onToggleStackable = { stackable ->
+                            onSetHeaderWidgetStackable(slot.id, stackable)
+                        },
+                        onRequestAddStackPage = {
+                            onRequestAddHeaderStackPage(slot.id)
+                        },
+                        onRemoveStackPage = { page ->
+                            onRemoveHeaderStackPage(slot.id, page)
+                        },
+                        onDeleteWidget = {
+                            onRemoveDisplayedHeaderWidget(slot, null)
+                        },
+                        onRemoveDisplayedPage = { displayed ->
+                            onRemoveDisplayedHeaderWidget(slot, displayed)
+                        },
+                        onBoundsChanged = { rect ->
+                            widgetBoundsInRoot[slot.id] = rect
+                        },
+                        onDragCenterChanged = { center ->
+                            if (center == null) {
+                                if (draggingWidgetId == slot.id) {
+                                    draggingWidgetId = null
+                                    draggingWidgetCenterInRoot = null
+                                }
+                            } else {
+                                draggingWidgetId = slot.id
+                                draggingWidgetCenterInRoot = center
+                            }
+                        },
+                        onDragDroppedAtCenter = { center ->
+                            val targetId = state.preferences.headerWidgets
+                                .firstOrNull { candidate ->
+                                    candidate.id != slot.id &&
+                                        candidate.resolvedPages().size < WidgetSlotConfig.MAX_HEADER_STACK_SIZE &&
+                                        (widgetBoundsInRoot[candidate.id]?.contains(center) == true)
+                                }
+                                ?.id
+                            if (targetId != null) {
+                                onMergeHeaderWidgets(targetId, slot.id)
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                        onOpenClockSettings = onOpenClockSettings,
+                        onRequestWeatherPermission = onRequestWeatherPermission,
+                        onOpenWeatherApp = onOpenWeatherApp,
+                    )
+                }
+
+                // 3) Freeform Active Music Player
+                if (showMusicCard) {
+                    FreeformMusicPlayerItem(
                         playback = state.musicPlayback,
                         musicApp = state.musicApp,
+                        savedXdp = resolvedMusicXdp,
+                        savedYdp = resolvedMusicYdp,
+                        canvasMaxWidthDp = canvasMaxWidthDp,
+                        canvasMaxHeightDp = canvasMaxHeightDp,
+                        canvasMinYDp = canvasMinYDp,
+                        onSnapDragPosition = snapDragPosition,
+                        onItemDragFinished = onItemDragFinished,
+                        onReportRestingBounds = onReportRestingBounds,
+                        onCommitPosition = onSetMusicPlayerPosition,
                         onOpenMusicApp = onOpenMusicApp,
                         onPrevious = onMediaPrevious,
                         onPlayPause = onMediaPlayPause,
                         onNext = onMediaNext,
                     )
                 }
-            }
 
-            val extraHeaderOffsetDp = state.preferences.headerWidgets
-                .maxOfOrNull { it.offsetYdp.coerceAtLeast(0f) } ?: 0f
-            Spacer(modifier = Modifier.height((28f + extraHeaderOffsetDp).dp))
-
-            val hasFavoritesOrFolders = state.favoriteApps.isNotEmpty() || state.homeFolders.isNotEmpty()
-
-            LaunchedEffect(hasFavoritesOrFolders) {
-                if (!hasFavoritesOrFolders) {
-                    listBoundsInRoot = Rect.Zero
-                }
-            }
-
-            if (!hasFavoritesOrFolders) {
-                Column(
-                    horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 460.dp)
-                        .padding(top = 12.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.empty_home_title),
-                        style = MaterialTheme.typography.titleMedium.copy(shadow = textShadow),
-                        color = VeilSilver,
-                        textAlign = if (isRightAligned) TextAlign.End else TextAlign.Start,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.empty_home_hint),
-                        style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
-                        color = VeilMutedSilver,
-                        textAlign = if (isRightAligned) TextAlign.End else TextAlign.Start,
-                    )
-                }
-            } else {
-                // Measure exact vertical space between lowest header/media widget and the dual-action button
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                ) {
-                    val dualButtonReserveDp = 92f
-                    val availableListHeightDp = (maxHeight.value - dualButtonReserveDp).coerceAtLeast(140f)
-
-                    val favCount = state.favoriteApps.size
-                    val folderCount = state.homeFolders.size
-                    val notificationExtraDp = if (
-                        state.preferences.showNotificationDots &&
-                        state.preferences.notificationPreviewPrivacy != NotificationPreviewPrivacy.DOT_ONLY
-                    ) {
-                        val rowHeightPerAlert = if (state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL) 40f else 26f
-                        state.homeFolders.sumOf { it.unreadNotifications.size.coerceAtMost(2) } * rowHeightPerAlert
-                    } else {
-                        0f
-                    }
-
-                    val preferredScale = state.preferences.menuIconScale
-                    val preferredRowHeight = maxOf(48f, 30f * preferredScale + 14f)
-                    val baseItemSpacing = 4f
-                    val preferredFolderGap = if (favCount > 0 && folderCount > 0) {
-                        state.preferences.folderSectionOffsetDp
-                    } else {
-                        0f
-                    }
-
-                    val totalCount = favCount + folderCount
-                    val naturalRowsHeight = totalCount * preferredRowHeight + notificationExtraDp
-                    val naturalGapsHeight = ((totalCount - 1).coerceAtLeast(0) * baseItemSpacing) + preferredFolderGap
-                    val naturalTotalHeight = naturalRowsHeight + naturalGapsHeight
-
-                    val (autoFitScale, autoItemSpacingDp, autoFolderGapDp, autoRowMinHeightDp) = remember(
-                        availableListHeightDp,
-                        favCount,
-                        folderCount,
-                        notificationExtraDp,
-                        preferredScale,
-                        preferredFolderGap,
-                    ) {
-                        if (naturalTotalHeight <= availableListHeightDp || totalCount == 0) {
-                            listOf(preferredScale, baseItemSpacing, preferredFolderGap, preferredRowHeight)
-                        } else {
-                            // First compress spacing between favorites & folders
-                            val minItemGap = 1f
-                            val minFolderGap = if (favCount > 0 && folderCount > 0) 4f else 0f
-                            val compressedGaps = ((totalCount - 1).coerceAtLeast(0) * minItemGap) + minFolderGap
-                            val spaceForRows = (availableListHeightDp - compressedGaps - notificationExtraDp)
-                                .coerceAtLeast(totalCount * 34f)
-                            val targetRowH = (spaceForRows / totalCount).coerceIn(34f, preferredRowHeight)
-                            val scaleRatio = (targetRowH / preferredRowHeight).coerceIn(0.62f, 1.0f)
-                            val effectiveScale = (preferredScale * scaleRatio).coerceIn(0.62f, preferredScale)
-                            listOf(effectiveScale, minItemGap, minFolderGap, targetRowH)
-                        }
-                    }
-
-                    val unreadMessages = state.unreadMessagesByBadgeKey
-                    val isReorderingFavorites = state.isReorderingFavorites
-                    val draggableFavorites = remember { state.favoriteApps.toMutableStateList() }
-                    var draggedFavoriteIndex by remember(isReorderingFavorites) { mutableIntStateOf(-1) }
-                    var favoriteDragOffsetY by remember(isReorderingFavorites) { mutableFloatStateOf(0f) }
-                    var favoriteRowHeightPx by remember { mutableFloatStateOf(140f) }
-
-                    LaunchedEffect(state.favoriteApps, isReorderingFavorites) {
-                        if (draggedFavoriteIndex == -1) {
-                            draggableFavorites.clear()
-                            draggableFavorites.addAll(state.favoriteApps)
-                        }
-                    }
-
-                    val isReorderingFolders = state.isReorderingFolders
-                    val draggableFolders = remember { state.homeFolders.toMutableStateList() }
-                    var draggedFolderIndex by remember(isReorderingFolders) { mutableIntStateOf(-1) }
-                    var folderDragOffsetY by remember(isReorderingFolders) { mutableFloatStateOf(0f) }
-                    var folderRowHeightPx by remember { mutableFloatStateOf(140f) }
-
-                    LaunchedEffect(state.homeFolders, isReorderingFolders) {
-                        if (draggedFolderIndex == -1) {
-                            draggableFolders.clear()
-                            draggableFolders.addAll(state.homeFolders)
-                        }
-                    }
-
-                    LazyColumn(
-                        state = listState,
+                // 4) Empty home hint when nothing is placed besides optional header
+                val hasFavoritesOrFolders = state.favoriteApps.isNotEmpty() || state.homeFolders.isNotEmpty()
+                if (!hasFavoritesOrFolders && !hasBuiltInHeader && state.preferences.headerWidgets.isEmpty()) {
+                    Column(
                         horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
                         modifier = Modifier
-                            .fillMaxSize()
-                            .verticalFadingEdge(
-                                fadeTop = canListScrollBackward,
-                                fadeBottom = canListScrollForward,
-                                topFadeHeight = 16.dp,
-                                bottomFadeHeight = 28.dp,
-                            )
-                            .onGloballyPositioned { coords -> listBoundsInRoot = coords.boundsInRoot() }
-                            .nestedScroll(nestedScrollConnection)
-                            .testTag("home_favorites_list"),
-                        contentPadding = PaddingValues(bottom = 84.dp),
-                        verticalArrangement = Arrangement.spacedBy(autoItemSpacingDp.dp),
+                            .fillMaxWidth()
+                            .widthIn(max = 460.dp)
+                            .align(Alignment.CenterStart),
                     ) {
-                        if (isReorderingFavorites) {
-                            item(key = "home_favorites_reorder_banner") {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier
-                                        .widthIn(max = 480.dp)
-                                        .fillMaxWidth()
-                                        .padding(bottom = 6.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(accentColor.copy(alpha = 0.12f))
-                                        .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                                        .testTag("home_favorites_reorder_banner"),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.home_favorites_reorder_banner),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = accentColor,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(
-                                        onClick = onStopReorderFavorites,
-                                        modifier = Modifier.testTag("home_favorites_reorder_done_button"),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.folder_reorder_done),
-                                            color = accentColor,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        Text(
+                            text = stringResource(R.string.empty_home_title),
+                            style = MaterialTheme.typography.titleMedium.copy(shadow = textShadow),
+                            color = VeilSilver,
+                            textAlign = if (isRightAligned) TextAlign.End else TextAlign.Start,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.empty_home_hint),
+                            style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
+                            color = VeilMutedSilver,
+                            textAlign = if (isRightAligned) TextAlign.End else TextAlign.Start,
+                        )
+                    }
+                }
 
-                        itemsIndexed(
-                            items = draggableFavorites,
-                            key = { _, app -> "fav_${app.componentKey}" },
-                        ) { index, app ->
-                            val isDragged = isReorderingFavorites && draggedFavoriteIndex == index
-                            val hasUnread = state.preferences.showNotificationDots &&
-                                app.badgeKey() in state.unreadBadgeKeys
-                            val showFullPreview = state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL
-                            val previewText = unreadMessages[app.badgeKey()]?.takeIf {
-                                hasUnread && !isReorderingFavorites && showFullPreview
-                            }
-                            HomeAppRow(
-                                app = app,
-                                packBitmap = state.appPackIcons[app.componentKey],
-                                useMonochromeIcons = state.preferences.useMonochromeIcons,
-                                iconScale = autoFitScale,
-                                minRowHeightDp = autoRowMinHeightDp.dp,
-                                isRightAligned = isRightAligned,
-                                hasUnread = hasUnread && !isReorderingFavorites,
-                                previewText = previewText,
-                                textShadow = textShadow,
-                                canMoveUp = index > 0,
-                                canMoveDown = index < draggableFavorites.lastIndex,
-                                canReorderFavorites = state.favoriteApps.size > 1,
-                                isReordering = isReorderingFavorites,
-                                isDragged = isDragged,
-                                dragOffsetY = if (isDragged) favoriteDragOffsetY else 0f,
-                                onRowMeasured = { h ->
-                                    if (h > 0f) favoriteRowHeightPx = h
-                                },
-                                onStartFavoriteDrag = {
-                                    val idx = draggableFavorites.indexOfFirst {
-                                        it.componentKey == app.componentKey
-                                    }
-                                    if (idx >= 0) {
-                                        draggedFavoriteIndex = idx
-                                        favoriteDragOffsetY = 0f
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    }
-                                },
-                                onFavoriteDragDelta = { dy ->
-                                    favoriteDragOffsetY += dy
-                                    val stepPx = (favoriteRowHeightPx + with(density) { autoItemSpacingDp.dp.toPx() })
-                                        .coerceAtLeast(48f)
-                                    while (favoriteDragOffsetY > stepPx * 0.55f &&
-                                        draggedFavoriteIndex in 0 until draggableFavorites.lastIndex
-                                    ) {
-                                        val from = draggedFavoriteIndex
-                                        val to = from + 1
-                                        val moved = draggableFavorites.removeAt(from)
-                                        draggableFavorites.add(to, moved)
-                                        draggedFavoriteIndex = to
-                                        favoriteDragOffsetY -= stepPx
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    while (favoriteDragOffsetY < -stepPx * 0.55f && draggedFavoriteIndex > 0) {
-                                        val from = draggedFavoriteIndex
-                                        val to = from - 1
-                                        val moved = draggableFavorites.removeAt(from)
-                                        draggableFavorites.add(to, moved)
-                                        draggedFavoriteIndex = to
-                                        favoriteDragOffsetY += stepPx
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                },
-                                onFinishFavoriteDrag = {
-                                    if (draggedFavoriteIndex != -1) {
-                                        val committed = draggableFavorites.map { it.componentKey }
-                                        draggedFavoriteIndex = -1
-                                        favoriteDragOffsetY = 0f
-                                        onCommitFavoritesOrder(committed)
-                                    }
-                                },
-                                onClick = { onLaunchApp(app) },
-                                onRenameApp = { onRenameApp(app) },
-                                onChangeAppIcon = { onChangeAppIcon(app) },
-                                onMoveUp = { onMoveFavorite(app, -1) },
-                                onMoveDown = { onMoveFavorite(app, 1) },
-                                onReorderFavorites = onStartReorderFavorites,
-                                onDismissUnread = { onDismissAlert(app.badgeKey()) },
-                                onOpenAppInfo = { onOpenAppInfo(app) },
-                                onUninstallApp = { onUninstallApp(app) },
+                val unreadMessages = state.unreadMessagesByBadgeKey
+                val showFullPreview = state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL
+
+                // 5) Freeform Home Favorite Apps
+                state.favoriteApps.forEach { app ->
+                    val savedPos = favPositions[app.componentKey]
+                    val resolvedY = savedPos?.yDp ?: (defaultFavYMap[app.componentKey] ?: 190f)
+                    val hasUnread = state.preferences.showNotificationDots &&
+                        app.badgeKey() in state.unreadBadgeKeys
+                    val previewText = unreadMessages[app.badgeKey()]?.takeIf {
+                        hasUnread && showFullPreview
+                    }
+                    FreeformHomeAppItem(
+                        app = app,
+                        packBitmap = state.appPackIcons[app.componentKey],
+                        useMonochromeIcons = state.preferences.useMonochromeIcons,
+                        customAppIconTint = customAppIconTint,
+                        labelColor = effectiveLabelColor,
+                        secondaryLabelColor = mutedLabelColor,
+                        iconScale = preferredScale,
+                        isRightAligned = isRightAligned,
+                        hasUnread = hasUnread,
+                        previewText = previewText,
+                        textShadow = textShadow,
+                        savedXdp = savedPos?.xDp,
+                        savedYdp = resolvedY,
+                        canvasMaxWidthDp = canvasMaxWidthDp,
+                        canvasMaxHeightDp = canvasMaxHeightDp,
+                        canvasMinYDp = canvasMinYDp,
+                        onSnapDragPosition = snapDragPosition,
+                        onItemDragFinished = onItemDragFinished,
+                        onReportRestingBounds = onReportRestingBounds,
+                        onCommitPosition = { xDp, yDp ->
+                            onSetFavoriteAppPosition(app.componentKey, xDp, yDp)
+                        },
+                        onClick = { onLaunchApp(app) },
+                        onRenameApp = { onRenameApp(app) },
+                        onChangeAppIcon = { onChangeAppIcon(app) },
+                        onDismissUnread = { onDismissAlert(app.badgeKey()) },
+                        onOpenAppInfo = { onOpenAppInfo(app) },
+                        onRemoveFromHome = { onRemoveFavoriteApp(app) },
+                        onUninstallApp = { onUninstallApp(app) },
+                    )
+                }
+
+                // 6) Freeform Home Folders (each folder moves independently)
+                state.homeFolders.forEach { folderUi ->
+                    val resolvedY = folderUi.folder.offsetYdp
+                        ?: (defaultFolderYMap[folderUi.folder.id] ?: 260f)
+                    FreeformHomeFolderItem(
+                        folderUi = folderUi,
+                        packBitmap = state.folderPackIcons[folderUi.folder.id],
+                        globalFolderColorArgb = state.preferences.globalFolderColorArgb,
+                        labelColor = effectiveLabelColor,
+                        secondaryLabelColor = mutedLabelColor,
+                        showFolderLabels = state.preferences.showFolderLabels,
+                        showNotificationDots = state.preferences.showNotificationDots,
+                        notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
+                        iconScale = preferredScale,
+                        isRightAligned = isRightAligned,
+                        textShadow = textShadow,
+                        savedXdp = folderUi.folder.offsetXdp,
+                        savedYdp = resolvedY,
+                        canvasMaxWidthDp = canvasMaxWidthDp,
+                        canvasMaxHeightDp = canvasMaxHeightDp,
+                        canvasMinYDp = canvasMinYDp,
+                        onSnapDragPosition = snapDragPosition,
+                        onItemDragFinished = onItemDragFinished,
+                        onReportRestingBounds = onReportRestingBounds,
+                        onIconPositioned = { center ->
+                            folderIconCentersInRoot[folderUi.folder.id] = center
+                        },
+                        onCommitPosition = { xDp, yDp ->
+                            onSetFolderPosition(folderUi.folder.id, xDp, yDp)
+                        },
+                        onToggle = { onToggleFolder(folderUi.folder.id) },
+                        onLaunchNotificationApp = onLaunchApp,
+                        onDismissNotification = { item -> onDismissAlert(item.app.badgeKey()) },
+                        onClearFolderAlerts = { onClearFolderAlerts(folderUi.folder.id) },
+                        onRequestEditFolder = { onRequestEditFolder(folderUi.folder) },
+                        onRequestEditFolderApps = { onRequestEditFolderApps(folderUi.folder) },
+                        onRequestReorderFolderApps = { onStartReorderFolderApps(folderUi.folder.id) },
+                        onRequestAddFolderWidget = { onRequestAddFolderWidget(folderUi.folder) },
+                        onRequestReplaceFolderWidget = { onRequestReplaceFolderWidget(folderUi.folder) },
+                        onClearFolderWidget = { onClearFolderWidget(folderUi.folder.id) },
+                        onDeleteFolder = { onDeleteFolder(folderUi.folder.id) },
+                    )
+                }
+
+                // 7) Live Snap Alignment Guides (shown while dragging any item)
+                if (activeDragGuideXdp != null || activeDragGuideYdp != null) {
+                    val guideColor = accentColor.copy(alpha = 0.85f)
+                    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(20f)
+                            .testTag("home_alignment_guides"),
+                    ) {
+                        activeDragGuideXdp?.let { xDp ->
+                            val xPx = (xDp * density.density).coerceIn(0f, size.width)
+                            drawLine(
+                                color = guideColor,
+                                start = Offset(xPx, -(safeTopDp * density.density)),
+                                end = Offset(xPx, size.height),
+                                strokeWidth = 1.25.dp.toPx(),
+                                pathEffect = dashEffect,
                             )
                         }
-
-                        // Auto-adjusted or user-defined folder section gap
-                        if (state.homeFolders.isNotEmpty() && autoFolderGapDp > 0.5f) {
-                            item(key = "folder_section_offset_spacer") {
-                                Spacer(modifier = Modifier.height(autoFolderGapDp.dp))
-                            }
-                        }
-
-                        if (isReorderingFolders) {
-                            item(key = "home_folders_reorder_banner") {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier
-                                        .widthIn(max = 480.dp)
-                                        .fillMaxWidth()
-                                        .padding(bottom = 6.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(accentColor.copy(alpha = 0.12f))
-                                        .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                                        .testTag("home_folders_reorder_banner"),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.home_folders_reorder_banner),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = accentColor,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(
-                                        onClick = onStopReorderFolders,
-                                        modifier = Modifier.testTag("home_folders_reorder_done_button"),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.folder_reorder_done),
-                                            color = accentColor,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        itemsIndexed(
-                            items = draggableFolders,
-                            key = { _, folderUi -> "folder_${folderUi.folder.id}" },
-                        ) { folderIndex, folderUi ->
-                            val isDragged = isReorderingFolders && draggedFolderIndex == folderIndex
-                            HomeFolderItem(
-                                folderUi = folderUi,
-                                packBitmap = state.folderPackIcons[folderUi.folder.id],
-                                showFolderLabels = state.preferences.showFolderLabels,
-                                showNotificationDots = state.preferences.showNotificationDots,
-                                notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
-                                iconScale = autoFitScale,
-                                minRowHeightDp = autoRowMinHeightDp.dp,
-                                isRightAligned = isRightAligned,
-                                textShadow = textShadow,
-                                isReordering = isReorderingFolders,
-                                isDragged = isDragged,
-                                dragOffsetY = if (isDragged) folderDragOffsetY else 0f,
-                                hasReorderableFolders = state.homeFolders.size > 1,
-                                onRowMeasured = { h ->
-                                    if (h > 0f) folderRowHeightPx = h
-                                },
-                                onStartFolderDrag = {
-                                    val idx = draggableFolders.indexOfFirst {
-                                        it.folder.id == folderUi.folder.id
-                                    }
-                                    if (idx >= 0) {
-                                        draggedFolderIndex = idx
-                                        folderDragOffsetY = 0f
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    }
-                                },
-                                onFolderDragDelta = { dy ->
-                                    folderDragOffsetY += dy
-                                    val stepPx = (folderRowHeightPx + with(density) { autoItemSpacingDp.dp.toPx() })
-                                        .coerceAtLeast(48f)
-                                    while (folderDragOffsetY > stepPx * 0.55f &&
-                                        draggedFolderIndex in 0 until draggableFolders.lastIndex
-                                    ) {
-                                        val from = draggedFolderIndex
-                                        val to = from + 1
-                                        val moved = draggableFolders.removeAt(from)
-                                        draggableFolders.add(to, moved)
-                                        draggedFolderIndex = to
-                                        folderDragOffsetY -= stepPx
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    while (folderDragOffsetY < -stepPx * 0.55f && draggedFolderIndex > 0) {
-                                        val from = draggedFolderIndex
-                                        val to = from - 1
-                                        val moved = draggableFolders.removeAt(from)
-                                        draggableFolders.add(to, moved)
-                                        draggedFolderIndex = to
-                                        folderDragOffsetY += stepPx
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                },
-                                onFinishFolderDrag = {
-                                    if (draggedFolderIndex != -1) {
-                                        val committed = draggableFolders.map { it.folder.id }
-                                        draggedFolderIndex = -1
-                                        folderDragOffsetY = 0f
-                                        onCommitFoldersOrder(committed)
-                                    }
-                                },
-                                onToggle = { onToggleFolder(folderUi.folder.id) },
-                                onLaunchNotificationApp = onLaunchApp,
-                                onDismissNotification = { item -> onDismissAlert(item.app.badgeKey()) },
-                                onClearFolderAlerts = { onClearFolderAlerts(folderUi.folder.id) },
-                                onRequestEditFolder = { onRequestEditFolder(folderUi.folder) },
-                                onRequestEditFolderApps = { onRequestEditFolderApps(folderUi.folder) },
-                                onRequestReorderFolderApps = { onStartReorderFolderApps(folderUi.folder.id) },
-                                onRequestReorderFolders = onStartReorderFolders,
-                                onRequestAddFolderWidget = { onRequestAddFolderWidget(folderUi.folder) },
-                                onRequestReplaceFolderWidget = { onRequestReplaceFolderWidget(folderUi.folder) },
-                                onClearFolderWidget = { onClearFolderWidget(folderUi.folder.id) },
+                        activeDragGuideYdp?.let { yDp ->
+                            val yPx = (yDp * density.density).coerceIn(-(safeTopDp * density.density), size.height)
+                            drawLine(
+                                color = guideColor,
+                                start = Offset(0f, yPx),
+                                end = Offset(size.width, yPx),
+                                strokeWidth = 1.25.dp.toPx(),
+                                pathEffect = dashEffect,
                             )
                         }
                     }
                 }
+            }
+
+            // 5-action circular floating button — long-hold and drag left-to-right to reposition
+            BoxWithConstraints(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 24.dp, vertical = 22.dp),
+            ) {
+                val buttonSizeDp = 60.dp
+                val maxTravelPx = with(density) { (maxWidth - buttonSizeDp).coerceAtLeast(0.dp).toPx() }
+                var liveHorizontalBias by remember {
+                    mutableFloatStateOf(state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f))
+                }
+                var isRepositioningButton by remember { mutableStateOf(false) }
+
+                LaunchedEffect(state.preferences.actionButtonHorizontalBias, isRepositioningButton) {
+                    if (!isRepositioningButton) {
+                        liveHorizontalBias = state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f)
+                    }
+                }
+
+                DualActionButton(
+                    primaryApp = state.primaryButtonApp,
+                    swipeUpApp = state.secondaryButtonApp,
+                    swipeLeftApp = state.swipeLeftButtonApp,
+                    swipeDownApp = state.swipeDownButtonApp,
+                    swipeRightApp = state.swipeRightButtonApp,
+                    iconKey = state.preferences.dualButtonIconKey,
+                    dynamicWallpaperColor = state.preferences.actionButtonDynamicColor,
+                    customColorArgb = state.preferences.actionButtonColorArgb,
+                    iconColorArgb = state.preferences.actionButtonIconColorArgb,
+                    onTapLaunch = onTapDualButton,
+                    onSwipeUpLaunch = onSwipeUpButton,
+                    onSwipeLeftLaunch = onSwipeLeftButton,
+                    onSwipeDownLaunch = onSwipeDownButton,
+                    onSwipeRightLaunch = onSwipeRightButton,
+                    onRepositionStart = { isRepositioningButton = true },
+                    onRepositionDeltaPx = { dx ->
+                        if (maxTravelPx > 0f) {
+                            liveHorizontalBias = (liveHorizontalBias + dx / maxTravelPx).coerceIn(0f, 1f)
+                        }
+                    },
+                    onRepositionEnd = {
+                        isRepositioningButton = false
+                        onSetActionButtonHorizontalBias(liveHorizontalBias)
+                    },
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = (maxTravelPx * liveHorizontalBias).roundToInt(),
+                                y = 0,
+                            )
+                        }
+                        .onGloballyPositioned { coords ->
+                            dualButtonBoundsInRoot = coords.boundsInRoot()
+                        },
+                )
             }
         }
 
-        // 5-action circular floating button — long-hold and drag left-to-right to reposition
-        BoxWithConstraints(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 24.dp, vertical = 22.dp),
-        ) {
-            val buttonSizeDp = 60.dp
-            val maxTravelPx = with(density) { (maxWidth - buttonSizeDp).coerceAtLeast(0.dp).toPx() }
-            var liveHorizontalBias by remember {
-                mutableFloatStateOf(state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f))
-            }
-            var isRepositioningButton by remember { mutableStateOf(false) }
-
-            LaunchedEffect(state.preferences.actionButtonHorizontalBias, isRepositioningButton) {
-                if (!isRepositioningButton) {
-                    liveHorizontalBias = state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f)
-                }
+        if (emptySpaceMenuExpanded) {
+            fun menuTouchCanvasDp(): Pair<Float, Float> {
+                val cBounds = canvasBoundsInRoot
+                val xDp = ((emptySpaceMenuTouchRootPx.x - cBounds.left) / density.density)
+                    .coerceAtLeast(0f)
+                val yDp = ((emptySpaceMenuTouchRootPx.y - cBounds.top) / density.density)
+                    .coerceAtLeast(canvasMinYDp)
+                return xDp to yDp
             }
 
-            DualActionButton(
-                primaryApp = state.primaryButtonApp,
-                swipeUpApp = state.secondaryButtonApp,
-                swipeLeftApp = state.swipeLeftButtonApp,
-                swipeDownApp = state.swipeDownButtonApp,
-                swipeRightApp = state.swipeRightButtonApp,
-                iconKey = state.preferences.dualButtonIconKey,
-                onTapLaunch = onTapDualButton,
-                onSwipeUpLaunch = onSwipeUpButton,
-                onSwipeLeftLaunch = onSwipeLeftButton,
-                onSwipeDownLaunch = onSwipeDownButton,
-                onSwipeRightLaunch = onSwipeRightButton,
-                onRepositionStart = { isRepositioningButton = true },
-                onRepositionDeltaPx = { dx ->
-                    if (maxTravelPx > 0f) {
-                        liveHorizontalBias = (liveHorizontalBias + dx / maxTravelPx).coerceIn(0f, 1f)
-                    }
-                },
-                onRepositionEnd = {
-                    isRepositioningButton = false
-                    onSetActionButtonHorizontalBias(liveHorizontalBias)
-                },
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            x = (maxTravelPx * liveHorizontalBias).roundToInt(),
-                            y = 0,
-                        )
-                    }
-                    .onGloballyPositioned { coords ->
-                        dualButtonBoundsInRoot = coords.boundsInRoot()
+            val emptyActions = listOf(
+                FloatingMenuAction(
+                    id = "add_widget",
+                    label = stringResource(R.string.home_menu_add_widget),
+                    icon = Icons.Outlined.Widgets,
+                    testTag = "home_empty_menu_add_widget",
+                    onClick = {
+                        val (cx, cy) = menuTouchCanvasDp()
+                        onOpenAddWidgetAtPosition(cx, cy)
                     },
+                ),
+                FloatingMenuAction(
+                    id = "add_app",
+                    label = stringResource(R.string.home_menu_add_app),
+                    icon = Icons.Outlined.Apps,
+                    testTag = "home_empty_menu_add_app",
+                    onClick = {
+                        val (cx, cy) = menuTouchCanvasDp()
+                        onOpenAddAppAtPosition(cx, cy)
+                    },
+                ),
+                FloatingMenuAction(
+                    id = "add_folder",
+                    label = stringResource(R.string.home_menu_add_folder),
+                    icon = Icons.Outlined.CreateNewFolder,
+                    testTag = "home_empty_menu_add_folder",
+                    onClick = {
+                        val (cx, cy) = menuTouchCanvasDp()
+                        onOpenAddFolderAtPosition(cx, cy)
+                    },
+                ),
+                FloatingMenuAction(
+                    id = "wallpaper_style",
+                    label = stringResource(R.string.home_menu_wallpaper_style),
+                    icon = Icons.Outlined.Wallpaper,
+                    testTag = "home_empty_menu_wallpaper_style",
+                    onClick = onOpenWallpaperAndStyle,
+                ),
+                FloatingMenuAction(
+                    id = "veil_settings",
+                    label = stringResource(R.string.home_menu_veil_settings),
+                    icon = Icons.Outlined.Tune,
+                    testTag = "home_empty_menu_veil_settings",
+                    onClick = onOpenSettings,
+                ),
+            )
+            val rootWidthPx = homeRootCoords?.size?.width ?: with(density) { 400.dp.roundToPx() }
+            val rootHeightPx = homeRootCoords?.size?.height ?: with(density) { 800.dp.roundToPx() }
+            val menuWidthPx = with(density) { 236.dp.roundToPx() }
+            val menuHeightEstPx = with(density) { 270.dp.roundToPx() }
+            val safePadPx = with(density) { 16.dp.roundToPx() }
+            val anchorX = (emptySpaceMenuTouchRootPx.x.roundToInt() - menuWidthPx / 2)
+                .coerceIn(safePadPx, (rootWidthPx - menuWidthPx - safePadPx).coerceAtLeast(safePadPx))
+            val anchorY = (emptySpaceMenuTouchRootPx.y.roundToInt() - menuHeightEstPx / 2)
+                .coerceIn(safePadPx, (rootHeightPx - menuHeightEstPx - safePadPx).coerceAtLeast(safePadPx))
+
+            FloatingGlassActionMenuPopup(
+                expanded = true,
+                focusable = true,
+                actions = emptyActions,
+                onDismiss = { emptySpaceMenuExpanded = false },
+                alignment = Alignment.TopStart,
+                offset = IntOffset(x = anchorX, y = anchorY),
+                menuTestTag = "home_empty_space_menu",
             )
         }
 
-        val expandedFolder = state.homeFolders.firstOrNull { it.isExpanded }
-        AnimatedVisibility(
-            visible = expandedFolder != null,
-            enter = fadeIn() + scaleIn(initialScale = 0.96f),
-            exit = fadeOut() + scaleOut(targetScale = 0.96f),
-        ) {
-            if (expandedFolder != null) {
-                PinnedOpenFolderOverlay(
-                    folderUi = expandedFolder,
-                    packBitmap = state.folderPackIcons[expandedFolder.folder.id],
-                    state = state,
-                    widgetHost = widgetHost,
-                    onCollapseToHome = onCollapseAllFolders,
-                    onStopReorder = onStopReorderFolderApps,
-                    onCommitFolderOrder = { orderedKeys ->
-                        onCommitFolderOrder(expandedFolder.folder.id, orderedKeys)
-                    },
-                    onLaunchApp = onLaunchApp,
-                    onRenameApp = onRenameApp,
-                    onChangeAppIcon = onChangeAppIcon,
-                    onDismissUnread = { app -> onDismissAlert(app.badgeKey()) },
-                    onOpenAppInfo = onOpenAppInfo,
-                    onUninstallApp = onUninstallApp,
-                    onRemoveAppFromFolder = { app ->
-                        onRemoveAppFromFolder(expandedFolder.folder.id, app)
-                    },
-                    onOpenClockSettings = onOpenClockSettings,
-                    onEnterWidgetEditMode = onEnterWidgetEditMode,
-                    onExitWidgetEditMode = onExitWidgetEditMode,
-                    onUpdateFolderWidgetLayout = { wf, ch, ox, oy ->
-                        onUpdateFolderWidgetLayout(expandedFolder.folder.id, wf, ch, ox, oy)
-                    },
-                    onSetFolderWidgetStackable = { stackable ->
-                        onSetFolderWidgetStackable(expandedFolder.folder.id, stackable)
-                    },
-                    onRequestAddFolderStackPage = {
-                        onRequestAddFolderStackPage(expandedFolder.folder.id)
-                    },
-                    onRemoveFolderStackPage = { page ->
-                        onRemoveFolderStackPage(expandedFolder.folder.id, page)
-                    },
-                    onClearFolderWidget = {
-                        onClearFolderWidget(expandedFolder.folder.id)
-                    },
-                    onRequestWeatherPermission = onRequestWeatherPermission,
-                    onRefreshWeather = onRefreshWeather,
-                )
-            }
+        val activePopupFolder = visibleFolder
+        if (activePopupFolder != null) {
+            PinnedOpenFolderOverlay(
+                folderUi = activePopupFolder,
+                packBitmap = state.folderPackIcons[activePopupFolder.folder.id],
+                state = state,
+                widgetHost = widgetHost,
+                anchorCenterInRoot = folderIconCentersInRoot[activePopupFolder.folder.id],
+                overlayScale = folderOverlayScale.value,
+                overlayAlpha = folderOverlayAlpha.value,
+                scrimAlpha = folderScrimAlpha.value,
+                isClosing = isClosingFolder,
+                onCollapseToHome = onCollapseAllFolders,
+                onStartReorder = { onStartReorderFolderApps(activePopupFolder.folder.id) },
+                onStopReorder = onStopReorderFolderApps,
+                onCommitFolderOrder = { orderedKeys ->
+                    onCommitFolderOrder(activePopupFolder.folder.id, orderedKeys)
+                },
+                onLaunchApp = onLaunchApp,
+                onRenameApp = onRenameApp,
+                onChangeAppIcon = onChangeAppIcon,
+                onDismissUnread = { app -> onDismissAlert(app.badgeKey()) },
+                onOpenAppInfo = onOpenAppInfo,
+                onUninstallApp = onUninstallApp,
+                onRemoveAppFromFolder = { app ->
+                    onRemoveAppFromFolder(activePopupFolder.folder.id, app)
+                },
+                onOpenClockSettings = onOpenClockSettings,
+                onEnterWidgetEditMode = onEnterWidgetEditMode,
+                onExitWidgetEditMode = onExitWidgetEditMode,
+                onUpdateFolderWidgetLayout = { wf, ch, ox, oy ->
+                    onUpdateFolderWidgetLayout(activePopupFolder.folder.id, wf, ch, ox, oy)
+                },
+                onSetFolderWidgetStackable = { stackable ->
+                    onSetFolderWidgetStackable(activePopupFolder.folder.id, stackable)
+                },
+                onRequestAddFolderStackPage = {
+                    onRequestAddFolderStackPage(activePopupFolder.folder.id)
+                },
+                onRemoveFolderStackPage = { page ->
+                    onRemoveFolderStackPage(activePopupFolder.folder.id, page)
+                },
+                onClearFolderWidget = {
+                    onClearFolderWidget(activePopupFolder.folder.id)
+                },
+                onRequestWeatherPermission = onRequestWeatherPermission,
+                onOpenWeatherApp = onOpenWeatherApp,
+            )
         }
 
         val showEdgeHandle = state.preferences.edgePanelEnabled &&
@@ -1109,6 +1401,7 @@ fun HomeScreen(
             isOpen = state.isEdgePanelOpen,
             apps = state.edgePanelApps,
             useMonochromeIcons = state.preferences.useMonochromeIcons,
+            appIconColorArgb = state.preferences.appIconColorArgb,
             appPackIcons = state.appPackIcons,
             showNotificationDots = state.preferences.showNotificationDots,
             unreadBadgeKeys = state.unreadBadgeKeys,
@@ -1167,11 +1460,16 @@ private fun UnreadIndicatorDot(
     size: Dp,
     modifier: Modifier = Modifier,
     withDarkBorder: Boolean = false,
+    scale: Float = 1f,
 ) {
     val accentColor = LocalVeilAccent.current
     val cdUnread = stringResource(R.string.cd_unread_indicator)
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .size(size)
             .drawBehind {
                 val glowRadius = (this.size.maxDimension / 2f) * 2.2f
@@ -1201,116 +1499,371 @@ private fun UnreadIndicatorDot(
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HomeAppRow(
+private fun FreeformMusicPlayerItem(
+    playback: com.example.model.MusicPlaybackState,
+    musicApp: AppItem?,
+    savedXdp: Float,
+    savedYdp: Float,
+    canvasMaxWidthDp: Float,
+    canvasMaxHeightDp: Float,
+    canvasMinYDp: Float = 0f,
+    onSnapDragPosition: (String, Float, Float, Float, Float) -> Offset,
+    onItemDragFinished: () -> Unit,
+    onReportRestingBounds: (String, Rect) -> Unit,
+    onCommitPosition: (Float, Float) -> Unit,
+    onOpenMusicApp: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val itemId = "music_player"
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    var liveXdp by remember { mutableFloatStateOf(savedXdp) }
+    var liveYdp by remember { mutableFloatStateOf(savedYdp) }
+    var isDragging by remember { mutableStateOf(false) }
+    var measuredWidthDp by remember { mutableFloatStateOf(minOf(canvasMaxWidthDp, 340f)) }
+    var measuredHeightDp by remember { mutableFloatStateOf(72f) }
+
+    val latestCommit by rememberUpdatedState(onCommitPosition)
+    val latestSnap by rememberUpdatedState(onSnapDragPosition)
+    val latestDragFinished by rememberUpdatedState(onItemDragFinished)
+    var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val latestCoords by rememberUpdatedState(itemCoords)
+
+    LaunchedEffect(savedXdp, savedYdp, isDragging) {
+        if (!isDragging) {
+            liveXdp = savedXdp
+            liveYdp = savedYdp
+        }
+    }
+
+    LaunchedEffect(liveXdp, liveYdp, measuredWidthDp, measuredHeightDp, isDragging) {
+        if (!isDragging) {
+            onReportRestingBounds(
+                itemId,
+                Rect(liveXdp, liveYdp, liveXdp + measuredWidthDp, liveYdp + measuredHeightDp),
+            )
+        }
+    }
+
+    val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+    val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    x = with(density) { liveXdp.coerceIn(0f, maxX).dp.roundToPx() },
+                    y = with(density) { liveYdp.coerceIn(canvasMinYDp, maxY).dp.roundToPx() },
+                )
+            }
+            .widthIn(max = minOf(canvasMaxWidthDp, 460f).dp)
+            .zIndex(if (isDragging) 14f else 1f)
+            .onSizeChanged { sz ->
+                measuredWidthDp = sz.width / density.density
+                measuredHeightDp = sz.height / density.density
+            }
+            .onGloballyPositioned { coords ->
+                itemCoords = coords
+            }
+            .pointerInput(itemId, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
+                fun toRoot(localPos: Offset): Offset =
+                    latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
+
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val touchSlop = viewConfiguration.touchSlop
+                    val dragBreakSlop = (touchSlop * 0.5f).coerceAtLeast(6f)
+                    val longPressMs = viewConfiguration.longPressTimeoutMillis
+                    val anchorRootPos = toRoot(down.position)
+                    var movedBeforeTimeout = false
+
+                    val earlyExit = withTimeoutOrNull(longPressMs) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            if ((toRoot(change.position) - anchorRootPos).getDistance() > touchSlop) {
+                                movedBeforeTimeout = true
+                                break
+                            }
+                        }
+                        true
+                    }
+
+                    if (earlyExit == null && !movedBeforeTimeout) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        isDragging = true
+                        var hasMoved = false
+                        val dragStartX = liveXdp.coerceIn(0f, maxX)
+                        val dragStartY = liveYdp.coerceIn(canvasMinYDp, maxY)
+                        val dragStartRootPos = anchorRootPos
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                isDragging = false
+                                latestDragFinished()
+                                if (hasMoved) {
+                                    latestCommit(liveXdp, liveYdp)
+                                }
+                                break
+                            }
+                            val currentRootPos = toRoot(change.position)
+                            if (!hasMoved) {
+                                if ((currentRootPos - anchorRootPos).getDistance() > dragBreakSlop) {
+                                    hasMoved = true
+                                }
+                            }
+                            if (hasMoved) {
+                                val cMaxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+                                val cMaxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+                                val rawX = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
+                                    .coerceIn(0f, cMaxX)
+                                val rawY = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
+                                    .coerceIn(canvasMinYDp, cMaxY)
+                                val snapped = latestSnap(itemId, rawX, rawY, measuredWidthDp, measuredHeightDp)
+                                liveXdp = snapped.x.coerceIn(0f, cMaxX)
+                                liveYdp = snapped.y.coerceIn(canvasMinYDp, cMaxY)
+                            }
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                }
+            },
+    ) {
+        HomeMusicPlayerCard(
+            playback = playback,
+            musicApp = musicApp,
+            onOpenMusicApp = onOpenMusicApp,
+            onPrevious = onPrevious,
+            onPlayPause = onPlayPause,
+            onNext = onNext,
+        )
+    }
+}
+
+@Composable
+private fun FreeformHomeAppItem(
     app: AppItem,
     packBitmap: ImageBitmap?,
     useMonochromeIcons: Boolean,
+    customAppIconTint: Color?,
+    labelColor: Color,
+    secondaryLabelColor: Color,
     iconScale: Float,
-    minRowHeightDp: Dp,
     isRightAligned: Boolean,
     hasUnread: Boolean,
     previewText: String?,
     textShadow: Shadow,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    canReorderFavorites: Boolean = false,
-    isReordering: Boolean = false,
-    isDragged: Boolean = false,
-    dragOffsetY: Float = 0f,
-    onRowMeasured: (Float) -> Unit = {},
-    onStartFavoriteDrag: () -> Unit = {},
-    onFavoriteDragDelta: (Float) -> Unit = {},
-    onFinishFavoriteDrag: () -> Unit = {},
+    savedXdp: Float?,
+    savedYdp: Float,
+    canvasMaxWidthDp: Float,
+    canvasMaxHeightDp: Float,
+    canvasMinYDp: Float = 0f,
+    onSnapDragPosition: (String, Float, Float, Float, Float) -> Offset,
+    onItemDragFinished: () -> Unit,
+    onReportRestingBounds: (String, Rect) -> Unit,
+    onCommitPosition: (Float, Float) -> Unit,
     onClick: () -> Unit,
     onRenameApp: () -> Unit,
     onChangeAppIcon: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-    onReorderFavorites: () -> Unit = {},
     onDismissUnread: () -> Unit,
     onOpenAppInfo: () -> Unit,
+    onRemoveFromHome: () -> Unit,
     onUninstallApp: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val accentColor = LocalVeilAccent.current
-    val shape = RoundedCornerShape(14.dp)
-    var menuExpanded by remember { mutableStateOf(false) }
+    val itemId = "fav_${app.componentKey}"
+    val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val iconSize = (30f * iconScale).dp
+    val minRowHeightDp = maxOf(48f, 30f * iconScale + 14f).dp
+    val shape = RoundedCornerShape(14.dp)
+
+    var measuredWidthDp by remember(app.componentKey) { mutableFloatStateOf(160f) }
+    var measuredHeightDp by remember(app.componentKey) { mutableFloatStateOf(minRowHeightDp.value) }
+    val resolvedDefaultX = savedXdp ?: if (isRightAligned) {
+        (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+    } else {
+        0f
+    }
+
+    var liveXdp by remember(app.componentKey) { mutableFloatStateOf(resolvedDefaultX) }
+    var liveYdp by remember(app.componentKey) { mutableFloatStateOf(savedYdp) }
+    var isDragging by remember(app.componentKey) { mutableStateOf(false) }
+    var showHoldMenu by remember(app.componentKey) { mutableStateOf(false) }
+    var holdMenuFocusable by remember(app.componentKey) { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && !isReordering) 0.97f else 1f,
+    val dragScale by animateFloatAsState(
+        targetValue = when {
+            isDragging -> 1.05f
+            isPressed -> 0.97f
+            else -> 1f
+        },
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "home_app_press_scale",
+        label = "freeform_app_scale",
     )
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .zIndex(if (isDragged) 10f else 0f)
-            .graphicsLayer {
-                translationY = if (isDragged) dragOffsetY else 0f
-                scaleX = if (isDragged) 1.02f else 1f
-                scaleY = if (isDragged) 1.02f else 1f
+    val latestOnClick by rememberUpdatedState(onClick)
+    val latestCommit by rememberUpdatedState(onCommitPosition)
+    val latestSnap by rememberUpdatedState(onSnapDragPosition)
+    val latestDragFinished by rememberUpdatedState(onItemDragFinished)
+    var rowCoords by remember(app.componentKey) { mutableStateOf<LayoutCoordinates?>(null) }
+    val latestRowCoords by rememberUpdatedState(rowCoords)
+
+    LaunchedEffect(savedXdp, savedYdp, isRightAligned, measuredWidthDp, isDragging) {
+        if (!isDragging) {
+            liveXdp = savedXdp ?: if (isRightAligned) {
+                (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+            } else {
+                0f
             }
-            .onSizeChanged { rowSize ->
-                if (rowSize.height > 0) {
-                    onRowMeasured(rowSize.height.toFloat())
-                }
+            liveYdp = savedYdp
+        }
+    }
+
+    LaunchedEffect(liveXdp, liveYdp, measuredWidthDp, measuredHeightDp, isDragging) {
+        if (!isDragging) {
+            onReportRestingBounds(
+                itemId,
+                Rect(liveXdp, liveYdp, liveXdp + measuredWidthDp, liveYdp + measuredHeightDp),
+            )
+        }
+    }
+
+    val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+    val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+    val clampedX = liveXdp.coerceIn(0f, maxX)
+    val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
+
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    x = with(density) { clampedX.dp.roundToPx() },
+                    y = with(density) { clampedY.dp.roundToPx() },
+                )
+            }
+            .zIndex(if (isDragging || showHoldMenu) 14f else 2f)
+            .graphicsLayer {
+                scaleX = dragScale
+                scaleY = dragScale
+            }
+            .onSizeChanged { sz ->
+                measuredWidthDp = sz.width / density.density
+                measuredHeightDp = sz.height / density.density
             },
-        contentAlignment = if (isRightAligned) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start,
             modifier = Modifier
-                .widthIn(max = 480.dp)
-                .fillMaxWidth()
+                .widthIn(min = 52.dp, max = minOf(canvasMaxWidthDp, 320f).dp)
                 .heightIn(min = minRowHeightDp)
-                .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                }
                 .clip(shape)
-                .then(
-                    if (isDragged) {
-                        Modifier
-                            .background(Color(0xFF1A2232))
-                            .border(1.dp, accentColor, shape)
-                    } else if (isReordering) {
-                        Modifier.background(Color.White.copy(alpha = 0.04f))
-                    } else {
-                        Modifier.background(VeilHairline.copy(alpha = if (isPressed) 0.22f else 0f))
-                    },
-                )
-                .then(
-                    if (isReordering) {
-                        Modifier.pointerInput(isReordering, app.componentKey) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { onStartFavoriteDrag() },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    onFavoriteDragDelta(dragAmount.y)
-                                },
-                                onDragEnd = { onFinishFavoriteDrag() },
-                                onDragCancel = { onFinishFavoriteDrag() },
-                            )
+                .background(VeilHairline.copy(alpha = if (isPressed || isDragging) 0.22f else 0f))
+                .onGloballyPositioned { coords ->
+                    rowCoords = coords
+                }
+                .pointerInput(app.componentKey, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
+                    fun toRoot(localPos: Offset): Offset =
+                        latestRowCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
+
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val pressInteraction = PressInteraction.Press(down.position)
+                        interactionSource.tryEmit(pressInteraction)
+
+                        val touchSlop = viewConfiguration.touchSlop
+                        val dragBreakSlop = (touchSlop * 0.5f).coerceAtLeast(6f)
+                        val longPressMs = viewConfiguration.longPressTimeoutMillis
+                        val anchorRootPos = toRoot(down.position)
+                        var movedBeforeLongPress = false
+                        var pointerReleased = false
+
+                        val earlyExit = withTimeoutOrNull(longPressMs) {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    pointerReleased = true
+                                    break
+                                }
+                                if ((toRoot(change.position) - anchorRootPos).getDistance() > touchSlop) {
+                                    movedBeforeLongPress = true
+                                    break
+                                }
+                            }
+                            true
                         }
-                    } else {
-                        Modifier.combinedClickable(
-                            interactionSource = interactionSource,
-                            indication = LocalIndication.current,
-                            onClick = onClick,
-                            onLongClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menuExpanded = true
-                            },
-                        )
-                    },
-                )
+
+                        if (movedBeforeLongPress) {
+                            interactionSource.tryEmit(PressInteraction.Cancel(pressInteraction))
+                            return@awaitEachGesture
+                        }
+
+                        if (pointerReleased && earlyExit == true) {
+                            interactionSource.tryEmit(PressInteraction.Release(pressInteraction))
+                            latestOnClick()
+                            return@awaitEachGesture
+                        }
+
+                        if (earlyExit == null) {
+                            interactionSource.tryEmit(PressInteraction.Release(pressInteraction))
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showHoldMenu = true
+                            holdMenuFocusable = false
+
+                            var hasStartedDrag = false
+                            val dragStartX = liveXdp.coerceIn(0f, (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f))
+                            val dragStartY = liveYdp.coerceIn(
+                                canvasMinYDp,
+                                (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp),
+                            )
+                            val dragStartRootPos = anchorRootPos
+
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    if (hasStartedDrag) {
+                                        isDragging = false
+                                        latestDragFinished()
+                                        latestCommit(liveXdp, liveYdp)
+                                    } else {
+                                        holdMenuFocusable = true
+                                    }
+                                    break
+                                }
+                                val currentRootPos = toRoot(change.position)
+                                if (!hasStartedDrag) {
+                                    if ((currentRootPos - anchorRootPos).getDistance() > dragBreakSlop) {
+                                        hasStartedDrag = true
+                                        showHoldMenu = false
+                                        holdMenuFocusable = false
+                                        isDragging = true
+                                    }
+                                }
+                                if (hasStartedDrag) {
+                                    val cMaxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+                                    val cMaxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+                                    val rawX = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
+                                        .coerceIn(0f, cMaxX)
+                                    val rawY = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
+                                        .coerceIn(canvasMinYDp, cMaxY)
+                                    val snapped = latestSnap(itemId, rawX, rawY, measuredWidthDp, measuredHeightDp)
+                                    liveXdp = snapped.x.coerceIn(0f, cMaxX)
+                                    liveYdp = snapped.y.coerceIn(canvasMinYDp, cMaxY)
+                                }
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
                 .padding(horizontal = 8.dp, vertical = 5.dp)
                 .testTag("home_app_${app.packageName}"),
         ) {
@@ -1320,11 +1873,12 @@ private fun HomeAppRow(
                     iconSize = iconSize,
                     packBitmap = packBitmap,
                     useMonochromeIcons = useMonochromeIcons,
+                    customAppIconTint = customAppIconTint,
                     hasUnread = hasUnread,
                     dotTestTag = "home_app_unread_dot_${app.packageName}",
                 )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = app.label,
@@ -1332,10 +1886,9 @@ private fun HomeAppRow(
                                 shadow = textShadow,
                                 fontWeight = if (hasUnread) FontWeight.Bold else MaterialTheme.typography.titleMedium.fontWeight,
                             ),
-                            color = VeilSilver,
+                            color = labelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
                         )
                         if (hasUnread) {
                             Spacer(modifier = Modifier.width(6.dp))
@@ -1346,35 +1899,14 @@ private fun HomeAppRow(
                         Text(
                             text = previewText,
                             style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
-                            color = VeilMutedSilver,
+                            color = secondaryLabelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-                if (isReordering) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.DragHandle,
-                        contentDescription = stringResource(R.string.cd_reorder_favorites),
-                        tint = if (isDragged) accentColor else VeilMutedSilver,
-                        modifier = Modifier.size(20.dp),
-                    )
                 }
             } else {
-                if (isReordering) {
-                    Icon(
-                        imageVector = Icons.Rounded.DragHandle,
-                        contentDescription = stringResource(R.string.cd_reorder_favorites),
-                        tint = if (isDragged) accentColor else VeilMutedSilver,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    modifier = Modifier.weight(1f),
-                ) {
+                Column(horizontalAlignment = Alignment.End) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (hasUnread) {
                             UnreadIndicatorDot(size = 6.dp)
@@ -1386,54 +1918,111 @@ private fun HomeAppRow(
                                 shadow = textShadow,
                                 fontWeight = if (hasUnread) FontWeight.Bold else MaterialTheme.typography.titleMedium.fontWeight,
                             ),
-                            color = VeilSilver,
+                            color = labelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
                     if (!previewText.isNullOrBlank()) {
                         Text(
                             text = previewText,
                             style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
-                            color = VeilMutedSilver,
+                            color = secondaryLabelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.End,
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 AppIconWithUnreadDot(
                     app = app,
                     iconSize = iconSize,
                     packBitmap = packBitmap,
                     useMonochromeIcons = useMonochromeIcons,
+                    customAppIconTint = customAppIconTint,
                     hasUnread = hasUnread,
                     dotTestTag = "home_app_unread_dot_${app.packageName}",
                 )
             }
         }
 
-        if (!isReordering) {
-            AppUnreadActionMenu(
-                expanded = menuExpanded,
-                hasUnread = hasUnread,
-                canMoveUp = canMoveUp,
-                canMoveDown = canMoveDown,
-                canReorderFavorites = canReorderFavorites,
-                onDismiss = { menuExpanded = false },
-                onRenameApp = onRenameApp,
-                onChangeAppIcon = onChangeAppIcon,
-                onMoveUp = onMoveUp,
-                onMoveDown = onMoveDown,
-                onReorderFavorites = onReorderFavorites,
-                onDismissUnread = onDismissUnread,
-                onOpenAppInfo = onOpenAppInfo,
-                onUninstallApp = onUninstallApp,
+        val appMenuActions = buildList {
+            add(
+                FloatingMenuAction(
+                    id = "rename",
+                    label = stringResource(R.string.action_rename_app),
+                    icon = Icons.Outlined.Edit,
+                    testTag = "home_app_menu_rename_${app.packageName}",
+                    onClick = onRenameApp,
+                ),
+            )
+            add(
+                FloatingMenuAction(
+                    id = "icon",
+                    label = stringResource(R.string.action_change_app_icon),
+                    icon = Icons.Outlined.Palette,
+                    testTag = "home_app_menu_icon_${app.packageName}",
+                    onClick = onChangeAppIcon,
+                ),
+            )
+            if (hasUnread) {
+                add(
+                    FloatingMenuAction(
+                        id = "dismiss_unread",
+                        label = stringResource(R.string.action_dismiss_notification),
+                        icon = Icons.Outlined.NotificationsOff,
+                        testTag = "home_app_menu_dismiss_unread_${app.packageName}",
+                        onClick = onDismissUnread,
+                    ),
+                )
+            }
+            add(
+                FloatingMenuAction(
+                    id = "app_info",
+                    label = stringResource(R.string.drawer_action_app_info),
+                    icon = Icons.Outlined.Info,
+                    testTag = "home_app_menu_info_${app.packageName}",
+                    onClick = onOpenAppInfo,
+                ),
+            )
+            add(
+                FloatingMenuAction(
+                    id = "remove_home",
+                    label = stringResource(R.string.action_remove_from_home),
+                    icon = Icons.Outlined.RemoveCircleOutline,
+                    testTag = "home_app_menu_remove_home_${app.packageName}",
+                    onClick = onRemoveFromHome,
+                ),
+            )
+            add(
+                FloatingMenuAction(
+                    id = "uninstall",
+                    label = stringResource(R.string.drawer_action_uninstall),
+                    icon = Icons.Outlined.DeleteOutline,
+                    isDestructive = true,
+                    testTag = "home_app_menu_uninstall_${app.packageName}",
+                    onClick = onUninstallApp,
+                ),
             )
         }
+        val showMenuBelow = clampedY < 160f
+        FloatingGlassActionMenuPopup(
+            expanded = showHoldMenu,
+            focusable = holdMenuFocusable,
+            actions = appMenuActions,
+            onDismiss = {
+                showHoldMenu = false
+                holdMenuFocusable = false
+            },
+            alignment = if (showMenuBelow) Alignment.BottomCenter else Alignment.TopCenter,
+            offset = IntOffset(
+                x = 0,
+                y = with(density) { if (showMenuBelow) 10.dp.roundToPx() else -10.dp.roundToPx() },
+            ),
+            menuTestTag = "home_app_action_menu_${app.packageName}",
+        )
     }
 }
 
@@ -1443,6 +2032,7 @@ private fun AppIconWithUnreadDot(
     iconSize: Dp,
     packBitmap: ImageBitmap?,
     useMonochromeIcons: Boolean,
+    customAppIconTint: Color?,
     hasUnread: Boolean,
     dotTestTag: String,
 ) {
@@ -1450,8 +2040,10 @@ private fun AppIconWithUnreadDot(
         MonochromeAppIcon(
             app = app,
             size = iconSize,
+            tint = customAppIconTint ?: VeilSilver,
             packBitmap = packBitmap,
             monochrome = useMonochromeIcons,
+            tintBitmap = customAppIconTint != null,
         )
         if (hasUnread) {
             UnreadIndicatorDot(
@@ -1466,26 +2058,29 @@ private fun AppIconWithUnreadDot(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HomeFolderItem(
+private fun FreeformHomeFolderItem(
     folderUi: HomeFolderUi,
     packBitmap: ImageBitmap?,
+    globalFolderColorArgb: Long?,
+    labelColor: Color,
+    secondaryLabelColor: Color,
     showFolderLabels: Boolean,
     showNotificationDots: Boolean,
     notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
     iconScale: Float,
-    minRowHeightDp: Dp,
     isRightAligned: Boolean,
     textShadow: Shadow,
-    isReordering: Boolean = false,
-    isDragged: Boolean = false,
-    dragOffsetY: Float = 0f,
-    hasReorderableFolders: Boolean = false,
-    onRowMeasured: (Float) -> Unit = {},
-    onStartFolderDrag: () -> Unit = {},
-    onFolderDragDelta: (Float) -> Unit = {},
-    onFinishFolderDrag: () -> Unit = {},
+    savedXdp: Float?,
+    savedYdp: Float,
+    canvasMaxWidthDp: Float,
+    canvasMaxHeightDp: Float,
+    canvasMinYDp: Float = 0f,
+    onSnapDragPosition: (String, Float, Float, Float, Float) -> Offset,
+    onItemDragFinished: () -> Unit,
+    onReportRestingBounds: (String, Rect) -> Unit,
+    onIconPositioned: (Offset) -> Unit = {},
+    onCommitPosition: (Float, Float) -> Unit,
     onToggle: () -> Unit,
     onLaunchNotificationApp: (AppItem) -> Unit,
     onDismissNotification: (FolderNotificationItem) -> Unit,
@@ -1493,274 +2088,435 @@ private fun HomeFolderItem(
     onRequestEditFolder: () -> Unit,
     onRequestEditFolderApps: () -> Unit,
     onRequestReorderFolderApps: () -> Unit,
-    onRequestReorderFolders: () -> Unit,
     onRequestAddFolderWidget: () -> Unit,
     onRequestReplaceFolderWidget: () -> Unit,
     onClearFolderWidget: () -> Unit,
+    onDeleteFolder: () -> Unit,
 ) {
-    val accentColor = LocalVeilAccent.current
+    val itemId = "folder_${folderUi.folder.id}"
+    val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val customIconColor = FolderIconPalette.colorFromArgb(
-        folderUi.folder.iconColorArgb,
-        Color(FolderIconPalette.presets.first().toInt()),
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val rawFolderColorArgb = if (folderUi.folder.followGlobalColor) {
+        globalFolderColorArgb
+    } else {
+        folderUi.folder.iconColorArgb
+    }
+    val hasExplicitFolderColor = rawFolderColorArgb != null
+    val effectiveIconTint = resolveAdaptiveContrastColor(
+        UnifiedVeilColorScale.colorFromArgb(rawFolderColorArgb) ?: LocalVeilAccent.current,
+        adaptiveContrast,
     )
     val showFolderUnread = showNotificationDots && folderUi.hasUnread
-    var folderMenuExpanded by remember(folderUi.folder.id) { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && !isReordering) 0.97f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "home_folder_press_scale",
-    )
 
     val baseFolderIcon = if (showFolderLabels) 26f else 30f
     val folderIconSize = (baseFolderIcon * iconScale).dp
     val iconWrapperSize = folderIconSize + 6.dp
     val indentDp = iconWrapperSize + 14.dp + 8.dp
+    val minRowHeightDp = maxOf(48f, 30f * iconScale + 14f).dp
+
+    var measuredWidthDp by remember(folderUi.folder.id, showFolderLabels) {
+        mutableFloatStateOf(if (showFolderLabels) 170f else (iconWrapperSize.value + 12f))
+    }
+    var measuredHeightDp by remember(folderUi.folder.id, showFolderLabels) {
+        mutableFloatStateOf(minRowHeightDp.value)
+    }
+    val resolvedDefaultX = savedXdp ?: if (isRightAligned) {
+        (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+    } else {
+        0f
+    }
+
+    var liveXdp by remember(folderUi.folder.id) { mutableFloatStateOf(resolvedDefaultX) }
+    var liveYdp by remember(folderUi.folder.id) { mutableFloatStateOf(savedYdp) }
+    var isDragging by remember(folderUi.folder.id) { mutableStateOf(false) }
+    var showHoldMenu by remember(folderUi.folder.id) { mutableStateOf(false) }
+    var holdMenuFocusable by remember(folderUi.folder.id) { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val dragScale by animateFloatAsState(
+        targetValue = when {
+            isDragging -> 1.05f
+            isPressed -> 0.97f
+            else -> 1f
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "freeform_folder_scale",
+    )
+
+    val latestToggle by rememberUpdatedState(onToggle)
+    val latestCommit by rememberUpdatedState(onCommitPosition)
+    val latestSnap by rememberUpdatedState(onSnapDragPosition)
+    val latestDragFinished by rememberUpdatedState(onItemDragFinished)
+    var rowCoords by remember(folderUi.folder.id) { mutableStateOf<LayoutCoordinates?>(null) }
+    val latestRowCoords by rememberUpdatedState(rowCoords)
+
+    LaunchedEffect(savedXdp, savedYdp, isRightAligned, measuredWidthDp, isDragging) {
+        if (!isDragging) {
+            liveXdp = savedXdp ?: if (isRightAligned) {
+                (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+            } else {
+                0f
+            }
+            liveYdp = savedYdp
+        }
+    }
+
+    LaunchedEffect(liveXdp, liveYdp, measuredWidthDp, measuredHeightDp, isDragging) {
+        if (!isDragging) {
+            onReportRestingBounds(
+                itemId,
+                Rect(liveXdp, liveYdp, liveXdp + measuredWidthDp, liveYdp + measuredHeightDp),
+            )
+        }
+    }
+
+    val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+    val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+    val clampedX = liveXdp.coerceIn(0f, maxX)
+    val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
 
     Column(
         horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
         modifier = Modifier
-            .fillMaxWidth()
-            .zIndex(if (isDragged) 10f else 0f)
-            .graphicsLayer {
-                translationY = if (isDragged) dragOffsetY else 0f
-                scaleX = if (isDragged) 1.02f else 1f
-                scaleY = if (isDragged) 1.02f else 1f
+            .offset {
+                IntOffset(
+                    x = with(density) { clampedX.dp.roundToPx() },
+                    y = with(density) { clampedY.dp.roundToPx() },
+                )
             }
-            .onSizeChanged { size ->
-                if (size.height > 0) {
-                    onRowMeasured(size.height.toFloat())
-                }
+            .zIndex(if (isDragging || showHoldMenu) 14f else 2f)
+            .graphicsLayer {
+                scaleX = dragScale
+                scaleY = dragScale
             }
             .testTag("home_folder_${folderUi.folder.id}"),
     ) {
-        Box(
-            contentAlignment = if (isRightAligned) Alignment.CenterEnd else Alignment.CenterStart,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        Box {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start,
                 modifier = Modifier
-                    .widthIn(max = 480.dp)
-                    .then(if (showFolderLabels || isReordering) Modifier.fillMaxWidth() else Modifier)
+                    .widthIn(
+                        min = 48.dp,
+                        max = if (showFolderLabels) {
+                            minOf(canvasMaxWidthDp, 340f).coerceAtLeast(48f).dp
+                        } else {
+                            (iconWrapperSize.value + 16f).coerceAtLeast(48f).dp
+                        },
+                    )
                     .heightIn(min = minRowHeightDp)
-                    .graphicsLayer {
-                        scaleX = pressScale
-                        scaleY = pressScale
-                    }
                     .clip(RoundedCornerShape(14.dp))
-                    .then(
-                        if (isDragged) {
-                            Modifier
-                                .background(Color(0xFF1A2232))
-                                .border(1.dp, accentColor, RoundedCornerShape(14.dp))
-                        } else if (isReordering) {
-                            Modifier.background(Color.White.copy(alpha = 0.04f))
-                        } else {
-                            Modifier.background(VeilHairline.copy(alpha = if (isPressed) 0.22f else 0f))
-                        },
-                    )
-                    .then(
-                        if (isReordering) {
-                            Modifier.pointerInput(isReordering, folderUi.folder.id) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { onStartFolderDrag() },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        onFolderDragDelta(dragAmount.y)
-                                    },
-                                    onDragEnd = { onFinishFolderDrag() },
-                                    onDragCancel = { onFinishFolderDrag() },
-                                )
+                    .background(VeilHairline.copy(alpha = if (isPressed || isDragging) 0.22f else 0f))
+                    .onSizeChanged { sz ->
+                        measuredWidthDp = sz.width / density.density
+                        measuredHeightDp = sz.height / density.density
+                    }
+                    .onGloballyPositioned { coords ->
+                        rowCoords = coords
+                    }
+                    .pointerInput(folderUi.folder.id, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
+                        fun toRoot(localPos: Offset): Offset =
+                            latestRowCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
+
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val pressInteraction = PressInteraction.Press(down.position)
+                            interactionSource.tryEmit(pressInteraction)
+
+                            val touchSlop = viewConfiguration.touchSlop
+                            val dragBreakSlop = (touchSlop * 0.5f).coerceAtLeast(6f)
+                            val longPressMs = viewConfiguration.longPressTimeoutMillis
+                            val anchorRootPos = toRoot(down.position)
+                            var movedBeforeLongPress = false
+                            var pointerReleased = false
+
+                            val earlyExit = withTimeoutOrNull(longPressMs) {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        pointerReleased = true
+                                        break
+                                    }
+                                    if ((toRoot(change.position) - anchorRootPos).getDistance() > touchSlop) {
+                                        movedBeforeLongPress = true
+                                        break
+                                    }
+                                }
+                                true
                             }
-                        } else {
-                            Modifier.combinedClickable(
-                                interactionSource = interactionSource,
-                                indication = LocalIndication.current,
-                                onClick = onToggle,
-                                onLongClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    folderMenuExpanded = true
-                                },
-                            )
-                        },
-                    )
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+
+                            if (movedBeforeLongPress) {
+                                interactionSource.tryEmit(PressInteraction.Cancel(pressInteraction))
+                                return@awaitEachGesture
+                            }
+
+                            if (pointerReleased && earlyExit == true) {
+                                interactionSource.tryEmit(PressInteraction.Release(pressInteraction))
+                                latestToggle()
+                                return@awaitEachGesture
+                            }
+
+                            if (earlyExit == null) {
+                                interactionSource.tryEmit(PressInteraction.Release(pressInteraction))
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showHoldMenu = true
+                                holdMenuFocusable = false
+
+                                var hasStartedDrag = false
+                                val dragStartX = liveXdp.coerceIn(0f, (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f))
+                                val dragStartY = liveYdp.coerceIn(
+                                    canvasMinYDp,
+                                    (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp),
+                                )
+                                val dragStartRootPos = anchorRootPos
+
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        if (hasStartedDrag) {
+                                            isDragging = false
+                                            latestDragFinished()
+                                            latestCommit(liveXdp, liveYdp)
+                                        } else {
+                                            holdMenuFocusable = true
+                                        }
+                                        break
+                                    }
+                                    val currentRootPos = toRoot(change.position)
+                                    if (!hasStartedDrag) {
+                                        if ((currentRootPos - anchorRootPos).getDistance() > dragBreakSlop) {
+                                            hasStartedDrag = true
+                                            showHoldMenu = false
+                                            holdMenuFocusable = false
+                                            isDragging = true
+                                        }
+                                    }
+                                    if (hasStartedDrag) {
+                                        val cMaxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+                                        val cMaxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+                                        val rawX = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
+                                            .coerceIn(0f, cMaxX)
+                                        val rawY = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
+                                            .coerceIn(canvasMinYDp, cMaxY)
+                                        val snapped = latestSnap(itemId, rawX, rawY, measuredWidthDp, measuredHeightDp)
+                                        liveXdp = snapped.x.coerceIn(0f, cMaxX)
+                                        liveYdp = snapped.y.coerceIn(canvasMinYDp, cMaxY)
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                    }
+                    .padding(horizontal = if (showFolderLabels) 8.dp else 6.dp, vertical = 5.dp),
             ) {
                 if (!isRightAligned) {
                     FolderGlyphBox(
                         folderUi = folderUi,
                         packBitmap = packBitmap,
-                        customIconColor = customIconColor,
+                        resolvedIconTint = effectiveIconTint,
+                        hasExplicitColor = hasExplicitFolderColor,
                         folderIconSize = folderIconSize,
-                        showFolderUnread = showFolderUnread && !isReordering,
+                        showFolderUnread = showFolderUnread,
+                        onIconPositioned = onIconPositioned,
                     )
 
                     if (showFolderLabels) {
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(
-                                text = folderUi.folder.name,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    shadow = textShadow,
-                                    fontWeight = if (showFolderUnread) {
-                                        FontWeight.Bold
-                                    } else {
-                                        MaterialTheme.typography.titleMedium.fontWeight
-                                    },
-                                ),
-                                color = if (folderUi.isExpanded) customIconColor else VeilSilver,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = folderUi.folder.name,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                shadow = textShadow,
+                                fontWeight = if (showFolderUnread) {
+                                    FontWeight.Bold
+                                } else {
+                                    MaterialTheme.typography.titleMedium.fontWeight
+                                },
+                            ),
+                            color = labelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 200.dp),
+                        )
+                        if (showFolderUnread) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            UnreadIndicatorDot(
+                                size = 6.dp,
+                                modifier = Modifier.testTag("folder_label_unread_dot_${folderUi.folder.id}"),
                             )
-                            if (showFolderUnread && !isReordering) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                UnreadIndicatorDot(
-                                    size = 6.dp,
-                                    modifier = Modifier.testTag("folder_label_unread_dot_${folderUi.folder.id}"),
-                                )
-                            }
-                        }
-                        if (!showFolderUnread && !isReordering) {
+                        } else {
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "${folderUi.apps.size}",
                                 style = MaterialTheme.typography.labelSmall.copy(shadow = textShadow),
-                                color = VeilMutedSilver,
+                                color = secondaryLabelColor,
                             )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
-                        if (isReordering) {
-                            Icon(
-                                imageVector = Icons.Rounded.DragHandle,
-                                contentDescription = stringResource(R.string.folder_action_reorder_folders),
-                                tint = if (isDragged) accentColor else VeilMutedSilver,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowRight,
-                                contentDescription = stringResource(R.string.cd_folder_expand),
-                                tint = if (folderUi.isExpanded) customIconColor else VeilMutedSilver,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    } else if (isReordering) {
-                        Spacer(modifier = Modifier.weight(1f))
                         Icon(
-                            imageVector = Icons.Rounded.DragHandle,
-                            contentDescription = stringResource(R.string.folder_action_reorder_folders),
-                            tint = if (isDragged) accentColor else VeilMutedSilver,
-                            modifier = Modifier.size(20.dp),
+                            imageVector = Icons.Rounded.KeyboardArrowRight,
+                            contentDescription = stringResource(R.string.cd_folder_expand),
+                            tint = if (folderUi.isExpanded) effectiveIconTint else secondaryLabelColor,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 } else {
                     if (showFolderLabels) {
-                        if (isReordering) {
-                            Icon(
-                                imageVector = Icons.Rounded.DragHandle,
-                                contentDescription = stringResource(R.string.folder_action_reorder_folders),
-                                tint = if (isDragged) accentColor else VeilMutedSilver,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowLeft,
-                                contentDescription = stringResource(R.string.cd_folder_expand),
-                                tint = if (folderUi.isExpanded) customIconColor else VeilMutedSilver,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        if (!showFolderUnread && !isReordering) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowLeft,
+                            contentDescription = stringResource(R.string.cd_folder_expand),
+                            tint = if (folderUi.isExpanded) effectiveIconTint else secondaryLabelColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        if (!showFolderUnread) {
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "${folderUi.apps.size}",
                                 style = MaterialTheme.typography.labelSmall.copy(shadow = textShadow),
-                                color = VeilMutedSilver,
+                                color = secondaryLabelColor,
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            UnreadIndicatorDot(
+                                size = 6.dp,
+                                modifier = Modifier.testTag("folder_label_unread_dot_${folderUi.folder.id}"),
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.End,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            if (showFolderUnread && !isReordering) {
-                                UnreadIndicatorDot(
-                                    size = 6.dp,
-                                    modifier = Modifier.testTag("folder_label_unread_dot_${folderUi.folder.id}"),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                            }
-                            Text(
-                                text = folderUi.folder.name,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    shadow = textShadow,
-                                    fontWeight = if (showFolderUnread) {
-                                        FontWeight.Bold
-                                    } else {
-                                        MaterialTheme.typography.titleMedium.fontWeight
-                                    },
-                                ),
-                                color = if (folderUi.isExpanded) customIconColor else VeilSilver,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                    } else if (isReordering) {
-                        Icon(
-                            imageVector = Icons.Rounded.DragHandle,
-                            contentDescription = stringResource(R.string.folder_action_reorder_folders),
-                            tint = if (isDragged) accentColor else VeilMutedSilver,
-                            modifier = Modifier.size(20.dp),
+                        Text(
+                            text = folderUi.folder.name,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                shadow = textShadow,
+                                fontWeight = if (showFolderUnread) {
+                                    FontWeight.Bold
+                                } else {
+                                    MaterialTheme.typography.titleMedium.fontWeight
+                                },
+                            ),
+                            color = labelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.widthIn(max = 200.dp),
                         )
-                        Spacer(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.width(12.dp))
                     }
 
                     FolderGlyphBox(
                         folderUi = folderUi,
                         packBitmap = packBitmap,
-                        customIconColor = customIconColor,
+                        resolvedIconTint = effectiveIconTint,
+                        hasExplicitColor = hasExplicitFolderColor,
                         folderIconSize = folderIconSize,
-                        showFolderUnread = showFolderUnread && !isReordering,
+                        showFolderUnread = showFolderUnread,
+                        onIconPositioned = onIconPositioned,
                     )
                 }
             }
 
-            if (!isReordering) {
-                FolderActionMenu(
-                    expanded = folderMenuExpanded,
-                    hasWidget = folderUi.folder.topWidget != null,
-                    hasApps = folderUi.apps.isNotEmpty(),
-                    hasReorderableApps = folderUi.apps.size > 1,
-                    hasReorderableFolders = hasReorderableFolders,
-                    hasUnread = folderUi.hasUnread,
-                    onDismiss = { folderMenuExpanded = false },
-                    onEditFolder = onRequestEditFolder,
-                    onAddApps = onRequestEditFolderApps,
-                    onReorderApps = onRequestReorderFolderApps,
-                    onReorderFolders = onRequestReorderFolders,
-                    onClearFolderAlerts = onClearFolderAlerts,
-                    onAddWidget = onRequestAddFolderWidget,
-                    onReplaceWidget = onRequestReplaceFolderWidget,
-                    onRemoveWidget = onClearFolderWidget,
+            val folderMenuActions = buildList {
+                add(
+                    FloatingMenuAction(
+                        id = "edit_folder",
+                        label = stringResource(R.string.folder_action_edit),
+                        icon = Icons.Outlined.Edit,
+                        testTag = "folder_menu_edit_${folderUi.folder.id}",
+                        onClick = onRequestEditFolder,
+                    ),
+                )
+                add(
+                    FloatingMenuAction(
+                        id = "add_apps",
+                        label = stringResource(R.string.folder_action_add_apps),
+                        icon = Icons.Outlined.PlaylistAdd,
+                        testTag = "folder_menu_add_apps_${folderUi.folder.id}",
+                        onClick = onRequestEditFolderApps,
+                    ),
+                )
+                if (folderUi.apps.size > 1) {
+                    add(
+                        FloatingMenuAction(
+                            id = "reorder_apps",
+                            label = stringResource(R.string.folder_action_reorder_apps),
+                            icon = Icons.Rounded.DragHandle,
+                            testTag = "folder_menu_reorder_apps_${folderUi.folder.id}",
+                            onClick = onRequestReorderFolderApps,
+                        ),
+                    )
+                }
+                if (folderUi.apps.isNotEmpty() && folderUi.hasUnread) {
+                    add(
+                        FloatingMenuAction(
+                            id = "clear_alerts",
+                            label = stringResource(R.string.folder_action_clear_alerts),
+                            icon = Icons.Outlined.DoneAll,
+                            testTag = "folder_menu_clear_alerts_${folderUi.folder.id}",
+                            onClick = onClearFolderAlerts,
+                        ),
+                    )
+                }
+                add(
+                    FloatingMenuAction(
+                        id = "add_widget",
+                        label = stringResource(R.string.folder_action_add_widget),
+                        icon = Icons.Outlined.Widgets,
+                        testTag = "folder_menu_add_widget_${folderUi.folder.id}",
+                        onClick = onRequestAddFolderWidget,
+                    ),
+                )
+                if (folderUi.folder.topWidget != null) {
+                    add(
+                        FloatingMenuAction(
+                            id = "replace_widget",
+                            label = stringResource(R.string.folder_action_replace_widget),
+                            icon = Icons.Outlined.SwapHoriz,
+                            testTag = "folder_menu_replace_widget_${folderUi.folder.id}",
+                            onClick = onRequestReplaceFolderWidget,
+                        ),
+                    )
+                    add(
+                        FloatingMenuAction(
+                            id = "remove_widget",
+                            label = stringResource(R.string.folder_action_remove_widget),
+                            icon = Icons.Outlined.DeleteOutline,
+                            isDestructive = true,
+                            testTag = "folder_menu_remove_widget_${folderUi.folder.id}",
+                            onClick = onClearFolderWidget,
+                        ),
+                    )
+                }
+                add(
+                    FloatingMenuAction(
+                        id = "delete_folder",
+                        label = stringResource(R.string.folder_action_delete_folder),
+                        icon = Icons.Outlined.DeleteOutline,
+                        isDestructive = true,
+                        testTag = "folder_menu_delete_${folderUi.folder.id}",
+                        onClick = onDeleteFolder,
+                    ),
                 )
             }
+            val showMenuBelow = clampedY < 180f
+            FloatingGlassActionMenuPopup(
+                expanded = showHoldMenu,
+                focusable = holdMenuFocusable,
+                actions = folderMenuActions,
+                onDismiss = {
+                    showHoldMenu = false
+                    holdMenuFocusable = false
+                },
+                alignment = if (showMenuBelow) Alignment.BottomCenter else Alignment.TopCenter,
+                offset = IntOffset(
+                    x = 0,
+                    y = with(density) { if (showMenuBelow) 10.dp.roundToPx() else -10.dp.roundToPx() },
+                ),
+                menuTestTag = "folder_action_menu_${folderUi.folder.id}",
+            )
         }
 
-        // Inline notification previews beneath folder title (capped cleanly at 2 rows on home)
-        if (!isReordering &&
-            showFolderUnread &&
+        if (showFolderUnread &&
             folderUi.unreadNotifications.isNotEmpty() &&
             notificationPreviewPrivacy != NotificationPreviewPrivacy.DOT_ONLY
         ) {
@@ -1768,8 +2524,10 @@ private fun HomeFolderItem(
                 FolderNotificationPreviewRow(
                     notification = item,
                     showMessageBody = notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL,
-                    indentDp = indentDp,
+                    indentDp = if (showFolderLabels) indentDp else 4.dp,
                     isRightAligned = isRightAligned,
+                    labelColor = labelColor,
+                    secondaryLabelColor = secondaryLabelColor,
                     textShadow = textShadow,
                     onClick = { onLaunchNotificationApp(item.app) },
                     onDismissAlert = { onDismissNotification(item) },
@@ -1783,18 +2541,33 @@ private fun HomeFolderItem(
 private fun FolderGlyphBox(
     folderUi: HomeFolderUi,
     packBitmap: ImageBitmap?,
-    customIconColor: Color,
+    resolvedIconTint: Color,
+    hasExplicitColor: Boolean,
     folderIconSize: Dp,
     showFolderUnread: Boolean,
+    onIconPositioned: (Offset) -> Unit = {},
 ) {
-    Box(contentAlignment = Alignment.Center) {
+    val effectiveGlyphColor = if (showFolderUnread) UnreadFolderOrange else resolvedIconTint
+    val packColorFilter = remember(showFolderUnread, hasExplicitColor, resolvedIconTint) {
+        when {
+            showFolderUnread -> monochromeTintColorFilter(UnreadFolderOrange)
+            hasExplicitColor -> monochromeTintColorFilter(resolvedIconTint)
+            else -> null
+        }
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.onGloballyPositioned { coords ->
+            onIconPositioned(coords.boundsInRoot().center)
+        },
+    ) {
         Box(
             modifier = Modifier
                 .size(folderIconSize + 6.dp)
                 .clip(CircleShape)
                 .background(
                     if (folderUi.isExpanded) {
-                        customIconColor.copy(alpha = 0.18f)
+                        effectiveGlyphColor.copy(alpha = 0.18f)
                     } else {
                         Color.Transparent
                     },
@@ -1806,13 +2579,14 @@ private fun FolderGlyphBox(
                     bitmap = packBitmap,
                     contentDescription = stringResource(R.string.cd_folder_icon),
                     contentScale = ContentScale.Fit,
+                    colorFilter = packColorFilter,
                     modifier = Modifier.size(folderIconSize),
                 )
             } else {
                 Icon(
                     imageVector = folderIconForKey(folderUi.folder.iconKey),
                     contentDescription = stringResource(R.string.cd_folder_icon),
-                    tint = customIconColor,
+                    tint = effectiveGlyphColor,
                     modifier = Modifier.size(folderIconSize),
                 )
             }
@@ -1836,6 +2610,8 @@ private fun FolderNotificationPreviewRow(
     showMessageBody: Boolean = true,
     indentDp: Dp,
     isRightAligned: Boolean,
+    labelColor: Color,
+    secondaryLabelColor: Color,
     textShadow: Shadow,
     onClick: () -> Unit,
     onDismissAlert: () -> Unit,
@@ -1844,8 +2620,7 @@ private fun FolderNotificationPreviewRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start,
         modifier = Modifier
-            .widthIn(max = 480.dp)
-            .fillMaxWidth()
+            .widthIn(max = 260.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(
@@ -1857,14 +2632,14 @@ private fun FolderNotificationPreviewRow(
             .testTag("folder_notification_preview_${notification.app.packageName}"),
     ) {
         if (!isRightAligned) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f, fill = false)) {
                 Text(
                     text = notification.app.label,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.SemiBold,
                         shadow = textShadow,
                     ),
-                    color = VeilSilver,
+                    color = labelColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1872,7 +2647,7 @@ private fun FolderNotificationPreviewRow(
                     Text(
                         text = notification.message,
                         style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
-                        color = VeilSilver.copy(alpha = 0.86f),
+                        color = secondaryLabelColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1888,7 +2663,7 @@ private fun FolderNotificationPreviewRow(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.cd_dismiss_alert),
-                    tint = VeilSilver.copy(alpha = 0.78f),
+                    tint = secondaryLabelColor,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -1902,14 +2677,14 @@ private fun FolderNotificationPreviewRow(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.cd_dismiss_alert),
-                    tint = VeilSilver.copy(alpha = 0.78f),
+                    tint = secondaryLabelColor,
                     modifier = Modifier.size(16.dp),
                 )
             }
             Spacer(modifier = Modifier.width(6.dp))
             Column(
                 horizontalAlignment = Alignment.End,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = false),
             ) {
                 Text(
                     text = notification.app.label,
@@ -1917,7 +2692,7 @@ private fun FolderNotificationPreviewRow(
                         fontWeight = FontWeight.SemiBold,
                         shadow = textShadow,
                     ),
-                    color = VeilSilver,
+                    color = labelColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.End,
@@ -1926,7 +2701,7 @@ private fun FolderNotificationPreviewRow(
                     Text(
                         text = notification.message,
                         style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
-                        color = VeilSilver.copy(alpha = 0.86f),
+                        color = secondaryLabelColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.End,
@@ -1944,7 +2719,13 @@ private fun PinnedOpenFolderOverlay(
     packBitmap: ImageBitmap?,
     state: LauncherUiState,
     widgetHost: LauncherWidgetHost,
+    anchorCenterInRoot: Offset?,
+    overlayScale: Float,
+    overlayAlpha: Float,
+    scrimAlpha: Float,
+    isClosing: Boolean,
     onCollapseToHome: () -> Unit,
+    onStartReorder: () -> Unit,
     onStopReorder: () -> Unit,
     onCommitFolderOrder: (List<String>) -> Unit,
     onLaunchApp: (AppItem) -> Unit,
@@ -1968,13 +2749,32 @@ private fun PinnedOpenFolderOverlay(
     onRemoveFolderStackPage: (StackedWidgetPage) -> Unit,
     onClearFolderWidget: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
-    onRefreshWeather: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
-    val isRightAligned = state.preferences.listAlignment == ListAlignment.RIGHT
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val customAppIconTint = remember(state.preferences.appIconColorArgb, adaptiveContrast) {
+        UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb)?.let {
+            resolveAdaptiveContrastColor(it, adaptiveContrast)
+        }
+    }
+    val effectiveLabelColor = remember(state.preferences.labelFontColorArgb, adaptiveContrast) {
+        resolveAdaptiveContrastColor(
+            UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb) ?: VeilSilver,
+            adaptiveContrast,
+        )
+    }
+    val mutedLabelColor = remember(effectiveLabelColor) {
+        effectiveLabelColor.copy(alpha = 0.78f)
+    }
+    val isRightAligned = false
     val isReordering = state.reorderingFolderId == folderUi.folder.id
+    val isTileLayout = state.preferences.folderPopupLayout == FolderPopupLayout.TILE
+    val tileColumns = 4
+    val showTileLabels = state.preferences.folderPopupShowLabels
+    val cardOpacity = state.preferences.folderPopupOpacity
 
-    BackHandler(enabled = state.editingWidgetKey == null) {
+    BackHandler(enabled = !isClosing && state.editingWidgetKey == null) {
         if (isReordering) {
             onStopReorder()
         } else {
@@ -1984,9 +2784,15 @@ private fun PinnedOpenFolderOverlay(
 
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val customIconColor = FolderIconPalette.colorFromArgb(
-        folderUi.folder.iconColorArgb,
-        Color(FolderIconPalette.presets.first().toInt()),
+    val rawFolderColorArgb = if (folderUi.folder.followGlobalColor) {
+        state.preferences.globalFolderColorArgb
+    } else {
+        folderUi.folder.iconColorArgb
+    }
+    val hasExplicitFolderColor = rawFolderColorArgb != null
+    val resolvedFolderTint = resolveAdaptiveContrastColor(
+        UnifiedVeilColorScale.colorFromArgb(rawFolderColorArgb) ?: accentColor,
+        adaptiveContrast,
     )
     val folderWidgetKey = "folder_${folderUi.folder.id}"
     val showFolderUnread = state.preferences.showNotificationDots && folderUi.hasUnread
@@ -1994,13 +2800,40 @@ private fun PinnedOpenFolderOverlay(
     val baseFolderAppIcon = 28f
     val folderAppIconSize = (baseFolderAppIcon * iconScale).dp
     val minFolderAppRowHeight = maxOf(48f, baseFolderAppIcon * iconScale + 14f).dp
+    val tileIconSize = if (tileColumns == 4) 45.dp else 50.dp
     val unreadMessages = state.unreadMessagesByBadgeKey
 
+    var cardBoundsInRoot by remember(folderUi.folder.id) { mutableStateOf(Rect.Zero) }
+    val resolvedTransformOrigin = remember(anchorCenterInRoot, cardBoundsInRoot) {
+        if (anchorCenterInRoot != null && cardBoundsInRoot.width > 1f && cardBoundsInRoot.height > 1f) {
+            val fx = ((anchorCenterInRoot.x - cardBoundsInRoot.left) / cardBoundsInRoot.width)
+                .coerceIn(-0.25f, 1.25f)
+            val fy = ((anchorCenterInRoot.y - cardBoundsInRoot.top) / cardBoundsInRoot.height)
+                .coerceIn(-0.25f, 1.35f)
+            TransformOrigin(fx, fy)
+        } else {
+            TransformOrigin(0.5f, 0.85f)
+        }
+    }
+
+    var allowItemEntranceStagger by remember(folderUi.folder.id) { mutableStateOf(true) }
+    LaunchedEffect(folderUi.folder.id) {
+        allowItemEntranceStagger = true
+        delay(280L)
+        allowItemEntranceStagger = false
+    }
+
+    val clampedScrimFactor = (cardOpacity / 0.75f).coerceIn(0f, 1f)
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.24f))
+            .background(
+                Color.Black.copy(
+                    alpha = if (cardOpacity > 0.02f) 0.25f * scrimAlpha * clampedScrimFactor else 0f,
+                ),
+            )
             .clickable(
+                enabled = !isClosing,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onCollapseToHome,
@@ -2010,467 +2843,975 @@ private fun PinnedOpenFolderOverlay(
     ) {
         val maxCardHeight = (maxHeight - 168.dp).coerceIn(240.dp, 540.dp)
 
-        Surface(
+        // Untransformed wrapper reports accurate screen coordinates for TransformOrigin anchoring
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 86.dp)
                 .fillMaxWidth()
                 .widthIn(max = 460.dp)
                 .heightIn(max = maxCardHeight)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
-                .testTag("open_folder_card_${folderUi.folder.id}"),
-            shape = RoundedCornerShape(24.dp),
-            color = VeilDarkGlassDeep,
-            border = BorderStroke(1.dp, VeilHairlineStrong),
+                .onGloballyPositioned { coords ->
+                    cardBoundsInRoot = coords.boundsInRoot()
+                },
         ) {
-            Column(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                ) {
-                    if (packBitmap != null) {
-                        Image(
-                            bitmap = packBitmap,
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = folderIconForKey(folderUi.folder.iconKey),
-                            contentDescription = null,
-                            tint = customIconColor,
-                            modifier = Modifier.size(20.dp),
-                        )
+                    .graphicsLayer {
+                        scaleX = overlayScale
+                        scaleY = overlayScale
+                        alpha = overlayAlpha
+                        transformOrigin = resolvedTransformOrigin
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = folderUi.folder.name,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = if (showFolderUnread) {
-                                FontWeight.Bold
-                            } else {
-                                MaterialTheme.typography.titleMedium.fontWeight
-                            },
-                        ),
-                        color = VeilSilver,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
                     )
-                    if (showFolderUnread) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        UnreadIndicatorDot(size = 6.dp)
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    IconButton(
-                        onClick = onCollapseToHome,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("open_folder_close_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.cd_folder_collapse),
-                            tint = VeilMutedSilver,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-
-                val topWidget = folderUi.folder.topWidget
-                if (topWidget != null) {
-                    WidgetSlotView(
-                        slot = topWidget,
-                        widgetHost = widgetHost,
-                        timeText = state.timeText,
-                        dateText = state.dateText,
-                        weekdayShortText = state.weekdayShortText,
-                        shortDateText = state.shortDateText,
-                        nextAlarmText = state.nextAlarmText,
-                        clockStyleId = state.preferences.clockStyleId,
-                        showClockAlarm = state.preferences.showClockAlarm,
-                        showClockBattery = state.preferences.showClockBattery,
-                        batteryPercent = state.batteryPercent,
-                        isCharging = state.isCharging,
-                        weatherState = state.weatherState,
-                        useFahrenheit = state.preferences.useFahrenheit,
-                        fontScale = state.preferences.headerFontScale,
-                        clockPrimaryFontScale = state.preferences.clockPrimaryFontScale,
-                        clockSecondaryFontScale = state.preferences.clockSecondaryFontScale,
-                        compact = true,
-                        widgetKey = folderWidgetKey,
-                        isEditing = state.editingWidgetKey == folderWidgetKey,
-                        maxStackSize = WidgetSlotConfig.MAX_FOLDER_STACK_SIZE,
-                        onEnterEditMode = { onEnterWidgetEditMode(folderWidgetKey) },
-                        onExitEditMode = onExitWidgetEditMode,
-                        onCommitLayout = onUpdateFolderWidgetLayout,
-                        onToggleStackable = onSetFolderWidgetStackable,
-                        onRequestAddStackPage = onRequestAddFolderStackPage,
-                        onRemoveStackPage = onRemoveFolderStackPage,
-                        onDeleteWidget = onClearFolderWidget,
-                        onOpenClockSettings = onOpenClockSettings,
-                        onRequestWeatherPermission = onRequestWeatherPermission,
-                        onRefreshWeather = onRefreshWeather,
-                        modifier = Modifier
-                            .padding(bottom = 10.dp)
-                            .testTag("folder_top_widget_view_${folderUi.folder.id}"),
-                    )
-                }
-
-                if (folderUi.apps.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.empty_folder_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = VeilMutedSilver,
-                        modifier = Modifier.padding(vertical = 12.dp),
+                    .testTag("open_folder_card_${folderUi.folder.id}"),
+                shape = RoundedCornerShape(24.dp),
+                color = VeilPopupBase.copy(alpha = cardOpacity.coerceIn(0f, 1f)),
+                border = if (cardOpacity > 0.02f) {
+                    BorderStroke(
+                        1.dp,
+                        VeilPopupBorder.copy(alpha = (VeilPopupBorder.alpha * cardOpacity).coerceIn(0f, 1f)),
                     )
                 } else {
-                    val draggableApps = remember(folderUi.folder.id) {
-                        folderUi.apps.toMutableStateList()
-                    }
-                    var draggedIndex by remember(folderUi.folder.id, isReordering) {
-                        mutableIntStateOf(-1)
-                    }
-                    var dragOffsetY by remember(folderUi.folder.id, isReordering) {
-                        mutableFloatStateOf(0f)
-                    }
-                    var rowHeightPx by remember { mutableFloatStateOf(140f) }
-
-                    LaunchedEffect(folderUi.apps, isReordering) {
-                        if (draggedIndex == -1) {
-                            draggableApps.clear()
-                            draggableApps.addAll(folderUi.apps)
-                        }
-                    }
-
-                    val folderListState = rememberLazyListState()
-                    LaunchedEffect(folderUi.folder.id) {
-                        folderListState.scrollToItem(0)
-                    }
-                    val canFolderScrollBackward by remember {
-                        derivedStateOf { folderListState.canScrollBackward }
-                    }
-                    val canFolderScrollForward by remember {
-                        derivedStateOf { folderListState.canScrollForward }
-                    }
-
-                    if (isReordering) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(accentColor.copy(alpha = 0.12f))
-                                .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                                .testTag("folder_reorder_banner"),
+                    null
+                },
+                shadowElevation = 0.dp,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                    ) {
+                        val effectiveOpenFolderTint = if (showFolderUnread) UnreadFolderOrange else resolvedFolderTint
+                        val openFolderPackFilter = remember(
+                            showFolderUnread,
+                            hasExplicitFolderColor,
+                            resolvedFolderTint,
                         ) {
-                            Text(
-                                text = stringResource(R.string.folder_reorder_banner),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = accentColor,
-                                modifier = Modifier.weight(1f),
+                            when {
+                                showFolderUnread -> monochromeTintColorFilter(UnreadFolderOrange)
+                                hasExplicitFolderColor -> monochromeTintColorFilter(resolvedFolderTint)
+                                else -> null
+                            }
+                        }
+                        if (packBitmap != null) {
+                            Image(
+                                bitmap = packBitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                colorFilter = openFolderPackFilter,
+                                modifier = Modifier.size(20.dp),
                             )
-                            TextButton(
-                                onClick = onStopReorder,
-                                modifier = Modifier.testTag("folder_reorder_done_button"),
+                        } else {
+                            Icon(
+                                imageVector = folderIconForKey(folderUi.folder.iconKey),
+                                contentDescription = null,
+                                tint = effectiveOpenFolderTint,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = folderUi.folder.name,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = if (showFolderUnread) {
+                                    FontWeight.Bold
+                                } else {
+                                    MaterialTheme.typography.titleMedium.fontWeight
+                                },
+                            ),
+                            color = effectiveLabelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (showFolderUnread) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            UnreadIndicatorDot(size = 6.dp)
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        if (folderUi.apps.size > 1) {
+                            IconButton(
+                                onClick = {
+                                    if (!isClosing) {
+                                        if (isReordering) onStopReorder() else onStartReorder()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isReordering) {
+                                            accentColor.copy(alpha = 0.20f)
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                    )
+                                    .testTag("open_folder_reorder_toggle"),
                             ) {
-                                Text(
-                                    text = stringResource(R.string.folder_reorder_done),
-                                    color = accentColor,
-                                    fontWeight = FontWeight.SemiBold,
+                                Icon(
+                                    imageVector = if (isReordering) Icons.Rounded.Check else Icons.Rounded.DragHandle,
+                                    contentDescription = stringResource(R.string.cd_folder_reorder_toggle),
+                                    tint = if (isReordering) accentColor else VeilMutedSilver,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
                     }
 
-                    LazyColumn(
-                        state = folderListState,
-                        horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalFadingEdge(
-                                fadeTop = canFolderScrollBackward,
-                                fadeBottom = canFolderScrollForward,
-                                topFadeHeight = 16.dp,
-                                bottomFadeHeight = 28.dp,
-                            )
-                            .testTag("open_folder_app_list"),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        itemsIndexed(
-                            items = draggableApps,
-                            key = { _, app -> "open_${folderUi.folder.id}_${app.componentKey}" },
-                        ) { index, app ->
-                            val isDragged = isReordering && draggedIndex == index
-                            val appHasUnread = state.preferences.showNotificationDots &&
-                                app.badgeKey() in folderUi.unreadBadgeKeys
-                            val showFullPreview = state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL
-                            val previewText = unreadMessages[app.badgeKey()]?.takeIf { appHasUnread && showFullPreview }
-                            var appMenuExpanded by remember(app.componentKey) { mutableStateOf(false) }
+                    val topWidget = folderUi.folder.topWidget
+                    if (topWidget != null) {
+                        WidgetSlotView(
+                            slot = topWidget,
+                            widgetHost = widgetHost,
+                            timeText = state.timeText,
+                            dateText = state.dateText,
+                            weekdayShortText = state.weekdayShortText,
+                            weekdayFullText = state.weekdayFullText,
+                            shortDateText = state.shortDateText,
+                            ordinalDateText = state.ordinalDateText,
+                            nextAlarmText = state.nextAlarmText,
+                            clockStyleId = state.preferences.clockStyleId,
+                            clockPrimaryFontFamily = state.preferences.clockPrimaryFontFamily,
+                            clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
+                            clockTextAlignment = state.preferences.clockTextAlignment,
+                            clockDarkTranslucent = state.preferences.clockDarkTranslucent,
+                            clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
+                            labelFontColorArgb = state.preferences.labelFontColorArgb,
+                            showClockAlarm = state.preferences.showClockAlarm,
+                            showClockBattery = state.preferences.showClockBattery,
+                            batteryPercent = state.batteryPercent,
+                            isCharging = state.isCharging,
+                            weatherState = state.weatherState,
+                            useFahrenheit = state.preferences.useFahrenheit,
+                            fontScale = state.preferences.headerFontScale,
+                            clockPrimaryFontScale = state.preferences.clockPrimaryFontScale,
+                            clockSecondaryFontScale = state.preferences.clockSecondaryFontScale,
+                            compact = true,
+                            widgetKey = folderWidgetKey,
+                            isEditing = state.editingWidgetKey == folderWidgetKey,
+                            maxStackSize = WidgetSlotConfig.MAX_FOLDER_STACK_SIZE,
+                            onEnterEditMode = { onEnterWidgetEditMode(folderWidgetKey) },
+                            onExitEditMode = onExitWidgetEditMode,
+                            onCommitLayout = onUpdateFolderWidgetLayout,
+                            onToggleStackable = onSetFolderWidgetStackable,
+                            onRequestAddStackPage = onRequestAddFolderStackPage,
+                            onRemoveStackPage = onRemoveFolderStackPage,
+                            onDeleteWidget = onClearFolderWidget,
+                            onOpenClockSettings = onOpenClockSettings,
+                            onRequestWeatherPermission = onRequestWeatherPermission,
+                            onOpenWeatherApp = onOpenWeatherApp,
+                            modifier = Modifier
+                                .padding(bottom = 10.dp)
+                                .testTag("folder_top_widget_view_${folderUi.folder.id}"),
+                        )
+                    }
 
-                            Box(
+                    if (folderUi.apps.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.empty_folder_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VeilMutedSilver,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    } else {
+                        val draggableApps = remember(folderUi.folder.id) {
+                            folderUi.apps.toMutableStateList()
+                        }
+                        var draggedIndex by remember(folderUi.folder.id) { mutableIntStateOf(-1) }
+                        var dragOffsetX by remember(folderUi.folder.id) { mutableFloatStateOf(0f) }
+                        var dragOffsetY by remember(folderUi.folder.id) { mutableFloatStateOf(0f) }
+                        var rowHeightPx by remember { mutableFloatStateOf(140f) }
+                        var cellWidthPx by remember { mutableFloatStateOf(180f) }
+                        var cellHeightPx by remember { mutableFloatStateOf(180f) }
+                        var removeDropBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+                        var isHoveringRemoveZone by remember(folderUi.folder.id) { mutableStateOf(false) }
+
+                        LaunchedEffect(folderUi.apps) {
+                            if (draggedIndex == -1) {
+                                draggableApps.clear()
+                                draggableApps.addAll(folderUi.apps)
+                            }
+                        }
+
+                        val hasUnreadAppInFolder = !isReordering &&
+                            state.preferences.showNotificationDots &&
+                            draggableApps.any { it.badgeKey() in folderUi.unreadBadgeKeys }
+                        val notifPhase by if (hasUnreadAppInFolder) {
+                            rememberInfiniteTransition(label = "folder_unread_sync").animateFloat(
+                                initialValue = 0f,
+                                targetValue = 1f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(durationMillis = 1050, easing = LinearEasing),
+                                    repeatMode = RepeatMode.Restart,
+                                ),
+                                label = "folder_unread_phase",
+                            )
+                        } else {
+                            remember { mutableFloatStateOf(0f) }
+                        }
+                        val beatActive = hasUnreadAppInFolder && notifPhase <= 0.46f
+                        val beatProgress = if (beatActive) notifPhase / 0.46f else 0f
+                        val unreadBounceYPx = if (beatActive) {
+                            with(density) { (-7f * sin(beatProgress * PI).toFloat()).dp.toPx() }
+                        } else {
+                            0f
+                        }
+                        val unreadVibrationXPx = if (beatActive) {
+                            with(density) { (2.4f * sin(beatProgress * 6f * PI).toFloat()).dp.toPx() }
+                        } else {
+                            0f
+                        }
+                        val unreadVibrationRotDeg = if (beatActive) {
+                            4.5f * sin(beatProgress * 6f * PI).toFloat()
+                        } else {
+                            0f
+                        }
+                        val syncedDotScale = if (beatActive) {
+                            1f + 0.50f * sin(beatProgress * PI).toFloat()
+                        } else {
+                            1f
+                        }
+
+                        if (isReordering) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .zIndex(if (isDragged) 10f else 0f)
-                                    .graphicsLayer {
-                                        translationY = if (isDragged) dragOffsetY else 0f
-                                        scaleX = if (isDragged) 1.02f else 1f
-                                        scaleY = if (isDragged) 1.02f else 1f
-                                    }
-                                    .onSizeChanged { size ->
-                                        if (size.height > 0) {
-                                            rowHeightPx = size.height.toFloat()
-                                        }
-                                    },
+                                    .padding(bottom = 8.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(accentColor.copy(alpha = 0.12f))
+                                    .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    .testTag("folder_reorder_banner"),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = minFolderAppRowHeight)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .then(
-                                            if (isDragged) {
-                                                Modifier
-                                                    .background(Color(0xFF1A2232))
-                                                    .border(1.dp, accentColor, RoundedCornerShape(12.dp))
-                                            } else if (isReordering) {
-                                                Modifier.background(Color.White.copy(alpha = 0.03f))
-                                            } else {
-                                                Modifier
+                                Text(
+                                    text = stringResource(R.string.folder_reorder_banner),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = accentColor,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = onStopReorder,
+                                    modifier = Modifier.testTag("folder_reorder_done_button"),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.folder_reorder_done),
+                                        color = accentColor,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isTileLayout) {
+                            val gridState = rememberLazyGridState()
+                            LaunchedEffect(folderUi.folder.id) {
+                                gridState.scrollToItem(0)
+                            }
+                            val canGridScrollBackward by remember {
+                                derivedStateOf { gridState.canScrollBackward }
+                            }
+                            val canGridScrollForward by remember {
+                                derivedStateOf { gridState.canScrollForward }
+                            }
+                            val tileHorizontalSpacingDp = if (tileColumns == 4) 8.dp else 12.dp
+                            val tileVerticalSpacingDp = if (showTileLabels) 12.dp else 8.dp
+                            val tileHorizontalSpacingPx = with(density) { tileHorizontalSpacingDp.toPx() }
+                            val tileVerticalSpacingPx = with(density) { tileVerticalSpacingDp.toPx() }
+                            val dragShadowElevationPx = with(density) { 12.dp.toPx() }
+
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(tileColumns),
+                                state = gridState,
+                                horizontalArrangement = Arrangement.spacedBy(tileHorizontalSpacingDp),
+                                verticalArrangement = Arrangement.spacedBy(tileVerticalSpacingDp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .verticalFadingEdge(
+                                        fadeTop = canGridScrollBackward,
+                                        fadeBottom = canGridScrollForward,
+                                        topFadeHeight = 14.dp,
+                                        bottomFadeHeight = 24.dp,
+                                    )
+                                    .testTag("open_folder_app_grid"),
+                            ) {
+                                gridItemsIndexed(
+                                    items = draggableApps,
+                                    key = { _, app -> "open_${folderUi.folder.id}_${app.componentKey}" },
+                                ) { index, app ->
+                                    val isDragged = draggedIndex == index
+                                    val dragScale by animateFloatAsState(
+                                        targetValue = if (isDragged) 1.06f else 1f,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.8f,
+                                            stiffness = Spring.StiffnessMedium,
+                                        ),
+                                        label = "tile_drag_scale",
+                                    )
+                                    val appHasUnread = state.preferences.showNotificationDots &&
+                                        app.badgeKey() in folderUi.unreadBadgeKeys
+                                    var appMenuExpanded by remember(app.componentKey) { mutableStateOf(false) }
+                                    val tileInteractionSource = remember { MutableInteractionSource() }
+                                    val isPressed by tileInteractionSource.collectIsPressedAsState()
+                                    val pressScale by animateFloatAsState(
+                                        targetValue = if (isPressed && !isDragged && !isReordering) 0.94f else 1f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        label = "tile_press_scale",
+                                    )
+                                    var tileCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+                                    StaggeredFolderItemContainer(
+                                        folderId = folderUi.folder.id,
+                                        index = index,
+                                        animateOnOpen = allowItemEntranceStagger,
+                                        modifier = Modifier
+                                            .animateItem(
+                                                fadeInSpec = null,
+                                                fadeOutSpec = null,
+                                                placementSpec = if (isDragged) null else spring(stiffness = Spring.StiffnessMediumLow),
+                                            )
+                                            .zIndex(if (isDragged) 10f else 0f)
+                                            .graphicsLayer {
+                                                translationX = if (isDragged) dragOffsetX else 0f
+                                                translationY = if (isDragged) dragOffsetY else 0f
+                                                scaleX = dragScale * pressScale
+                                                scaleY = dragScale * pressScale
+                                                shadowElevation = if (isDragged) dragShadowElevationPx else 0f
+                                            }
+                                            .onGloballyPositioned { coords ->
+                                                tileCoords = coords
+                                            }
+                                            .onSizeChanged { size ->
+                                                if (size.width > 0) cellWidthPx = size.width.toFloat()
+                                                if (size.height > 0) cellHeightPx = size.height.toFloat()
                                             },
-                                        )
-                                        .then(
-                                            if (isReordering) {
-                                                Modifier.pointerInput(isReordering, folderUi.folder.id, app.componentKey) {
-                                                    detectDragGesturesAfterLongPress(
-                                                        onDragStart = {
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .then(
+                                                        if (isDragged) {
+                                                            Modifier
+                                                                .background(Color(0xFF1A2232).copy(alpha = 0.92f))
+                                                                .border(1.dp, accentColor, RoundedCornerShape(14.dp))
+                                                        } else if (isReordering) {
+                                                            Modifier.background(Color.White.copy(alpha = 0.04f))
+                                                        } else {
+                                                            Modifier.background(
+                                                                VeilHairline.copy(alpha = if (isPressed) 0.22f else 0f),
+                                                            )
+                                                        },
+                                                    )
+                                                    .semantics(mergeDescendants = true) {
+                                                        onClick(label = app.label) {
+                                                            if (!isClosing && !isReordering) onLaunchApp(app)
+                                                            true
+                                                        }
+                                                        onLongClick(label = app.label) {
+                                                            if (!isClosing && !isReordering) {
+                                                                appMenuExpanded = true
+                                                            }
+                                                            true
+                                                        }
+                                                    }
+                                                    .folderItemGestures(
+                                                        itemKey = "tile_${folderUi.folder.id}_${app.componentKey}_$tileColumns",
+                                                        isReordering = isReordering,
+                                                        enabled = !isClosing,
+                                                        haptics = haptics,
+                                                        interactionSource = tileInteractionSource,
+                                                        rootCoordsProvider = { tileCoords },
+                                                        onTap = { onLaunchApp(app) },
+                                                        onLongPressMenu = { appMenuExpanded = true },
+                                                        onStartDrag = {
                                                             val idx = draggableApps.indexOfFirst {
                                                                 it.componentKey == app.componentKey
                                                             }
                                                             if (idx >= 0) {
                                                                 draggedIndex = idx
+                                                                dragOffsetX = 0f
                                                                 dragOffsetY = 0f
-                                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                isHoveringRemoveZone = false
                                                             }
                                                         },
-                                                        onDrag = { change, dragAmount ->
-                                                            change.consume()
-                                                            dragOffsetY += dragAmount.y
-                                                            val stepPx = (rowHeightPx + with(density) { 2.dp.toPx() })
-                                                                .coerceAtLeast(48f)
-                                                            while (dragOffsetY > stepPx * 0.55f &&
-                                                                draggedIndex in 0 until draggableApps.lastIndex
-                                                            ) {
+                                                        onDragDelta = { dx, dy, pointerRootPos ->
+                                                            val current = draggedIndex
+                                                            if (current !in draggableApps.indices) return@folderItemGestures
+                                                            dragOffsetX += dx
+                                                            dragOffsetY += dy
+                                                            isHoveringRemoveZone = !isReordering &&
+                                                                removeDropBoundsInRoot != Rect.Zero &&
+                                                                removeDropBoundsInRoot.contains(pointerRootPos)
+
+                                                            val stepX = (cellWidthPx + tileHorizontalSpacingPx).coerceAtLeast(48f)
+                                                            val stepY = (cellHeightPx + tileVerticalSpacingPx).coerceAtLeast(48f)
+                                                            var safety = 0
+                                                            while (safety++ < 8) {
                                                                 val from = draggedIndex
-                                                                val to = from + 1
-                                                                val moved = draggableApps.removeAt(from)
-                                                                draggableApps.add(to, moved)
-                                                                draggedIndex = to
-                                                                dragOffsetY -= stepPx
-                                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            }
-                                                            while (dragOffsetY < -stepPx * 0.55f && draggedIndex > 0) {
-                                                                val from = draggedIndex
-                                                                val to = from - 1
-                                                                val moved = draggableApps.removeAt(from)
-                                                                draggableApps.add(to, moved)
-                                                                draggedIndex = to
-                                                                dragOffsetY += stepPx
-                                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                if (from !in draggableApps.indices) break
+                                                                val col = from % tileColumns
+                                                                val row = from / tileColumns
+                                                                val lastRow = draggableApps.lastIndex / tileColumns
+                                                                var swapped = false
+
+                                                                if (dragOffsetX > stepX * 0.52f &&
+                                                                    col < tileColumns - 1 &&
+                                                                    from + 1 < draggableApps.size
+                                                                ) {
+                                                                    val moved = draggableApps.removeAt(from)
+                                                                    draggableApps.add(from + 1, moved)
+                                                                    draggedIndex = from + 1
+                                                                    dragOffsetX -= stepX
+                                                                    swapped = true
+                                                                } else if (dragOffsetX < -stepX * 0.52f && col > 0) {
+                                                                    val moved = draggableApps.removeAt(from)
+                                                                    draggableApps.add(from - 1, moved)
+                                                                    draggedIndex = from - 1
+                                                                    dragOffsetX += stepX
+                                                                    swapped = true
+                                                                } else if (dragOffsetY > stepY * 0.52f && row < lastRow) {
+                                                                    val target = min(from + tileColumns, draggableApps.lastIndex)
+                                                                    val targetCol = target % tileColumns
+                                                                    val moved = draggableApps.removeAt(from)
+                                                                    draggableApps.add(target, moved)
+                                                                    draggedIndex = target
+                                                                    dragOffsetY -= stepY
+                                                                    dragOffsetX += (col - targetCol) * stepX
+                                                                    swapped = true
+                                                                } else if (dragOffsetY < -stepY * 0.52f && from - tileColumns >= 0) {
+                                                                    val target = from - tileColumns
+                                                                    val moved = draggableApps.removeAt(from)
+                                                                    draggableApps.add(target, moved)
+                                                                    draggedIndex = target
+                                                                    dragOffsetY += stepY
+                                                                    swapped = true
+                                                                }
+
+                                                                if (swapped) {
+                                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                } else {
+                                                                    break
+                                                                }
                                                             }
                                                         },
-                                                        onDragEnd = {
-                                                            if (draggedIndex != -1) {
-                                                                val committed = draggableApps.map { it.componentKey }
+                                                        onFinishDrag = {
+                                                            val finishedIdx = draggedIndex
+                                                            if (finishedIdx in draggableApps.indices) {
+                                                                val draggedApp = draggableApps[finishedIdx]
+                                                                if (!isReordering && isHoveringRemoveZone) {
+                                                                    draggedIndex = -1
+                                                                    dragOffsetX = 0f
+                                                                    dragOffsetY = 0f
+                                                                    isHoveringRemoveZone = false
+                                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                    onRemoveAppFromFolder(draggedApp)
+                                                                } else {
+                                                                    val committed = draggableApps.map { it.componentKey }
+                                                                    draggedIndex = -1
+                                                                    dragOffsetX = 0f
+                                                                    dragOffsetY = 0f
+                                                                    isHoveringRemoveZone = false
+                                                                    onCommitFolderOrder(committed)
+                                                                }
+                                                            } else {
                                                                 draggedIndex = -1
+                                                                dragOffsetX = 0f
                                                                 dragOffsetY = 0f
-                                                                onCommitFolderOrder(committed)
-                                                            }
-                                                        },
-                                                        onDragCancel = {
-                                                            if (draggedIndex != -1) {
-                                                                val committed = draggableApps.map { it.componentKey }
-                                                                draggedIndex = -1
-                                                                dragOffsetY = 0f
-                                                                onCommitFolderOrder(committed)
+                                                                isHoveringRemoveZone = false
                                                             }
                                                         },
                                                     )
-                                                }
-                                            } else {
-                                                Modifier.combinedClickable(
-                                                    onClick = { onLaunchApp(app) },
-                                                    onLongClick = {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        appMenuExpanded = true
-                                                    },
-                                                )
-                                            },
-                                        )
-                                        .padding(horizontal = 6.dp, vertical = 6.dp)
-                                        .testTag("folder_app_${app.packageName}"),
-                                ) {
-                                    if (!isRightAligned) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            // Color icons always rendered inside open folders
-                                            MonochromeAppIcon(
-                                                app = app,
-                                                size = folderAppIconSize,
-                                                packBitmap = state.appPackIcons[app.componentKey],
-                                                monochrome = false,
-                                            )
-                                            if (appHasUnread && !isReordering) {
-                                                UnreadIndicatorDot(
-                                                    size = 8.dp,
-                                                    withDarkBorder = true,
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .offset(x = 2.dp, y = (-2).dp)
-                                                        .testTag("folder_app_unread_dot_${app.packageName}"),
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text = app.label,
-                                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                                        fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Normal,
-                                                    ),
-                                                    color = VeilSilver,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                )
-                                                if (appHasUnread && !isReordering) {
-                                                    Spacer(modifier = Modifier.width(8.dp))
-                                                    UnreadIndicatorDot(
-                                                        size = 6.dp,
-                                                        modifier = Modifier.testTag("folder_app_label_unread_dot_${app.packageName}"),
+                                                    .padding(
+                                                        horizontal = 4.dp,
+                                                        vertical = if (showTileLabels) 6.dp else 4.dp,
                                                     )
-                                                }
-                                            }
-                                            if (!previewText.isNullOrBlank() && !isReordering) {
-                                                Text(
-                                                    text = previewText,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = VeilMutedSilver,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                        if (isReordering) {
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Icon(
-                                                imageVector = Icons.Rounded.DragHandle,
-                                                contentDescription = stringResource(R.string.folder_action_reorder_apps),
-                                                tint = if (isDragged) accentColor else VeilMutedSilver,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                    } else {
-                                        if (isReordering) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DragHandle,
-                                                contentDescription = stringResource(R.string.folder_action_reorder_apps),
-                                                tint = if (isDragged) accentColor else VeilMutedSilver,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                        }
-                                        Column(
-                                            horizontalAlignment = Alignment.End,
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.End,
+                                                    .testTag("folder_app_${app.packageName}"),
                                             ) {
-                                                if (appHasUnread && !isReordering) {
-                                                    UnreadIndicatorDot(
-                                                        size = 6.dp,
-                                                        modifier = Modifier.testTag("folder_app_label_unread_dot_${app.packageName}"),
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.graphicsLayer {
+                                                        if (appHasUnread && !isReordering) {
+                                                            translationX = unreadVibrationXPx
+                                                            translationY = unreadBounceYPx
+                                                            rotationZ = unreadVibrationRotDeg
+                                                        }
+                                                    },
+                                                ) {
+                                                    MonochromeAppIcon(
+                                                        app = app,
+                                                        size = tileIconSize,
+                                                        tint = customAppIconTint ?: VeilSilver,
+                                                        packBitmap = state.appPackIcons[app.componentKey],
+                                                        monochrome = false,
+                                                        tintBitmap = customAppIconTint != null,
                                                     )
-                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    if (appHasUnread && !isReordering) {
+                                                        UnreadIndicatorDot(
+                                                            size = 9.dp,
+                                                            withDarkBorder = true,
+                                                            scale = syncedDotScale,
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .offset(x = 2.dp, y = (-2).dp)
+                                                                .testTag("folder_app_unread_dot_${app.packageName}"),
+                                                        )
+                                                    }
                                                 }
-                                                Text(
-                                                    text = app.label,
-                                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                                        fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Normal,
-                                                    ),
-                                                    color = VeilSilver,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    textAlign = TextAlign.End,
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                )
+                                                if (showTileLabels) {
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Text(
+                                                        text = app.label,
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontSize = 12.sp,
+                                                            fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Medium,
+                                                        ),
+                                                        color = effectiveLabelColor,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.Center,
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                }
                                             }
-                                            if (!previewText.isNullOrBlank() && !isReordering) {
-                                                Text(
-                                                    text = previewText,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = VeilMutedSilver,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    textAlign = TextAlign.End,
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Box(contentAlignment = Alignment.Center) {
-                                            // Color icons always rendered inside open folders
-                                            MonochromeAppIcon(
-                                                app = app,
-                                                size = folderAppIconSize,
-                                                packBitmap = state.appPackIcons[app.componentKey],
-                                                monochrome = false,
-                                            )
-                                            if (appHasUnread && !isReordering) {
-                                                UnreadIndicatorDot(
-                                                    size = 8.dp,
-                                                    withDarkBorder = true,
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .offset(x = 2.dp, y = (-2).dp)
-                                                        .testTag("folder_app_unread_dot_${app.packageName}"),
+
+                                            if (!isReordering) {
+                                                AppUnreadActionMenu(
+                                                    expanded = appMenuExpanded,
+                                                    hasUnread = appHasUnread,
+                                                    onDismiss = { appMenuExpanded = false },
+                                                    onRenameApp = { onRenameApp(app) },
+                                                    onChangeAppIcon = { onChangeAppIcon(app) },
+                                                    onDismissUnread = { onDismissUnread(app) },
+                                                    onOpenAppInfo = { onOpenAppInfo(app) },
+                                                    onUninstallApp = { onUninstallApp(app) },
+                                                    onRemoveFromFolder = { onRemoveAppFromFolder(app) },
                                                 )
                                             }
                                         }
                                     }
                                 }
+                            }
+                        } else {
+                            val folderListState = rememberLazyListState()
+                            LaunchedEffect(folderUi.folder.id) {
+                                folderListState.scrollToItem(0)
+                            }
+                            val canFolderScrollBackward by remember {
+                                derivedStateOf { folderListState.canScrollBackward }
+                            }
+                            val canFolderScrollForward by remember {
+                                derivedStateOf { folderListState.canScrollForward }
+                            }
+                            val rowSpacingPx = with(density) { 2.dp.toPx() }
+                            val dragShadowElevationPx = with(density) { 12.dp.toPx() }
 
-                                if (!isReordering) {
-                                    AppUnreadActionMenu(
-                                        expanded = appMenuExpanded,
-                                        hasUnread = appHasUnread,
-                                        onDismiss = { appMenuExpanded = false },
-                                        onRenameApp = { onRenameApp(app) },
-                                        onChangeAppIcon = { onChangeAppIcon(app) },
-                                        onDismissUnread = { onDismissUnread(app) },
-                                        onOpenAppInfo = { onOpenAppInfo(app) },
-                                        onUninstallApp = { onUninstallApp(app) },
-                                        onRemoveFromFolder = { onRemoveAppFromFolder(app) },
+                            LazyColumn(
+                                state = folderListState,
+                                horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .verticalFadingEdge(
+                                        fadeTop = canFolderScrollBackward,
+                                        fadeBottom = canFolderScrollForward,
+                                        topFadeHeight = 16.dp,
+                                        bottomFadeHeight = 28.dp,
                                     )
+                                    .testTag("open_folder_app_list"),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                itemsIndexed(
+                                    items = draggableApps,
+                                    key = { _, app -> "open_${folderUi.folder.id}_${app.componentKey}" },
+                                ) { index, app ->
+                                    val isDragged = draggedIndex == index
+                                    val dragScale by animateFloatAsState(
+                                        targetValue = if (isDragged) 1.06f else 1f,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.8f,
+                                            stiffness = Spring.StiffnessMedium,
+                                        ),
+                                        label = "list_drag_scale",
+                                    )
+                                    val appHasUnread = state.preferences.showNotificationDots &&
+                                        app.badgeKey() in folderUi.unreadBadgeKeys
+                                    val showFullPreview = state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL
+                                    val previewText = unreadMessages[app.badgeKey()]?.takeIf { appHasUnread && showFullPreview }
+                                    var appMenuExpanded by remember(app.componentKey) { mutableStateOf(false) }
+                                    val rowInteractionSource = remember { MutableInteractionSource() }
+                                    val isPressed by rowInteractionSource.collectIsPressedAsState()
+                                    var rowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+                                    StaggeredFolderItemContainer(
+                                        folderId = folderUi.folder.id,
+                                        index = index,
+                                        animateOnOpen = allowItemEntranceStagger,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .animateItem(
+                                                fadeInSpec = null,
+                                                fadeOutSpec = null,
+                                                placementSpec = if (isDragged) null else spring(stiffness = Spring.StiffnessMediumLow),
+                                            )
+                                            .zIndex(if (isDragged) 10f else 0f)
+                                            .graphicsLayer {
+                                                translationY = if (isDragged) dragOffsetY else 0f
+                                                scaleX = dragScale
+                                                scaleY = dragScale
+                                                shadowElevation = if (isDragged) dragShadowElevationPx else 0f
+                                            }
+                                            .onGloballyPositioned { coords ->
+                                                rowCoords = coords
+                                            }
+                                            .onSizeChanged { size ->
+                                                if (size.height > 0) {
+                                                    rowHeightPx = size.height.toFloat()
+                                                }
+                                            },
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = minFolderAppRowHeight)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .then(
+                                                    if (isDragged) {
+                                                        Modifier
+                                                            .background(Color(0xFF1A2232).copy(alpha = 0.92f))
+                                                            .border(1.dp, accentColor, RoundedCornerShape(12.dp))
+                                                    } else if (isReordering) {
+                                                        Modifier.background(Color.White.copy(alpha = 0.03f))
+                                                    } else {
+                                                        Modifier.background(
+                                                            VeilHairline.copy(alpha = if (isPressed) 0.22f else 0f),
+                                                        )
+                                                    },
+                                                )
+                                                .semantics(mergeDescendants = true) {
+                                                    onClick(label = app.label) {
+                                                        if (!isClosing && !isReordering) onLaunchApp(app)
+                                                        true
+                                                    }
+                                                    onLongClick(label = app.label) {
+                                                        if (!isClosing && !isReordering) {
+                                                            appMenuExpanded = true
+                                                        }
+                                                        true
+                                                    }
+                                                }
+                                                .folderItemGestures(
+                                                    itemKey = "list_${folderUi.folder.id}_${app.componentKey}",
+                                                    isReordering = isReordering,
+                                                    enabled = !isClosing,
+                                                    haptics = haptics,
+                                                    interactionSource = rowInteractionSource,
+                                                    rootCoordsProvider = { rowCoords },
+                                                    onTap = { onLaunchApp(app) },
+                                                    onLongPressMenu = { appMenuExpanded = true },
+                                                    onStartDrag = {
+                                                        val idx = draggableApps.indexOfFirst {
+                                                            it.componentKey == app.componentKey
+                                                        }
+                                                        if (idx >= 0) {
+                                                            draggedIndex = idx
+                                                            dragOffsetY = 0f
+                                                            isHoveringRemoveZone = false
+                                                        }
+                                                    },
+                                                    onDragDelta = { _, dy, pointerRootPos ->
+                                                        if (draggedIndex !in draggableApps.indices) return@folderItemGestures
+                                                        dragOffsetY += dy
+                                                        isHoveringRemoveZone = !isReordering &&
+                                                            removeDropBoundsInRoot != Rect.Zero &&
+                                                            removeDropBoundsInRoot.contains(pointerRootPos)
+
+                                                        val stepPx = (rowHeightPx + rowSpacingPx).coerceAtLeast(48f)
+                                                        while (dragOffsetY > stepPx * 0.55f &&
+                                                            draggedIndex in 0 until draggableApps.lastIndex
+                                                        ) {
+                                                            val from = draggedIndex
+                                                            val to = from + 1
+                                                            val moved = draggableApps.removeAt(from)
+                                                            draggableApps.add(to, moved)
+                                                            draggedIndex = to
+                                                            dragOffsetY -= stepPx
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                        while (dragOffsetY < -stepPx * 0.55f && draggedIndex > 0) {
+                                                            val from = draggedIndex
+                                                            val to = from - 1
+                                                            val moved = draggableApps.removeAt(from)
+                                                            draggableApps.add(to, moved)
+                                                            draggedIndex = to
+                                                            dragOffsetY += stepPx
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                    },
+                                                    onFinishDrag = {
+                                                        val finishedIdx = draggedIndex
+                                                        if (finishedIdx in draggableApps.indices) {
+                                                            val draggedApp = draggableApps[finishedIdx]
+                                                            if (!isReordering && isHoveringRemoveZone) {
+                                                                draggedIndex = -1
+                                                                dragOffsetY = 0f
+                                                                isHoveringRemoveZone = false
+                                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                onRemoveAppFromFolder(draggedApp)
+                                                            } else {
+                                                                val committed = draggableApps.map { it.componentKey }
+                                                                draggedIndex = -1
+                                                                dragOffsetY = 0f
+                                                                isHoveringRemoveZone = false
+                                                                onCommitFolderOrder(committed)
+                                                            }
+                                                        } else {
+                                                            draggedIndex = -1
+                                                            dragOffsetY = 0f
+                                                            isHoveringRemoveZone = false
+                                                        }
+                                                    },
+                                                )
+                                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                                                .testTag("folder_app_${app.packageName}"),
+                                        ) {
+                                            if (!isRightAligned) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.graphicsLayer {
+                                                        if (appHasUnread && !isReordering) {
+                                                            translationX = unreadVibrationXPx
+                                                            translationY = unreadBounceYPx
+                                                            rotationZ = unreadVibrationRotDeg
+                                                        }
+                                                    },
+                                                ) {
+                                                    // Color icons always rendered inside open folders unless global tint selected
+                                                    MonochromeAppIcon(
+                                                        app = app,
+                                                        size = folderAppIconSize,
+                                                        tint = customAppIconTint ?: VeilSilver,
+                                                        packBitmap = state.appPackIcons[app.componentKey],
+                                                        monochrome = false,
+                                                        tintBitmap = customAppIconTint != null,
+                                                    )
+                                                    if (appHasUnread && !isReordering) {
+                                                        UnreadIndicatorDot(
+                                                            size = 8.dp,
+                                                            withDarkBorder = true,
+                                                            scale = syncedDotScale,
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .offset(x = 2.dp, y = (-2).dp)
+                                                                .testTag("folder_app_unread_dot_${app.packageName}"),
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            text = app.label,
+                                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                                fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Normal,
+                                                            ),
+                                                            color = effectiveLabelColor,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false),
+                                                        )
+                                                        if (appHasUnread && !isReordering) {
+                                                            Spacer(modifier = Modifier.width(8.dp))
+                                                            UnreadIndicatorDot(
+                                                                size = 6.dp,
+                                                                scale = syncedDotScale,
+                                                                modifier = Modifier.testTag("folder_app_label_unread_dot_${app.packageName}"),
+                                                            )
+                                                        }
+                                                    }
+                                                    if (!previewText.isNullOrBlank() && !isReordering) {
+                                                        Text(
+                                                            text = previewText,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = mutedLabelColor,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                                if (isReordering) {
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DragHandle,
+                                                        contentDescription = stringResource(R.string.folder_action_reorder_apps),
+                                                        tint = if (isDragged) accentColor else VeilMutedSilver,
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                }
+                                            } else {
+                                                if (isReordering) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DragHandle,
+                                                        contentDescription = stringResource(R.string.folder_action_reorder_apps),
+                                                        tint = if (isDragged) accentColor else VeilMutedSilver,
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                }
+                                                Column(
+                                                    horizontalAlignment = Alignment.End,
+                                                    modifier = Modifier.weight(1f),
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.End,
+                                                    ) {
+                                                        if (appHasUnread && !isReordering) {
+                                                            UnreadIndicatorDot(
+                                                                size = 6.dp,
+                                                                scale = syncedDotScale,
+                                                                modifier = Modifier.testTag("folder_app_label_unread_dot_${app.packageName}"),
+                                                            )
+                                                            Spacer(modifier = Modifier.width(8.dp))
+                                                        }
+                                                        Text(
+                                                            text = app.label,
+                                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                                fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Normal,
+                                                            ),
+                                                            color = effectiveLabelColor,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            textAlign = TextAlign.End,
+                                                            modifier = Modifier.weight(1f, fill = false),
+                                                        )
+                                                    }
+                                                    if (!previewText.isNullOrBlank() && !isReordering) {
+                                                        Text(
+                                                            text = previewText,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = mutedLabelColor,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            textAlign = TextAlign.End,
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.graphicsLayer {
+                                                        if (appHasUnread && !isReordering) {
+                                                            translationX = unreadVibrationXPx
+                                                            translationY = unreadBounceYPx
+                                                            rotationZ = unreadVibrationRotDeg
+                                                        }
+                                                    },
+                                                ) {
+                                                    MonochromeAppIcon(
+                                                        app = app,
+                                                        size = folderAppIconSize,
+                                                        tint = customAppIconTint ?: VeilSilver,
+                                                        packBitmap = state.appPackIcons[app.componentKey],
+                                                        monochrome = false,
+                                                        tintBitmap = customAppIconTint != null,
+                                                    )
+                                                    if (appHasUnread && !isReordering) {
+                                                        UnreadIndicatorDot(
+                                                            size = 8.dp,
+                                                            withDarkBorder = true,
+                                                            scale = syncedDotScale,
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .offset(x = 2.dp, y = (-2).dp)
+                                                                .testTag("folder_app_unread_dot_${app.packageName}"),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (!isReordering) {
+                                            AppUnreadActionMenu(
+                                                expanded = appMenuExpanded,
+                                                hasUnread = appHasUnread,
+                                                onDismiss = { appMenuExpanded = false },
+                                                onRenameApp = { onRenameApp(app) },
+                                                onChangeAppIcon = { onChangeAppIcon(app) },
+                                                onDismissUnread = { onDismissUnread(app) },
+                                                onOpenAppInfo = { onOpenAppInfo(app) },
+                                                onUninstallApp = { onUninstallApp(app) },
+                                                onRemoveFromFolder = { onRemoveAppFromFolder(app) },
+                                            )
+                                        }
+                                    }
                                 }
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = draggedIndex != -1 && !isReordering,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut(),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        VeilErrorSoft.copy(alpha = if (isHoveringRemoveZone) 0.34f else 0.14f),
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = VeilErrorSoft.copy(alpha = if (isHoveringRemoveZone) 0.85f else 0.38f),
+                                        shape = RoundedCornerShape(14.dp),
+                                    )
+                                    .onGloballyPositioned { coords ->
+                                        removeDropBoundsInRoot = coords.boundsInRoot()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("folder_remove_drop_zone"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FolderOff,
+                                    contentDescription = null,
+                                    tint = VeilErrorSoft,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.folder_reorder_remove_drop_zone),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isHoveringRemoveZone) FontWeight.SemiBold else FontWeight.Medium,
+                                    ),
+                                    color = VeilErrorSoft,
+                                )
                             }
                         }
                     }
@@ -2481,193 +3822,162 @@ private fun PinnedOpenFolderOverlay(
 }
 
 @Composable
-private fun FolderActionMenu(
-    expanded: Boolean,
-    hasWidget: Boolean,
-    hasApps: Boolean,
-    hasReorderableApps: Boolean,
-    hasReorderableFolders: Boolean,
-    hasUnread: Boolean,
-    onDismiss: () -> Unit,
-    onEditFolder: () -> Unit,
-    onAddApps: () -> Unit,
-    onReorderApps: () -> Unit,
-    onReorderFolders: () -> Unit,
-    onClearFolderAlerts: () -> Unit,
-    onAddWidget: () -> Unit,
-    onReplaceWidget: () -> Unit,
-    onRemoveWidget: () -> Unit,
+private fun StaggeredFolderItemContainer(
+    folderId: String,
+    index: Int,
+    animateOnOpen: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
 ) {
-    val accentColor = LocalVeilAccent.current
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(16.dp),
-        containerColor = VeilDarkGlassDeep,
-        border = BorderStroke(1.dp, VeilHairlineStrong),
+    val alphaAnim = remember(folderId) { Animatable(if (animateOnOpen) 0f else 1f) }
+    val offsetYAnim = remember(folderId) { Animatable(if (animateOnOpen) 16f else 0f) }
+
+    LaunchedEffect(folderId) {
+        if (animateOnOpen) {
+            delay((index.coerceAtMost(8) * 22L))
+            coroutineScope {
+                launch {
+                    alphaAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing),
+                    )
+                }
+                launch {
+                    offsetYAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+                    )
+                }
+            }
+        } else {
+            alphaAnim.snapTo(1f)
+            offsetYAnim.snapTo(0f)
+        }
+    }
+
+    Box(
+        modifier = modifier.graphicsLayer {
+            alpha = alphaAnim.value
+            translationY = offsetYAnim.value
+        },
     ) {
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = stringResource(R.string.folder_action_edit),
-                    color = VeilSilver,
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = null,
-                    tint = accentColor,
-                )
-            },
-            onClick = {
-                onDismiss()
-                onEditFolder()
-            },
-        )
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = stringResource(R.string.folder_action_add_apps),
-                    color = VeilSilver,
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Outlined.PlaylistAdd,
-                    contentDescription = null,
-                    tint = accentColor,
-                )
-            },
-            onClick = {
-                onDismiss()
-                onAddApps()
-            },
-        )
-        if (hasReorderableApps) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.folder_action_reorder_apps),
-                        color = VeilSilver,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.DragHandle,
-                        contentDescription = null,
-                        tint = accentColor,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onReorderApps()
-                },
-            )
+        content()
+    }
+}
+
+private fun Modifier.folderItemGestures(
+    itemKey: Any,
+    isReordering: Boolean,
+    enabled: Boolean,
+    haptics: HapticFeedback,
+    interactionSource: MutableInteractionSource,
+    rootCoordsProvider: () -> LayoutCoordinates?,
+    onTap: () -> Unit,
+    onLongPressMenu: () -> Unit,
+    onStartDrag: () -> Unit,
+    onDragDelta: (dx: Float, dy: Float, pointerRootPos: Offset) -> Unit,
+    onFinishDrag: () -> Unit,
+): Modifier = pointerInput(itemKey, isReordering, enabled) {
+    if (!enabled) return@pointerInput
+    val touchSlop = viewConfiguration.touchSlop
+    val dragStartSlop = (touchSlop * 0.75f).coerceAtLeast(10f)
+    val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val downUptimeMs = down.uptimeMillis
+        val pressInteraction = PressInteraction.Press(down.position)
+        interactionSource.tryEmit(pressInteraction)
+
+        var currentPos = down.position
+        var movedBeforeLongPress = false
+        var longPressTriggered = false
+        var pointerReleased = false
+
+        while (!pointerReleased && !longPressTriggered) {
+            val elapsed = SystemClock.uptimeMillis() - downUptimeMs
+            val remaining = (longPressTimeoutMs - elapsed).coerceAtLeast(0L)
+            if (remaining == 0L) {
+                longPressTriggered = true
+                break
+            }
+            val event = withTimeoutOrNull(remaining) {
+                awaitPointerEvent(PointerEventPass.Main)
+            }
+            if (event == null) {
+                longPressTriggered = true
+                break
+            }
+            val change = event.changes.firstOrNull { it.id == down.id }
+            if (change == null || !change.pressed) {
+                pointerReleased = true
+                break
+            }
+            if (change.isConsumed) {
+                movedBeforeLongPress = true
+                break
+            }
+            currentPos = change.position
+            if (hypot(currentPos.x - down.position.x, currentPos.y - down.position.y) > touchSlop) {
+                movedBeforeLongPress = true
+                break
+            }
         }
-        if (hasReorderableFolders) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.folder_action_reorder_folders),
-                        color = VeilSilver,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.DragHandle,
-                        contentDescription = null,
-                        tint = accentColor,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onReorderFolders()
-                },
-            )
+
+        if (movedBeforeLongPress) {
+            interactionSource.tryEmit(PressInteraction.Cancel(pressInteraction))
+            return@awaitEachGesture
         }
-        if (hasApps && hasUnread) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.folder_action_clear_alerts),
-                        color = VeilSilver,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.DoneAll,
-                        contentDescription = null,
-                        tint = accentColor,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onClearFolderAlerts()
-                },
-            )
+
+        if (pointerReleased && !longPressTriggered) {
+            interactionSource.tryEmit(PressInteraction.Release(pressInteraction))
+            if (!isReordering) {
+                onTap()
+            }
+            return@awaitEachGesture
         }
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = stringResource(R.string.folder_action_add_widget),
-                    color = VeilSilver,
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Outlined.Widgets,
-                    contentDescription = null,
-                    tint = accentColor,
-                )
-            },
-            onClick = {
-                onDismiss()
-                onAddWidget()
-            },
-        )
-        if (hasWidget) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.folder_action_replace_widget),
-                        color = VeilSilver,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.SwapHoriz,
-                        contentDescription = null,
-                        tint = accentColor,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onReplaceWidget()
-                },
-            )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.folder_action_remove_widget),
-                        color = VeilErrorSoft,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = null,
-                        tint = VeilErrorSoft,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onRemoveWidget()
-                },
-            )
+
+        interactionSource.tryEmit(PressInteraction.Release(pressInteraction))
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+
+        val anchorPos = currentPos
+        var lastPos = anchorPos
+        var dragStarted = false
+        if (isReordering) {
+            dragStarted = true
+            onStartDrag()
+        }
+
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            val change = event.changes.firstOrNull { it.id == down.id }
+            if (change == null || !change.pressed) {
+                break
+            }
+            val pos = change.position
+            change.consume()
+            if (!dragStarted) {
+                if (hypot(pos.x - anchorPos.x, pos.y - anchorPos.y) > dragStartSlop) {
+                    dragStarted = true
+                    onStartDrag()
+                    val rootPos = rootCoordsProvider()?.localToRoot(pos) ?: pos
+                    onDragDelta(pos.x - lastPos.x, pos.y - lastPos.y, rootPos)
+                }
+            } else {
+                val rootPos = rootCoordsProvider()?.localToRoot(pos) ?: pos
+                onDragDelta(pos.x - lastPos.x, pos.y - lastPos.y, rootPos)
+            }
+            lastPos = pos
+        }
+
+        if (dragStarted) {
+            onFinishDrag()
+        } else if (!isReordering) {
+            onLongPressMenu()
         }
     }
 }
+
 
 @Composable
 private fun AppUnreadActionMenu(

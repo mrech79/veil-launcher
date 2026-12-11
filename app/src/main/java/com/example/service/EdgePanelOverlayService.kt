@@ -227,7 +227,7 @@ class EdgePanelOverlayService :
                 prefs to expanded
             }.collect { (prefs, expanded) ->
                 latestPreferencesFlow.value = prefs
-                if (!prefs.edgePanelEnabled || !prefs.edgePanelShowOverApps || !Settings.canDrawOverlays(this@EdgePanelOverlayService)) {
+                if (!prefs.edgePanelEnabled || !Settings.canDrawOverlays(this@EdgePanelOverlayService)) {
                     stopSelf()
                     return@collect
                 }
@@ -411,6 +411,7 @@ class EdgePanelOverlayService :
                                     isActive = true,
                                     apps = renderState.edgePanelApps,
                                     useMonochromeIcons = prefs.useMonochromeIcons,
+                                    appIconColorArgb = prefs.appIconColorArgb,
                                     appPackIcons = renderState.appPackIcons,
                                     showNotificationDots = prefs.showNotificationDots,
                                     unreadBadgeKeys = renderState.unreadBadgeKeys,

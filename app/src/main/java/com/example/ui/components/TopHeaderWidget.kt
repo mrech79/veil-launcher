@@ -84,15 +84,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FormatAlignCenter
+import androidx.compose.material.icons.outlined.FormatAlignLeft
+import androidx.compose.material.icons.outlined.FormatAlignRight
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -105,12 +116,18 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.LauncherWidgetHost
+import com.example.model.ClockFontFamilyId
 import com.example.model.ClockStyleId
+import com.example.model.ClockTextAlignment
+import com.example.model.ClockWidgetDefaults
 import com.example.model.StackedWidgetPage
+import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherState
 import com.example.model.WidgetSlotConfig
+import com.example.ui.screens.UnifiedColorScaleControl
 import com.example.ui.theme.CaveatFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PacificoFontFamily
@@ -118,6 +135,7 @@ import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.RubikFontFamily
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
+import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
@@ -129,15 +147,117 @@ import kotlin.math.roundToInt
 
 const val BUILTIN_HEADER_WIDGET_KEY = "builtin_header"
 
+data class FloatingMenuAction(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val isDestructive: Boolean = false,
+    val testTag: String,
+    val onClick: () -> Unit,
+)
+
+@Composable
+fun FloatingGlassActionMenuPopup(
+    expanded: Boolean,
+    focusable: Boolean,
+    actions: List<FloatingMenuAction>,
+    onDismiss: () -> Unit,
+    offset: IntOffset = IntOffset.Zero,
+    alignment: Alignment = Alignment.TopCenter,
+    menuTestTag: String = "floating_action_menu",
+) {
+    if (!expanded || actions.isEmpty()) return
+    Popup(
+        alignment = alignment,
+        offset = offset,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(
+            focusable = focusable,
+            dismissOnBackPress = focusable,
+            dismissOnClickOutside = focusable,
+        ),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xEC0D121A),
+            border = BorderStroke(1.dp, VeilHairlineStrong),
+            shadowElevation = 14.dp,
+            modifier = Modifier
+                .width(236.dp)
+                .testTag(menuTestTag),
+        ) {
+            Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                actions.forEachIndexed { index, action ->
+                    val contentTint = if (action.isDestructive) VeilErrorSoft else VeilSilver
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable(enabled = focusable) {
+                                onDismiss()
+                                action.onClick()
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .testTag(action.testTag),
+                    ) {
+                        Icon(
+                            imageVector = action.icon,
+                            contentDescription = null,
+                            tint = if (action.isDestructive) VeilErrorSoft else LocalVeilAccent.current,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = action.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = contentTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (index < actions.lastIndex) {
+                        HorizontalDivider(color = VeilHairline.copy(alpha = 0.6f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun resolveClockFontFamily(fontFamilyId: String, presetFallback: FontFamily): FontFamily = when (fontFamilyId) {
+    ClockFontFamilyId.OUTFIT -> OutfitFontFamily
+    ClockFontFamilyId.PLUS_JAKARTA -> PlusJakartaFontFamily
+    ClockFontFamilyId.JETBRAINS_MONO -> JetBrainsMonoFontFamily
+    ClockFontFamilyId.RUBIK -> RubikFontFamily
+    ClockFontFamilyId.PACIFICO -> PacificoFontFamily
+    ClockFontFamilyId.CAVEAT -> CaveatFontFamily
+    else -> presetFallback
+}
+
+fun resolveClockHorizontalAlignment(clockTextAlignment: String): Alignment.Horizontal = when (clockTextAlignment) {
+    ClockTextAlignment.CENTER -> Alignment.CenterHorizontally
+    ClockTextAlignment.RIGHT -> Alignment.End
+    else -> Alignment.Start
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TopHeaderWidget(
+fun BuiltInHeaderCard(
     timeText: String,
     dateText: String,
     weekdayShortText: String,
+    weekdayFullText: String = weekdayShortText,
     shortDateText: String,
+    ordinalDateText: String = shortDateText,
     nextAlarmText: String?,
     clockStyleId: String,
+    clockPrimaryFontFamily: String,
+    clockSecondaryFontFamily: String,
+    clockTextAlignment: String,
+    clockDarkTranslucent: Boolean = false,
+    clockWidgetColorArgb: Long? = null,
+    labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean,
     showClockBattery: Boolean,
     batteryPercent: Int,
@@ -154,9 +274,20 @@ fun TopHeaderWidget(
     builtInStackedPages: List<StackedWidgetPage>,
     showBuiltInClock: Boolean,
     showBuiltInWeather: Boolean,
-    headerWidgets: List<WidgetSlotConfig>,
+    canvasMaxWidthDp: Float,
+    canvasMaxHeightDp: Float,
+    canvasMinYDp: Float = 0f,
     editingWidgetKey: String?,
     widgetHost: LauncherWidgetHost,
+    onSnapDragPosition: (
+        itemId: String,
+        candidateXdp: Float,
+        candidateYdp: Float,
+        itemWidthDp: Float,
+        itemHeightDp: Float,
+    ) -> Offset,
+    onItemDragFinished: () -> Unit,
+    onReportRestingBounds: (itemId: String, boundsDp: Rect) -> Unit,
     onEnterWidgetEditMode: (String) -> Unit,
     onExitWidgetEditMode: () -> Unit,
     onCommitBuiltInHeaderTransform: (
@@ -167,25 +298,16 @@ fun TopHeaderWidget(
     ) -> Unit,
     onSetBuiltInStackable: (Boolean) -> Unit,
     onRequestAddBuiltInStackPage: () -> Unit,
-    onRemoveBuiltInStackPage: (StackedWidgetPage) -> Unit,
+    onRemoveDisplayedBuiltInHeaderPage: (StackedWidgetPage?) -> Unit,
     onOpenClockSettings: () -> Unit,
-    onUpdateHeaderWidgetLayout: (
-        widgetId: String,
-        widthFraction: Float,
-        customHeightDp: Int?,
-        offsetXdp: Float,
-        offsetYdp: Float,
-    ) -> Unit,
-    onSetHeaderWidgetStackable: (widgetId: String, stackable: Boolean) -> Unit,
-    onRequestAddHeaderStackPage: (widgetId: String) -> Unit,
-    onRemoveHeaderStackPage: (widgetId: String, page: StackedWidgetPage) -> Unit,
-    onMergeHeaderWidgets: (targetWidgetId: String, sourceWidgetId: String) -> Unit,
-    onRemoveHeaderWidget: (WidgetSlotConfig) -> Unit,
     onRequestWeatherPermission: () -> Unit,
-    onRefreshWeather: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (!showBuiltInClock && !showBuiltInWeather && builtInStackedPages.isEmpty()) return
+
     val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -196,625 +318,721 @@ fun TopHeaderWidget(
             blurRadius = 10f,
         )
     }
+    val clockPalette = remember(
+        clockDarkTranslucent,
+        clockWidgetColorArgb,
+        labelFontColorArgb,
+        adaptiveContrast,
+    ) {
+        resolveClockPalette(
+            clockDarkTranslucent = clockDarkTranslucent,
+            clockWidgetColorArgb = clockWidgetColorArgb,
+            labelFontColorArgb = labelFontColorArgb,
+            adaptiveContrast = adaptiveContrast,
+        )
+    }
+    val effectiveTextShadow = if (clockDarkTranslucent) null else textShadow
 
-    var liveTopOffsetDp by remember { mutableFloatStateOf(topOffsetDp) }
+    var liveTopOffsetDp by remember {
+        mutableFloatStateOf(topOffsetDp.coerceIn(canvasMinYDp, (canvasMaxHeightDp - 48f).coerceAtLeast(24f)))
+    }
     var liveOffsetXDp by remember { mutableFloatStateOf(builtInOffsetXDp) }
     var liveFontScale by remember { mutableFloatStateOf(fontScale) }
     var liveWidthFraction by remember { mutableFloatStateOf(builtInWidthFraction) }
     var isBuiltInDragging by remember { mutableStateOf(false) }
+    var measuredWidthDp by remember { mutableFloatStateOf(canvasMaxWidthDp.coerceAtLeast(160f)) }
+    var measuredHeightDp by remember { mutableFloatStateOf(140f) }
 
-    LaunchedEffect(topOffsetDp, builtInOffsetXDp, fontScale, builtInWidthFraction, isBuiltInDragging) {
+    var showHoldMenu by remember { mutableStateOf(false) }
+    var holdMenuFocusable by remember { mutableStateOf(false) }
+
+    LaunchedEffect(topOffsetDp, builtInOffsetXDp, fontScale, builtInWidthFraction, isBuiltInDragging, canvasMinYDp) {
         if (!isBuiltInDragging) {
-            liveTopOffsetDp = topOffsetDp.coerceIn(0f, 260f)
-            liveOffsetXDp = builtInOffsetXDp.coerceIn(-120f, 160f)
+            liveTopOffsetDp = topOffsetDp.coerceIn(canvasMinYDp, (canvasMaxHeightDp - 48f).coerceAtLeast(24f))
+            liveOffsetXDp = builtInOffsetXDp.coerceIn(0f, (canvasMaxWidthDp - 80f).coerceAtLeast(24f))
             liveFontScale = fontScale.coerceIn(0.75f, 1.45f)
             liveWidthFraction = builtInWidthFraction.coerceIn(0.45f, 1.0f)
+        }
+    }
+
+    var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val latestCoords by rememberUpdatedState(itemCoords)
+
+    LaunchedEffect(liveOffsetXDp, liveTopOffsetDp, measuredWidthDp, measuredHeightDp, isBuiltInDragging) {
+        if (!isBuiltInDragging) {
+            onReportRestingBounds(
+                BUILTIN_HEADER_WIDGET_KEY,
+                Rect(
+                    left = liveOffsetXDp,
+                    top = liveTopOffsetDp,
+                    right = liveOffsetXDp + measuredWidthDp,
+                    bottom = liveTopOffsetDp + measuredHeightDp,
+                ),
+            )
         }
     }
 
     val isBuiltInEditing = editingWidgetKey == BUILTIN_HEADER_WIDGET_KEY
     val latestBuiltInEditing by rememberUpdatedState(isBuiltInEditing)
     val latestCommitBuiltIn by rememberUpdatedState(onCommitBuiltInHeaderTransform)
+    val latestSnapDrag by rememberUpdatedState(onSnapDragPosition)
+    val latestDragFinished by rememberUpdatedState(onItemDragFinished)
     val builtInScaleAnim by animateFloatAsState(
-        targetValue = if (isBuiltInEditing) 1.015f else 1f,
+        targetValue = if (isBuiltInEditing || isBuiltInDragging) 1.015f else 1f,
         animationSpec = spring(),
         label = "builtin_header_edit_scale",
     )
 
-    val widgetBoundsMap = remember { mutableStateMapOf<String, Rect>() }
-    var activeDragWidgetId by remember { mutableStateOf<String?>(null) }
-    var hoveredMergeTargetId by remember { mutableStateOf<String?>(null) }
-
-    fun findDropTargetId(sourceId: String, center: Offset): String? {
-        return headerWidgets.firstOrNull { candidate ->
-            if (candidate.id == sourceId) return@firstOrNull false
-            if (candidate.resolvedPages().size >= WidgetSlotConfig.MAX_HEADER_STACK_SIZE) return@firstOrNull false
-            val rect = widgetBoundsMap[candidate.id] ?: return@firstOrNull false
-            rect.contains(center)
-        }?.id
+    val clampedScale = liveFontScale.coerceIn(0.75f, 1.45f)
+    val totalBuiltInPages = 1 + builtInStackedPages.size
+    val showAsStack = builtInStackable || builtInStackedPages.isNotEmpty()
+    val pagerState = rememberPagerState(pageCount = { totalBuiltInPages })
+    val currentPageIndex = pagerState.currentPage.coerceIn(0, (totalBuiltInPages - 1).coerceAtLeast(0))
+    val currentExtraPage = if (currentPageIndex > 0) {
+        builtInStackedPages.getOrNull(currentPageIndex - 1)
+    } else {
+        null
     }
+    val hasCustomBuiltInLayout = topOffsetDp > 1f || abs(builtInOffsetXDp) > 1f ||
+        builtInWidthFraction < 0.99f || abs(fontScale - 1.0f) > 0.02f
 
-    Column(
+    val targetWidth = (canvasMaxWidthDp * liveWidthFraction.coerceIn(0.45f, 1.0f)).coerceAtLeast(140f).dp
+    val maxCanvasX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+    val maxCanvasY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+
+    Box(
         modifier = modifier
-            .fillMaxWidth()
-            .testTag("top_header_widget"),
-    ) {
-        // Vertical top spacing controlled by dragging the built-in header;
-        // pushing this spacer down pushes everything below cleanly.
-        Spacer(modifier = Modifier.height((16f + liveTopOffsetDp).coerceAtLeast(8f).dp))
-
-        if (showBuiltInClock || showBuiltInWeather || builtInStackedPages.isNotEmpty()) {
-            val clampedScale = liveFontScale.coerceIn(0.75f, 1.45f)
-            val totalBuiltInPages = 1 + builtInStackedPages.size
-            val showAsStack = builtInStackable || builtInStackedPages.isNotEmpty()
-            val pagerState = rememberPagerState(pageCount = { totalBuiltInPages })
-            val currentPageIndex = pagerState.currentPage.coerceIn(0, (totalBuiltInPages - 1).coerceAtLeast(0))
-            val currentExtraPage = if (currentPageIndex > 0) {
-                builtInStackedPages.getOrNull(currentPageIndex - 1)
-            } else {
-                null
+            .offset {
+                IntOffset(
+                    x = with(density) { liveOffsetXDp.coerceIn(0f, maxCanvasX).dp.roundToPx() },
+                    y = with(density) { liveTopOffsetDp.coerceIn(canvasMinYDp, maxCanvasY).dp.roundToPx() },
+                )
             }
-            val hasCustomBuiltInLayout = topOffsetDp > 1f || abs(builtInOffsetXDp) > 1f ||
-                builtInWidthFraction < 0.99f || abs(fontScale - 1.0f) > 0.02f
+            .width(targetWidth)
+            .zIndex(if (isBuiltInEditing || isBuiltInDragging || showHoldMenu) 14f else 1f)
+            .graphicsLayer {
+                scaleX = builtInScaleAnim
+                scaleY = builtInScaleAnim
+            }
+            .onSizeChanged { size ->
+                measuredWidthDp = size.width / density.density
+                measuredHeightDp = size.height / density.density
+            }
+            .onGloballyPositioned { coords ->
+                itemCoords = coords
+            }
+            .pointerInput(BUILTIN_HEADER_WIDGET_KEY, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
+                fun toRoot(localPos: Offset): Offset =
+                    latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
 
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .zIndex(if (isBuiltInEditing || isBuiltInDragging) 12f else 0f),
-            ) {
-                val containerMaxWidth = maxWidth
-                val targetWidth = containerMaxWidth * liveWidthFraction.coerceIn(0.45f, 1.0f)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (latestBuiltInEditing) return@awaitEachGesture
 
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = with(density) { liveOffsetXDp.dp.roundToPx() },
-                                y = 0,
-                            )
-                        }
-                        .width(targetWidth)
-                        .graphicsLayer {
-                            scaleX = builtInScaleAnim
-                            scaleY = builtInScaleAnim
-                        }
-                        .pointerInput(BUILTIN_HEADER_WIDGET_KEY) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                if (latestBuiltInEditing) return@awaitEachGesture
+                    val touchSlop = viewConfiguration.touchSlop
+                    val dragBreakSlop = (touchSlop * 0.5f).coerceAtLeast(6f)
+                    val longPressMs = viewConfiguration.longPressTimeoutMillis
+                    val anchorRootPos = toRoot(down.position)
+                    var movedBeforeTimeout = false
 
-                                val touchSlop = viewConfiguration.touchSlop
-                                val longPressMs = viewConfiguration.longPressTimeoutMillis
-                                val downPos = down.position
-                                var movedTooFar = false
-
-                                val earlyExit = withTimeoutOrNull(longPressMs) {
-                                    while (true) {
-                                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!change.pressed) break
-                                        if ((change.position - downPos).getDistance() > touchSlop) {
-                                            movedTooFar = true
-                                            break
-                                        }
-                                    }
-                                    true
-                                }
-
-                                if (earlyExit == null && !movedTooFar) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    isBuiltInDragging = true
-                                    onEnterWidgetEditMode(BUILTIN_HEADER_WIDGET_KEY)
-
-                                    var lastPos = downPos
-                                    while (true) {
-                                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!change.pressed) {
-                                            isBuiltInDragging = false
-                                            latestCommitBuiltIn(
-                                                liveTopOffsetDp,
-                                                liveOffsetXDp,
-                                                liveFontScale,
-                                                liveWidthFraction,
-                                            )
-                                            break
-                                        }
-                                        val delta = change.position - lastPos
-                                        lastPos = change.position
-                                        if (delta != Offset.Zero) {
-                                            liveOffsetXDp = (liveOffsetXDp + delta.x / density.density).coerceIn(-120f, 160f)
-                                            liveTopOffsetDp = (liveTopOffsetDp + delta.y / density.density).coerceIn(0f, 260f)
-                                        }
-                                        event.changes.forEach { it.consume() }
-                                    }
-                                }
+                    val earlyExit = withTimeoutOrNull(longPressMs) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            if ((toRoot(change.position) - anchorRootPos).getDistance() > touchSlop) {
+                                movedBeforeTimeout = true
+                                break
                             }
                         }
-                        .then(
-                            if (isBuiltInEditing) {
-                                Modifier
-                                    .border(2.dp, accentColor.copy(alpha = 0.92f), RoundedCornerShape(18.dp))
-                                    .background(Color.Black.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        @Composable
-                        fun BuiltInHeaderPrimaryPage() {
-                            val isCenteredStacked = clockStyleId == ClockStyleId.STACKED_THIN ||
-                                clockStyleId == ClockStyleId.STACKED_SOFT
-                            Column(
-                                horizontalAlignment = if (isCenteredStacked) Alignment.CenterHorizontally else Alignment.Start,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                if (showBuiltInClock) {
-                                    StyledClockContent(
-                                        clockStyleId = clockStyleId,
-                                        timeText = timeText,
-                                        dateText = dateText,
-                                        weekdayShortText = weekdayShortText,
-                                        shortDateText = shortDateText,
-                                        nextAlarmText = nextAlarmText,
-                                        showAlarm = showClockAlarm,
-                                        showBattery = showClockBattery,
-                                        batteryPercent = batteryPercent,
-                                        isCharging = isCharging,
-                                        scale = clampedScale,
-                                        clockPrimaryFontScale = clockPrimaryFontScale,
-                                        clockSecondaryFontScale = clockSecondaryFontScale,
-                                        textShadow = textShadow,
-                                        onClick = {
-                                            if (!isBuiltInEditing) onOpenClockSettings()
-                                        },
-                                    )
-                                }
-
-                                if (showBuiltInWeather) {
-                                    if (showBuiltInClock) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                            ) {
-                                                if (!isBuiltInEditing) {
-                                                    when (weatherState) {
-                                                        is WeatherState.NeedsPermission -> onRequestWeatherPermission()
-                                                        else -> onRefreshWeather()
-                                                    }
-                                                }
-                                            }
-                                            .padding(vertical = 2.dp)
-                                            .testTag("header_weather_button"),
-                                    ) {
-                                        val metaStyle = MaterialTheme.typography.labelMedium.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = (12f * clampedScale).sp,
-                                            lineHeight = (16f * clampedScale).sp,
-                                            shadow = textShadow,
-                                        )
-                                        when (weatherState) {
-                                            is WeatherState.Loaded -> {
-                                                val displayTemp = if (useFahrenheit) {
-                                                    "${(weatherState.temperatureC * 9.0 / 5.0 + 32.0).roundToInt()}°F"
-                                                } else {
-                                                    "${weatherState.temperatureC.roundToInt()}°C"
-                                                }
-                                                Icon(
-                                                    imageVector = widgetWeatherIconForCode(weatherState.weatherCode),
-                                                    contentDescription = stringResource(R.string.cd_weather_icon),
-                                                    tint = VeilSilver.copy(alpha = 0.94f),
-                                                    modifier = Modifier.size((15f * clampedScale).dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(5.dp))
-                                                Text(
-                                                    text = "$displayTemp ${weatherState.summary}",
-                                                    style = metaStyle,
-                                                    color = VeilSilver.copy(alpha = 0.94f),
-                                                )
-                                            }
-                                            WeatherState.Loading -> {
-                                                Text(
-                                                    text = stringResource(R.string.weather_loading),
-                                                    style = metaStyle,
-                                                    color = VeilMutedSilver,
-                                                )
-                                            }
-                                            WeatherState.NeedsPermission -> {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.LocationOn,
-                                                    contentDescription = stringResource(R.string.cd_weather_icon),
-                                                    tint = accentColor,
-                                                    modifier = Modifier.size((14f * clampedScale).dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(3.dp))
-                                                Text(
-                                                    text = stringResource(R.string.weather_tap_enable),
-                                                    style = metaStyle,
-                                                    color = accentColor,
-                                                )
-                                            }
-                                            WeatherState.Unavailable -> {
-                                                Text(
-                                                    text = stringResource(R.string.weather_unavailable),
-                                                    style = metaStyle,
-                                                    color = VeilMutedSilver,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (showAsStack && builtInStackedPages.isNotEmpty()) {
-                            HorizontalPager(
-                                state = pagerState,
-                                userScrollEnabled = !isBuiltInEditing,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { pageIndex ->
-                                if (pageIndex == 0) {
-                                    BuiltInHeaderPrimaryPage()
-                                } else {
-                                    val extraPage = builtInStackedPages[pageIndex - 1]
-                                    SingleWidgetPageContent(
-                                        page = extraPage,
-                                        targetHeightDp = extraPage.minHeightDp,
-                                        useExplicitHeight = false,
-                                        explicitHeightDp = extraPage.minHeightDp,
-                                        isEditing = isBuiltInEditing,
-                                        widgetHost = widgetHost,
-                                        timeText = timeText,
-                                        dateText = dateText,
-                                        weekdayShortText = weekdayShortText,
-                                        shortDateText = shortDateText,
-                                        nextAlarmText = nextAlarmText,
-                                        clockStyleId = clockStyleId,
-                                        showClockAlarm = showClockAlarm,
-                                        showClockBattery = showClockBattery,
-                                        batteryPercent = batteryPercent,
-                                        isCharging = isCharging,
-                                        weatherState = weatherState,
-                                        useFahrenheit = useFahrenheit,
-                                        fontScale = clampedScale,
-                                        clockPrimaryFontScale = clockPrimaryFontScale,
-                                        clockSecondaryFontScale = clockSecondaryFontScale,
-                                        compact = false,
-                                        onOpenClockSettings = onOpenClockSettings,
-                                        onRequestWeatherPermission = onRequestWeatherPermission,
-                                        onRefreshWeather = onRefreshWeather,
-                                    )
-                                }
-                            }
-                        } else {
-                            BuiltInHeaderPrimaryPage()
-                        }
-
-                        if (builtInStackedPages.isNotEmpty() || (builtInStackable && isBuiltInEditing)) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp, bottom = 2.dp),
-                            ) {
-                                repeat(totalBuiltInPages) { idx ->
-                                    val active = idx == currentPageIndex
-                                    Box(
-                                        modifier = Modifier
-                                            .height(5.dp)
-                                            .width(if (active) 18.dp else 5.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (active) accentColor else VeilSilver.copy(alpha = 0.42f),
-                                            )
-                                            .clickable {
-                                                coroutineScope.launch {
-                                                    pagerState.animateScrollToPage(idx)
-                                                }
-                                            },
-                                    )
-                                }
-                            }
-                        }
+                        true
                     }
 
-                    if (isBuiltInEditing) {
-                        // Body drag overlay in edit mode
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .pointerInput(BUILTIN_HEADER_WIDGET_KEY) {
-                                    detectDragGestures(
-                                        onDragStart = { isBuiltInDragging = true },
-                                        onDragCancel = { isBuiltInDragging = false },
-                                        onDragEnd = {
-                                            isBuiltInDragging = false
-                                            latestCommitBuiltIn(
-                                                liveTopOffsetDp,
-                                                liveOffsetXDp,
-                                                liveFontScale,
-                                                liveWidthFraction,
-                                            )
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            liveOffsetXDp = (liveOffsetXDp + dragAmount.x / density.density).coerceIn(-120f, 160f)
-                                            liveTopOffsetDp = (liveTopOffsetDp + dragAmount.y / density.density).coerceIn(0f, 260f)
-                                        },
+                    if (earlyExit == null && !movedBeforeTimeout) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showHoldMenu = true
+                        holdMenuFocusable = false
+
+                        var hasStartedDrag = false
+                        val dragStartX = liveOffsetXDp
+                        val dragStartY = liveTopOffsetDp
+                        val dragStartRootPos = anchorRootPos
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (hasStartedDrag) {
+                                    isBuiltInDragging = false
+                                    latestDragFinished()
+                                    latestCommitBuiltIn(
+                                        liveTopOffsetDp,
+                                        liveOffsetXDp,
+                                        liveFontScale,
+                                        liveWidthFraction,
                                     )
-                                },
-                        )
+                                } else {
+                                    holdMenuFocusable = true
+                                }
+                                break
+                            }
 
-                        // Top resize handle adjusts top position / vertical nudge
-                        ResizeHandleEdge(
+                            val currentRootPos = toRoot(change.position)
+                            if (!hasStartedDrag) {
+                                if ((currentRootPos - anchorRootPos).getDistance() > dragBreakSlop) {
+                                    hasStartedDrag = true
+                                    showHoldMenu = false
+                                    holdMenuFocusable = false
+                                    isBuiltInDragging = true
+                                }
+                            }
+                            if (hasStartedDrag) {
+                                val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+                                val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+                                val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
+                                    .coerceIn(0f, maxX)
+                                val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
+                                    .coerceIn(canvasMinYDp, maxY)
+                                val snapped = latestSnapDrag(
+                                    BUILTIN_HEADER_WIDGET_KEY,
+                                    rawXdp,
+                                    rawYdp,
+                                    measuredWidthDp,
+                                    measuredHeightDp,
+                                )
+                                liveOffsetXDp = snapped.x.coerceIn(0f, maxX)
+                                liveTopOffsetDp = snapped.y.coerceIn(canvasMinYDp, maxY)
+                            }
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                }
+            }
+            .then(
+                if (isBuiltInEditing) {
+                    Modifier
+                        .border(2.dp, accentColor.copy(alpha = 0.92f), RoundedCornerShape(18.dp))
+                        .background(Color.Black.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                } else {
+                    Modifier
+                },
+            )
+            .testTag("top_header_widget"),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            @Composable
+            fun BuiltInHeaderPrimaryPage() {
+                val alignedHorizontal = resolveClockHorizontalAlignment(clockTextAlignment)
+                Column(
+                    horizontalAlignment = alignedHorizontal,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    val isForecastCardStyle = showBuiltInClock && (
+                        clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
+                            clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD
+                        )
+                    if (showBuiltInClock) {
+                        StyledClockContent(
+                            clockStyleId = clockStyleId,
+                            timeText = timeText,
+                            dateText = dateText,
+                            weekdayShortText = weekdayShortText,
+                            weekdayFullText = weekdayFullText,
+                            shortDateText = shortDateText,
+                            ordinalDateText = ordinalDateText,
+                            nextAlarmText = nextAlarmText,
+                            showAlarm = showClockAlarm,
+                            showBattery = showClockBattery,
+                            batteryPercent = batteryPercent,
+                            isCharging = isCharging,
+                            scale = clampedScale,
+                            clockPrimaryFontScale = clockPrimaryFontScale,
+                            clockSecondaryFontScale = clockSecondaryFontScale,
+                            clockPrimaryFontFamily = clockPrimaryFontFamily,
+                            clockSecondaryFontFamily = clockSecondaryFontFamily,
+                            clockTextAlignment = clockTextAlignment,
+                            clockDarkTranslucent = clockDarkTranslucent,
+                            clockWidgetColorArgb = clockWidgetColorArgb,
+                            labelFontColorArgb = labelFontColorArgb,
+                            weatherState = weatherState,
+                            useFahrenheit = useFahrenheit,
+                            showWeather = showBuiltInWeather,
+                            animateSeconds = true,
+                            textShadow = effectiveTextShadow,
+                            onClick = {
+                                if (!isBuiltInEditing) onOpenClockSettings()
+                            },
+                            onRequestWeatherPermission = {
+                                if (!isBuiltInEditing) onRequestWeatherPermission()
+                            },
+                            onOpenWeatherApp = {
+                                if (!isBuiltInEditing) onOpenWeatherApp()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    if (showBuiltInWeather && !isForecastCardStyle) {
+                        if (showBuiltInClock) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                        val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
+                        val weatherScale = clampedScale * 1.0f
+                        val matchedWeatherColor = clockPalette.openTextForeground
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = when (clockTextAlignment) {
+                                ClockTextAlignment.CENTER -> Arrangement.Center
+                                ClockTextAlignment.RIGHT -> Arrangement.End
+                                else -> Arrangement.Start
+                            },
                             modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .offset(y = (-24).dp),
-                            onDragDelta = { delta ->
-                                val deltaDp = delta.y / density.density
-                                liveTopOffsetDp = (liveTopOffsetDp + deltaDp).coerceIn(0f, 260f)
-                            },
-                            onDragFinished = {
-                                latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
-                            },
-                        )
-
-                        // Bottom resize handle adjusts header font / widget scale
-                        ResizeHandleEdge(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .offset(y = 24.dp),
-                            onDragDelta = { delta ->
-                                val deltaDp = delta.y / density.density
-                                liveFontScale = (liveFontScale + deltaDp / 140f).coerceIn(0.75f, 1.45f)
-                            },
-                            onDragFinished = {
-                                latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
-                            },
-                        )
-
-                        // Right resize handle adjusts header width fraction
-                        ResizeHandleEdge(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .offset(x = 24.dp),
-                            onDragDelta = { delta ->
-                                val deltaDp = delta.x / density.density
-                                val maxWidthDp = containerMaxWidth.value.coerceAtLeast(120f)
-                                liveWidthFraction = (liveWidthFraction + deltaDp / maxWidthDp).coerceIn(0.45f, 1.0f)
-                            },
-                            onDragFinished = {
-                                latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
-                            },
-                        )
-
-                        // Left resize handle adjusts width fraction & X offset simultaneously
-                        ResizeHandleEdge(
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .offset(x = (-24).dp),
-                            onDragDelta = { delta ->
-                                val deltaDp = delta.x / density.density
-                                val maxWidthDp = containerMaxWidth.value.coerceAtLeast(120f)
-                                val oldFraction = liveWidthFraction
-                                val nextFraction = (oldFraction - deltaDp / maxWidthDp).coerceIn(0.45f, 1.0f)
-                                val actualDeltaDp = (oldFraction - nextFraction) * maxWidthDp
-                                liveWidthFraction = nextFraction
-                                liveOffsetXDp = (liveOffsetXDp + actualDeltaDp).coerceIn(-120f, 160f)
-                            },
-                            onDragFinished = {
-                                latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
-                            },
-                        )
-
-                        Popup(
-                            alignment = Alignment.BottomCenter,
-                            offset = IntOffset(0, with(density) { 48.dp.roundToPx() }),
-                            properties = PopupProperties(focusable = false),
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = VeilDarkGlassDeep,
-                                border = BorderStroke(1.dp, VeilHairlineStrong),
-                                shadowElevation = 10.dp,
-                                modifier = Modifier.testTag("builtin_header_edit_toolbar"),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
                                 ) {
-                                    // Stackable toggle + count
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(
-                                                if (showAsStack) accentColor.copy(alpha = 0.18f) else Color.Transparent,
-                                            )
-                                            .clickable { onSetBuiltInStackable(!builtInStackable) }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                            .testTag("builtin_header_stack_toggle"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Layers,
-                                            contentDescription = stringResource(R.string.widget_stack_toggle),
-                                            tint = if (showAsStack) accentColor else VeilSilver,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = stringResource(
-                                                R.string.widget_stack_count,
-                                                totalBuiltInPages,
-                                                WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
-                                            ),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (showAsStack) accentColor else VeilSilver,
-                                        )
-                                    }
-
-                                    // Add widget to built-in stack (up to 4)
-                                    if (totalBuiltInPages < WidgetSlotConfig.MAX_HEADER_STACK_SIZE) {
-                                        IconButton(
-                                            onClick = onRequestAddBuiltInStackPage,
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .testTag("builtin_header_add_stack"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Add,
-                                                contentDescription = stringResource(R.string.widget_stack_add),
-                                                tint = accentColor,
-                                                modifier = Modifier.size(18.dp),
-                                            )
+                                    if (!isBuiltInEditing) {
+                                        when (weatherState) {
+                                            is WeatherState.NeedsPermission -> onRequestWeatherPermission()
+                                            else -> onOpenWeatherApp()
                                         }
                                     }
-
-                                    // Remove current extra page from stack (if viewing page > 0)
-                                    if (currentExtraPage != null) {
-                                        IconButton(
-                                            onClick = { onRemoveBuiltInStackPage(currentExtraPage) },
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .testTag("builtin_header_remove_stack_page"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Remove,
-                                                contentDescription = stringResource(R.string.widget_stack_remove_page),
-                                                tint = VeilMutedSilver,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
+                                }
+                                .padding(vertical = 2.dp)
+                                .testTag("header_weather_button"),
+                        ) {
+                            val metaStyle = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = secondaryFont,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = (12f * weatherScale).sp,
+                                lineHeight = (16f * weatherScale).sp,
+                                letterSpacing = 0.2.sp,
+                                shadow = effectiveTextShadow,
+                            )
+                            when (weatherState) {
+                                is WeatherState.Loaded -> {
+                                    val displayTemp = if (useFahrenheit) {
+                                        "${(weatherState.temperatureC * 9.0 / 5.0 + 32.0).roundToInt()}°F"
+                                    } else {
+                                        "${weatherState.temperatureC.roundToInt()}°C"
                                     }
-
-                                    if (hasCustomBuiltInLayout) {
-                                        IconButton(
-                                            onClick = {
-                                                liveTopOffsetDp = 0f
-                                                liveOffsetXDp = 0f
-                                                liveFontScale = 1.0f
-                                                liveWidthFraction = 1.0f
-                                                latestCommitBuiltIn(0f, 0f, 1.0f, 1.0f)
-                                            },
-                                            modifier = Modifier.size(36.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Refresh,
-                                                contentDescription = stringResource(R.string.widget_reset_layout),
-                                                tint = VeilMutedSilver,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = onExitWidgetEditMode,
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(accentColor.copy(alpha = 0.2f)),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = stringResource(R.string.widget_edit_done),
-                                            tint = accentColor,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = widgetWeatherIconForCode(weatherState.weatherCode),
+                                        contentDescription = stringResource(R.string.cd_weather_icon),
+                                        tint = matchedWeatherColor,
+                                        modifier = Modifier.size((15f * clampedScale).dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "$displayTemp ${weatherState.summary}",
+                                        style = metaStyle,
+                                        color = matchedWeatherColor,
+                                    )
+                                }
+                                WeatherState.Loading -> {
+                                    Text(
+                                        text = stringResource(R.string.weather_loading),
+                                        style = metaStyle,
+                                        color = matchedWeatherColor.copy(alpha = 0.78f),
+                                    )
+                                }
+                                WeatherState.NeedsPermission -> {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = stringResource(R.string.cd_weather_icon),
+                                        tint = accentColor,
+                                        modifier = Modifier.size((14f * clampedScale).dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = stringResource(R.string.weather_tap_enable),
+                                        style = metaStyle,
+                                        color = accentColor,
+                                    )
+                                }
+                                WeatherState.Unavailable -> {
+                                    Text(
+                                        text = stringResource(R.string.weather_unavailable),
+                                        style = metaStyle,
+                                        color = matchedWeatherColor.copy(alpha = 0.78f),
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
+
+            if (showAsStack && builtInStackedPages.isNotEmpty()) {
+                HorizontalPager(
+                    state = pagerState,
+                    userScrollEnabled = !isBuiltInEditing && !isBuiltInDragging,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { pageIndex ->
+                    if (pageIndex == 0) {
+                        BuiltInHeaderPrimaryPage()
+                    } else {
+                        val extraPage = builtInStackedPages[pageIndex - 1]
+                        SingleWidgetPageContent(
+                            page = extraPage,
+                            targetHeightDp = extraPage.minHeightDp,
+                            useExplicitHeight = false,
+                            explicitHeightDp = extraPage.minHeightDp,
+                            isEditing = isBuiltInEditing,
+                            widgetHost = widgetHost,
+                            timeText = timeText,
+                            dateText = dateText,
+                            weekdayShortText = weekdayShortText,
+                            weekdayFullText = weekdayFullText,
+                            shortDateText = shortDateText,
+                            ordinalDateText = ordinalDateText,
+                            nextAlarmText = nextAlarmText,
+                            clockStyleId = clockStyleId,
+                            clockPrimaryFontFamily = clockPrimaryFontFamily,
+                            clockSecondaryFontFamily = clockSecondaryFontFamily,
+                            clockTextAlignment = clockTextAlignment,
+                            clockDarkTranslucent = clockDarkTranslucent,
+                            clockWidgetColorArgb = clockWidgetColorArgb,
+                            labelFontColorArgb = labelFontColorArgb,
+                            showClockAlarm = showClockAlarm,
+                            showClockBattery = showClockBattery,
+                            batteryPercent = batteryPercent,
+                            isCharging = isCharging,
+                            weatherState = weatherState,
+                            useFahrenheit = useFahrenheit,
+                            fontScale = clampedScale,
+                            clockPrimaryFontScale = clockPrimaryFontScale,
+                            clockSecondaryFontScale = clockSecondaryFontScale,
+                            compact = false,
+                            onOpenClockSettings = onOpenClockSettings,
+                            onRequestWeatherPermission = onRequestWeatherPermission,
+                            onOpenWeatherApp = onOpenWeatherApp,
+                        )
+                    }
+                }
+            } else {
+                BuiltInHeaderPrimaryPage()
+            }
+
+            if (builtInStackedPages.isNotEmpty() || (builtInStackable && isBuiltInEditing)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 2.dp),
+                ) {
+                    repeat(totalBuiltInPages) { idx ->
+                        val active = idx == currentPageIndex
+                        Box(
+                            modifier = Modifier
+                                .height(5.dp)
+                                .width(if (active) 18.dp else 5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (active) accentColor else VeilSilver.copy(alpha = 0.42f),
+                                )
+                                .clickable {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(idx)
+                                    }
+                                },
+                        )
+                    }
+                }
+            }
         }
 
-        if (headerWidgets.isNotEmpty()) {
-            if (showBuiltInClock || showBuiltInWeather) {
-                Spacer(modifier = Modifier.height(14.dp))
+        // Long-press action menu (disappears automatically if drag starts)
+        val menuActions = buildList {
+            add(
+                FloatingMenuAction(
+                    id = "customize",
+                    label = stringResource(R.string.widget_action_customize),
+                    icon = Icons.Outlined.Tune,
+                    testTag = "builtin_header_menu_customize",
+                    onClick = onOpenClockSettings,
+                ),
+            )
+            add(
+                FloatingMenuAction(
+                    id = "resize",
+                    label = stringResource(R.string.widget_action_resize_stack),
+                    icon = Icons.Outlined.AspectRatio,
+                    testTag = "builtin_header_menu_resize",
+                    onClick = { onEnterWidgetEditMode(BUILTIN_HEADER_WIDGET_KEY) },
+                ),
+            )
+            if (totalBuiltInPages < WidgetSlotConfig.MAX_HEADER_STACK_SIZE) {
+                add(
+                    FloatingMenuAction(
+                        id = "add_stack",
+                        label = stringResource(R.string.widget_action_add_to_stack),
+                        icon = Icons.Outlined.Add,
+                        testTag = "builtin_header_menu_add_stack",
+                        onClick = onRequestAddBuiltInStackPage,
+                    ),
+                )
             }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth(),
+            add(
+                FloatingMenuAction(
+                    id = "remove",
+                    label = stringResource(
+                        if (currentExtraPage != null) R.string.widget_action_remove_page else R.string.widget_action_remove,
+                    ),
+                    icon = Icons.Outlined.DeleteOutline,
+                    isDestructive = true,
+                    testTag = "builtin_header_menu_remove",
+                    onClick = { onRemoveDisplayedBuiltInHeaderPage(currentExtraPage) },
+                ),
+            )
+        }
+        val showMenuBelow = liveTopOffsetDp < 150f
+        FloatingGlassActionMenuPopup(
+            expanded = showHoldMenu && !isBuiltInEditing,
+            focusable = holdMenuFocusable,
+            actions = menuActions,
+            onDismiss = {
+                showHoldMenu = false
+                holdMenuFocusable = false
+            },
+            alignment = if (showMenuBelow) Alignment.BottomCenter else Alignment.TopCenter,
+            offset = IntOffset(
+                x = 0,
+                y = with(density) { if (showMenuBelow) 12.dp.roundToPx() else -12.dp.roundToPx() },
+            ),
+            menuTestTag = "builtin_header_action_menu",
+        )
+
+        if (isBuiltInEditing) {
+            // Body drag overlay in edit mode
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .pointerInput(BUILTIN_HEADER_WIDGET_KEY, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
+                        var dragStartX = liveOffsetXDp
+                        var dragStartY = liveTopOffsetDp
+                        var dragStartRootPos = Offset.Zero
+                        fun toRoot(localPos: Offset): Offset =
+                            latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
+
+                        detectDragGestures(
+                            onDragStart = { startOffset ->
+                                isBuiltInDragging = true
+                                dragStartX = liveOffsetXDp
+                                dragStartY = liveTopOffsetDp
+                                dragStartRootPos = toRoot(startOffset)
+                            },
+                            onDragCancel = {
+                                isBuiltInDragging = false
+                                latestDragFinished()
+                            },
+                            onDragEnd = {
+                                isBuiltInDragging = false
+                                latestDragFinished()
+                                latestCommitBuiltIn(
+                                    liveTopOffsetDp,
+                                    liveOffsetXDp,
+                                    liveFontScale,
+                                    liveWidthFraction,
+                                )
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val currentRootPos = toRoot(change.position)
+                                val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+                                val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+                                val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
+                                    .coerceIn(0f, maxX)
+                                val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
+                                    .coerceIn(canvasMinYDp, maxY)
+                                val snapped = latestSnapDrag(
+                                    BUILTIN_HEADER_WIDGET_KEY,
+                                    rawXdp,
+                                    rawYdp,
+                                    measuredWidthDp,
+                                    measuredHeightDp,
+                                )
+                                liveOffsetXDp = snapped.x.coerceIn(0f, maxX)
+                                liveTopOffsetDp = snapped.y.coerceIn(canvasMinYDp, maxY)
+                            },
+                        )
+                    },
+            )
+
+            ResizeHandleEdge(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = (-24).dp),
+                onDragDelta = { delta ->
+                    val deltaDp = delta.y / density.density
+                    val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+                    liveTopOffsetDp = (liveTopOffsetDp + deltaDp).coerceIn(canvasMinYDp, maxY)
+                },
+                onDragFinished = {
+                    latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
+                },
+            )
+
+            ResizeHandleEdge(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = 24.dp),
+                onDragDelta = { delta ->
+                    val deltaDp = delta.y / density.density
+                    liveFontScale = (liveFontScale + deltaDp / 140f).coerceIn(0.75f, 1.45f)
+                },
+                onDragFinished = {
+                    latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
+                },
+            )
+
+            ResizeHandleEdge(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .offset(x = 24.dp),
+                onDragDelta = { delta ->
+                    val deltaDp = delta.x / density.density
+                    val maxWidthDp = canvasMaxWidthDp.coerceAtLeast(120f)
+                    liveWidthFraction = (liveWidthFraction + deltaDp / maxWidthDp).coerceIn(0.45f, 1.0f)
+                },
+                onDragFinished = {
+                    latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
+                },
+            )
+
+            ResizeHandleEdge(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = (-24).dp),
+                onDragDelta = { delta ->
+                    val deltaDp = delta.x / density.density
+                    val maxWidthDp = canvasMaxWidthDp.coerceAtLeast(120f)
+                    val oldFraction = liveWidthFraction
+                    val nextFraction = (oldFraction - deltaDp / maxWidthDp).coerceIn(0.45f, 1.0f)
+                    val actualDeltaDp = (oldFraction - nextFraction) * maxWidthDp
+                    liveWidthFraction = nextFraction
+                    liveOffsetXDp = (liveOffsetXDp + actualDeltaDp).coerceIn(0f, (canvasMaxWidthDp - 80f).coerceAtLeast(0f))
+                },
+                onDragFinished = {
+                    latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
+                },
+            )
+
+            Popup(
+                alignment = Alignment.BottomCenter,
+                offset = IntOffset(0, with(density) { 48.dp.roundToPx() }),
+                properties = PopupProperties(focusable = false),
             ) {
-                headerWidgets.forEach { slot ->
-                    val widgetKey = "header_${slot.id}"
-                    WidgetSlotView(
-                        slot = slot,
-                        widgetHost = widgetHost,
-                        timeText = timeText,
-                        dateText = dateText,
-                        weekdayShortText = weekdayShortText,
-                        shortDateText = shortDateText,
-                        nextAlarmText = nextAlarmText,
-                        clockStyleId = clockStyleId,
-                        showClockAlarm = showClockAlarm,
-                        showClockBattery = showClockBattery,
-                        batteryPercent = batteryPercent,
-                        isCharging = isCharging,
-                        weatherState = weatherState,
-                        useFahrenheit = useFahrenheit,
-                        fontScale = liveFontScale,
-                        clockPrimaryFontScale = clockPrimaryFontScale,
-                        clockSecondaryFontScale = clockSecondaryFontScale,
-                        compact = false,
-                        widgetKey = widgetKey,
-                        isEditing = editingWidgetKey == widgetKey,
-                        isDropTargetHighlighted = hoveredMergeTargetId == slot.id && activeDragWidgetId != slot.id,
-                        maxStackSize = WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
-                        onEnterEditMode = { onEnterWidgetEditMode(widgetKey) },
-                        onExitEditMode = onExitWidgetEditMode,
-                        onCommitLayout = { wf, ch, ox, oy ->
-                            onUpdateHeaderWidgetLayout(slot.id, wf, ch, ox, oy)
-                        },
-                        onToggleStackable = { stackable ->
-                            onSetHeaderWidgetStackable(slot.id, stackable)
-                        },
-                        onRequestAddStackPage = {
-                            onRequestAddHeaderStackPage(slot.id)
-                        },
-                        onRemoveStackPage = { page ->
-                            onRemoveHeaderStackPage(slot.id, page)
-                        },
-                        onDeleteWidget = {
-                            onRemoveHeaderWidget(slot)
-                        },
-                        onBoundsChanged = { rect ->
-                            widgetBoundsMap[slot.id] = rect
-                        },
-                        onDragCenterChanged = { center ->
-                            if (center == null) {
-                                activeDragWidgetId = null
-                                hoveredMergeTargetId = null
-                            } else {
-                                activeDragWidgetId = slot.id
-                                hoveredMergeTargetId = findDropTargetId(slot.id, center)
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = VeilDarkGlassDeep,
+                    border = BorderStroke(1.dp, VeilHairlineStrong),
+                    shadowElevation = 10.dp,
+                    modifier = Modifier.testTag("builtin_header_edit_toolbar"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (showAsStack) accentColor.copy(alpha = 0.18f) else Color.Transparent,
+                                )
+                                .clickable { onSetBuiltInStackable(!builtInStackable) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("builtin_header_stack_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Layers,
+                                contentDescription = stringResource(R.string.widget_stack_toggle),
+                                tint = if (showAsStack) accentColor else VeilSilver,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.widget_stack_count,
+                                    totalBuiltInPages,
+                                    WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (showAsStack) accentColor else VeilSilver,
+                            )
+                        }
+
+                        if (totalBuiltInPages < WidgetSlotConfig.MAX_HEADER_STACK_SIZE) {
+                            IconButton(
+                                onClick = onRequestAddBuiltInStackPage,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("builtin_header_add_stack"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Add,
+                                    contentDescription = stringResource(R.string.widget_stack_add),
+                                    tint = accentColor,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
-                        },
-                        onDragDroppedAtCenter = { center ->
-                            val targetId = findDropTargetId(slot.id, center)
-                            activeDragWidgetId = null
-                            hoveredMergeTargetId = null
-                            if (targetId != null) {
-                                onMergeHeaderWidgets(targetId, slot.id)
-                                true
-                            } else {
-                                false
+                        }
+
+                        if (currentExtraPage != null) {
+                            IconButton(
+                                onClick = { onRemoveDisplayedBuiltInHeaderPage(currentExtraPage) },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("builtin_header_remove_stack_page"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Remove,
+                                    contentDescription = stringResource(R.string.widget_stack_remove_page),
+                                    tint = VeilMutedSilver,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
-                        },
-                        onOpenClockSettings = onOpenClockSettings,
-                        onRequestWeatherPermission = onRequestWeatherPermission,
-                        onRefreshWeather = onRefreshWeather,
-                    )
+                        }
+
+                        if (hasCustomBuiltInLayout) {
+                            IconButton(
+                                onClick = {
+                                    liveTopOffsetDp = 0f
+                                    liveOffsetXDp = 0f
+                                    liveFontScale = 1.0f
+                                    liveWidthFraction = 1.0f
+                                    latestCommitBuiltIn(0f, 0f, 1.0f, 1.0f)
+                                },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = stringResource(R.string.widget_reset_layout),
+                                    tint = VeilMutedSilver,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onExitWidgetEditMode,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(accentColor.copy(alpha = 0.2f)),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = stringResource(R.string.widget_edit_done),
+                                tint = accentColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -828,7 +1046,9 @@ fun StyledClockContent(
     timeText: String,
     dateText: String,
     weekdayShortText: String,
+    weekdayFullText: String = weekdayShortText,
     shortDateText: String,
+    ordinalDateText: String = shortDateText,
     nextAlarmText: String?,
     showAlarm: Boolean,
     showBattery: Boolean,
@@ -837,19 +1057,54 @@ fun StyledClockContent(
     scale: Float,
     clockPrimaryFontScale: Float = 1.0f,
     clockSecondaryFontScale: Float = 1.0f,
+    clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
+    clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
+    clockTextAlignment: String = ClockTextAlignment.LEFT,
+    clockDarkTranslucent: Boolean = false,
+    clockWidgetColorArgb: Long? = null,
+    labelFontColorArgb: Long? = null,
+    weatherState: WeatherState = WeatherState.Unavailable,
+    useFahrenheit: Boolean = true,
+    showWeather: Boolean = true,
+    animateSeconds: Boolean = false,
     textShadow: Shadow?,
     onClick: () -> Unit,
+    onRequestWeatherPermission: () -> Unit = {},
+    onOpenWeatherApp: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val safeWeekday = weekdayShortText.ifBlank { dateText.take(3) }
+    val safeWeekdayFull = weekdayFullText.ifBlank { safeWeekday }
     val safeShortDate = shortDateText.ifBlank { dateText }
-    val primaryScale = scale * clockPrimaryFontScale.coerceIn(0.65f, 1.65f)
-    val secondaryScale = scale * clockSecondaryFontScale.coerceIn(0.65f, 1.65f)
-    val isStackedStyle = clockStyleId == ClockStyleId.STACKED_THIN ||
-        clockStyleId == ClockStyleId.STACKED_SOFT
+    val safeOrdinalDate = ordinalDateText.ifBlank { safeShortDate }
+    val primaryScale = scale * 1.5f
+    val secondaryScale = scale * 1.0f
+    val horizontalAlign = resolveClockHorizontalAlignment(clockTextAlignment)
+    val boxContentAlign = when (clockTextAlignment) {
+        ClockTextAlignment.CENTER -> Alignment.Center
+        ClockTextAlignment.RIGHT -> Alignment.CenterEnd
+        else -> Alignment.CenterStart
+    }
+    val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val palette = remember(
+        clockDarkTranslucent,
+        clockWidgetColorArgb,
+        labelFontColorArgb,
+        adaptiveContrast,
+    ) {
+        resolveClockPalette(
+            clockDarkTranslucent = clockDarkTranslucent,
+            clockWidgetColorArgb = clockWidgetColorArgb,
+            labelFontColorArgb = labelFontColorArgb,
+            adaptiveContrast = adaptiveContrast,
+        )
+    }
+    val effectiveShadow = if (clockDarkTranslucent) null else textShadow
+    val matchedOpenColor = palette.openTextForeground
 
     Column(
-        horizontalAlignment = if (isStackedStyle) Alignment.CenterHorizontally else Alignment.Start,
+        horizontalAlignment = horizontalAlign,
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(
@@ -860,21 +1115,162 @@ fun StyledClockContent(
             .testTag("header_clock_text"),
     ) {
         when (clockStyleId) {
+            ClockStyleId.ANALOG_FORECAST_CARD -> {
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, PlusJakartaFontFamily)
+                ForecastCardClockWidget(
+                    isAnalog = true,
+                    palette = palette,
+                    timeText = timeText,
+                    weekdayFullText = safeWeekdayFull,
+                    ordinalDateText = safeOrdinalDate,
+                    weatherState = weatherState,
+                    useFahrenheit = useFahrenheit,
+                    showWeather = showWeather,
+                    nextAlarmText = if (showAlarm) nextAlarmText else null,
+                    showBattery = showBattery,
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
+                    primaryFont = primaryFont,
+                    secondaryFont = secondaryFont,
+                    scale = scale,
+                    animateSeconds = animateSeconds,
+                    onClockClick = onClick,
+                    onRequestWeatherPermission = onRequestWeatherPermission,
+                    onOpenWeatherApp = onOpenWeatherApp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            ClockStyleId.DIGITAL_FORECAST_CARD -> {
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
+                ForecastCardClockWidget(
+                    isAnalog = false,
+                    palette = palette,
+                    timeText = timeText,
+                    weekdayFullText = safeWeekdayFull,
+                    ordinalDateText = safeOrdinalDate,
+                    weatherState = weatherState,
+                    useFahrenheit = useFahrenheit,
+                    showWeather = showWeather,
+                    nextAlarmText = if (showAlarm) nextAlarmText else null,
+                    showBattery = showBattery,
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
+                    primaryFont = primaryFont,
+                    secondaryFont = secondaryFont,
+                    scale = scale,
+                    animateSeconds = false,
+                    onClockClick = onClick,
+                    onRequestWeatherPermission = onRequestWeatherPermission,
+                    onOpenWeatherApp = onOpenWeatherApp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            ClockStyleId.BOLD_NUMERIC_DAY -> {
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, RubikFontFamily)
+                Text(
+                    text = "$safeWeekday.",
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = primaryFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = (28f * primaryScale).sp,
+                        lineHeight = (30f * primaryScale).sp,
+                        letterSpacing = (-0.5f * primaryScale).sp,
+                        shadow = effectiveShadow,
+                    ),
+                    color = matchedOpenColor,
+                    maxLines = 1,
+                )
+                Text(
+                    text = timeText,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = primaryFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = (32f * primaryScale).sp,
+                        lineHeight = (34f * primaryScale).sp,
+                        shadow = effectiveShadow,
+                    ),
+                    color = matchedOpenColor,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                ClockStatusRow(
+                    timeText = null,
+                    shortDateText = safeShortDate,
+                    nextAlarmText = if (showAlarm) nextAlarmText else null,
+                    showBattery = showBattery,
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
+                    scale = secondaryScale,
+                    fontFamily = secondaryFont,
+                    textAlignment = clockTextAlignment,
+                    textShadow = effectiveShadow,
+                    uppercase = true,
+                    foregroundColor = matchedOpenColor,
+                )
+            }
+
+            ClockStyleId.CHRONO_MONO -> {
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, JetBrainsMonoFontFamily)
+                Text(
+                    text = timeText,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontFamily = primaryFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = (34f * primaryScale).sp,
+                        lineHeight = (37f * primaryScale).sp,
+                        letterSpacing = (1.2f * primaryScale).sp,
+                        shadow = effectiveShadow,
+                    ),
+                    color = matchedOpenColor,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.32f)
+                        .height(1.dp)
+                        .background(matchedOpenColor.copy(alpha = 0.32f)),
+                )
+                Spacer(modifier = Modifier.height(5.dp))
+                ClockStatusRow(
+                    timeText = null,
+                    shortDateText = dateText,
+                    nextAlarmText = if (showAlarm) nextAlarmText else null,
+                    showBattery = showBattery,
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
+                    scale = secondaryScale,
+                    fontFamily = secondaryFont,
+                    textAlignment = clockTextAlignment,
+                    textShadow = effectiveShadow,
+                    uppercase = true,
+                    foregroundColor = matchedOpenColor,
+                )
+            }
+
             ClockStyleId.STACKED_THIN, ClockStyleId.STACKED_SOFT -> {
                 val isSoft = clockStyleId == ClockStyleId.STACKED_SOFT
                 val density = LocalDensity.current
                 var statusBarHeightPx by remember { mutableFloatStateOf(0f) }
                 val cutPaddingPx = with(density) { (2f * secondaryScale).dp.toPx() }
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
+                val stackedColor = if (isSoft && !clockDarkTranslucent) {
+                    matchedOpenColor.copy(alpha = 0.80f)
+                } else {
+                    matchedOpenColor
+                }
 
                 Box(
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = boxContentAlign,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp),
                 ) {
                     // Offscreen layer so BlendMode.Clear punches a 100% transparent horizontal bar through the letters
                     Box(
-                        contentAlignment = Alignment.Center,
+                        contentAlignment = boxContentAlign,
                         modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -894,14 +1290,14 @@ fun StyledClockContent(
                         Text(
                             text = safeWeekday.uppercase(),
                             style = MaterialTheme.typography.displayLarge.copy(
-                                fontFamily = OutfitFontFamily,
+                                fontFamily = primaryFont,
                                 fontWeight = if (isSoft) FontWeight.Light else FontWeight.ExtraLight,
-                                fontSize = (98f * primaryScale).sp,
-                                lineHeight = (100f * primaryScale).sp,
-                                letterSpacing = (15f * primaryScale).sp,
-                                shadow = textShadow,
+                                fontSize = (65f * primaryScale).sp,
+                                lineHeight = (67f * primaryScale).sp,
+                                letterSpacing = (10f * primaryScale).sp,
+                                shadow = effectiveShadow,
                             ),
-                            color = if (isSoft) VeilSilver.copy(alpha = 0.78f) else Color.White,
+                            color = stackedColor,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Clip,
@@ -909,7 +1305,7 @@ fun StyledClockContent(
                         )
                     }
 
-                    // Full-transparent status row centered inside the cutout band
+                    // Full-transparent status row aligned inside the cutout band
                     ClockStatusRow(
                         timeText = timeText,
                         shortDateText = safeShortDate.uppercase(),
@@ -918,12 +1314,14 @@ fun StyledClockContent(
                         batteryPercent = batteryPercent,
                         isCharging = isCharging,
                         scale = secondaryScale,
-                        textShadow = textShadow,
+                        fontFamily = secondaryFont,
+                        textAlignment = clockTextAlignment,
+                        textShadow = effectiveShadow,
                         uppercase = true,
                         hideDots = true,
                         itemSpacingDp = (13f * secondaryScale).coerceAtLeast(5f),
                         fontSizeScale = 0.80f,
-                        centerAligned = true,
+                        foregroundColor = stackedColor,
                         modifier = Modifier
                             .onSizeChanged { statusBarHeightPx = it.height.toFloat() }
                             .padding(horizontal = (6f * secondaryScale).dp, vertical = (1f * secondaryScale).dp),
@@ -932,16 +1330,17 @@ fun StyledClockContent(
             }
 
             ClockStyleId.CURSIVE -> {
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, PacificoFontFamily)
                 Text(
                     text = "$safeWeekday.",
                     style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = PacificoFontFamily,
+                        fontFamily = primaryFont,
                         fontWeight = FontWeight.Normal,
-                        fontSize = (50f * primaryScale).sp,
-                        lineHeight = (58f * primaryScale).sp,
-                        shadow = textShadow,
+                        fontSize = (33.5f * primaryScale).sp,
+                        lineHeight = (39f * primaryScale).sp,
+                        shadow = effectiveShadow,
                     ),
-                    color = VeilSilver,
+                    color = matchedOpenColor,
                     maxLines = 1,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -953,23 +1352,27 @@ fun StyledClockContent(
                     batteryPercent = batteryPercent,
                     isCharging = isCharging,
                     scale = secondaryScale,
-                    textShadow = textShadow,
+                    fontFamily = secondaryFont,
+                    textAlignment = clockTextAlignment,
+                    textShadow = effectiveShadow,
                     uppercase = false,
+                    foregroundColor = matchedOpenColor,
                 )
             }
 
             ClockStyleId.BOLD_BLOCK -> {
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, RubikFontFamily)
                 Text(
                     text = "$safeWeekday.",
                     style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = RubikFontFamily,
+                        fontFamily = primaryFont,
                         fontWeight = FontWeight.Black,
-                        fontSize = (54f * primaryScale).sp,
-                        lineHeight = (58f * primaryScale).sp,
-                        letterSpacing = (-1f * primaryScale).sp,
-                        shadow = textShadow,
+                        fontSize = (36f * primaryScale).sp,
+                        lineHeight = (39f * primaryScale).sp,
+                        letterSpacing = (-0.67f * primaryScale).sp,
+                        shadow = effectiveShadow,
                     ),
-                    color = VeilSilver,
+                    color = matchedOpenColor,
                     maxLines = 1,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -981,49 +1384,26 @@ fun StyledClockContent(
                     batteryPercent = batteryPercent,
                     isCharging = isCharging,
                     scale = secondaryScale,
-                    textShadow = textShadow,
+                    fontFamily = secondaryFont,
+                    textAlignment = clockTextAlignment,
+                    textShadow = effectiveShadow,
                     uppercase = false,
-                )
-            }
-
-            ClockStyleId.GHOST_BLOCK -> {
-                Text(
-                    text = "$safeWeekday.",
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = RubikFontFamily,
-                        fontWeight = FontWeight.Black,
-                        fontSize = (54f * primaryScale).sp,
-                        lineHeight = (58f * primaryScale).sp,
-                        letterSpacing = (-1f * primaryScale).sp,
-                    ),
-                    color = Color(0x9607111C),
-                    maxLines = 1,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                ClockStatusRow(
-                    timeText = timeText,
-                    shortDateText = safeShortDate,
-                    nextAlarmText = if (showAlarm) nextAlarmText else null,
-                    showBattery = showBattery,
-                    batteryPercent = batteryPercent,
-                    isCharging = isCharging,
-                    scale = secondaryScale,
-                    textShadow = textShadow,
-                    uppercase = false,
+                    foregroundColor = matchedOpenColor,
                 )
             }
 
             ClockStyleId.HANDWRITTEN -> {
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, CaveatFontFamily)
                 Text(
                     text = "$safeWeekday.",
                     style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = CaveatFontFamily,
+                        fontFamily = primaryFont,
                         fontWeight = FontWeight.Bold,
-                        fontSize = (58f * primaryScale).sp,
-                        lineHeight = (62f * primaryScale).sp,
-                        shadow = textShadow,
+                        fontSize = (38.5f * primaryScale).sp,
+                        lineHeight = (41.5f * primaryScale).sp,
+                        shadow = effectiveShadow,
                     ),
-                    color = VeilSilver,
+                    color = matchedOpenColor,
                     maxLines = 1,
                     modifier = Modifier.graphicsLayer { rotationZ = -4f },
                 )
@@ -1036,23 +1416,27 @@ fun StyledClockContent(
                     batteryPercent = batteryPercent,
                     isCharging = isCharging,
                     scale = secondaryScale,
-                    textShadow = textShadow,
+                    fontFamily = secondaryFont,
+                    textAlignment = clockTextAlignment,
+                    textShadow = effectiveShadow,
                     uppercase = false,
+                    foregroundColor = matchedOpenColor,
                 )
             }
 
             else -> {
                 // MINIMAL
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
                 Text(
                     text = timeText,
                     style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = OutfitFontFamily,
+                        fontFamily = primaryFont,
                         fontWeight = FontWeight.Light,
-                        fontSize = (54f * primaryScale).sp,
-                        lineHeight = (58f * primaryScale).sp,
-                        shadow = textShadow,
+                        fontSize = (36f * primaryScale).sp,
+                        lineHeight = (39f * primaryScale).sp,
+                        shadow = effectiveShadow,
                     ),
-                    color = VeilSilver,
+                    color = matchedOpenColor,
                     maxLines = 1,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -1064,8 +1448,11 @@ fun StyledClockContent(
                     batteryPercent = batteryPercent,
                     isCharging = isCharging,
                     scale = secondaryScale,
-                    textShadow = textShadow,
+                    fontFamily = secondaryFont,
+                    textAlignment = clockTextAlignment,
+                    textShadow = effectiveShadow,
                     uppercase = true,
+                    foregroundColor = matchedOpenColor,
                 )
             }
         }
@@ -1074,7 +1461,7 @@ fun StyledClockContent(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ClockStatusRow(
+internal fun ClockStatusRow(
     timeText: String?,
     shortDateText: String,
     nextAlarmText: String?,
@@ -1082,18 +1469,19 @@ private fun ClockStatusRow(
     batteryPercent: Int,
     isCharging: Boolean,
     scale: Float,
+    fontFamily: FontFamily = PlusJakartaFontFamily,
+    textAlignment: String = ClockTextAlignment.LEFT,
     textShadow: Shadow?,
     uppercase: Boolean,
     hideDots: Boolean = false,
     itemSpacingDp: Float = 8f,
     fontSizeScale: Float = 1f,
-    centerAligned: Boolean = false,
+    foregroundColor: Color = VeilSilver,
     modifier: Modifier = Modifier,
 ) {
-    val accentColor = LocalVeilAccent.current
     val effectiveScale = scale * fontSizeScale
     val metaStyle = MaterialTheme.typography.labelMedium.copy(
-        fontFamily = PlusJakartaFontFamily,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = (12.5f * effectiveScale).sp,
         lineHeight = (15.5f * effectiveScale).sp,
@@ -1101,12 +1489,14 @@ private fun ClockStatusRow(
         shadow = textShadow,
     )
 
+    val rowAlignment = when (textAlignment) {
+        ClockTextAlignment.CENTER -> Alignment.CenterHorizontally
+        ClockTextAlignment.RIGHT -> Alignment.End
+        else -> Alignment.Start
+    }
+
     FlowRow(
-        horizontalArrangement = if (centerAligned) {
-            Arrangement.spacedBy(itemSpacingDp.dp, Alignment.CenterHorizontally)
-        } else {
-            Arrangement.spacedBy(itemSpacingDp.dp)
-        },
+        horizontalArrangement = Arrangement.spacedBy(itemSpacingDp.dp, rowAlignment),
         verticalArrangement = Arrangement.Center,
         modifier = modifier,
     ) {
@@ -1114,14 +1504,14 @@ private fun ClockStatusRow(
             Text(
                 text = timeText,
                 style = metaStyle,
-                color = Color.White.copy(alpha = 0.96f),
+                color = foregroundColor,
                 modifier = Modifier.align(Alignment.CenterVertically),
             )
             if (!hideDots) {
                 Text(
                     text = "·",
                     style = metaStyle,
-                    color = VeilSilver.copy(alpha = 0.72f),
+                    color = foregroundColor.copy(alpha = (foregroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
@@ -1130,7 +1520,7 @@ private fun ClockStatusRow(
         Text(
             text = shortDateText,
             style = metaStyle,
-            color = Color.White.copy(alpha = 0.95f),
+            color = foregroundColor,
             modifier = Modifier
                 .align(Alignment.CenterVertically)
                 .testTag("header_date_text"),
@@ -1141,7 +1531,7 @@ private fun ClockStatusRow(
                 Text(
                     text = "·",
                     style = metaStyle,
-                    color = VeilSilver.copy(alpha = 0.72f),
+                    color = foregroundColor.copy(alpha = (foregroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
@@ -1154,14 +1544,14 @@ private fun ClockStatusRow(
                 Icon(
                     imageVector = Icons.Outlined.Alarm,
                     contentDescription = stringResource(R.string.cd_active_alarm),
-                    tint = accentColor,
+                    tint = foregroundColor,
                     modifier = Modifier.size((13.5f * effectiveScale).dp),
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
                     text = nextAlarmText,
                     style = metaStyle,
-                    color = accentColor,
+                    color = foregroundColor,
                 )
             }
         }
@@ -1171,7 +1561,7 @@ private fun ClockStatusRow(
                 Text(
                     text = "·",
                     style = metaStyle,
-                    color = VeilSilver.copy(alpha = 0.72f),
+                    color = foregroundColor.copy(alpha = (foregroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
@@ -1192,15 +1582,81 @@ private fun ClockStatusRow(
                     } else {
                         stringResource(R.string.cd_battery_level)
                     },
-                    tint = if (isCharging) accentColor else VeilSilver.copy(alpha = 0.92f),
+                    tint = foregroundColor,
                     modifier = Modifier.size((13.5f * effectiveScale).dp),
                 )
                 Spacer(modifier = Modifier.width(2.dp))
                 Text(
                     text = "$batteryPercent%",
                     style = metaStyle,
-                    color = if (isCharging) accentColor else VeilSilver.copy(alpha = 0.95f),
+                    color = foregroundColor,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClockFontFamilyPickerRow(
+    title: String,
+    selectedFontId: String,
+    accentColor: Color,
+    tagPrefix: String,
+    onSelect: (String) -> Unit,
+) {
+    val fontOptions = listOf(
+        ClockFontFamilyId.PRESET to stringResource(R.string.clock_font_preset),
+        ClockFontFamilyId.OUTFIT to stringResource(R.string.clock_font_outfit),
+        ClockFontFamilyId.PLUS_JAKARTA to stringResource(R.string.clock_font_plus_jakarta),
+        ClockFontFamilyId.JETBRAINS_MONO to stringResource(R.string.clock_font_jetbrains_mono),
+        ClockFontFamilyId.RUBIK to stringResource(R.string.clock_font_rubik),
+        ClockFontFamilyId.PACIFICO to stringResource(R.string.clock_font_pacifico),
+        ClockFontFamilyId.CAVEAT to stringResource(R.string.clock_font_caveat),
+    )
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = VeilSilver,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+        ) {
+            fontOptions.forEach { (fontId, label) ->
+                val selected = fontId == selectedFontId
+                val previewFamily = resolveClockFontFamily(fontId, OutfitFontFamily)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) accentColor.copy(alpha = 0.20f) else VeilCardGlass,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) accentColor else VeilHairlineStrong,
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelect(fontId) }
+                        .testTag("${tagPrefix}_$fontId"),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = if (fontId == ClockFontFamilyId.PRESET) PlusJakartaFontFamily else previewFamily,
+                            ),
+                            color = if (selected) accentColor else VeilSilver,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1211,29 +1667,45 @@ fun ClockSettingsDialog(
     selectedStyleId: String,
     showAlarm: Boolean,
     showBattery: Boolean,
-    primaryFontScale: Float,
-    secondaryFontScale: Float,
+    showWeather: Boolean,
+    darkTranslucent: Boolean,
+    cardColorArgb: Long?,
+    labelFontColorArgb: Long?,
+    primaryFontFamily: String,
+    secondaryFontFamily: String,
+    textAlignment: String,
     timeText: String,
     dateText: String,
     weekdayShortText: String,
+    weekdayFullText: String = weekdayShortText,
     shortDateText: String,
+    ordinalDateText: String = shortDateText,
+    weatherState: WeatherState = WeatherState.Unavailable,
+    useFahrenheit: Boolean = true,
     nextAlarmText: String?,
     batteryPercent: Int,
     isCharging: Boolean,
     onSelectStyle: (String) -> Unit,
     onSetShowAlarm: (Boolean) -> Unit,
     onSetShowBattery: (Boolean) -> Unit,
-    onSetFontScales: (primaryScale: Float, secondaryScale: Float) -> Unit,
+    onSetShowWeather: (Boolean) -> Unit,
+    onSetDarkTranslucent: (Boolean) -> Unit,
+    onSetCardColorArgb: (Long?) -> Unit,
+    onSetFontFamilies: (primaryFont: String, secondaryFont: String) -> Unit,
+    onSetTextAlignment: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
     val context = LocalContext.current
     val styles = listOf(
+        ClockStyleId.ANALOG_FORECAST_CARD to stringResource(R.string.clock_style_analog_forecast),
+        ClockStyleId.DIGITAL_FORECAST_CARD to stringResource(R.string.clock_style_digital_forecast),
+        ClockStyleId.BOLD_NUMERIC_DAY to stringResource(R.string.clock_style_bold_numeric_day),
+        ClockStyleId.CHRONO_MONO to stringResource(R.string.clock_style_chrono_mono),
         ClockStyleId.STACKED_THIN to stringResource(R.string.clock_style_stacked_thin),
         ClockStyleId.STACKED_SOFT to stringResource(R.string.clock_style_stacked_soft),
         ClockStyleId.CURSIVE to stringResource(R.string.clock_style_cursive),
         ClockStyleId.BOLD_BLOCK to stringResource(R.string.clock_style_bold_block),
-        ClockStyleId.GHOST_BLOCK to stringResource(R.string.clock_style_ghost_block),
         ClockStyleId.HANDWRITTEN to stringResource(R.string.clock_style_handwritten),
         ClockStyleId.MINIMAL to stringResource(R.string.clock_style_minimal),
     )
@@ -1245,7 +1717,7 @@ fun ClockSettingsDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.93f)
-                .heightIn(max = 760.dp)
+                .heightIn(max = 780.dp)
                 .testTag("clock_settings_dialog"),
             shape = RoundedCornerShape(24.dp),
             color = VeilDarkGlassDeep,
@@ -1313,7 +1785,7 @@ fun ClockSettingsDialog(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(106.dp)
+                                .height(104.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(tileBrush)
                                 .clickable { onSelectStyle(styleId) }
@@ -1321,30 +1793,52 @@ fun ClockSettingsDialog(
                         ) {
                             val isStackedPreview = styleId == ClockStyleId.STACKED_THIN ||
                                 styleId == ClockStyleId.STACKED_SOFT
+                            val isCardPreview = styleId == ClockStyleId.ANALOG_FORECAST_CARD ||
+                                styleId == ClockStyleId.DIGITAL_FORECAST_CARD
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
                             ) {
                                 Box(
-                                    modifier = Modifier.align(
-                                        if (isStackedPreview) Alignment.Center else Alignment.CenterStart,
-                                    ),
+                                    modifier = Modifier
+                                        .align(
+                                            when {
+                                                isCardPreview -> Alignment.BottomCenter
+                                                isStackedPreview -> Alignment.Center
+                                                else -> Alignment.CenterStart
+                                            },
+                                        )
+                                        .padding(top = if (isCardPreview) 16.dp else 0.dp),
                                 ) {
                                     StyledClockContent(
                                         clockStyleId = styleId,
                                         timeText = timeText,
                                         dateText = dateText,
                                         weekdayShortText = weekdayShortText,
+                                        weekdayFullText = weekdayFullText,
                                         shortDateText = shortDateText,
+                                        ordinalDateText = ordinalDateText,
                                         nextAlarmText = if (showAlarm) nextAlarmText else null,
                                         showAlarm = showAlarm,
                                         showBattery = showBattery,
                                         batteryPercent = batteryPercent,
                                         isCharging = isCharging,
-                                        scale = if (isStackedPreview) 0.50f else 0.56f,
-                                        clockPrimaryFontScale = primaryFontScale.coerceIn(0.70f, 1.30f),
-                                        clockSecondaryFontScale = secondaryFontScale.coerceIn(0.70f, 1.30f),
+                                        scale = when {
+                                            isCardPreview -> 0.44f
+                                            isStackedPreview -> 0.48f
+                                            else -> 0.54f
+                                        },
+                                        clockPrimaryFontFamily = ClockFontFamilyId.PRESET,
+                                        clockSecondaryFontFamily = ClockFontFamilyId.PRESET,
+                                        clockTextAlignment = if (isStackedPreview) ClockTextAlignment.CENTER else ClockTextAlignment.LEFT,
+                                        clockDarkTranslucent = darkTranslucent,
+                                        clockWidgetColorArgb = cardColorArgb,
+                                        labelFontColorArgb = labelFontColorArgb,
+                                        weatherState = weatherState,
+                                        useFahrenheit = useFahrenheit,
+                                        showWeather = showWeather,
+                                        animateSeconds = false,
                                         textShadow = null,
                                         onClick = { onSelectStyle(styleId) },
                                     )
@@ -1352,7 +1846,7 @@ fun ClockSettingsDialog(
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.9f),
+                                    color = Color.White.copy(alpha = 0.92f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.align(Alignment.TopEnd),
@@ -1362,108 +1856,156 @@ fun ClockSettingsDialog(
                     }
                 }
 
-                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 14.dp))
+                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
 
-                // Clock primary & secondary font size sliders
+                // Universal Dark Translucent toggle
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSetDarkTranslucent(!darkTranslucent) }
+                        .padding(vertical = 6.dp)
+                        .testTag("clock_setting_dark_translucent_toggle"),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.clock_setting_dark_translucent),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = VeilSilver,
+                        )
+                        Text(
+                            text = stringResource(R.string.clock_setting_dark_translucent_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VeilMutedSilver,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = darkTranslucent,
+                        onCheckedChange = onSetDarkTranslucent,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF06131A),
+                            checkedTrackColor = accentColor,
+                            uncheckedThumbColor = VeilMutedSilver,
+                            uncheckedTrackColor = VeilCardGlass,
+                            uncheckedBorderColor = VeilHairlineStrong,
+                        ),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Unified color scale for widget card background (default crimson red)
+                val previewCardColor = if (darkTranslucent) {
+                    Color(0x9207111C)
+                } else {
+                    UnifiedVeilColorScale.colorFromArgb(cardColorArgb)
+                        ?: Color(ClockWidgetDefaults.DEFAULT_CARD_COLOR_ARGB.toInt())
+                }
+                UnifiedColorScaleControl(
+                    label = stringResource(R.string.clock_setting_card_color),
+                    subtitle = stringResource(R.string.clock_setting_card_color_desc),
+                    selectedArgb = cardColorArgb,
+                    defaultLabel = stringResource(R.string.clock_setting_card_color_default),
+                    onSelectArgb = { nextArgb ->
+                        if (darkTranslucent && nextArgb != null) {
+                            onSetDarkTranslucent(false)
+                        }
+                        onSetCardColorArgb(nextArgb)
+                    },
+                    defaultTestTag = "clock_card_color_default",
+                    scaleTestTag = "clock_card_color_scale",
+                    dimmed = darkTranslucent,
+                    previewContent = {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(previewCardColor)
+                                .border(1.dp, VeilHairlineStrong, CircleShape),
+                        )
+                    },
+                )
+
+                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+                // Unified Left / Center / Right alignment for primary, secondary, and weather text
+                Text(
+                    text = stringResource(R.string.clock_alignment_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accentColor,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = stringResource(R.string.clock_font_section_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = accentColor,
+                    val alignments = listOf(
+                        Triple(ClockTextAlignment.LEFT, stringResource(R.string.clock_alignment_left), Icons.Outlined.FormatAlignLeft),
+                        Triple(ClockTextAlignment.CENTER, stringResource(R.string.clock_alignment_center), Icons.Outlined.FormatAlignCenter),
+                        Triple(ClockTextAlignment.RIGHT, stringResource(R.string.clock_alignment_right), Icons.Outlined.FormatAlignRight),
                     )
-                    if (abs(primaryFontScale - 1.0f) > 0.02f || abs(secondaryFontScale - 1.0f) > 0.02f) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                    alignments.forEach { (mode, label, icon) ->
+                        val selected = textAlignment == mode
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) accentColor.copy(alpha = 0.20f) else VeilCardGlass,
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) accentColor else VeilHairlineStrong,
+                            ),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onSetFontScales(1.0f, 1.0f) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                .testTag("clock_font_reset_button"),
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSetTextAlignment(mode) }
+                                .testTag("clock_alignment_$mode"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.clock_font_reset),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accentColor,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    tint = if (selected) accentColor else VeilMutedSilver,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) accentColor else VeilSilver,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(R.string.clock_font_primary_label),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = VeilSilver,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "${(primaryFontScale * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                        color = accentColor,
-                    )
-                }
-                Slider(
-                    value = primaryFontScale.coerceIn(0.65f, 1.65f),
-                    onValueChange = { next ->
-                        onSetFontScales(next, secondaryFontScale)
-                    },
-                    valueRange = 0.65f..1.65f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = accentColor,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = VeilHairlineStrong,
-                    ),
-                    modifier = Modifier.testTag("clock_primary_font_slider"),
+                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+                // Primary and secondary font family pickers
+                ClockFontFamilyPickerRow(
+                    title = stringResource(R.string.clock_font_primary_family_label),
+                    selectedFontId = primaryFontFamily,
+                    accentColor = accentColor,
+                    tagPrefix = "clock_primary_font_family",
+                    onSelect = { nextFont -> onSetFontFamilies(nextFont, secondaryFontFamily) },
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                ClockFontFamilyPickerRow(
+                    title = stringResource(R.string.clock_font_secondary_family_label),
+                    selectedFontId = secondaryFontFamily,
+                    accentColor = accentColor,
+                    tagPrefix = "clock_secondary_font_family",
+                    onSelect = { nextFont -> onSetFontFamilies(primaryFontFamily, nextFont) },
                 )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(R.string.clock_font_secondary_label),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = VeilSilver,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "${(secondaryFontScale * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                        color = accentColor,
-                    )
-                }
-                Slider(
-                    value = secondaryFontScale.coerceIn(0.65f, 1.65f),
-                    onValueChange = { next ->
-                        onSetFontScales(primaryFontScale, next)
-                    },
-                    valueRange = 0.65f..1.65f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = accentColor,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = VeilHairlineStrong,
-                    ),
-                    modifier = Modifier.testTag("clock_secondary_font_slider"),
-                )
-
-                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
+                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
 
                 // Active alarm toggle
                 Row(
@@ -1506,6 +2048,7 @@ fun ClockSettingsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onSetShowBattery(!showBattery) }
                         .padding(vertical = 6.dp)
@@ -1527,6 +2070,43 @@ fun ClockSettingsDialog(
                     Switch(
                         checked = showBattery,
                         onCheckedChange = onSetShowBattery,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF06131A),
+                            checkedTrackColor = accentColor,
+                            uncheckedThumbColor = VeilMutedSilver,
+                            uncheckedTrackColor = VeilCardGlass,
+                            uncheckedBorderColor = VeilHairlineStrong,
+                        ),
+                    )
+                }
+
+                // Weather toggle
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSetShowWeather(!showWeather) }
+                        .padding(vertical = 6.dp)
+                        .testTag("clock_setting_weather_toggle"),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.clock_setting_show_weather),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = VeilSilver,
+                        )
+                        Text(
+                            text = stringResource(R.string.clock_setting_show_weather_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VeilMutedSilver,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = showWeather,
+                        onCheckedChange = onSetShowWeather,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color(0xFF06131A),
                             checkedTrackColor = accentColor,

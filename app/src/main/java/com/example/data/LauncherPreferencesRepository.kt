@@ -7,16 +7,23 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.ActiveMedia
 import com.example.model.AppFolder
 import com.example.model.AppItem
+import com.example.model.ClockFontFamilyId
 import com.example.model.ClockStyleId
+import com.example.model.ClockTextAlignment
 import com.example.model.CustomAppIconOverride
 import com.example.model.DualButtonIconKey
 import com.example.model.EdgePanelDefaults
+import com.example.model.FolderIconColorOverride
 import com.example.model.FolderIconKey
+import com.example.model.FolderPopupDefaults
+import com.example.model.FolderPopupLayout
+import com.example.model.HomeItemPosition
 import com.example.model.LauncherBackupSnapshot
 import com.example.model.LauncherPreferences
 import com.example.model.ListAlignment
@@ -40,7 +47,7 @@ class LauncherPreferencesRepository(
     private val context: Context,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 9
+        const val CURRENT_SCHEMA_VERSION = 14
         const val PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS = 20L * 60L * 1000L
 
         @Volatile
@@ -76,6 +83,9 @@ class LauncherPreferencesRepository(
     private val unreadPreviewMapAdapter = moshi.adapter<Map<String, UnreadPreview>>(
         Types.newParameterizedType(Map::class.java, String::class.java, UnreadPreview::class.java),
     )
+    private val homePositionMapAdapter = moshi.adapter<Map<String, HomeItemPosition>>(
+        Types.newParameterizedType(Map::class.java, String::class.java, HomeItemPosition::class.java),
+    )
     private val activeMediaAdapter = moshi.adapter(ActiveMedia::class.java)
     private val backupAdapter = moshi.adapter(LauncherBackupSnapshot::class.java).indent("  ")
 
@@ -96,10 +106,22 @@ class LauncherPreferencesRepository(
         val BUILTIN_HEADER_WIDTH_FRACTION = floatPreferencesKey("builtin_header_width_fraction")
         val FOLDER_SECTION_OFFSET_DP = floatPreferencesKey("folder_section_offset_dp")
         val SHOW_MUSIC_PLAYER_HOME = booleanPreferencesKey("show_music_player_home")
+        val MUSIC_PLAYER_OFFSET_X_DP = floatPreferencesKey("music_player_offset_x_dp")
+        val MUSIC_PLAYER_OFFSET_Y_DP = floatPreferencesKey("music_player_offset_y_dp")
         val MUSIC_APP_KEY = stringPreferencesKey("music_app_key")
         val SHOW_APP_LABELS = booleanPreferencesKey("show_app_labels")
         val SHOW_FOLDER_LABELS = booleanPreferencesKey("show_folder_labels")
+        val FOLDER_POPUP_LAYOUT = stringPreferencesKey("folder_popup_layout")
+        val FOLDER_POPUP_TILE_COLUMNS = intPreferencesKey("folder_popup_tile_columns")
+        val FOLDER_POPUP_SHOW_LABELS = booleanPreferencesKey("folder_popup_show_labels")
+        val DRAWER_SHOW_APP_NAMES = booleanPreferencesKey("drawer_show_app_names")
+        val FOLDER_POPUP_OPACITY = floatPreferencesKey("folder_popup_opacity")
         val LIST_ALIGNMENT = stringPreferencesKey("list_alignment")
+        val FOLDER_ICON_COLOR_OVERRIDE = stringPreferencesKey("folder_icon_color_override")
+        val GLOBAL_FOLDER_COLOR_ARGB = longPreferencesKey("global_folder_color_argb")
+        val APP_ICON_COLOR_ARGB = longPreferencesKey("app_icon_color_argb")
+        val LABEL_FONT_COLOR_ARGB = longPreferencesKey("label_font_color_argb")
+        val FAVORITE_POSITIONS_JSON = stringPreferencesKey("favorite_positions_json")
         val CUSTOM_APP_LABELS_JSON = stringPreferencesKey("custom_app_labels_json")
         val CUSTOM_APP_ICONS_JSON = stringPreferencesKey("custom_app_icons_json")
         val MENU_ICON_SCALE = floatPreferencesKey("menu_icon_scale")
@@ -114,8 +136,16 @@ class LauncherPreferencesRepository(
         val BUTTON_SWIPE_RIGHT_KEY = stringPreferencesKey("button_swipe_right_key")
         val DUAL_BUTTON_ICON_KEY = stringPreferencesKey("dual_button_icon_key")
         val ACTION_BUTTON_HORIZONTAL_BIAS = floatPreferencesKey("action_button_horizontal_bias")
+        val ACTION_BUTTON_DYNAMIC_COLOR = booleanPreferencesKey("action_button_dynamic_color")
+        val ACTION_BUTTON_COLOR_ARGB = longPreferencesKey("action_button_color_argb")
+        val ACTION_BUTTON_ICON_COLOR_ARGB = longPreferencesKey("action_button_icon_color_argb")
         val CLOCK_PRIMARY_FONT_SCALE = floatPreferencesKey("clock_primary_font_scale")
         val CLOCK_SECONDARY_FONT_SCALE = floatPreferencesKey("clock_secondary_font_scale")
+        val CLOCK_PRIMARY_FONT_FAMILY = stringPreferencesKey("clock_primary_font_family")
+        val CLOCK_SECONDARY_FONT_FAMILY = stringPreferencesKey("clock_secondary_font_family")
+        val CLOCK_TEXT_ALIGNMENT = stringPreferencesKey("clock_text_alignment")
+        val CLOCK_DARK_TRANSLUCENT = booleanPreferencesKey("clock_dark_translucent")
+        val CLOCK_WIDGET_COLOR_ARGB = longPreferencesKey("clock_widget_color_argb")
         val USE_FAHRENHEIT = booleanPreferencesKey("use_fahrenheit")
         val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
@@ -177,12 +207,45 @@ class LauncherPreferencesRepository(
             runCatching { stringListAdapter.fromJson(json) }.getOrNull()
         }.orEmpty().distinct().take(EdgePanelDefaults.MAX_APPS)
 
-        val clockStyle = prefs[Keys.CLOCK_STYLE_ID]?.takeIf { it in ClockStyleId.allIds }
-            ?: ClockStyleId.STACKED_THIN
+        val favoritePositions = prefs[Keys.FAVORITE_POSITIONS_JSON]?.let { json ->
+            runCatching { homePositionMapAdapter.fromJson(json) }.getOrNull()
+        }.orEmpty()
 
-        val alignment = prefs[Keys.LIST_ALIGNMENT]?.takeIf {
-            it == ListAlignment.LEFT || it == ListAlignment.RIGHT
-        } ?: ListAlignment.LEFT
+        val rawClockStyle = prefs[Keys.CLOCK_STYLE_ID]
+        val wasLegacyGhostBlock = rawClockStyle == ClockStyleId.LEGACY_GHOST_BLOCK
+        val clockStyle = when {
+            wasLegacyGhostBlock -> ClockStyleId.BOLD_BLOCK
+            rawClockStyle == ClockStyleId.LEGACY_EDITORIAL_CARD ||
+                rawClockStyle == ClockStyleId.LEGACY_SPLIT_CAPSULE -> ClockStyleId.DIGITAL_FORECAST_CARD
+            rawClockStyle in ClockStyleId.allIds && rawClockStyle != null -> rawClockStyle
+            else -> ClockStyleId.STACKED_THIN
+        }
+        val clockDarkTranslucent = prefs[Keys.CLOCK_DARK_TRANSLUCENT] ?: wasLegacyGhostBlock
+
+        val clockPrimaryFontFamily = prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY]
+            ?.takeIf { it in ClockFontFamilyId.allIds }
+            ?: ClockFontFamilyId.PRESET
+
+        val clockSecondaryFontFamily = prefs[Keys.CLOCK_SECONDARY_FONT_FAMILY]
+            ?.takeIf { it in ClockFontFamilyId.allIds }
+            ?: ClockFontFamilyId.PRESET
+
+        val clockTextAlignment = prefs[Keys.CLOCK_TEXT_ALIGNMENT]
+            ?.takeIf { it in ClockTextAlignment.allModes }
+            ?: ClockTextAlignment.LEFT
+
+        val folderIconColorOverride = prefs[Keys.FOLDER_ICON_COLOR_OVERRIDE]
+            ?.takeIf { it in FolderIconColorOverride.allModes }
+            ?: FolderIconColorOverride.DEFAULT
+
+        val migratedGlobalFolderColor = prefs[Keys.GLOBAL_FOLDER_COLOR_ARGB]
+            ?: when (folderIconColorOverride) {
+                FolderIconColorOverride.WHITE -> 0xFFFFFFFFL
+                FolderIconColorOverride.BLACK -> 0xFF000000L
+                else -> null
+            }
+
+        val alignment = ListAlignment.LEFT
 
         val privacyMode = prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY]
             ?.takeIf { it in NotificationPreviewPrivacy.allModes }
@@ -199,15 +262,30 @@ class LauncherPreferencesRepository(
             clockStyleId = clockStyle,
             showClockAlarm = prefs[Keys.SHOW_CLOCK_ALARM] ?: true,
             showClockBattery = prefs[Keys.SHOW_CLOCK_BATTERY] ?: true,
-            headerTopOffsetDp = (prefs[Keys.HEADER_TOP_OFFSET_DP] ?: 0f).coerceIn(0f, 260f),
-            builtInHeaderOffsetXDp = (prefs[Keys.BUILTIN_HEADER_OFFSET_X_DP] ?: 0f).coerceIn(-120f, 160f),
+            headerTopOffsetDp = (prefs[Keys.HEADER_TOP_OFFSET_DP] ?: 0f).coerceIn(-160f, 960f),
+            builtInHeaderOffsetXDp = (prefs[Keys.BUILTIN_HEADER_OFFSET_X_DP] ?: 0f).coerceIn(-400f, 520f),
             builtInHeaderWidthFraction = (prefs[Keys.BUILTIN_HEADER_WIDTH_FRACTION] ?: 1.0f).coerceIn(0.45f, 1.0f),
             folderSectionOffsetDp = (prefs[Keys.FOLDER_SECTION_OFFSET_DP] ?: 12f).coerceIn(0f, 240f),
             showMusicPlayerOnHome = prefs[Keys.SHOW_MUSIC_PLAYER_HOME] ?: true,
+            musicPlayerOffsetXdp = prefs[Keys.MUSIC_PLAYER_OFFSET_X_DP],
+            musicPlayerOffsetYdp = prefs[Keys.MUSIC_PLAYER_OFFSET_Y_DP],
             musicAppKey = prefs[Keys.MUSIC_APP_KEY]?.takeIf { it.isNotBlank() },
             showAppLabels = true, // Always display app names
             showFolderLabels = prefs[Keys.SHOW_FOLDER_LABELS] ?: true,
+            folderPopupLayout = prefs[Keys.FOLDER_POPUP_LAYOUT]
+                ?.takeIf { it in FolderPopupLayout.allModes }
+                ?: FolderPopupDefaults.DEFAULT_LAYOUT,
+            folderPopupTileColumns = FolderPopupDefaults.DEFAULT_TILE_COLUMNS,
+            folderPopupShowLabels = prefs[Keys.FOLDER_POPUP_SHOW_LABELS] ?: FolderPopupDefaults.DEFAULT_SHOW_LABELS,
+            drawerShowAppNames = prefs[Keys.DRAWER_SHOW_APP_NAMES] ?: true,
+            folderPopupOpacity = (prefs[Keys.FOLDER_POPUP_OPACITY] ?: FolderPopupDefaults.DEFAULT_OPACITY)
+                .coerceIn(FolderPopupDefaults.MIN_OPACITY, FolderPopupDefaults.MAX_OPACITY),
             listAlignment = alignment,
+            folderIconColorOverride = folderIconColorOverride,
+            globalFolderColorArgb = migratedGlobalFolderColor,
+            appIconColorArgb = prefs[Keys.APP_ICON_COLOR_ARGB],
+            labelFontColorArgb = prefs[Keys.LABEL_FONT_COLOR_ARGB],
+            favoriteAppPositions = favoritePositions,
             customAppLabels = customAppLabels,
             customAppIcons = customAppIcons,
             menuIconScale = (prefs[Keys.MENU_ICON_SCALE] ?: 1.0f).coerceIn(0.80f, 2.20f),
@@ -222,8 +300,16 @@ class LauncherPreferencesRepository(
             buttonSwipeRightAppKey = prefs[Keys.BUTTON_SWIPE_RIGHT_KEY]?.takeIf { it.isNotBlank() },
             dualButtonIconKey = prefs[Keys.DUAL_BUTTON_ICON_KEY] ?: DualButtonIconKey.AUTO,
             actionButtonHorizontalBias = (prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] ?: 1.0f).coerceIn(0f, 1f),
+            actionButtonDynamicColor = prefs[Keys.ACTION_BUTTON_DYNAMIC_COLOR] ?: false,
+            actionButtonColorArgb = prefs[Keys.ACTION_BUTTON_COLOR_ARGB],
+            actionButtonIconColorArgb = prefs[Keys.ACTION_BUTTON_ICON_COLOR_ARGB],
             clockPrimaryFontScale = (prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
             clockSecondaryFontScale = (prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
+            clockPrimaryFontFamily = clockPrimaryFontFamily,
+            clockSecondaryFontFamily = clockSecondaryFontFamily,
+            clockTextAlignment = clockTextAlignment,
+            clockDarkTranslucent = clockDarkTranslucent,
+            clockWidgetColorArgb = prefs[Keys.CLOCK_WIDGET_COLOR_ARGB],
             useFahrenheit = prefs[Keys.USE_FAHRENHEIT] ?: true,
             showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
             notificationPreviewPrivacy = privacyMode,
@@ -247,7 +333,7 @@ class LauncherPreferencesRepository(
                 prefs[Keys.EDGE_PANEL_HANDLE_OPACITY] ?: EdgePanelDefaults.DEFAULT_HANDLE_OPACITY
                 ).coerceIn(0f, 1f),
             edgePanelAutoHideIdle = prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] ?: false,
-            edgePanelShowOverApps = prefs[Keys.EDGE_PANEL_SHOW_OVER_APPS] ?: false,
+            edgePanelShowOverApps = true,
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -497,10 +583,22 @@ class LauncherPreferencesRepository(
             builtInHeaderWidthFraction = current.builtInHeaderWidthFraction,
             folderSectionOffsetDp = current.folderSectionOffsetDp,
             showMusicPlayerOnHome = current.showMusicPlayerOnHome,
+            musicPlayerOffsetXdp = current.musicPlayerOffsetXdp,
+            musicPlayerOffsetYdp = current.musicPlayerOffsetYdp,
             musicAppKey = current.musicAppKey,
             showAppLabels = true,
             showFolderLabels = current.showFolderLabels,
-            listAlignment = current.listAlignment,
+            folderPopupLayout = current.folderPopupLayout,
+            folderPopupTileColumns = FolderPopupDefaults.DEFAULT_TILE_COLUMNS,
+            folderPopupShowLabels = current.folderPopupShowLabels,
+            drawerShowAppNames = current.drawerShowAppNames,
+            folderPopupOpacity = current.folderPopupOpacity,
+            listAlignment = ListAlignment.LEFT,
+            folderIconColorOverride = current.folderIconColorOverride,
+            globalFolderColorArgb = current.globalFolderColorArgb,
+            appIconColorArgb = current.appIconColorArgb,
+            labelFontColorArgb = current.labelFontColorArgb,
+            favoriteAppPositions = current.favoriteAppPositions,
             customAppLabels = current.customAppLabels,
             customAppIcons = current.customAppIcons,
             menuIconScale = current.menuIconScale,
@@ -515,8 +613,16 @@ class LauncherPreferencesRepository(
             buttonSwipeRightAppKey = current.buttonSwipeRightAppKey,
             dualButtonIconKey = current.dualButtonIconKey,
             actionButtonHorizontalBias = current.actionButtonHorizontalBias,
+            actionButtonDynamicColor = current.actionButtonDynamicColor,
+            actionButtonColorArgb = current.actionButtonColorArgb,
+            actionButtonIconColorArgb = current.actionButtonIconColorArgb,
             clockPrimaryFontScale = current.clockPrimaryFontScale,
             clockSecondaryFontScale = current.clockSecondaryFontScale,
+            clockPrimaryFontFamily = current.clockPrimaryFontFamily,
+            clockSecondaryFontFamily = current.clockSecondaryFontFamily,
+            clockTextAlignment = current.clockTextAlignment,
+            clockDarkTranslucent = current.clockDarkTranslucent,
+            clockWidgetColorArgb = current.clockWidgetColorArgb,
             useFahrenheit = current.useFahrenheit,
             showNotificationDots = current.showNotificationDots,
             notificationPreviewPrivacy = current.notificationPreviewPrivacy,
@@ -529,7 +635,7 @@ class LauncherPreferencesRepository(
             edgePanelHandleOffsetYFraction = current.edgePanelHandleOffsetYFraction,
             edgePanelHandleOpacity = current.edgePanelHandleOpacity,
             edgePanelAutoHideIdle = current.edgePanelAutoHideIdle,
-            edgePanelShowOverApps = current.edgePanelShowOverApps,
+            edgePanelShowOverApps = true,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -544,22 +650,48 @@ class LauncherPreferencesRepository(
             prefs[Keys.BUILTIN_HEADER_STACKABLE] = parsed.builtInHeaderStackable
             prefs[Keys.SHOW_BUILTIN_CLOCK] = parsed.showBuiltInClock
             prefs[Keys.SHOW_BUILTIN_WEATHER] = parsed.showBuiltInWeather
-            prefs[Keys.CLOCK_STYLE_ID] = parsed.clockStyleId.takeIf { it in ClockStyleId.allIds }
-                ?: ClockStyleId.STACKED_THIN
+            val importedLegacyGhost = parsed.clockStyleId == ClockStyleId.LEGACY_GHOST_BLOCK
+            prefs[Keys.CLOCK_STYLE_ID] = when {
+                importedLegacyGhost -> ClockStyleId.BOLD_BLOCK
+                parsed.clockStyleId == ClockStyleId.LEGACY_EDITORIAL_CARD ||
+                    parsed.clockStyleId == ClockStyleId.LEGACY_SPLIT_CAPSULE -> ClockStyleId.DIGITAL_FORECAST_CARD
+                parsed.clockStyleId in ClockStyleId.allIds -> parsed.clockStyleId
+                else -> ClockStyleId.STACKED_THIN
+            }
             prefs[Keys.SHOW_CLOCK_ALARM] = parsed.showClockAlarm
             prefs[Keys.SHOW_CLOCK_BATTERY] = parsed.showClockBattery
-            prefs[Keys.HEADER_TOP_OFFSET_DP] = parsed.headerTopOffsetDp.coerceIn(0f, 260f)
-            prefs[Keys.BUILTIN_HEADER_OFFSET_X_DP] = parsed.builtInHeaderOffsetXDp.coerceIn(-120f, 160f)
+            prefs[Keys.HEADER_TOP_OFFSET_DP] = parsed.headerTopOffsetDp.coerceIn(-160f, 960f)
+            prefs[Keys.BUILTIN_HEADER_OFFSET_X_DP] = parsed.builtInHeaderOffsetXDp.coerceIn(-400f, 520f)
             prefs[Keys.BUILTIN_HEADER_WIDTH_FRACTION] = parsed.builtInHeaderWidthFraction.coerceIn(0.45f, 1.0f)
             prefs[Keys.FOLDER_SECTION_OFFSET_DP] = parsed.folderSectionOffsetDp.coerceIn(0f, 240f)
             prefs[Keys.SHOW_MUSIC_PLAYER_HOME] = parsed.showMusicPlayerOnHome
+            if (parsed.musicPlayerOffsetXdp == null) prefs.remove(Keys.MUSIC_PLAYER_OFFSET_X_DP)
+            else prefs[Keys.MUSIC_PLAYER_OFFSET_X_DP] = parsed.musicPlayerOffsetXdp
+            if (parsed.musicPlayerOffsetYdp == null) prefs.remove(Keys.MUSIC_PLAYER_OFFSET_Y_DP)
+            else prefs[Keys.MUSIC_PLAYER_OFFSET_Y_DP] = parsed.musicPlayerOffsetYdp
             if (parsed.musicAppKey.isNullOrBlank()) prefs.remove(Keys.MUSIC_APP_KEY)
             else prefs[Keys.MUSIC_APP_KEY] = parsed.musicAppKey
             prefs[Keys.SHOW_APP_LABELS] = true
             prefs[Keys.SHOW_FOLDER_LABELS] = parsed.showFolderLabels
-            prefs[Keys.LIST_ALIGNMENT] = parsed.listAlignment.takeIf {
-                it == ListAlignment.LEFT || it == ListAlignment.RIGHT
-            } ?: ListAlignment.LEFT
+            prefs[Keys.FOLDER_POPUP_LAYOUT] = parsed.folderPopupLayout
+                .takeIf { it in FolderPopupLayout.allModes }
+                ?: FolderPopupDefaults.DEFAULT_LAYOUT
+            prefs[Keys.FOLDER_POPUP_TILE_COLUMNS] = FolderPopupDefaults.DEFAULT_TILE_COLUMNS
+            prefs[Keys.FOLDER_POPUP_SHOW_LABELS] = parsed.folderPopupShowLabels
+            prefs[Keys.DRAWER_SHOW_APP_NAMES] = parsed.drawerShowAppNames
+            prefs[Keys.FOLDER_POPUP_OPACITY] = parsed.folderPopupOpacity
+                .coerceIn(FolderPopupDefaults.MIN_OPACITY, FolderPopupDefaults.MAX_OPACITY)
+            prefs[Keys.LIST_ALIGNMENT] = ListAlignment.LEFT
+            prefs[Keys.FOLDER_ICON_COLOR_OVERRIDE] = parsed.folderIconColorOverride
+                .takeIf { it in FolderIconColorOverride.allModes }
+                ?: FolderIconColorOverride.DEFAULT
+            if (parsed.globalFolderColorArgb == null) prefs.remove(Keys.GLOBAL_FOLDER_COLOR_ARGB)
+            else prefs[Keys.GLOBAL_FOLDER_COLOR_ARGB] = parsed.globalFolderColorArgb
+            if (parsed.appIconColorArgb == null) prefs.remove(Keys.APP_ICON_COLOR_ARGB)
+            else prefs[Keys.APP_ICON_COLOR_ARGB] = parsed.appIconColorArgb
+            if (parsed.labelFontColorArgb == null) prefs.remove(Keys.LABEL_FONT_COLOR_ARGB)
+            else prefs[Keys.LABEL_FONT_COLOR_ARGB] = parsed.labelFontColorArgb
+            prefs[Keys.FAVORITE_POSITIONS_JSON] = homePositionMapAdapter.toJson(parsed.favoriteAppPositions)
             prefs[Keys.CUSTOM_APP_LABELS_JSON] = stringMapAdapter.toJson(parsed.customAppLabels)
             prefs[Keys.CUSTOM_APP_ICONS_JSON] = customAppIconMapAdapter.toJson(parsed.customAppIcons)
             prefs[Keys.MENU_ICON_SCALE] = parsed.menuIconScale.coerceIn(0.80f, 2.20f)
@@ -580,8 +712,22 @@ class LauncherPreferencesRepository(
             else prefs[Keys.BUTTON_SWIPE_RIGHT_KEY] = parsed.buttonSwipeRightAppKey
             prefs[Keys.DUAL_BUTTON_ICON_KEY] = parsed.dualButtonIconKey
             prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] = parsed.actionButtonHorizontalBias.coerceIn(0f, 1f)
+            prefs[Keys.ACTION_BUTTON_DYNAMIC_COLOR] = parsed.actionButtonDynamicColor
+            if (parsed.actionButtonColorArgb == null) prefs.remove(Keys.ACTION_BUTTON_COLOR_ARGB)
+            else prefs[Keys.ACTION_BUTTON_COLOR_ARGB] = parsed.actionButtonColorArgb
+            if (parsed.actionButtonIconColorArgb == null) prefs.remove(Keys.ACTION_BUTTON_ICON_COLOR_ARGB)
+            else prefs[Keys.ACTION_BUTTON_ICON_COLOR_ARGB] = parsed.actionButtonIconColorArgb
             prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] = parsed.clockPrimaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] = parsed.clockSecondaryFontScale.coerceIn(0.65f, 1.65f)
+            prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY] = parsed.clockPrimaryFontFamily
+                .takeIf { it in ClockFontFamilyId.allIds } ?: ClockFontFamilyId.PRESET
+            prefs[Keys.CLOCK_SECONDARY_FONT_FAMILY] = parsed.clockSecondaryFontFamily
+                .takeIf { it in ClockFontFamilyId.allIds } ?: ClockFontFamilyId.PRESET
+            prefs[Keys.CLOCK_TEXT_ALIGNMENT] = parsed.clockTextAlignment
+                .takeIf { it in ClockTextAlignment.allModes } ?: ClockTextAlignment.LEFT
+            prefs[Keys.CLOCK_DARK_TRANSLUCENT] = parsed.clockDarkTranslucent || importedLegacyGhost
+            if (parsed.clockWidgetColorArgb == null) prefs.remove(Keys.CLOCK_WIDGET_COLOR_ARGB)
+            else prefs[Keys.CLOCK_WIDGET_COLOR_ARGB] = parsed.clockWidgetColorArgb
             prefs[Keys.USE_FAHRENHEIT] = parsed.useFahrenheit
             prefs[Keys.SHOW_NOTIFICATION_DOTS] = parsed.showNotificationDots
             prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY] = parsed.notificationPreviewPrivacy
@@ -607,7 +753,7 @@ class LauncherPreferencesRepository(
             )
             prefs[Keys.EDGE_PANEL_HANDLE_OPACITY] = parsed.edgePanelHandleOpacity.coerceIn(0f, 1f)
             prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] = parsed.edgePanelAutoHideIdle
-            prefs[Keys.EDGE_PANEL_SHOW_OVER_APPS] = parsed.edgePanelShowOverApps
+            prefs[Keys.EDGE_PANEL_SHOW_OVER_APPS] = true
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -645,6 +791,60 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun setClockFontFamilies(
+        primaryFont: String,
+        secondaryFont: String,
+    ) {
+        context.launcherDataStore.edit {
+            it[Keys.CLOCK_PRIMARY_FONT_FAMILY] = primaryFont.takeIf { f -> f in ClockFontFamilyId.allIds }
+                ?: ClockFontFamilyId.PRESET
+            it[Keys.CLOCK_SECONDARY_FONT_FAMILY] = secondaryFont.takeIf { f -> f in ClockFontFamilyId.allIds }
+                ?: ClockFontFamilyId.PRESET
+        }
+    }
+
+    suspend fun setClockTextAlignment(alignment: String) {
+        val safe = alignment.takeIf { it in ClockTextAlignment.allModes } ?: ClockTextAlignment.LEFT
+        context.launcherDataStore.edit { it[Keys.CLOCK_TEXT_ALIGNMENT] = safe }
+    }
+
+    suspend fun setClockDarkTranslucent(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.CLOCK_DARK_TRANSLUCENT] = enabled }
+    }
+
+    suspend fun setClockWidgetColorArgb(argb: Long?) {
+        context.launcherDataStore.edit {
+            if (argb == null) it.remove(Keys.CLOCK_WIDGET_COLOR_ARGB)
+            else it[Keys.CLOCK_WIDGET_COLOR_ARGB] = argb
+        }
+    }
+
+    suspend fun setFolderIconColorOverride(mode: String) {
+        val safe = mode.takeIf { it in FolderIconColorOverride.allModes } ?: FolderIconColorOverride.DEFAULT
+        context.launcherDataStore.edit { it[Keys.FOLDER_ICON_COLOR_OVERRIDE] = safe }
+    }
+
+    suspend fun setGlobalFolderColorArgb(argb: Long?) {
+        context.launcherDataStore.edit {
+            if (argb == null) it.remove(Keys.GLOBAL_FOLDER_COLOR_ARGB)
+            else it[Keys.GLOBAL_FOLDER_COLOR_ARGB] = argb
+        }
+    }
+
+    suspend fun setAppIconColorArgb(argb: Long?) {
+        context.launcherDataStore.edit {
+            if (argb == null) it.remove(Keys.APP_ICON_COLOR_ARGB)
+            else it[Keys.APP_ICON_COLOR_ARGB] = argb
+        }
+    }
+
+    suspend fun setLabelFontColorArgb(argb: Long?) {
+        context.launcherDataStore.edit {
+            if (argb == null) it.remove(Keys.LABEL_FONT_COLOR_ARGB)
+            else it[Keys.LABEL_FONT_COLOR_ARGB] = argb
+        }
+    }
+
     suspend fun setBuiltInHeaderStackable(stackable: Boolean) {
         context.launcherDataStore.edit { it[Keys.BUILTIN_HEADER_STACKABLE] = stackable }
     }
@@ -674,7 +874,7 @@ class LauncherPreferencesRepository(
 
     suspend fun setHeaderTopOffsetDp(offsetDp: Float) {
         context.launcherDataStore.edit {
-            it[Keys.HEADER_TOP_OFFSET_DP] = offsetDp.coerceIn(0f, 260f)
+            it[Keys.HEADER_TOP_OFFSET_DP] = offsetDp.coerceIn(-160f, 960f)
         }
     }
 
@@ -685,8 +885,8 @@ class LauncherPreferencesRepository(
         widthFraction: Float,
     ) {
         context.launcherDataStore.edit {
-            it[Keys.HEADER_TOP_OFFSET_DP] = topOffsetDp.coerceIn(0f, 260f)
-            it[Keys.BUILTIN_HEADER_OFFSET_X_DP] = offsetXDp.coerceIn(-120f, 160f)
+            it[Keys.HEADER_TOP_OFFSET_DP] = topOffsetDp.coerceIn(-160f, 960f)
+            it[Keys.BUILTIN_HEADER_OFFSET_X_DP] = offsetXDp.coerceIn(-400f, 520f)
             it[Keys.HEADER_FONT_SCALE] = fontScale.coerceIn(0.75f, 1.45f)
             it[Keys.BUILTIN_HEADER_WIDTH_FRACTION] = widthFraction.coerceIn(0.45f, 1.0f)
         }
@@ -700,6 +900,13 @@ class LauncherPreferencesRepository(
 
     suspend fun setShowMusicPlayerOnHome(show: Boolean) {
         context.launcherDataStore.edit { it[Keys.SHOW_MUSIC_PLAYER_HOME] = show }
+    }
+
+    suspend fun setMusicPlayerPosition(xDp: Float, yDp: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.MUSIC_PLAYER_OFFSET_X_DP] = xDp.coerceIn(-400f, 520f)
+            it[Keys.MUSIC_PLAYER_OFFSET_Y_DP] = yDp.coerceIn(-160f, 1100f)
+        }
     }
 
     suspend fun setMusicAppKey(key: String?) {
@@ -743,8 +950,8 @@ class LauncherPreferencesRepository(
                     slot.copy(
                         widthFraction = widthFraction.coerceIn(0.45f, 1.0f),
                         customHeightDp = customHeightDp?.coerceIn(64, 380),
-                        offsetXdp = offsetXdp.coerceIn(-160f, 200f),
-                        offsetYdp = offsetYdp.coerceIn(-120f, 240f),
+                        offsetXdp = offsetXdp.coerceIn(-400f, 520f),
+                        offsetYdp = offsetYdp.coerceIn(-200f, 1100f),
                     )
                 } else {
                     slot
@@ -834,6 +1041,35 @@ class LauncherPreferencesRepository(
 
     suspend fun setShowFolderLabels(show: Boolean) {
         context.launcherDataStore.edit { it[Keys.SHOW_FOLDER_LABELS] = show }
+    }
+
+    suspend fun setFolderPopupLayout(layout: String) {
+        val safe = layout.takeIf { it in FolderPopupLayout.allModes }
+            ?: FolderPopupDefaults.DEFAULT_LAYOUT
+        context.launcherDataStore.edit { it[Keys.FOLDER_POPUP_LAYOUT] = safe }
+    }
+
+    suspend fun setFolderPopupTileColumns(columns: Int) {
+        val safe = if (columns == 4) 4 else 3
+        context.launcherDataStore.edit { it[Keys.FOLDER_POPUP_TILE_COLUMNS] = safe }
+    }
+
+    suspend fun setFolderPopupShowLabels(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.FOLDER_POPUP_SHOW_LABELS] = show }
+    }
+
+    suspend fun setDrawerShowAppNames(show: Boolean) {
+        context.launcherDataStore.edit { it[Keys.DRAWER_SHOW_APP_NAMES] = show }
+    }
+
+    suspend fun setFolderPopupOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(
+            FolderPopupDefaults.MIN_OPACITY,
+            FolderPopupDefaults.MAX_OPACITY,
+        )
+        context.launcherDataStore.edit {
+            it[Keys.FOLDER_POPUP_OPACITY] = clamped
+        }
     }
 
     suspend fun setListAlignment(alignment: String) {
@@ -1073,14 +1309,85 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun addFavoriteApp(key: String, xDp: Float? = null, yDp: Float? = null) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITES_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableList()
+            if (key !in current) {
+                current.add(key)
+                prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(current)
+            }
+            if (xDp != null && yDp != null) {
+                val positions = prefs[Keys.FAVORITE_POSITIONS_JSON]?.let {
+                    runCatching { homePositionMapAdapter.fromJson(it) }.getOrNull()
+                }.orEmpty().toMutableMap()
+                positions[key] = HomeItemPosition(xDp = xDp, yDp = yDp)
+                prefs[Keys.FAVORITE_POSITIONS_JSON] = homePositionMapAdapter.toJson(positions)
+            }
+        }
+    }
+
+    suspend fun removeFavoriteApp(key: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITES_JSON]?.let {
+                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().filterNot { it == key }
+            prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(current)
+            val positions = prefs[Keys.FAVORITE_POSITIONS_JSON]?.let {
+                runCatching { homePositionMapAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableMap()
+            if (positions.remove(key) != null) {
+                prefs[Keys.FAVORITE_POSITIONS_JSON] = homePositionMapAdapter.toJson(positions)
+            }
+        }
+    }
+
+    suspend fun setFavoriteAppPosition(key: String, xDp: Float, yDp: Float) {
+        context.launcherDataStore.edit { prefs ->
+            val positions = prefs[Keys.FAVORITE_POSITIONS_JSON]?.let {
+                runCatching { homePositionMapAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().toMutableMap()
+            positions[key] = HomeItemPosition(
+                xDp = xDp.coerceIn(0f, 900f),
+                yDp = yDp.coerceIn(-160f, 1200f),
+            )
+            prefs[Keys.FAVORITE_POSITIONS_JSON] = homePositionMapAdapter.toJson(positions)
+        }
+    }
+
+    suspend fun setFolderPosition(folderId: String, xDp: Float, yDp: Float) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                if (folder.id == folderId) {
+                    folder.copy(
+                        offsetXdp = xDp.coerceIn(0f, 900f),
+                        offsetYdp = yDp.coerceIn(-160f, 1200f),
+                    )
+                } else {
+                    folder
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
     suspend fun upsertFolder(folder: AppFolder) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.FOLDERS_JSON]?.let {
                 runCatching { folderListAdapter.fromJson(it) }.getOrNull()
             }.orEmpty().toMutableList()
             val normalizedId = folder.id.ifBlank { "folder_${UUID.randomUUID()}" }
-            val updatedFolder = folder.copy(id = normalizedId, appKeys = folder.appKeys.distinct())
             val existingIndex = current.indexOfFirst { it.id == normalizedId }
+            val existing = current.getOrNull(existingIndex)
+            val updatedFolder = folder.copy(
+                id = normalizedId,
+                appKeys = folder.appKeys.distinct(),
+                offsetXdp = folder.offsetXdp ?: existing?.offsetXdp,
+                offsetYdp = folder.offsetYdp ?: existing?.offsetYdp,
+            )
             if (existingIndex >= 0) {
                 current[existingIndex] = updatedFolder
             } else {
@@ -1305,6 +1612,26 @@ class LauncherPreferencesRepository(
     suspend fun setActionButtonHorizontalBias(bias: Float) {
         context.launcherDataStore.edit {
             it[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] = bias.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun setActionButtonDynamicColor(enabled: Boolean) {
+        context.launcherDataStore.edit {
+            it[Keys.ACTION_BUTTON_DYNAMIC_COLOR] = enabled
+        }
+    }
+
+    suspend fun setActionButtonColorArgb(argb: Long?) {
+        context.launcherDataStore.edit {
+            if (argb == null) it.remove(Keys.ACTION_BUTTON_COLOR_ARGB)
+            else it[Keys.ACTION_BUTTON_COLOR_ARGB] = argb
+        }
+    }
+
+    suspend fun setActionButtonIconColorArgb(argb: Long?) {
+        context.launcherDataStore.edit {
+            if (argb == null) it.remove(Keys.ACTION_BUTTON_ICON_COLOR_ARGB)
+            else it[Keys.ACTION_BUTTON_ICON_COLOR_ARGB] = argb
         }
     }
 

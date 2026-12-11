@@ -4,6 +4,8 @@ import android.os.UserHandle
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import com.squareup.moshi.JsonClass
 
 @Immutable
@@ -119,29 +121,79 @@ object BuiltInWidgetId {
 }
 
 object ClockStyleId {
+    const val ANALOG_FORECAST_CARD = "analog_forecast_card"
+    const val DIGITAL_FORECAST_CARD = "digital_forecast_card"
+    const val BOLD_NUMERIC_DAY = "bold_numeric_day"
+    const val CHRONO_MONO = "chrono_mono"
     const val STACKED_THIN = "stacked_thin"
     const val STACKED_SOFT = "stacked_soft"
     const val CURSIVE = "cursive"
     const val BOLD_BLOCK = "bold_block"
-    const val GHOST_BLOCK = "ghost_block"
     const val HANDWRITTEN = "handwritten"
     const val MINIMAL = "minimal"
 
+    // Legacy IDs retained for seamless migration
+    const val LEGACY_GHOST_BLOCK = "ghost_block"
+    const val LEGACY_EDITORIAL_CARD = "editorial_card"
+    const val LEGACY_SPLIT_CAPSULE = "split_capsule"
+
     val allIds = listOf(
+        ANALOG_FORECAST_CARD,
+        DIGITAL_FORECAST_CARD,
+        BOLD_NUMERIC_DAY,
+        CHRONO_MONO,
         STACKED_THIN,
         STACKED_SOFT,
         CURSIVE,
         BOLD_BLOCK,
-        GHOST_BLOCK,
         HANDWRITTEN,
         MINIMAL,
     )
+}
+
+object ClockWidgetDefaults {
+    const val DEFAULT_CARD_COLOR_ARGB: Long = 0xFFC62828L
 }
 
 object ListAlignment {
     const val LEFT = "left"
     const val RIGHT = "right"
 }
+
+object ClockFontFamilyId {
+    const val PRESET = "preset"
+    const val OUTFIT = "outfit"
+    const val PLUS_JAKARTA = "plus_jakarta"
+    const val JETBRAINS_MONO = "jetbrains_mono"
+    const val RUBIK = "rubik"
+    const val PACIFICO = "pacifico"
+    const val CAVEAT = "caveat"
+
+    val allIds = listOf(PRESET, OUTFIT, PLUS_JAKARTA, JETBRAINS_MONO, RUBIK, PACIFICO, CAVEAT)
+}
+
+object ClockTextAlignment {
+    const val LEFT = "left"
+    const val CENTER = "center"
+    const val RIGHT = "right"
+
+    val allModes = listOf(LEFT, CENTER, RIGHT)
+}
+
+object FolderIconColorOverride {
+    const val DEFAULT = "default"
+    const val WHITE = "white"
+    const val BLACK = "black"
+
+    val allModes = listOf(DEFAULT, WHITE, BLACK)
+}
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class HomeItemPosition(
+    val xDp: Float = 0f,
+    val yDp: Float = 0f,
+)
 
 object DualButtonIconKey {
     const val AUTO = "auto"
@@ -172,6 +224,22 @@ object EdgePanelDefaults {
     const val DEFAULT_HANDLE_OPACITY = 0.45f
 }
 
+object FolderPopupLayout {
+    const val LIST = "list"
+    const val TILE = "tile"
+
+    val allModes = listOf(LIST, TILE)
+}
+
+object FolderPopupDefaults {
+    const val DEFAULT_LAYOUT = FolderPopupLayout.LIST
+    const val DEFAULT_TILE_COLUMNS = 4
+    const val DEFAULT_SHOW_LABELS = true
+    const val DEFAULT_OPACITY = 0.75f
+    const val MIN_OPACITY = 0.0f
+    const val MAX_OPACITY = 1.0f
+}
+
 @Immutable
 @JsonClass(generateAdapter = true)
 data class AppFolder(
@@ -179,10 +247,13 @@ data class AppFolder(
     val name: String,
     val iconKey: String = FolderIconKey.DEFAULT,
     val iconColorArgb: Long? = null,
+    val followGlobalColor: Boolean = true,
     val iconPackPackage: String? = null,
     val iconPackDrawable: String? = null,
     val topWidget: WidgetSlotConfig? = null,
     val appKeys: List<String> = emptyList(),
+    val offsetXdp: Float? = null,
+    val offsetYdp: Float? = null,
 )
 
 object FolderIconKey {
@@ -239,20 +310,101 @@ object FolderIconKey {
     )
 }
 
+object UnifiedVeilColorScale {
+    // Smooth full-spectrum scale spanning pure White (0f) through vivid hues down to pure Black (1f)
+    val stops: List<Color> = listOf(
+        Color(0xFFFFFFFF), // Pure White (0f)
+        Color(0xFF9CE7FF), // Ice Cyan
+        Color(0xFF76A9FF), // Sky Blue
+        Color(0xFFB388FF), // Lavender
+        Color(0xFFFF80B5), // Rose Pink
+        Color(0xFFFF6B6B), // Coral Red
+        Color(0xFFFFB84D), // Warm Amber
+        Color(0xFFFFEC6E), // Soft Yellow
+        Color(0xFF7BE8A6), // Mint Green
+        Color(0xFF2B313C), // Deep Slate
+        Color(0xFF000000), // Pure Black (1f)
+    )
+
+    fun sampleColor(fraction: Float): Color {
+        val t = fraction.coerceIn(0f, 1f)
+        if (stops.size <= 1) return stops.firstOrNull() ?: Color.White
+        val scaled = t * (stops.size - 1)
+        val index = scaled.toInt().coerceIn(0, stops.lastIndex - 1)
+        val localT = (scaled - index).coerceIn(0f, 1f)
+        return lerp(stops[index], stops[index + 1], localT)
+    }
+
+    fun sampleArgb(fraction: Float): Long =
+        sampleColor(fraction).toArgb().toLong() and 0xFFFFFFFFL
+
+    fun fractionForArgb(argb: Long?): Float? {
+        val target = argb?.let { Color(it.toInt()) } ?: return null
+        var bestT = 0f
+        var bestDistSq = Float.MAX_VALUE
+        val steps = 160
+        for (i in 0..steps) {
+            val t = i / steps.toFloat()
+            val c = sampleColor(t)
+            val dr = c.red - target.red
+            val dg = c.green - target.green
+            val db = c.blue - target.blue
+            val distSq = dr * dr + dg * dg + db * db
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq
+                bestT = t
+            }
+        }
+        return bestT
+    }
+
+    fun colorFromArgb(argb: Long?): Color? =
+        argb?.let { Color(it.toInt()) }
+}
+
 object FolderIconPalette {
+    const val BLACK_ARGB: Long = 0xFF000000
+
     val presets: List<Long> = listOf(
-        0xFF82B1FF, // Sky Blue (like minimal line icons)
-        0xFFF3F6FA, // Silver
-        0xFF9CE7FF, // Ice Cyan
-        0xFF80E2B5, // Mint
-        0xFFFFD180, // Amber
-        0xFFFF8A80, // Coral
-        0xFFC5B3FF, // Lavender
-        0xFFFF9EBB, // Rose
+        0xFF82B1FF,
+        0xFFF3F6FA,
+        0xFF9CE7FF,
+        0xFF80E2B5,
+        0xFFFFD180,
+        0xFFFF8A80,
+        0xFFC5B3FF,
+        0xFFFF9EBB,
+        BLACK_ARGB,
     )
 
     fun colorFromArgb(argb: Long?, fallback: Color): Color =
         argb?.let { Color(it.toInt()) } ?: fallback
+}
+
+object ActionButtonColorPalette {
+    val presets: List<Long> = listOf(
+        0xFF9CE7FF,
+        0xFF82B1FF,
+        0xFFF3F6FA,
+        0xFF80E2B5,
+        0xFFFFD180,
+        0xFFFF8A80,
+        0xFFC5B3FF,
+        0xFFFF9EBB,
+    )
+
+    fun colorFromArgb(argb: Long?): Color? =
+        UnifiedVeilColorScale.colorFromArgb(argb)
+}
+
+object ActionButtonIconColorScale {
+    val stops: List<Color> = UnifiedVeilColorScale.stops
+
+    fun sampleColor(fraction: Float): Color = UnifiedVeilColorScale.sampleColor(fraction)
+
+    fun sampleArgb(fraction: Float): Long = UnifiedVeilColorScale.sampleArgb(fraction)
+
+    fun fractionForArgb(argb: Long?): Float? = UnifiedVeilColorScale.fractionForArgb(argb)
 }
 
 @Immutable
@@ -315,10 +467,22 @@ data class LauncherPreferences(
     val builtInHeaderWidthFraction: Float = 1.0f,
     val folderSectionOffsetDp: Float = 12f,
     val showMusicPlayerOnHome: Boolean = true,
+    val musicPlayerOffsetXdp: Float? = null,
+    val musicPlayerOffsetYdp: Float? = null,
     val musicAppKey: String? = null,
     val showAppLabels: Boolean = true,
     val showFolderLabels: Boolean = true,
+    val folderPopupLayout: String = FolderPopupDefaults.DEFAULT_LAYOUT,
+    val folderPopupTileColumns: Int = FolderPopupDefaults.DEFAULT_TILE_COLUMNS,
+    val folderPopupShowLabels: Boolean = FolderPopupDefaults.DEFAULT_SHOW_LABELS,
+    val drawerShowAppNames: Boolean = true,
+    val folderPopupOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     val listAlignment: String = ListAlignment.LEFT,
+    val folderIconColorOverride: String = FolderIconColorOverride.DEFAULT,
+    val globalFolderColorArgb: Long? = null,
+    val appIconColorArgb: Long? = null,
+    val labelFontColorArgb: Long? = null,
+    val favoriteAppPositions: Map<String, HomeItemPosition> = emptyMap(),
     val customAppLabels: Map<String, String> = emptyMap(),
     val customAppIcons: Map<String, CustomAppIconOverride> = emptyMap(),
     val menuIconScale: Float = 1.0f,
@@ -333,8 +497,16 @@ data class LauncherPreferences(
     val buttonSwipeRightAppKey: String? = null,
     val dualButtonIconKey: String = DualButtonIconKey.AUTO,
     val actionButtonHorizontalBias: Float = 1.0f,
+    val actionButtonDynamicColor: Boolean = false,
+    val actionButtonColorArgb: Long? = null,
+    val actionButtonIconColorArgb: Long? = null,
     val clockPrimaryFontScale: Float = 1.0f,
     val clockSecondaryFontScale: Float = 1.0f,
+    val clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
+    val clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
+    val clockTextAlignment: String = ClockTextAlignment.LEFT,
+    val clockDarkTranslucent: Boolean = false,
+    val clockWidgetColorArgb: Long? = null,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
@@ -350,13 +522,13 @@ data class LauncherPreferences(
     val edgePanelHandleOffsetYFraction: Float = EdgePanelDefaults.DEFAULT_HANDLE_OFFSET_Y_FRACTION,
     val edgePanelHandleOpacity: Float = EdgePanelDefaults.DEFAULT_HANDLE_OPACITY,
     val edgePanelAutoHideIdle: Boolean = false,
-    val edgePanelShowOverApps: Boolean = false,
+    val edgePanelShowOverApps: Boolean = true,
     val hasInitializedDefaults: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
 data class LauncherBackupSnapshot(
-    val schemaVersion: Int = 9,
+    val schemaVersion: Int = 14,
     val favoriteAppKeys: List<String> = emptyList(),
     val folders: List<AppFolder> = emptyList(),
     val headerWidgets: List<WidgetSlotConfig> = emptyList(),
@@ -372,10 +544,22 @@ data class LauncherBackupSnapshot(
     val builtInHeaderWidthFraction: Float = 1.0f,
     val folderSectionOffsetDp: Float = 12f,
     val showMusicPlayerOnHome: Boolean = true,
+    val musicPlayerOffsetXdp: Float? = null,
+    val musicPlayerOffsetYdp: Float? = null,
     val musicAppKey: String? = null,
     val showAppLabels: Boolean = true,
     val showFolderLabels: Boolean = true,
+    val folderPopupLayout: String = FolderPopupDefaults.DEFAULT_LAYOUT,
+    val folderPopupTileColumns: Int = FolderPopupDefaults.DEFAULT_TILE_COLUMNS,
+    val folderPopupShowLabels: Boolean = FolderPopupDefaults.DEFAULT_SHOW_LABELS,
+    val drawerShowAppNames: Boolean = true,
+    val folderPopupOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     val listAlignment: String = ListAlignment.LEFT,
+    val folderIconColorOverride: String = FolderIconColorOverride.DEFAULT,
+    val globalFolderColorArgb: Long? = null,
+    val appIconColorArgb: Long? = null,
+    val labelFontColorArgb: Long? = null,
+    val favoriteAppPositions: Map<String, HomeItemPosition> = emptyMap(),
     val customAppLabels: Map<String, String> = emptyMap(),
     val customAppIcons: Map<String, CustomAppIconOverride> = emptyMap(),
     val menuIconScale: Float = 1.0f,
@@ -390,8 +574,16 @@ data class LauncherBackupSnapshot(
     val buttonSwipeRightAppKey: String? = null,
     val dualButtonIconKey: String = DualButtonIconKey.AUTO,
     val actionButtonHorizontalBias: Float = 1.0f,
+    val actionButtonDynamicColor: Boolean = false,
+    val actionButtonColorArgb: Long? = null,
+    val actionButtonIconColorArgb: Long? = null,
     val clockPrimaryFontScale: Float = 1.0f,
     val clockSecondaryFontScale: Float = 1.0f,
+    val clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
+    val clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
+    val clockTextAlignment: String = ClockTextAlignment.LEFT,
+    val clockDarkTranslucent: Boolean = false,
+    val clockWidgetColorArgb: Long? = null,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
@@ -404,7 +596,13 @@ data class LauncherBackupSnapshot(
     val edgePanelHandleOffsetYFraction: Float = EdgePanelDefaults.DEFAULT_HANDLE_OFFSET_Y_FRACTION,
     val edgePanelHandleOpacity: Float = EdgePanelDefaults.DEFAULT_HANDLE_OPACITY,
     val edgePanelAutoHideIdle: Boolean = false,
-    val edgePanelShowOverApps: Boolean = false,
+    val edgePanelShowOverApps: Boolean = true,
+)
+
+@Immutable
+data class DailyWeatherForecast(
+    val weatherCode: Int,
+    val temperatureMaxC: Double,
 )
 
 sealed interface WeatherState {
@@ -415,6 +613,7 @@ sealed interface WeatherState {
         val weatherCode: Int,
         val summary: String,
         val isDay: Boolean,
+        val dailyForecasts: List<DailyWeatherForecast> = emptyList(),
     ) : WeatherState
     data object Unavailable : WeatherState
 }
@@ -451,7 +650,9 @@ data class LauncherUiState(
     val timeText: String = "",
     val dateText: String = "",
     val weekdayShortText: String = "",
+    val weekdayFullText: String = "",
     val shortDateText: String = "",
+    val ordinalDateText: String = "",
     val nextAlarmText: String? = null,
     val batteryPercent: Int = 100,
     val isCharging: Boolean = false,
