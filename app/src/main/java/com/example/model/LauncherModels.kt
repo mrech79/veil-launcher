@@ -523,6 +523,8 @@ data class LauncherPreferences(
     val edgePanelHandleOpacity: Float = EdgePanelDefaults.DEFAULT_HANDLE_OPACITY,
     val edgePanelAutoHideIdle: Boolean = false,
     val edgePanelShowOverApps: Boolean = true,
+    val homeWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
+    val lockWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val hasInitializedDefaults: Boolean = false,
 )
 
@@ -597,6 +599,8 @@ data class LauncherBackupSnapshot(
     val edgePanelHandleOpacity: Float = EdgePanelDefaults.DEFAULT_HANDLE_OPACITY,
     val edgePanelAutoHideIdle: Boolean = false,
     val edgePanelShowOverApps: Boolean = true,
+    val homeWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
+    val lockWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
 )
 
 @Immutable
@@ -682,6 +686,11 @@ data class LauncherUiState(
     val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,
     val isSettingsOpen: Boolean = false,
     val isClockSettingsOpen: Boolean = false,
+    val isWallpaperStyleOpen: Boolean = false,
+    val isSeasonalStudioOpen: Boolean = false,
+    val pendingWallpaperDraft: PendingWallpaperDraft? = null,
+    val isVeilLiveWallpaperActive: Boolean = false,
+    val isWallpaperBusy: Boolean = false,
     val isEdgePanelOpen: Boolean = false,
     val editingWidgetKey: String? = null,
     val reorderingFolderId: String? = null,

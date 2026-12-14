@@ -237,6 +237,7 @@ fun SettingsBottomSheet(
     onSetEdgePanelHandleOffsetYFraction: (Float) -> Unit = {},
     onSetEdgePanelHandleOpacity: (Float) -> Unit = {},
     onSetEdgePanelApps: (List<String>) -> Unit = {},
+    onOpenWallpaperStyle: () -> Unit = {},
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
 ) {
@@ -422,6 +423,7 @@ fun SettingsBottomSheet(
 
     // Group 3 labels
     val iconsThemeGroupTitle = stringResource(R.string.settings_group_icons_theme)
+    val wallpaperStyleTitle = stringResource(R.string.settings_wallpaper_style_title)
     val iconPackTitle = stringResource(R.string.settings_icon_style)
     val monochromeTitle = stringResource(R.string.settings_use_monochrome_icons)
     val iconSizeTitle = stringResource(R.string.settings_menu_icon_size)
@@ -430,7 +432,19 @@ fun SettingsBottomSheet(
     val labelFontColorTitle = stringResource(R.string.settings_label_font_color_title)
     val dynamicAccentTitle = stringResource(R.string.settings_dynamic_wallpaper_accent)
 
-    val iconsThemeHeaderMatch = matchesFilter(trimmedQuery, iconsThemeGroupTitle, "icon", "theme", "color", "accent")
+    val iconsThemeHeaderMatch = matchesFilter(trimmedQuery, iconsThemeGroupTitle, "icon", "theme", "color", "accent", "wallpaper")
+    val wallpaperStyleMatch = iconsThemeHeaderMatch || matchesFilter(
+        trimmedQuery,
+        wallpaperStyleTitle,
+        "wallpaper",
+        "style",
+        "photo",
+        "video",
+        "lock",
+        "home",
+        "seasonal",
+        "studio",
+    )
     val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw")
     val monochromeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, monochromeTitle, "monochrome", "tint", "grayscale", "icon")
     val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale")
@@ -468,6 +482,7 @@ fun SettingsBottomSheet(
     )
     val dynamicAccentMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, dynamicAccentTitle, "dynamic", "wallpaper", "accent", "tint", "theme", "color")
     val showGroupIconsTheme = !isSearching ||
+        wallpaperStyleMatch ||
         iconPackMatch ||
         monochromeMatch ||
         iconSizeMatch ||
@@ -996,6 +1011,15 @@ fun SettingsBottomSheet(
                         onToggle = { toggleGroup(SettingsGroupId.ICONS_THEME) },
                         testTag = "settings_card_icons_theme",
                     ) {
+                        if (!isSearching || wallpaperStyleMatch) {
+                            SettingsActionRow(
+                                title = wallpaperStyleTitle,
+                                subtitle = stringResource(R.string.settings_wallpaper_style_desc),
+                                onClick = onOpenWallpaperStyle,
+                                testTag = "setting_wallpaper_style",
+                            )
+                        }
+
                         if (!isSearching || iconPackMatch) {
                             SettingsActionRow(
                                 title = iconPackTitle,

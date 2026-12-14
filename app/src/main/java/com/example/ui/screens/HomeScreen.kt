@@ -96,6 +96,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -149,6 +150,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -163,6 +165,7 @@ import com.example.model.LauncherUiState
 import com.example.model.NotificationPreviewPrivacy
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
+import com.example.model.WallpaperKind
 import com.example.model.WidgetSlotConfig
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
 import com.example.ui.components.BuiltInHeaderCard
@@ -177,8 +180,11 @@ import com.example.ui.components.WidgetSlotView
 import com.example.ui.components.folderIconForKey
 import com.example.ui.components.monochromeTintColorFilter
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalWallpaperLuminanceSampler
 import com.example.ui.theme.UnreadFolderOrange
+import com.example.wallpaper.WallpaperSpecCanvas
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
@@ -187,6 +193,7 @@ import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilPopupBorder
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveContrastColor
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -310,7 +317,12 @@ fun HomeScreen(
     val quickFlickMinPx = with(density) { 18.dp.toPx() }
 
     var homeRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var homeScreenSizePx by remember { mutableStateOf(IntSize.Zero) }
     var canvasBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    val wallpaperSampler = LocalWallpaperLuminanceSampler.current
+    LaunchedEffect(homeResumeSignal, wallpaperSampler) {
+        wallpaperSampler?.refreshAsync()
+    }
     var dualButtonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var edgeHandleBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var edgeHandleActivityTick by remember { mutableIntStateOf(0) }
@@ -337,14 +349,20 @@ fun HomeScreen(
 
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val customAppIconTint = remember(state.preferences.appIconColorArgb, adaptiveContrast) {
-        UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb)?.let {
+    val rawAppIconColor = remember(state.preferences.appIconColorArgb) {
+        UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb)
+    }
+    val rawLabelFontColor = remember(state.preferences.labelFontColorArgb) {
+        UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb)
+    }
+    val customAppIconTint = remember(rawAppIconColor, adaptiveContrast) {
+        rawAppIconColor?.let {
             resolveAdaptiveContrastColor(it, adaptiveContrast)
         }
     }
-    val effectiveLabelColor = remember(state.preferences.labelFontColorArgb, adaptiveContrast) {
+    val effectiveLabelColor = remember(rawLabelFontColor, adaptiveContrast) {
         resolveAdaptiveContrastColor(
-            UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb) ?: VeilSilver,
+            rawLabelFontColor ?: VeilSilver,
             adaptiveContrast,
         )
     }
@@ -457,11 +475,13 @@ fun HomeScreen(
         emptySpaceMenuExpanded = false
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Transparent)
-            .onGloballyPositioned { coords -> homeRootCoords = coords }
+    CompositionLocalProvider(LocalScreenBoundsSize provides homeScreenSizePx) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color.Transparent)
+                .onSizeChanged { homeScreenSizePx = it }
+                .onGloballyPositioned { coords -> homeRootCoords = coords }
             .pointerInput(
                 state.editingWidgetKey,
                 state.reorderingFolderId,
@@ -627,6 +647,17 @@ fun HomeScreen(
             }
             .testTag("home_screen_root"),
     ) {
+        if (state.preferences.homeWallpaperSpec.kind != WallpaperKind.SYSTEM &&
+            !state.isVeilLiveWallpaperActive
+        ) {
+            WallpaperSpecCanvas(
+                spec = state.preferences.homeWallpaperSpec,
+                isPlaying = !state.isDrawerOpen &&
+                    !state.isWallpaperStyleOpen &&
+                    !state.isSeasonalStudioOpen,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         val activeBlurDp = folderBgBlurDp.value
         Box(
             modifier = Modifier
@@ -1083,8 +1114,9 @@ fun HomeScreen(
                         app = app,
                         packBitmap = state.appPackIcons[app.componentKey],
                         useMonochromeIcons = state.preferences.useMonochromeIcons,
-                        customAppIconTint = customAppIconTint,
-                        labelColor = effectiveLabelColor,
+                        customAppIconTint = rawAppIconColor,
+                        labelColor = rawLabelFontColor ?: effectiveLabelColor,
+                        explicitLabelColor = rawLabelFontColor,
                         secondaryLabelColor = mutedLabelColor,
                         iconScale = preferredScale,
                         isRightAligned = isRightAligned,
@@ -1121,6 +1153,7 @@ fun HomeScreen(
                         packBitmap = state.folderPackIcons[folderUi.folder.id],
                         globalFolderColorArgb = state.preferences.globalFolderColorArgb,
                         labelColor = effectiveLabelColor,
+                        explicitLabelColor = rawLabelFontColor,
                         secondaryLabelColor = mutedLabelColor,
                         showFolderLabels = state.preferences.showFolderLabels,
                         showNotificationDots = state.preferences.showNotificationDots,
@@ -1412,6 +1445,7 @@ fun HomeScreen(
             onReorderApps = onReorderEdgePanelApps,
             onClearAllApps = onClearEdgePanelApps,
         )
+        }
     }
 }
 
@@ -1653,6 +1687,7 @@ private fun FreeformHomeAppItem(
     useMonochromeIcons: Boolean,
     customAppIconTint: Color?,
     labelColor: Color,
+    explicitLabelColor: Color? = null,
     secondaryLabelColor: Color,
     iconScale: Float,
     isRightAligned: Boolean,
@@ -1713,7 +1748,20 @@ private fun FreeformHomeAppItem(
     val latestSnap by rememberUpdatedState(onSnapDragPosition)
     val latestDragFinished by rememberUpdatedState(onItemDragFinished)
     var rowCoords by remember(app.componentKey) { mutableStateOf<LayoutCoordinates?>(null) }
+    var itemBoundsInRoot by remember(app.componentKey) { mutableStateOf(Rect.Zero) }
     val latestRowCoords by rememberUpdatedState(rowCoords)
+    val iconAppearance = rememberWallpaperRegionContrast(
+        itemBoundsInRoot,
+        explicitColor = customAppIconTint,
+    )
+    val labelAppearance = rememberWallpaperRegionContrast(
+        itemBoundsInRoot,
+        explicitColor = explicitLabelColor,
+    )
+    val adaptiveLabelColor = labelAppearance.foregroundColor
+    val adaptiveSecondaryLabelColor = labelAppearance.foregroundColor.copy(alpha = 0.78f)
+    val adaptiveTextShadow = labelAppearance.toTextShadow(density)
+    val adaptiveHaloRadiusDp = iconAppearance.haloRadiusDp.dp
 
     LaunchedEffect(savedXdp, savedYdp, isRightAligned, measuredWidthDp, isDragging) {
         if (!isDragging) {
@@ -1768,6 +1816,7 @@ private fun FreeformHomeAppItem(
                 .background(VeilHairline.copy(alpha = if (isPressed || isDragging) 0.22f else 0f))
                 .onGloballyPositioned { coords ->
                     rowCoords = coords
+                    itemBoundsInRoot = coords.boundsInRoot()
                 }
                 .pointerInput(app.componentKey, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
                     fun toRoot(localPos: Offset): Offset =
@@ -1873,7 +1922,10 @@ private fun FreeformHomeAppItem(
                     iconSize = iconSize,
                     packBitmap = packBitmap,
                     useMonochromeIcons = useMonochromeIcons,
-                    customAppIconTint = customAppIconTint,
+                    customAppIconTint = iconAppearance.foregroundColor,
+                    tintBitmap = useMonochromeIcons || customAppIconTint != null,
+                    contrastHaloColor = iconAppearance.haloColor,
+                    contrastHaloRadius = adaptiveHaloRadiusDp,
                     hasUnread = hasUnread,
                     dotTestTag = "home_app_unread_dot_${app.packageName}",
                 )
@@ -1883,10 +1935,10 @@ private fun FreeformHomeAppItem(
                         Text(
                             text = app.label,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                shadow = textShadow,
+                                shadow = adaptiveTextShadow,
                                 fontWeight = if (hasUnread) FontWeight.Bold else MaterialTheme.typography.titleMedium.fontWeight,
                             ),
-                            color = labelColor,
+                            color = adaptiveLabelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1898,8 +1950,8 @@ private fun FreeformHomeAppItem(
                     if (!previewText.isNullOrBlank()) {
                         Text(
                             text = previewText,
-                            style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
-                            color = secondaryLabelColor,
+                            style = MaterialTheme.typography.bodyMedium.copy(shadow = adaptiveTextShadow),
+                            color = adaptiveSecondaryLabelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1915,10 +1967,10 @@ private fun FreeformHomeAppItem(
                         Text(
                             text = app.label,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                shadow = textShadow,
+                                shadow = adaptiveTextShadow,
                                 fontWeight = if (hasUnread) FontWeight.Bold else MaterialTheme.typography.titleMedium.fontWeight,
                             ),
-                            color = labelColor,
+                            color = adaptiveLabelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.End,
@@ -1927,8 +1979,8 @@ private fun FreeformHomeAppItem(
                     if (!previewText.isNullOrBlank()) {
                         Text(
                             text = previewText,
-                            style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
-                            color = secondaryLabelColor,
+                            style = MaterialTheme.typography.bodyMedium.copy(shadow = adaptiveTextShadow),
+                            color = adaptiveSecondaryLabelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.End,
@@ -1941,7 +1993,10 @@ private fun FreeformHomeAppItem(
                     iconSize = iconSize,
                     packBitmap = packBitmap,
                     useMonochromeIcons = useMonochromeIcons,
-                    customAppIconTint = customAppIconTint,
+                    customAppIconTint = iconAppearance.foregroundColor,
+                    tintBitmap = useMonochromeIcons || customAppIconTint != null,
+                    contrastHaloColor = iconAppearance.haloColor,
+                    contrastHaloRadius = adaptiveHaloRadiusDp,
                     hasUnread = hasUnread,
                     dotTestTag = "home_app_unread_dot_${app.packageName}",
                 )
@@ -2033,6 +2088,9 @@ private fun AppIconWithUnreadDot(
     packBitmap: ImageBitmap?,
     useMonochromeIcons: Boolean,
     customAppIconTint: Color?,
+    tintBitmap: Boolean = customAppIconTint != null,
+    contrastHaloColor: Color? = null,
+    contrastHaloRadius: Dp = 0.dp,
     hasUnread: Boolean,
     dotTestTag: String,
 ) {
@@ -2043,7 +2101,9 @@ private fun AppIconWithUnreadDot(
             tint = customAppIconTint ?: VeilSilver,
             packBitmap = packBitmap,
             monochrome = useMonochromeIcons,
-            tintBitmap = customAppIconTint != null,
+            tintBitmap = tintBitmap,
+            contrastHaloColor = contrastHaloColor,
+            contrastHaloRadius = contrastHaloRadius,
         )
         if (hasUnread) {
             UnreadIndicatorDot(
@@ -2064,6 +2124,7 @@ private fun FreeformHomeFolderItem(
     packBitmap: ImageBitmap?,
     globalFolderColorArgb: Long?,
     labelColor: Color,
+    explicitLabelColor: Color? = null,
     secondaryLabelColor: Color,
     showFolderLabels: Boolean,
     showNotificationDots: Boolean,
@@ -2149,7 +2210,24 @@ private fun FreeformHomeFolderItem(
     val latestSnap by rememberUpdatedState(onSnapDragPosition)
     val latestDragFinished by rememberUpdatedState(onItemDragFinished)
     var rowCoords by remember(folderUi.folder.id) { mutableStateOf<LayoutCoordinates?>(null) }
+    var folderBoundsInRoot by remember(folderUi.folder.id) { mutableStateOf(Rect.Zero) }
     val latestRowCoords by rememberUpdatedState(rowCoords)
+    val rawExplicitFolderColor = remember(rawFolderColorArgb) {
+        UnifiedVeilColorScale.colorFromArgb(rawFolderColorArgb)
+    }
+    val folderIconAppearance = rememberWallpaperRegionContrast(
+        folderBoundsInRoot,
+        explicitColor = rawExplicitFolderColor,
+    )
+    val folderLabelAppearance = rememberWallpaperRegionContrast(
+        folderBoundsInRoot,
+        explicitColor = explicitLabelColor,
+    )
+    val adaptiveFolderTint = folderIconAppearance.foregroundColor
+    val adaptiveLabelColor = folderLabelAppearance.foregroundColor
+    val adaptiveSecondaryLabelColor = folderLabelAppearance.foregroundColor.copy(alpha = 0.78f)
+    val adaptiveTextShadow = folderLabelAppearance.toTextShadow(density)
+    val adaptiveHaloRadiusDp = folderIconAppearance.haloRadiusDp.dp
 
     LaunchedEffect(savedXdp, savedYdp, isRightAligned, measuredWidthDp, isDragging) {
         if (!isDragging) {
@@ -2214,6 +2292,7 @@ private fun FreeformHomeFolderItem(
                     }
                     .onGloballyPositioned { coords ->
                         rowCoords = coords
+                        folderBoundsInRoot = coords.boundsInRoot()
                     }
                     .pointerInput(folderUi.folder.id, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
                         fun toRoot(localPos: Offset): Offset =
@@ -2316,10 +2395,12 @@ private fun FreeformHomeFolderItem(
                     FolderGlyphBox(
                         folderUi = folderUi,
                         packBitmap = packBitmap,
-                        resolvedIconTint = effectiveIconTint,
-                        hasExplicitColor = hasExplicitFolderColor,
+                        resolvedIconTint = adaptiveFolderTint,
+                        hasExplicitColor = true,
                         folderIconSize = folderIconSize,
                         showFolderUnread = showFolderUnread,
+                        contrastHaloColor = folderIconAppearance.haloColor,
+                        contrastHaloRadius = adaptiveHaloRadiusDp,
                         onIconPositioned = onIconPositioned,
                     )
 
@@ -2328,14 +2409,14 @@ private fun FreeformHomeFolderItem(
                         Text(
                             text = folderUi.folder.name,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                shadow = textShadow,
+                                shadow = adaptiveTextShadow,
                                 fontWeight = if (showFolderUnread) {
                                     FontWeight.Bold
                                 } else {
                                     MaterialTheme.typography.titleMedium.fontWeight
                                 },
                             ),
-                            color = labelColor,
+                            color = adaptiveLabelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 200.dp),
@@ -2350,15 +2431,15 @@ private fun FreeformHomeFolderItem(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "${folderUi.apps.size}",
-                                style = MaterialTheme.typography.labelSmall.copy(shadow = textShadow),
-                                color = secondaryLabelColor,
+                                style = MaterialTheme.typography.labelSmall.copy(shadow = adaptiveTextShadow),
+                                color = adaptiveSecondaryLabelColor,
                             )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowRight,
                             contentDescription = stringResource(R.string.cd_folder_expand),
-                            tint = if (folderUi.isExpanded) effectiveIconTint else secondaryLabelColor,
+                            tint = if (folderUi.isExpanded) adaptiveFolderTint else adaptiveSecondaryLabelColor,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -2367,15 +2448,15 @@ private fun FreeformHomeFolderItem(
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowLeft,
                             contentDescription = stringResource(R.string.cd_folder_expand),
-                            tint = if (folderUi.isExpanded) effectiveIconTint else secondaryLabelColor,
+                            tint = if (folderUi.isExpanded) adaptiveFolderTint else adaptiveSecondaryLabelColor,
                             modifier = Modifier.size(18.dp),
                         )
                         if (!showFolderUnread) {
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "${folderUi.apps.size}",
-                                style = MaterialTheme.typography.labelSmall.copy(shadow = textShadow),
-                                color = secondaryLabelColor,
+                                style = MaterialTheme.typography.labelSmall.copy(shadow = adaptiveTextShadow),
+                                color = adaptiveSecondaryLabelColor,
                             )
                         } else {
                             Spacer(modifier = Modifier.width(6.dp))
@@ -2388,14 +2469,14 @@ private fun FreeformHomeFolderItem(
                         Text(
                             text = folderUi.folder.name,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                shadow = textShadow,
+                                shadow = adaptiveTextShadow,
                                 fontWeight = if (showFolderUnread) {
                                     FontWeight.Bold
                                 } else {
                                     MaterialTheme.typography.titleMedium.fontWeight
                                 },
                             ),
-                            color = labelColor,
+                            color = adaptiveLabelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.End,
@@ -2407,10 +2488,12 @@ private fun FreeformHomeFolderItem(
                     FolderGlyphBox(
                         folderUi = folderUi,
                         packBitmap = packBitmap,
-                        resolvedIconTint = effectiveIconTint,
-                        hasExplicitColor = hasExplicitFolderColor,
+                        resolvedIconTint = adaptiveFolderTint,
+                        hasExplicitColor = true,
                         folderIconSize = folderIconSize,
                         showFolderUnread = showFolderUnread,
+                        contrastHaloColor = folderIconAppearance.haloColor,
+                        contrastHaloRadius = adaptiveHaloRadiusDp,
                         onIconPositioned = onIconPositioned,
                     )
                 }
@@ -2526,9 +2609,9 @@ private fun FreeformHomeFolderItem(
                     showMessageBody = notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL,
                     indentDp = if (showFolderLabels) indentDp else 4.dp,
                     isRightAligned = isRightAligned,
-                    labelColor = labelColor,
-                    secondaryLabelColor = secondaryLabelColor,
-                    textShadow = textShadow,
+                    labelColor = adaptiveLabelColor,
+                    secondaryLabelColor = adaptiveSecondaryLabelColor,
+                    textShadow = adaptiveTextShadow,
                     onClick = { onLaunchNotificationApp(item.app) },
                     onDismissAlert = { onDismissNotification(item) },
                 )
@@ -2545,6 +2628,8 @@ private fun FolderGlyphBox(
     hasExplicitColor: Boolean,
     folderIconSize: Dp,
     showFolderUnread: Boolean,
+    contrastHaloColor: Color? = null,
+    contrastHaloRadius: Dp = 0.dp,
     onIconPositioned: (Offset) -> Unit = {},
 ) {
     val effectiveGlyphColor = if (showFolderUnread) UnreadFolderOrange else resolvedIconTint
@@ -2557,9 +2642,31 @@ private fun FolderGlyphBox(
     }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.onGloballyPositioned { coords ->
-            onIconPositioned(coords.boundsInRoot().center)
-        },
+        modifier = Modifier
+            .onGloballyPositioned { coords ->
+                onIconPositioned(coords.boundsInRoot().center)
+            }
+            .drawBehind {
+                val halo = contrastHaloColor
+                val haloPx = contrastHaloRadius.toPx()
+                if (halo != null && halo.alpha > 0.01f && haloPx > 0.5f) {
+                    val center = Offset(this.size.width / 2f, this.size.height / 2f)
+                    val radius = (this.size.maxDimension * 0.5f) + (haloPx * 2.2f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                halo,
+                                halo.copy(alpha = halo.alpha * 0.45f),
+                                Color.Transparent,
+                            ),
+                            center = center,
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = center,
+                    )
+                }
+            },
     ) {
         Box(
             modifier = Modifier

@@ -42,10 +42,15 @@ import com.example.model.IconPackInfo
 import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
 import com.example.model.MusicPlaybackState
+import com.example.model.PendingWallpaperDraft
+import com.example.model.SeasonalWallpaperConfig
 import com.example.model.StackedWidgetPage
+import com.example.model.WallpaperFitMode
+import com.example.model.WallpaperTarget
 import com.example.model.WeatherState
 import com.example.model.WidgetSlotConfig
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
+import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -89,6 +94,11 @@ private data class InteractionState(
     val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,
     val isSettingsOpen: Boolean = false,
     val isClockSettingsOpen: Boolean = false,
+    val isWallpaperStyleOpen: Boolean = false,
+    val isSeasonalStudioOpen: Boolean = false,
+    val pendingWallpaperDraft: PendingWallpaperDraft? = null,
+    val isVeilLiveWallpaperActive: Boolean = false,
+    val isWallpaperBusy: Boolean = false,
     val isEdgePanelOpen: Boolean = false,
     val editingWidgetKey: String? = null,
     val reorderingFolderId: String? = null,
@@ -466,6 +476,11 @@ class LauncherViewModel(
             drawerProfileFilter = ui.drawerProfileFilter,
             isSettingsOpen = ui.isSettingsOpen,
             isClockSettingsOpen = ui.isClockSettingsOpen,
+            isWallpaperStyleOpen = ui.isWallpaperStyleOpen,
+            isSeasonalStudioOpen = ui.isSeasonalStudioOpen,
+            pendingWallpaperDraft = ui.pendingWallpaperDraft,
+            isVeilLiveWallpaperActive = ui.isVeilLiveWallpaperActive,
+            isWallpaperBusy = ui.isWallpaperBusy,
             isEdgePanelOpen = ui.isEdgePanelOpen,
             editingWidgetKey = ui.editingWidgetKey,
             reorderingFolderId = ui.reorderingFolderId,
@@ -1034,6 +1049,8 @@ class LauncherViewModel(
                 isDrawerOpen = true,
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
+                isWallpaperStyleOpen = false,
+                isSeasonalStudioOpen = false,
                 isEdgePanelOpen = false,
                 editingWidgetKey = null,
                 reorderingFolderId = null,
@@ -1057,6 +1074,8 @@ class LauncherViewModel(
                 isDrawerOpen = false,
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
+                isWallpaperStyleOpen = false,
+                isSeasonalStudioOpen = false,
                 expandedFolderIds = emptySet(),
                 editingWidgetKey = null,
                 reorderingFolderId = null,
@@ -1078,6 +1097,8 @@ class LauncherViewModel(
                 drawerSearchQuery = "",
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
+                isWallpaperStyleOpen = false,
+                isSeasonalStudioOpen = false,
                 isEdgePanelOpen = false,
                 expandedFolderIds = emptySet(),
                 editingWidgetKey = null,
@@ -1122,6 +1143,8 @@ class LauncherViewModel(
                 isSettingsOpen = false,
                 isDrawerOpen = false,
                 isClockSettingsOpen = false,
+                isWallpaperStyleOpen = false,
+                isSeasonalStudioOpen = false,
                 isEdgePanelOpen = false,
                 expandedFolderIds = emptySet(),
                 editingWidgetKey = targetWidgetKey,
@@ -1151,6 +1174,8 @@ class LauncherViewModel(
             it.copy(
                 isSettingsOpen = true,
                 isClockSettingsOpen = false,
+                isWallpaperStyleOpen = false,
+                isSeasonalStudioOpen = false,
                 isDrawerOpen = false,
                 isEdgePanelOpen = false,
                 editingWidgetKey = null,
@@ -1173,6 +1198,201 @@ class LauncherViewModel(
 
     fun closeClockSettings() {
         interactionStateFlow.update { it.copy(isClockSettingsOpen = false) }
+    }
+
+    fun openWallpaperStyle() {
+        refreshLiveWallpaperStatus()
+        interactionStateFlow.update {
+            it.copy(
+                isWallpaperStyleOpen = true,
+                isSeasonalStudioOpen = false,
+                isSettingsOpen = false,
+                isDrawerOpen = false,
+                isClockSettingsOpen = false,
+                isEdgePanelOpen = false,
+                editingWidgetKey = null,
+                shadeStage = 0,
+            )
+        }
+    }
+
+    fun closeWallpaperStyle() {
+        interactionStateFlow.update {
+            it.copy(
+                isWallpaperStyleOpen = false,
+                pendingWallpaperDraft = null,
+                isWallpaperBusy = false,
+            )
+        }
+    }
+
+    fun openSeasonalStudio() {
+        interactionStateFlow.update {
+            it.copy(
+                isSeasonalStudioOpen = true,
+                isWallpaperStyleOpen = false,
+                pendingWallpaperDraft = null,
+            )
+        }
+    }
+
+    fun closeSeasonalStudio() {
+        interactionStateFlow.update {
+            it.copy(
+                isSeasonalStudioOpen = false,
+                isWallpaperStyleOpen = true,
+            )
+        }
+    }
+
+    fun refreshLiveWallpaperStatus() {
+        viewModelScope.launch {
+            val active = withContext(Dispatchers.Default) {
+                WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
+            }
+            interactionStateFlow.update { it.copy(isVeilLiveWallpaperActive = active) }
+        }
+    }
+
+    fun pickPhotoForWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
+            val draft = WallpaperMediaManager.importPhotoDraft(appContext, uri)
+            if (draft != null) {
+                interactionStateFlow.update {
+                    it.copy(
+                        isWallpaperBusy = false,
+                        pendingWallpaperDraft = draft,
+                    )
+                }
+            } else {
+                interactionStateFlow.update {
+                    it.copy(
+                        isWallpaperBusy = false,
+                        statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
+                    )
+                }
+            }
+        }
+    }
+
+    fun pickVideoForWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
+            val draft = WallpaperMediaManager.importVideoDraft(appContext, uri)
+            if (draft != null) {
+                interactionStateFlow.update {
+                    it.copy(
+                        isWallpaperBusy = false,
+                        pendingWallpaperDraft = draft,
+                    )
+                }
+            } else {
+                interactionStateFlow.update {
+                    it.copy(
+                        isWallpaperBusy = false,
+                        statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
+                    )
+                }
+            }
+        }
+    }
+
+    fun onStudioVideoWallpaperReady(draft: PendingWallpaperDraft) {
+        interactionStateFlow.update {
+            it.copy(
+                isSeasonalStudioOpen = false,
+                isWallpaperStyleOpen = true,
+                pendingWallpaperDraft = draft,
+                isWallpaperBusy = false,
+            )
+        }
+    }
+
+    fun togglePendingWallpaperFitMode() {
+        interactionStateFlow.update { state ->
+            val draft = state.pendingWallpaperDraft ?: return@update state
+            val nextFit = if (draft.fitMode == WallpaperFitMode.COVER) {
+                WallpaperFitMode.CONTAIN
+            } else {
+                WallpaperFitMode.COVER
+            }
+            state.copy(
+                pendingWallpaperDraft = draft.copy(
+                    fitMode = nextFit,
+                    seasonalConfig = draft.seasonalConfig?.copy(fitMode = nextFit),
+                ),
+            )
+        }
+    }
+
+    fun discardPendingWallpaperDraft() {
+        interactionStateFlow.update { it.copy(pendingWallpaperDraft = null) }
+    }
+
+    fun applyPendingWallpaper(
+        target: WallpaperTarget,
+        onNeedLiveWallpaperActivation: () -> Unit,
+    ) {
+        val draft = interactionStateFlow.value.pendingWallpaperDraft ?: return
+        val prefs = uiState.value.preferences
+        viewModelScope.launch {
+            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
+            val result = runCatching {
+                WallpaperMediaManager.applyWallpaperDraft(
+                    context = appContext,
+                    draft = draft,
+                    target = target,
+                    fitMode = draft.fitMode,
+                    currentHome = prefs.homeWallpaperSpec,
+                    currentLock = prefs.lockWallpaperSpec,
+                    prefsRepository = prefsRepository,
+                )
+            }.getOrNull()
+
+            val active = withContext(Dispatchers.Default) {
+                WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
+            }
+            interactionStateFlow.update {
+                it.copy(
+                    isWallpaperBusy = false,
+                    pendingWallpaperDraft = null,
+                    isVeilLiveWallpaperActive = active,
+                    statusMessage = if (result != null) {
+                        appContext.getString(R.string.wallpaper_status_applied)
+                    } else {
+                        appContext.getString(R.string.wallpaper_status_import_error)
+                    },
+                )
+            }
+            if (result?.needsLiveWallpaperActivation == true) {
+                onNeedLiveWallpaperActivation()
+            }
+        }
+    }
+
+    fun clearWallpaperSlot(target: WallpaperTarget) {
+        val prefs = uiState.value.preferences
+        viewModelScope.launch {
+            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
+            WallpaperMediaManager.clearWallpaperSlot(
+                context = appContext,
+                target = target,
+                currentHome = prefs.homeWallpaperSpec,
+                currentLock = prefs.lockWallpaperSpec,
+                prefsRepository = prefsRepository,
+            )
+            val active = withContext(Dispatchers.Default) {
+                WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
+            }
+            interactionStateFlow.update {
+                it.copy(
+                    isWallpaperBusy = false,
+                    isVeilLiveWallpaperActive = active,
+                    statusMessage = appContext.getString(R.string.wallpaper_status_cleared),
+                )
+            }
+        }
     }
 
     fun showStatusMessage(message: String) {
@@ -1744,18 +1964,26 @@ class LauncherViewModel(
 
     private fun applySystemWideStatusBarPolicy(showStatusBar: Boolean) {
         val hideSystemWide = !showStatusBar
+        val targetBlacklist = if (hideSystemWide) STATUS_BAR_ICON_BLACKLIST else ""
+        val targetPolicy = if (hideSystemWide) "immersive.status=*" else ""
         try {
-            Settings.Secure.putString(
-                appContext.contentResolver,
-                "icon_blacklist",
-                if (hideSystemWide) STATUS_BAR_ICON_BLACKLIST else "",
-            )
-            runCatching {
-                Settings.Global.putString(
+            val currentBlacklist = Settings.Secure.getString(appContext.contentResolver, "icon_blacklist").orEmpty()
+            if (currentBlacklist != targetBlacklist) {
+                Settings.Secure.putString(
                     appContext.contentResolver,
-                    "policy_control",
-                    if (hideSystemWide) "immersive.status=*" else "",
+                    "icon_blacklist",
+                    targetBlacklist,
                 )
+            }
+            runCatching {
+                val currentPolicy = Settings.Global.getString(appContext.contentResolver, "policy_control").orEmpty()
+                if (currentPolicy != targetPolicy) {
+                    Settings.Global.putString(
+                        appContext.contentResolver,
+                        "policy_control",
+                        targetPolicy,
+                    )
+                }
             }
         } catch (_: SecurityException) {
             // WRITE_SECURE_SETTINGS not granted; in-app WindowInsetsControllerCompat still applies.

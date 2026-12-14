@@ -96,6 +96,7 @@ import androidx.compose.material.icons.outlined.FormatAlignLeft
 import androidx.compose.material.icons.outlined.FormatAlignRight
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -140,6 +141,7 @@ import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.rememberWallpaperRegionContrast
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -579,7 +581,24 @@ fun BuiltInHeaderCard(
                         }
                         val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
                         val weatherScale = clampedScale * 1.0f
-                        val matchedWeatherColor = clockPalette.openTextForeground
+                        var weatherBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+                        val explicitWeatherColor = remember(labelFontColorArgb) {
+                            UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
+                        }
+                        val weatherAppearance = rememberWallpaperRegionContrast(
+                            weatherBoundsInRoot,
+                            explicitColor = explicitWeatherColor,
+                        )
+                        val matchedWeatherColor = if (clockDarkTranslucent) {
+                            clockPalette.openTextForeground
+                        } else {
+                            weatherAppearance.foregroundColor
+                        }
+                        val weatherTextShadow = if (clockDarkTranslucent) {
+                            null
+                        } else {
+                            weatherAppearance.toTextShadow(density)
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = when (clockTextAlignment) {
@@ -588,6 +607,9 @@ fun BuiltInHeaderCard(
                                 else -> Arrangement.Start
                             },
                             modifier = Modifier
+                                .onGloballyPositioned { coords ->
+                                    weatherBoundsInRoot = coords.boundsInRoot()
+                                }
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -609,7 +631,7 @@ fun BuiltInHeaderCard(
                                 fontSize = (12f * weatherScale).sp,
                                 lineHeight = (16f * weatherScale).sp,
                                 letterSpacing = 0.2.sp,
-                                shadow = effectiveTextShadow,
+                                shadow = weatherTextShadow,
                             )
                             when (weatherState) {
                                 is WeatherState.Loaded -> {
@@ -642,14 +664,14 @@ fun BuiltInHeaderCard(
                                     Icon(
                                         imageVector = Icons.Rounded.LocationOn,
                                         contentDescription = stringResource(R.string.cd_weather_icon),
-                                        tint = accentColor,
+                                        tint = matchedWeatherColor,
                                         modifier = Modifier.size((14f * clampedScale).dp),
                                     )
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text(
                                         text = stringResource(R.string.weather_tap_enable),
                                         style = metaStyle,
-                                        color = accentColor,
+                                        color = matchedWeatherColor,
                                     )
                                 }
                                 WeatherState.Unavailable -> {
@@ -1071,6 +1093,7 @@ fun StyledClockContent(
     onClick: () -> Unit,
     onRequestWeatherPermission: () -> Unit = {},
     onOpenWeatherApp: () -> Unit = {},
+    isOverWallpaper: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val safeWeekday = weekdayShortText.ifBlank { dateText.take(3) }
@@ -1086,6 +1109,7 @@ fun StyledClockContent(
         else -> Alignment.CenterStart
     }
     val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
+    val density = LocalDensity.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val palette = remember(
         clockDarkTranslucent,
@@ -1100,12 +1124,32 @@ fun StyledClockContent(
             adaptiveContrast = adaptiveContrast,
         )
     }
-    val effectiveShadow = if (clockDarkTranslucent) null else textShadow
-    val matchedOpenColor = palette.openTextForeground
+    var clockBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    val explicitClockLabelColor = remember(labelFontColorArgb) {
+        UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
+    }
+    val wallpaperClockAppearance = rememberWallpaperRegionContrast(
+        clockBoundsInRoot,
+        explicitColor = explicitClockLabelColor,
+    )
+    val useAdaptiveOverWallpaper = isOverWallpaper && !clockDarkTranslucent
+    val effectiveShadow = when {
+        clockDarkTranslucent -> null
+        useAdaptiveOverWallpaper -> wallpaperClockAppearance.toTextShadow(density)
+        else -> textShadow
+    }
+    val matchedOpenColor = if (useAdaptiveOverWallpaper) {
+        wallpaperClockAppearance.foregroundColor
+    } else {
+        palette.openTextForeground
+    }
 
     Column(
         horizontalAlignment = horizontalAlign,
         modifier = modifier
+            .onGloballyPositioned { coords ->
+                clockBoundsInRoot = coords.boundsInRoot()
+            }
             .clip(RoundedCornerShape(12.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

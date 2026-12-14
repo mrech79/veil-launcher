@@ -98,6 +98,7 @@ import com.example.model.ClockFontFamilyId
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
 import com.example.model.StackedWidgetPage
+import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherState
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -111,6 +112,7 @@ import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.rememberWallpaperRegionContrast
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -1148,15 +1150,8 @@ private fun BuiltInMinimalWidgetCard(
     onOpenWeatherApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val density = LocalDensity.current
     val scale = if (compact) 0.9f else fontScale.coerceIn(0.75f, 1.35f)
-    val textShadow = remember(compact, clockDarkTranslucent) {
-        if (compact || clockDarkTranslucent) null
-        else Shadow(
-            color = Color.Black.copy(alpha = 0.62f),
-            offset = Offset(0f, 1.5f),
-            blurRadius = 9f,
-        )
-    }
     val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
     val secondaryScale = scale * 1.0f
     val horizontalAlign = resolveClockHorizontalAlignment(clockTextAlignment)
@@ -1174,7 +1169,26 @@ private fun BuiltInMinimalWidgetCard(
             adaptiveContrast = adaptiveContrast,
         )
     }
-    val effectiveOpenColor = if (compact) VeilSilver else clockPalette.openTextForeground
+    var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    val explicitLabelColor = remember(labelFontColorArgb) {
+        UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
+    }
+    val widgetAppearance = rememberWallpaperRegionContrast(
+        widgetBoundsInRoot,
+        explicitColor = explicitLabelColor,
+    )
+    val useAdaptiveOverWallpaper = !compact && !clockDarkTranslucent
+    val textShadow = remember(compact, clockDarkTranslucent, widgetAppearance, density) {
+        when {
+            compact || clockDarkTranslucent -> null
+            else -> widgetAppearance.toTextShadow(density)
+        }
+    }
+    val effectiveOpenColor = when {
+        compact -> VeilSilver
+        useAdaptiveOverWallpaper -> widgetAppearance.foregroundColor
+        else -> clockPalette.openTextForeground
+    }
     val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
         clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD
 
@@ -1187,6 +1201,9 @@ private fun BuiltInMinimalWidgetCard(
         modifier = modifier
             .fillMaxWidth()
             .then(if (explicitHeightDp != null) Modifier.height(explicitHeightDp.dp) else Modifier)
+            .onGloballyPositioned { coords ->
+                widgetBoundsInRoot = coords.boundsInRoot()
+            }
             .testTag("builtin_widget_$builtInId"),
     ) {
         Column(
@@ -1231,6 +1248,7 @@ private fun BuiltInMinimalWidgetCard(
                         onClick = onOpenClockSettings,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
+                        isOverWallpaper = !compact,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1312,6 +1330,7 @@ private fun BuiltInMinimalWidgetCard(
                             onClick = onOpenClockSettings,
                             onRequestWeatherPermission = onRequestWeatherPermission,
                             onOpenWeatherApp = onOpenWeatherApp,
+                            isOverWallpaper = !compact,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         if (!isForecastCardStyle) {

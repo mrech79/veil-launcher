@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.veillauncher.krmxvp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 40
-    versionName = "40.0"
+    versionCode = 47
+    versionName = "47.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

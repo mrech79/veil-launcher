@@ -74,6 +74,7 @@ import com.example.R
 import com.example.model.AppItem
 import com.example.model.DualButtonIconKey
 import com.example.model.UnifiedVeilColorScale
+import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalWallpaperTint
@@ -120,6 +121,23 @@ fun dualButtonVectorForKey(iconKey: String): ImageVector? = when (iconKey) {
     else -> null
 }
 
+fun resolveDualActionButtonIconColor(
+    dynamicWallpaperColor: Boolean,
+    customColorArgb: Long?,
+    iconColorArgb: Long?,
+    wallpaperTint: Color,
+    adaptiveContrast: AdaptiveContrastState,
+): Color {
+    val customTint = UnifiedVeilColorScale.colorFromArgb(customColorArgb)
+    val customIconTint = UnifiedVeilColorScale.colorFromArgb(iconColorArgb)
+    val rawIdleIconTint = customIconTint ?: when {
+        dynamicWallpaperColor -> lerp(VeilSilver, wallpaperTint, 0.24f)
+        customTint != null -> lerp(VeilSilver, customTint, 0.32f)
+        else -> VeilSilver
+    }
+    return resolveAdaptiveContrastColor(rawIdleIconTint, adaptiveContrast)
+}
+
 @Composable
 fun DualActionButton(
     primaryApp: AppItem?,
@@ -147,9 +165,6 @@ fun DualActionButton(
     val customTint = remember(customColorArgb) {
         UnifiedVeilColorScale.colorFromArgb(customColorArgb)
     }
-    val customIconTint = remember(iconColorArgb) {
-        UnifiedVeilColorScale.colorFromArgb(iconColorArgb)
-    }
     val activeDirectionColor = when {
         dynamicWallpaperColor -> wallpaperTint
         customTint != null -> resolveAdaptiveContrastColor(customTint, adaptiveContrast)
@@ -170,12 +185,13 @@ fun DualActionButton(
         customTint != null -> resolveAdaptiveContrastColor(customTint.copy(alpha = 0.58f), adaptiveContrast)
         else -> VeilHairlineStrong
     }
-    val rawIdleIconTint = customIconTint ?: when {
-        dynamicWallpaperColor -> lerp(VeilSilver, wallpaperTint, 0.24f)
-        customTint != null -> lerp(VeilSilver, customTint, 0.32f)
-        else -> VeilSilver
-    }
-    val idleIconTintTarget = resolveAdaptiveContrastColor(rawIdleIconTint, adaptiveContrast)
+    val idleIconTintTarget = resolveDualActionButtonIconColor(
+        dynamicWallpaperColor = dynamicWallpaperColor,
+        customColorArgb = customColorArgb,
+        iconColorArgb = iconColorArgb,
+        wallpaperTint = wallpaperTint,
+        adaptiveContrast = adaptiveContrast,
+    )
     val idleIconTint by animateColorAsState(
         targetValue = idleIconTintTarget,
         animationSpec = tween(160),
@@ -552,7 +568,7 @@ fun DualActionButton(
                                     size = 32.dp,
                                     tint = idleIconTint,
                                     showGlassBackdrop = false,
-                                    tintBitmap = customIconTint != null,
+                                    tintBitmap = UnifiedVeilColorScale.colorFromArgb(iconColorArgb) != null,
                                 )
                             } else {
                                 Icon(

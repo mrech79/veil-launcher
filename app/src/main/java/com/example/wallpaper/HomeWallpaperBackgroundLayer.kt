@@ -1,0 +1,312 @@
+package com.example.wallpaper
+
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.view.Surface
+import android.view.TextureView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.model.SeasonalWallpaperConfig
+import com.example.model.WallpaperFitMode
+import com.example.model.WallpaperKind
+import com.example.model.WallpaperSlotSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Renders an interactive or launcher-hosted wallpaper layer inside Compose surfaces
+ * (used for Wallpaper & Style previews, and as the instant in-launcher backdrop when a Home
+ * video/seasonal wallpaper is configured before the Android Live Wallpaper service is enabled).
+ */
+@Composable
+fun WallpaperSpecCanvas(
+    spec: WallpaperSlotSpec,
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = true,
+) {
+    val context = LocalContext.current
+    val contentScale = if (spec.fitMode == WallpaperFitMode.CONTAIN) {
+        ContentScale.Fit
+    } else {
+        ContentScale.Crop
+    }
+
+    when (spec.kind) {
+        WallpaperKind.PHOTO -> {
+            var photoBitmap by remember(spec.mediaPath, spec.updatedAtMs) {
+                mutableStateOf<Bitmap?>(null)
+            }
+            LaunchedEffect(spec.mediaPath, spec.updatedAtMs) {
+                photoBitmap = withContext(Dispatchers.IO) {
+                    val path = spec.mediaPath ?: return@withContext null
+                    val maxDim = context.resources.displayMetrics.heightPixels.coerceIn(720, 2200)
+                    WallpaperMediaManager.decodeScaledBitmapFromFile(path, maxDim)
+                }
+            }
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF05070C)),
+            ) {
+                val bmp = photoBitmap
+                if (bmp != null && !bmp.isRecycled) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = spec.displayName,
+                        contentScale = contentScale,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        WallpaperKind.VIDEO,
+        WallpaperKind.SEASONAL_VIDEO -> {
+            val videoFile = remember(spec.mediaPath, spec.updatedAtMs) {
+                spec.mediaPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+            }
+            var videoPlaybackFailed by remember(spec.mediaPath, spec.updatedAtMs) {
+                mutableStateOf(false)
+            }
+
+            if (videoFile != null && !videoPlaybackFailed) {
+                LoopingVideoSurface(
+                    videoPath = videoFile.absolutePath,
+                    fitMode = spec.fitMode,
+                    isPlaying = isPlaying,
+                    onPlaybackError = { videoPlaybackFailed = true },
+                    modifier = modifier.fillMaxSize(),
+                )
+            } else {
+                val seasonal = spec.seasonalConfig ?: SeasonalWallpaperConfig(fitMode = spec.fitMode)
+                SeasonalLiveCanvas(
+                    config = seasonal,
+                    isPlaying = isPlaying,
+                    modifier = modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        else -> {
+            Box(modifier = modifier)
+        }
+    }
+}
+
+@Composable
+fun SeasonalLiveCanvas(
+    config: SeasonalWallpaperConfig,
+    isPlaying: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var bgBitmap by remember(config.backgroundPhotoPath) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(config.backgroundPhotoPath) {
+        bgBitmap = withContext(Dispatchers.IO) {
+            val path = config.backgroundPhotoPath ?: return@withContext null
+            val maxDim = context.resources.displayMetrics.heightPixels.coerceIn(720, 2200)
+            WallpaperMediaManager.decodeScaledBitmapFromFile(path, maxDim)
+        }
+    }
+
+    val engine = remember { SeasonalWallpaperEngine() }
+    var frameTickNanos by remember { mutableLongStateOf(0L) }
+    var elapsedSec by remember { mutableStateOf(0f) }
+    var lastFrameNanos by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(isPlaying) {
+        lastFrameNanos = 0L
+        while (isPlaying) {
+            withFrameNanos { nanos ->
+                val dt = if (lastFrameNanos == 0L) {
+                    0.016f
+                } else {
+                    ((nanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                }
+                lastFrameNanos = nanos
+                elapsedSec += dt
+                frameTickNanos = nanos
+            }
+        }
+    }
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width.toInt().coerceAtLeast(1)
+        val h = size.height.toInt().coerceAtLeast(1)
+        engine.configure(config, w, h)
+        val dt = if (frameTickNanos == 0L) 0f else 0.016f
+        drawIntoCanvas { canvas ->
+            engine.renderFrame(
+                canvas = canvas.nativeCanvas,
+                backgroundBitmap = bgBitmap,
+                dtSec = dt,
+                elapsedSec = elapsedSec,
+            )
+        }
+    }
+}
+
+@Composable
+fun LoopingVideoSurface(
+    videoPath: String,
+    fitMode: String,
+    isPlaying: Boolean,
+    onPlaybackError: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var mediaPlayer by remember(videoPath) { mutableStateOf<MediaPlayer?>(null) }
+    var videoWidth by remember(videoPath) { mutableStateOf(0) }
+    var videoHeight by remember(videoPath) { mutableStateOf(0) }
+    var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
+
+    fun applyTransform(tv: TextureView) {
+        val vw = videoWidth
+        val vh = videoHeight
+        val viewW = tv.width
+        val viewH = tv.height
+        if (vw <= 0 || vh <= 0 || viewW <= 0 || viewH <= 0) return
+
+        val viewRatio = viewW.toFloat() / viewH.toFloat()
+        val videoRatio = vw.toFloat() / vh.toFloat()
+        val scaleX: Float
+        val scaleY: Float
+
+        if (fitMode == WallpaperFitMode.COVER) {
+            if (videoRatio > viewRatio) {
+                scaleX = videoRatio / viewRatio
+                scaleY = 1f
+            } else {
+                scaleX = 1f
+                scaleY = viewRatio / videoRatio
+            }
+        } else {
+            if (videoRatio > viewRatio) {
+                scaleX = 1f
+                scaleY = viewRatio / videoRatio
+            } else {
+                scaleX = videoRatio / viewRatio
+                scaleY = 1f
+            }
+        }
+
+        val matrix = Matrix()
+        matrix.setScale(scaleX, scaleY, viewW * 0.5f, viewH * 0.5f)
+        tv.setTransform(matrix)
+    }
+
+    LaunchedEffect(fitMode, videoWidth, videoHeight, textureViewRef) {
+        textureViewRef?.let(::applyTransform)
+    }
+
+    LaunchedEffect(isPlaying, mediaPlayer) {
+        val mp = mediaPlayer ?: return@LaunchedEffect
+        runCatching {
+            if (isPlaying && !mp.isPlaying) {
+                mp.start()
+            } else if (!isPlaying && mp.isPlaying) {
+                mp.pause()
+            }
+        }
+    }
+
+    DisposableEffect(videoPath) {
+        onDispose {
+            mediaPlayer?.let { mp ->
+                runCatching { if (mp.isPlaying) mp.stop() }
+                runCatching { mp.reset() }
+                runCatching { mp.release() }
+            }
+            mediaPlayer = null
+        }
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            TextureView(ctx).apply {
+                textureViewRef = this
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(
+                        surfaceTexture: SurfaceTexture,
+                        width: Int,
+                        height: Int,
+                    ) {
+                        val surface = Surface(surfaceTexture)
+                        runCatching {
+                            val mp = MediaPlayer()
+                            mp.setSurface(surface)
+                            mp.setDataSource(videoPath)
+                            mp.isLooping = true
+                            mp.setVolume(0f, 0f)
+                            mp.setOnVideoSizeChangedListener { _, w, h ->
+                                videoWidth = w
+                                videoHeight = h
+                                applyTransform(this@apply)
+                            }
+                            mp.setOnErrorListener { _, _, _ ->
+                                onPlaybackError()
+                                true
+                            }
+                            mp.prepareAsync()
+                            mp.setOnPreparedListener { prepared ->
+                                videoWidth = prepared.videoWidth
+                                videoHeight = prepared.videoHeight
+                                applyTransform(this@apply)
+                                if (isPlaying) {
+                                    runCatching { prepared.start() }
+                                }
+                            }
+                            mediaPlayer = mp
+                        }.onFailure {
+                            runCatching { surface.release() }
+                            onPlaybackError()
+                        }
+                    }
+
+                    override fun onSurfaceTextureSizeChanged(
+                        surface: SurfaceTexture,
+                        width: Int,
+                        height: Int,
+                    ) {
+                        applyTransform(this@apply)
+                    }
+
+                    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                        mediaPlayer?.let { mp ->
+                            runCatching { if (mp.isPlaying) mp.stop() }
+                            runCatching { mp.reset() }
+                            runCatching { mp.release() }
+                        }
+                        mediaPlayer = null
+                        return true
+                    }
+
+                    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+                }
+            }
+        },
+        modifier = modifier.background(Color(0xFF05070C)),
+    )
+}

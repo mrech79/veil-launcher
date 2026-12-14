@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.graphics.Color as AndroidColor
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -68,12 +70,17 @@ import com.example.model.AppItem
 import com.example.model.AppsLoadState
 import com.example.model.EdgePanelDefaults
 import com.example.model.LauncherPreferences
+import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WidgetSlotConfig
 import com.example.service.EdgePanelOverlayService
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ClockSettingsDialog
 import com.example.ui.components.QuickControlsDropdown
+import com.example.ui.components.SeasonalWallpaperStudioDialog
+import com.example.ui.components.WallpaperStyleDialog
 import com.example.ui.components.WidgetPickerDialog
+import com.example.ui.components.resolveDualActionButtonIconColor
+import com.example.wallpaper.WallpaperMediaManager
 import com.example.ui.screens.AllAppsDrawer
 import com.example.ui.screens.FolderEditorDialog
 import com.example.ui.screens.HomeScreen
@@ -83,8 +90,10 @@ import com.example.ui.screens.PendingFolderWidgetReplace
 import com.example.ui.screens.ReplaceFolderWidgetDialog
 import com.example.ui.screens.SettingsBottomSheet
 import com.example.ui.screens.SingleAppPickerDialog
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilHairlineStrong
@@ -120,10 +129,15 @@ class MainActivity : ComponentActivity() {
     private var wasPaused: Boolean = false
     private var lastResumedElapsedMs: Long = 0L
     private var homeResumeTick by mutableIntStateOf(0)
+    private var adaptiveContrastRefreshTick by mutableIntStateOf(0)
     private var hasOverlayPermission by mutableStateOf(false)
     private var pendingOverlayPermissionReturn: Boolean = false
     private var openEdgePanelPickerRequested by mutableStateOf(false)
-    private var currentLightSystemBars: Boolean = false
+    private var currentLightNavBar: Boolean = false
+    private var currentLightStatusBar: Boolean = false
+    private var lastAppliedShowStatusBar: Boolean? = null
+    private var lastAppliedLightNavBar: Boolean? = null
+    private var lastAppliedLightStatusBar: Boolean? = null
 
     private val bindWidgetLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -153,13 +167,16 @@ class MainActivity : ComponentActivity() {
         wasPaused = false
         lastResumedElapsedMs = SystemClock.elapsedRealtime()
         homeResumeTick++
+        adaptiveContrastRefreshTick++
         viewModel.refreshNextAlarm()
         viewModel.refreshWeatherIfStale()
+        viewModel.refreshLiveWallpaperStatus()
         viewModel.syncSystemWideStatusBarPolicy()
         val resumeSnapshot = viewModel.uiState.value
         syncSystemBars(
             showStatusBar = resumeSnapshot.preferences.showSystemBars || resumeSnapshot.shadeStage > 0,
-            useLightSystemBars = currentLightSystemBars,
+            useLightNavBar = currentLightNavBar,
+            useLightStatusBar = currentLightStatusBar,
         )
 
         val canDraw = Settings.canDrawOverlays(this)
@@ -173,55 +190,65 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
+            adaptiveContrastRefreshTick++
             val snapshot = viewModel.uiState.value
             syncSystemBars(
                 showStatusBar = snapshot.preferences.showSystemBars || snapshot.shadeStage > 0,
-                useLightSystemBars = currentLightSystemBars,
+                useLightNavBar = currentLightNavBar,
+                useLightStatusBar = currentLightStatusBar,
             )
         }
     }
 
     private fun syncSystemBars(
         showStatusBar: Boolean,
-        useLightSystemBars: Boolean = currentLightSystemBars,
+        useLightNavBar: Boolean = currentLightNavBar,
+        useLightStatusBar: Boolean = currentLightStatusBar,
     ) {
-        currentLightSystemBars = useLightSystemBars
-        // Use 1/255 alpha (invisible) so SystemUI honors isAppearanceLightNavigationBars cleanly
-        // based on wallpaper contrast instead of oscillating via live pixel region-sampling.
-        val navTint = if (useLightSystemBars) {
-            AndroidColor.argb(1, 255, 255, 255)
-        } else {
-            AndroidColor.argb(1, 0, 0, 0)
+        currentLightNavBar = useLightNavBar
+        currentLightStatusBar = useLightStatusBar
+
+        val statusBarChanged = lastAppliedShowStatusBar != showStatusBar
+        val navContrastChanged = lastAppliedLightNavBar != useLightNavBar
+        val statusContrastChanged = lastAppliedLightStatusBar != useLightStatusBar
+        if (!statusBarChanged && !navContrastChanged && !statusContrastChanged) {
+            return
         }
-        enableEdgeToEdge(
-            statusBarStyle = if (useLightSystemBars) {
-                SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-            } else {
-                SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-            },
-            navigationBarStyle = if (useLightSystemBars) {
-                SystemBarStyle.light(navTint, navTint)
-            } else {
-                SystemBarStyle.dark(navTint)
-            },
-        )
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.isAppearanceLightNavigationBars = useLightSystemBars
-        controller.isAppearanceLightStatusBars = useLightSystemBars
-        controller.systemBarsBehavior = if (showStatusBar) {
-            WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-        } else {
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (navContrastChanged && Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = if (useLightNavBar) {
+                AndroidColor.argb(1, 255, 255, 255)
+            } else {
+                AndroidColor.argb(1, 0, 0, 0)
+            }
         }
-        // Keep the stock bottom navigation/gesture bar visible and active at all times
-        controller.show(WindowInsetsCompat.Type.navigationBars())
-        if (showStatusBar) {
-            controller.show(WindowInsetsCompat.Type.statusBars())
-        } else {
-            controller.hide(WindowInsetsCompat.Type.statusBars())
+
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        if (navContrastChanged) {
+            controller.isAppearanceLightNavigationBars = useLightNavBar
+            lastAppliedLightNavBar = useLightNavBar
+        }
+        if (statusContrastChanged) {
+            controller.isAppearanceLightStatusBars = useLightStatusBar
+            lastAppliedLightStatusBar = useLightStatusBar
+        }
+        if (statusBarChanged) {
+            controller.systemBarsBehavior = if (showStatusBar) {
+                WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            } else {
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+            if (showStatusBar) {
+                controller.show(WindowInsetsCompat.Type.statusBars())
+            } else {
+                controller.hide(WindowInsetsCompat.Type.statusBars())
+            }
+            lastAppliedShowStatusBar = showStatusBar
         }
     }
 
@@ -247,6 +274,8 @@ class MainActivity : ComponentActivity() {
             val snapshot = viewModel.uiState.value
             val hasOpenOverlay = snapshot.isDrawerOpen ||
                 snapshot.isSettingsOpen ||
+                snapshot.isWallpaperStyleOpen ||
+                snapshot.isSeasonalStudioOpen ||
                 snapshot.isEdgePanelOpen ||
                 snapshot.homeFolders.any { it.isExpanded } ||
                 snapshot.editingWidgetKey != null ||
@@ -270,6 +299,34 @@ class MainActivity : ComponentActivity() {
             runCatching { ContextCompat.startForegroundService(this, serviceIntent) }
         } else {
             runCatching { stopService(serviceIntent) }
+        }
+    }
+
+    private fun launchSystemLiveWallpaperChooser() {
+        val changeIntent = WallpaperMediaManager.buildLiveWallpaperActivationIntent(this)
+        val started = runCatching {
+            startActivity(changeIntent)
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            val fallbackChooser = Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)
+            runCatching { startActivity(fallbackChooser) }.onFailure {
+                launchSystemWallpaperChooser()
+            }
+        }
+    }
+
+    private fun launchSystemWallpaperChooser() {
+        val wpIntent = Intent(Intent.ACTION_SET_WALLPAPER)
+        runCatching {
+            startActivity(
+                Intent.createChooser(
+                    wpIntent,
+                    getString(R.string.home_menu_wallpaper_style),
+                ),
+            )
+        }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
         }
     }
 
@@ -457,6 +514,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(state.preferences.homeWallpaperSpec.updatedAtMs) {
+                adaptiveContrastRefreshTick++
+            }
+
             LaunchedEffect(state.statusMessage) {
                 val msg = state.statusMessage
                 if (msg != null) {
@@ -473,19 +534,38 @@ class MainActivity : ComponentActivity() {
 
             MyApplicationTheme(
                 dynamicWallpaperAccent = state.preferences.dynamicWallpaperAccent,
+                externalRefreshSignal = adaptiveContrastRefreshTick,
             ) {
                 val isLightWallpaper = LocalIsLightWallpaper.current
+                val wallpaperTint = LocalWallpaperTint.current
+                val adaptiveContrast = LocalAdaptiveContrast.current
+                val resolvedButtonIconColor = resolveDualActionButtonIconColor(
+                    dynamicWallpaperColor = state.preferences.actionButtonDynamicColor,
+                    customColorArgb = state.preferences.actionButtonColorArgb,
+                    iconColorArgb = state.preferences.actionButtonIconColorArgb,
+                    wallpaperTint = wallpaperTint,
+                    adaptiveContrast = adaptiveContrast,
+                )
                 val hasDarkSurfaceAtBottom = state.isDrawerOpen ||
                     state.isSettingsOpen ||
                     state.isClockSettingsOpen ||
+                    state.isWallpaperStyleOpen ||
+                    state.isSeasonalStudioOpen ||
                     state.isEdgePanelOpen ||
                     state.shadeStage > 0 ||
                     hasExpandedFolder
-                val useLightSystemBars = isLightWallpaper && !hasDarkSurfaceAtBottom
-                LaunchedEffect(state.preferences.showSystemBars, state.shadeStage, useLightSystemBars) {
+                val useLightNavBar = resolvedButtonIconColor.luminance() < 0.45f && !hasDarkSurfaceAtBottom
+                val useLightStatusBar = isLightWallpaper && !hasDarkSurfaceAtBottom
+                LaunchedEffect(
+                    state.preferences.showSystemBars,
+                    state.shadeStage,
+                    useLightNavBar,
+                    useLightStatusBar,
+                ) {
                     syncSystemBars(
                         showStatusBar = state.preferences.showSystemBars || state.shadeStage > 0,
-                        useLightSystemBars = useLightSystemBars,
+                        useLightNavBar = useLightNavBar,
+                        useLightStatusBar = useLightStatusBar,
                     )
                 }
                 Scaffold(
@@ -522,19 +602,7 @@ class MainActivity : ComponentActivity() {
                                 pendingHomeInsertPosDp = x to y
                                 showAddFolderOnHomeDialog = true
                             },
-                            onOpenWallpaperAndStyle = {
-                                val wpIntent = Intent(Intent.ACTION_SET_WALLPAPER)
-                                runCatching {
-                                    startActivity(
-                                        Intent.createChooser(
-                                            wpIntent,
-                                            getString(R.string.home_menu_wallpaper_style),
-                                        ),
-                                    )
-                                }.onFailure {
-                                    runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
-                                }
-                            },
+                            onOpenWallpaperAndStyle = viewModel::openWallpaperStyle,
                             onTapDualButton = viewModel::launchPrimaryOrOpenSettings,
                             onSwipeUpButton = viewModel::launchSecondaryOrOpenSettings,
                             onSwipeLeftButton = viewModel::launchButtonSwipeLeftOrOpenSettings,
@@ -745,6 +813,7 @@ class MainActivity : ComponentActivity() {
                             onSetEdgePanelHandleOffsetYFraction = viewModel::setEdgePanelHandleOffsetYFraction,
                             onSetEdgePanelHandleOpacity = viewModel::setEdgePanelHandleOpacity,
                             onSetEdgePanelApps = viewModel::setEdgePanelApps,
+                            onOpenWallpaperStyle = viewModel::openWallpaperStyle,
                             onExportBackup = {
                                 exportBackupLauncher.launch("veil-launcher-backup.json")
                             },
@@ -752,6 +821,47 @@ class MainActivity : ComponentActivity() {
                                 importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                             },
                         )
+
+                        if (state.isWallpaperStyleOpen) {
+                            WallpaperStyleDialog(
+                                homeSpec = state.preferences.homeWallpaperSpec,
+                                lockSpec = state.preferences.lockWallpaperSpec,
+                                pendingDraft = state.pendingWallpaperDraft,
+                                isVeilLiveWallpaperActive = state.isVeilLiveWallpaperActive,
+                                isBusy = state.isWallpaperBusy,
+                                onPickPhotoUri = viewModel::pickPhotoForWallpaper,
+                                onPickVideoUri = viewModel::pickVideoForWallpaper,
+                                onOpenSeasonalStudio = viewModel::openSeasonalStudio,
+                                onToggleDraftFitMode = viewModel::togglePendingWallpaperFitMode,
+                                onApplyDraft = { target ->
+                                    viewModel.applyPendingWallpaper(target) {
+                                        launchSystemLiveWallpaperChooser()
+                                    }
+                                },
+                                onDiscardDraft = viewModel::discardPendingWallpaperDraft,
+                                onClearSlot = viewModel::clearWallpaperSlot,
+                                onActivateSystemLiveWallpaper = {
+                                    launchSystemLiveWallpaperChooser()
+                                },
+                                onOpenSystemWallpaperChooser = {
+                                    launchSystemWallpaperChooser()
+                                },
+                                onDismiss = viewModel::closeWallpaperStyle,
+                            )
+                        }
+
+                        if (state.isSeasonalStudioOpen) {
+                            val existingSeasonal = state.preferences.homeWallpaperSpec.seasonalConfig
+                                ?: state.preferences.lockWallpaperSpec.seasonalConfig
+                                ?: SeasonalWallpaperConfig()
+                            SeasonalWallpaperStudioDialog(
+                                initialConfig = existingSeasonal,
+                                onVideoWallpaperReady = { draft, _ ->
+                                    viewModel.onStudioVideoWallpaperReady(draft)
+                                },
+                                onDismiss = viewModel::closeSeasonalStudio,
+                            )
+                        }
 
                         when (val target = homeStackPickerTarget) {
                             HomeStackPickerTarget.BuiltInHeader -> {

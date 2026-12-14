@@ -1,0 +1,326 @@
+package com.example.ui.theme
+
+import android.app.WallpaperColors
+import android.app.WallpaperManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntSize
+import androidx.core.graphics.createBitmap
+import com.example.data.WallpaperConfigStore
+import com.example.model.WallpaperKind
+import com.example.wallpaper.WallpaperMediaManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Samples the active wallpaper bitmap behind individual UI element bounding boxes on the home
+ * screen and computes relative luminance L = 0.2126 * R + 0.7152 * G + 0.0722 * B (0f..1f).
+ *
+ * Handles live wallpapers, default wallpapers, and missing wallpaper/storage permissions
+ * gracefully by falling back to [WallpaperColors] without requesting prohibited storage access.
+ */
+@Stable
+class WallpaperLuminanceSampler {
+
+    private val context: Context?
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    @Volatile
+    private var sampledBitmap: Bitmap? = null
+
+    @Volatile
+    private var fallbackLuminance: Float = DEFAULT_DARK_LUMINANCE
+
+    var revision by mutableIntStateOf(0)
+        private set
+
+    constructor(context: Context) {
+        this.context = context.applicationContext
+        this.fallbackLuminance = readWallpaperColorsLuminance(this.context)
+    }
+
+    /**
+     * Direct constructor for unit tests with a synthetic bitmap and fallback luminance.
+     */
+    constructor(
+        testBitmap: Bitmap?,
+        fallbackLuminance: Float = DEFAULT_DARK_LUMINANCE,
+    ) {
+        this.context = null
+        this.sampledBitmap = testBitmap
+        this.fallbackLuminance = fallbackLuminance.coerceIn(0f, 1f)
+    }
+
+    fun refreshAsync() {
+        val ctx = context ?: return
+        scope.launch {
+            val result = withContext(Dispatchers.Default) {
+                loadDownsampledWallpaper(ctx)
+            }
+            sampledBitmap = result.first
+            fallbackLuminance = result.second
+            revision++
+        }
+    }
+
+    /**
+     * Computes average relative luminance (0f..1f) of the wallpaper region directly behind
+     * [boundsInScreen] mapped into a screen container of [screenSize].
+     */
+    fun sampleRegionLuminance(
+        boundsInScreen: Rect,
+        screenSize: IntSize,
+    ): Float {
+        val bitmap = sampledBitmap
+        if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+            return fallbackLuminance
+        }
+        if (screenSize.width <= 0 || screenSize.height <= 0 || boundsInScreen.isEmpty) {
+            return sampleFullBitmapLuminance(bitmap)
+        }
+
+        val screenW = screenSize.width.toFloat()
+        val screenH = screenSize.height.toFloat()
+        val bmW = bitmap.width
+        val bmH = bitmap.height
+
+        // Center-crop scale mapping identical to Android's WallpaperManager surface crop
+        val scale = max(screenW / bmW.toFloat(), screenH / bmH.toFloat())
+        val scaledW = bmW * scale
+        val scaledH = bmH * scale
+        val offsetX = (screenW - scaledW) / 2f
+        val offsetY = (screenH - scaledH) / 2f
+
+        val clampedLeft = boundsInScreen.left.coerceIn(0f, screenW)
+        val clampedTop = boundsInScreen.top.coerceIn(0f, screenH)
+        val clampedRight = boundsInScreen.right.coerceIn(clampedLeft, screenW)
+        val clampedBottom = boundsInScreen.bottom.coerceIn(clampedTop, screenH)
+
+        val bmpLeft = ((clampedLeft - offsetX) / scale).toInt().coerceIn(0, bmW - 1)
+        val bmpTop = ((clampedTop - offsetY) / scale).toInt().coerceIn(0, bmH - 1)
+        val bmpRight = ((clampedRight - offsetX) / scale).roundToInt().coerceIn(bmpLeft + 1, bmW)
+        val bmpBottom = ((clampedBottom - offsetY) / scale).roundToInt().coerceIn(bmpTop + 1, bmH)
+
+        return averageLuminanceInRect(bitmap, bmpLeft, bmpTop, bmpRight, bmpBottom)
+    }
+
+    private fun sampleFullBitmapLuminance(bitmap: Bitmap): Float =
+        averageLuminanceInRect(bitmap, 0, 0, bitmap.width, bitmap.height)
+
+    private fun averageLuminanceInRect(
+        bitmap: Bitmap,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+    ): Float {
+        val width = (right - left).coerceAtLeast(1)
+        val height = (bottom - top).coerceAtLeast(1)
+        val stepX = max(1, width / MAX_SAMPLES_PER_AXIS)
+        val stepY = max(1, height / MAX_SAMPLES_PER_AXIS)
+
+        var sum = 0.0
+        var count = 0
+        var y = top
+        while (y < bottom) {
+            var x = left
+            while (x < right) {
+                val pixel = bitmap.getPixel(x, y)
+                sum += pixelRelativeLuminance(pixel)
+                count++
+                x += stepX
+            }
+            y += stepY
+        }
+        return if (count > 0) (sum / count).toFloat().coerceIn(0f, 1f) else fallbackLuminance
+    }
+
+    private fun loadDownsampledWallpaper(ctx: Context): Pair<Bitmap?, Float> {
+        val homeSpec = WallpaperConfigStore.read(ctx).home
+        when (homeSpec.kind) {
+            WallpaperKind.PHOTO -> {
+                val path = homeSpec.mediaPath
+                if (path != null) {
+                    val customBmp = runCatching {
+                        WallpaperMediaManager.decodeScaledBitmapFromFile(path, MAX_SAMPLED_DIMENSION_PX)
+                    }.getOrNull()
+                    if (customBmp != null) {
+                        return customBmp to sampleFullBitmapLuminance(customBmp)
+                    }
+                }
+            }
+
+            WallpaperKind.SEASONAL_VIDEO -> {
+                val bgPath = homeSpec.seasonalConfig?.backgroundPhotoPath
+                if (bgPath != null) {
+                    val customBmp = runCatching {
+                        WallpaperMediaManager.decodeScaledBitmapFromFile(bgPath, MAX_SAMPLED_DIMENSION_PX)
+                    }.getOrNull()
+                    if (customBmp != null) {
+                        return customBmp to sampleFullBitmapLuminance(customBmp)
+                    }
+                } else {
+                    return null to 0.14f
+                }
+            }
+
+            WallpaperKind.VIDEO -> {
+                val videoPath = homeSpec.mediaPath
+                if (videoPath != null && File(videoPath).exists()) {
+                    val frameBmp = extractCompactVideoFrame(videoPath)
+                    if (frameBmp != null) {
+                        return frameBmp to sampleFullBitmapLuminance(frameBmp)
+                    }
+                }
+            }
+
+            else -> Unit
+        }
+
+        val wm = runCatching { WallpaperManager.getInstance(ctx) }.getOrNull()
+            ?: return null to DEFAULT_DARK_LUMINANCE
+        val colorsFallback = readWallpaperColorsLuminanceFromManager(wm)
+
+        // Live wallpapers do not expose a static backing bitmap cleanly; fall back to WallpaperColors
+        val isLiveWallpaper = runCatching { wm.wallpaperInfo != null }.getOrDefault(false)
+        if (isLiveWallpaper) {
+            return null to colorsFallback
+        }
+
+        val drawable = runCatching {
+            wm.peekDrawable() ?: wm.drawable
+        }.getOrNull() ?: return null to colorsFallback
+
+        val compactBitmap = runCatching {
+            drawableToCompactBitmap(drawable, MAX_SAMPLED_DIMENSION_PX)
+        }.getOrNull() ?: return null to colorsFallback
+
+        val effectiveFallback = sampleFullBitmapLuminance(compactBitmap)
+        return compactBitmap to effectiveFallback
+    }
+
+    private fun extractCompactVideoFrame(videoPath: String): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(videoPath)
+            val frame = retriever.getFrameAtTime(0L) ?: return null
+            val scale = minOf(
+                1f,
+                MAX_SAMPLED_DIMENSION_PX.toFloat() / max(frame.width, frame.height).toFloat(),
+            )
+            val targetW = (frame.width * scale).roundToInt().coerceAtLeast(1)
+            val targetH = (frame.height * scale).roundToInt().coerceAtLeast(1)
+            val scaled = Bitmap.createScaledBitmap(frame, targetW, targetH, true)
+            if (scaled !== frame) frame.recycle()
+            scaled
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun drawableToCompactBitmap(drawable: Drawable, maxDimPx: Int): Bitmap? {
+        if (drawable is BitmapDrawable) {
+            val src = drawable.bitmap
+            if (src != null && !src.isRecycled && src.width > 0 && src.height > 0) {
+                val scale = minOf(1f, maxDimPx.toFloat() / max(src.width, src.height).toFloat())
+                val targetW = (src.width * scale).roundToInt().coerceAtLeast(1)
+                val targetH = (src.height * scale).roundToInt().coerceAtLeast(1)
+                val softwareSrc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    src.config == Bitmap.Config.HARDWARE
+                ) {
+                    src.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+                } else {
+                    src
+                }
+                val scaled = Bitmap.createScaledBitmap(softwareSrc, targetW, targetH, true)
+                return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    scaled.config == Bitmap.Config.HARDWARE
+                ) {
+                    scaled.copy(Bitmap.Config.ARGB_8888, false)
+                } else {
+                    scaled
+                }
+            }
+        }
+
+        val intrinsicW = drawable.intrinsicWidth.takeIf { it > 0 } ?: 128
+        val intrinsicH = drawable.intrinsicHeight.takeIf { it > 0 } ?: 256
+        val scale = minOf(1f, maxDimPx.toFloat() / max(intrinsicW, intrinsicH).toFloat())
+        val targetW = (intrinsicW * scale).roundToInt().coerceAtLeast(1)
+        val targetH = (intrinsicH * scale).roundToInt().coerceAtLeast(1)
+        val out = createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        drawable.setBounds(0, 0, targetW, targetH)
+        drawable.draw(canvas)
+        return out
+    }
+
+    private fun readWallpaperColorsLuminance(ctx: Context): Float {
+        val wm = runCatching { WallpaperManager.getInstance(ctx) }.getOrNull()
+            ?: return DEFAULT_DARK_LUMINANCE
+        return readWallpaperColorsLuminanceFromManager(wm)
+    }
+
+    private fun readWallpaperColorsLuminanceFromManager(wm: WallpaperManager): Float {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return DEFAULT_DARK_LUMINANCE
+        val colors = runCatching { wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull()
+            ?: return DEFAULT_DARK_LUMINANCE
+        return wallpaperColorsLuminance(colors)
+    }
+
+    private fun wallpaperColorsLuminance(colors: WallpaperColors): Float {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return DEFAULT_DARK_LUMINANCE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if ((colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0) {
+                return 0.78f
+            }
+        }
+        val primary = runCatching { pixelRelativeLuminance(colors.primaryColor.toArgb()) }.getOrNull()
+            ?: return DEFAULT_DARK_LUMINANCE
+        val secondary = runCatching { colors.secondaryColor?.toArgb()?.let(::pixelRelativeLuminance) }.getOrNull()
+        val tertiary = runCatching { colors.tertiaryColor?.toArgb()?.let(::pixelRelativeLuminance) }.getOrNull()
+        return when {
+            secondary != null && tertiary != null -> primary * 0.60f + secondary * 0.25f + tertiary * 0.15f
+            secondary != null -> primary * 0.70f + secondary * 0.30f
+            else -> primary
+        }.coerceIn(0f, 1f)
+    }
+
+    companion object {
+        private const val MAX_SAMPLED_DIMENSION_PX = 256
+        private const val MAX_SAMPLES_PER_AXIS = 20
+        const val DEFAULT_DARK_LUMINANCE = 0.18f
+
+        /**
+         * Normalized relative luminance: L = 0.2126 * R + 0.7152 * G + 0.0722 * B (0.0..1.0).
+         */
+        fun pixelRelativeLuminance(argb: Int): Float {
+            val r = android.graphics.Color.red(argb) / 255f
+            val g = android.graphics.Color.green(argb) / 255f
+            val b = android.graphics.Color.blue(argb) / 255f
+            return (0.2126f * r + 0.7152f * g + 0.0722f * b).coerceIn(0f, 1f)
+        }
+    }
+}
+
+val LocalWallpaperLuminanceSampler = compositionLocalOf<WallpaperLuminanceSampler?> { null }
+val LocalScreenBoundsSize = compositionLocalOf { IntSize.Zero }

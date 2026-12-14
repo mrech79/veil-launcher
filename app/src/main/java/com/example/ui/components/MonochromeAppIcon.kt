@@ -42,10 +42,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -71,9 +75,15 @@ fun MonochromeAppIcon(
     packBitmap: ImageBitmap? = null,
     monochrome: Boolean = true,
     tintBitmap: Boolean = false,
+    contrastHaloColor: Color? = null,
+    contrastHaloRadius: Dp = 0.dp,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val effectiveTint = resolveAdaptiveContrastColor(tint, adaptiveContrast)
+    val effectiveTint = if (contrastHaloColor != null) {
+        tint
+    } else {
+        resolveAdaptiveContrastColor(tint, adaptiveContrast)
+    }
 
     val grayscaleFilter = remember {
         val saturationMatrix = ColorMatrix().apply { setToSaturation(0f) }
@@ -105,9 +115,42 @@ fun MonochromeAppIcon(
         monochrome && packBitmap == null -> grayscaleFilter
         else -> null
     }
+    val isDarkTint = effectiveTint.luminance() < 0.35f
+    val glassFillColor = if (contrastHaloColor != null && isDarkTint) {
+        Color.White.copy(alpha = 0.16f)
+    } else {
+        Color.White.copy(alpha = 0.09f)
+    }
+    val glassBorderColor = if (contrastHaloColor != null && isDarkTint) {
+        Color.Black.copy(alpha = 0.20f)
+    } else {
+        VeilHairline
+    }
 
     Box(
-        modifier = modifier.size(size),
+        modifier = modifier
+            .size(size)
+            .drawBehind {
+                val halo = contrastHaloColor
+                val haloPx = contrastHaloRadius.toPx()
+                if (halo != null && halo.alpha > 0.01f && haloPx > 0.5f) {
+                    val center = Offset(this.size.width / 2f, this.size.height / 2f)
+                    val radius = (this.size.maxDimension * 0.5f) + (haloPx * 2.2f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                halo,
+                                halo.copy(alpha = halo.alpha * 0.45f),
+                                Color.Transparent,
+                            ),
+                            center = center,
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = center,
+                    )
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         val containerShape = RoundedCornerShape(size * 0.28f)
@@ -118,8 +161,8 @@ fun MonochromeAppIcon(
                 .then(
                     if (useGlass) {
                         Modifier
-                            .background(Color.White.copy(alpha = 0.09f))
-                            .border(0.75.dp, VeilHairline, containerShape)
+                            .background(glassFillColor)
+                            .border(0.75.dp, glassBorderColor, containerShape)
                     } else {
                         Modifier
                     },

@@ -1,0 +1,1503 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Seasonal Live Wallpaper Loop Generator</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #07090e;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: #f8fafc;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+        }
+        /* Custom sleek range slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.16);
+            border-radius: 999px;
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #38bdf8;
+            border: 2px solid #ffffff;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+            cursor: pointer;
+            transition: transform 0.12s ease, background-color 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.12);
+            background: #7dd3fc;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #38bdf8;
+            border: 2px solid #ffffff;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+            cursor: pointer;
+        }
+        /* Custom scrollbar for filter drawer */
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.22);
+            border-radius: 999px;
+        }
+        .glass-panel {
+            background: rgba(13, 18, 28, 0.78);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+        }
+        select {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23cbd5e1'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 0.65rem center;
+            background-size: 1rem 1rem;
+            padding-right: 2.1rem;
+            -webkit-appearance: none;
+            appearance: none;
+        }
+    </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.pointer-events-auto{pointer-events:auto}.fixed{position:fixed}.relative{position:relative}.inset-0{inset:0px}.bottom-3{bottom:0.75rem}.bottom-5{bottom:1.25rem}.left-1\/2{left:50%}.left-3{left:0.75rem}.right-3{right:0.75rem}.right-5{right:1.25rem}.top-16{top:4rem}.top-3{top:0.75rem}.top-4{top:1rem}.z-30{z-index:30}.z-40{z-index:40}.z-50{z-index:50}.mx-auto{margin-left:auto;margin-right:auto}.mb-1\.5{margin-bottom:0.375rem}.mb-3{margin-bottom:0.75rem}.ml-1{margin-left:0.25rem}.flex{display:flex}.grid{display:grid}.hidden{display:none}.aspect-\[9\/16\]{aspect-ratio:9/16}.h-2{height:0.5rem}.h-2\.5{height:0.625rem}.h-3{height:0.75rem}.h-3\.5{height:0.875rem}.h-4{height:1rem}.h-5{height:1.25rem}.h-8{height:2rem}.h-9{height:2.25rem}.h-full{height:100%}.max-h-\[44vh\]{max-height:44vh}.max-h-\[65vh\]{max-height:65vh}.w-2{width:0.5rem}.w-2\.5{width:0.625rem}.w-3{width:0.75rem}.w-3\.5{width:0.875rem}.w-4{width:1rem}.w-5{width:1.25rem}.w-8{width:2rem}.w-9{width:2.25rem}.w-full{width:100%}.min-w-0{min-width:0px}.max-w-md{max-width:28rem}.shrink-0{flex-shrink:0}.-translate-x-1\/2{--tw-translate-x:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes ping{75%, 100%{transform:scale(2);opacity:0}}.animate-ping{animation:ping 1s cubic-bezier(0, 0, 0.2, 1) infinite}.cursor-pointer{cursor:pointer}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.items-stretch{align-items:stretch}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.space-y-1 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.25rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.space-y-1\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.375rem * var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.whitespace-nowrap{white-space:nowrap}.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-rose-500\/50{border-color:rgb(244 63 94 / 0.5)}.border-sky-400\/25{border-color:rgb(56 189 248 / 0.25)}.border-white\/10{border-color:rgb(255 255 255 / 0.1)}.border-white\/15{border-color:rgb(255 255 255 / 0.15)}.border-white\/5{border-color:rgb(255 255 255 / 0.05)}.bg-black{--tw-bg-opacity:1;background-color:rgb(0 0 0 / var(--tw-bg-opacity, 1))}.bg-black\/80{background-color:rgb(0 0 0 / 0.8)}.bg-rose-500{--tw-bg-opacity:1;background-color:rgb(244 63 94 / var(--tw-bg-opacity, 1))}.bg-rose-500\/20{background-color:rgb(244 63 94 / 0.2)}.bg-rose-600{--tw-bg-opacity:1;background-color:rgb(225 29 72 / var(--tw-bg-opacity, 1))}.bg-sky-400{--tw-bg-opacity:1;background-color:rgb(56 189 248 / var(--tw-bg-opacity, 1))}.bg-sky-500{--tw-bg-opacity:1;background-color:rgb(14 165 233 / var(--tw-bg-opacity, 1))}.bg-sky-500\/10{background-color:rgb(14 165 233 / 0.1)}.bg-slate-600{--tw-bg-opacity:1;background-color:rgb(71 85 105 / var(--tw-bg-opacity, 1))}.bg-slate-800{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.bg-slate-900\/90{background-color:rgb(15 23 42 / 0.9)}.bg-slate-950\/70{background-color:rgb(2 6 23 / 0.7)}.bg-white\/10{background-color:rgb(255 255 255 / 0.1)}.bg-white\/5{background-color:rgb(255 255 255 / 0.05)}.bg-slate-900\/60{background-color:rgb(15 23 42 / 0.6)}.bg-gradient-to-br{background-image:linear-gradient(to bottom right, var(--tw-gradient-stops))}.bg-gradient-to-r{background-image:linear-gradient(to right, var(--tw-gradient-stops))}.from-sky-400{--tw-gradient-from:#38bdf8 var(--tw-gradient-from-position);--tw-gradient-to:rgb(56 189 248 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-sky-500\/15{--tw-gradient-from:rgb(14 165 233 / 0.15) var(--tw-gradient-from-position);--tw-gradient-to:rgb(14 165 233 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.via-indigo-500\/15{--tw-gradient-to:rgb(99 102 241 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), rgb(99 102 241 / 0.15) var(--tw-gradient-via-position), var(--tw-gradient-to)}.to-indigo-500{--tw-gradient-to:#6366f1 var(--tw-gradient-to-position)}.to-purple-500\/15{--tw-gradient-to:rgb(168 85 247 / 0.15) var(--tw-gradient-to-position)}.object-contain{object-fit:contain}.p-1{padding:0.25rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-2\.5{padding:0.625rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.pb-3{padding-bottom:0.75rem}.pr-0\.5{padding-right:0.125rem}.text-center{text-align:center}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.tabular-nums{--tw-numeric-spacing:tabular-nums;font-variant-numeric:var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction)}.leading-relaxed{line-height:1.625}.leading-tight{line-height:1.25}.tracking-wide{letter-spacing:0.025em}.tracking-wider{letter-spacing:0.05em}.text-emerald-400{--tw-text-opacity:1;color:rgb(52 211 153 / var(--tw-text-opacity, 1))}.text-indigo-300{--tw-text-opacity:1;color:rgb(165 180 252 / var(--tw-text-opacity, 1))}.text-rose-300{--tw-text-opacity:1;color:rgb(253 164 175 / var(--tw-text-opacity, 1))}.text-rose-400{--tw-text-opacity:1;color:rgb(251 113 133 / var(--tw-text-opacity, 1))}.text-sky-300{--tw-text-opacity:1;color:rgb(125 211 252 / var(--tw-text-opacity, 1))}.text-sky-400{--tw-text-opacity:1;color:rgb(56 189 248 / var(--tw-text-opacity, 1))}.text-slate-100{--tw-text-opacity:1;color:rgb(241 245 249 / var(--tw-text-opacity, 1))}.text-slate-200{--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.text-slate-300{--tw-text-opacity:1;color:rgb(203 213 225 / var(--tw-text-opacity, 1))}.text-slate-400{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.text-slate-950{--tw-text-opacity:1;color:rgb(2 6 23 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.underline{-webkit-text-decoration-line:underline;text-decoration-line:underline}.opacity-0{opacity:0}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-md{--tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-sm{--tw-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:0 1px 2px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-xl{--tw-shadow:0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 20px 25px -5px var(--tw-shadow-color), 0 8px 10px -6px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.backdrop-blur-md{--tw-backdrop-blur:blur(12px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-opacity{transition-property:opacity;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-transform{transition-property:transform;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-200{transition-duration:200ms}.duration-300{transition-duration:300ms}.hover\:bg-rose-500\/30:hover{background-color:rgb(244 63 94 / 0.3)}.hover\:bg-sky-300:hover{--tw-bg-opacity:1;background-color:rgb(125 211 252 / var(--tw-bg-opacity, 1))}.hover\:bg-sky-400:hover{--tw-bg-opacity:1;background-color:rgb(56 189 248 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-800\/90:hover{background-color:rgb(30 41 59 / 0.9)}.hover\:bg-white\/15:hover{background-color:rgb(255 255 255 / 0.15)}.hover\:bg-white\/20:hover{background-color:rgb(255 255 255 / 0.2)}.hover\:from-sky-300:hover{--tw-gradient-from:#7dd3fc var(--tw-gradient-from-position);--tw-gradient-to:rgb(125 211 252 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.hover\:to-indigo-400:hover{--tw-gradient-to:#818cf8 var(--tw-gradient-to-position)}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.focus\:border-indigo-400:focus{--tw-border-opacity:1;border-color:rgb(129 140 248 / var(--tw-border-opacity, 1))}.focus\:border-sky-400:focus{--tw-border-opacity:1;border-color:rgb(56 189 248 / var(--tw-border-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.active\:scale-95:active{--tw-scale-x:.95;--tw-scale-y:.95;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@media (min-width: 640px){.sm\:bottom-5{bottom:1.25rem}.sm\:left-1\/2{left:50%}.sm\:left-4{left:1rem}.sm\:right-4{right:1rem}.sm\:top-4{top:1rem}.sm\:w-full{width:100%}.sm\:max-w-xl{max-width:36rem}.sm\:-translate-x-1\/2{--tw-translate-x:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.sm\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.sm\:flex-row{flex-direction:row}.sm\:items-center{align-items:center}.sm\:p-5{padding:1.25rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}}</style></head>
+<body>
+
+    <!-- Full-Bleed Locked-Camera Wallpaper Canvas -->
+    <canvas id="wallpaperCanvas" width="852" height="1486"></canvas>
+
+    <!-- Recording Indicator Pill (Visible while recording) -->
+    <div id="recordingBanner" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-40 glass-panel px-4 py-2.5 rounded-full flex items-center gap-3 border border-rose-500/50 shadow-lg">
+        <span class="w-3 h-3 rounded-full bg-rose-500 animate-ping"></span>
+        <span class="text-xs sm:text-sm font-semibold tracking-wide text-white">
+            Recording Loop: <span id="recordingCountdown" class="text-rose-400 font-bold">5.0s</span>
+        </span>
+        <button id="cancelRecordBtn" class="ml-1 text-xs bg-white/10 hover:bg-white/20 text-slate-200 px-2.5 py-1 rounded-full transition">
+            Cancel
+        </button>
+    </div>
+
+    <!-- Top Floating Action Bar (Minimalist) -->
+    <div id="topFloatingBar" class="fixed top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-30 flex items-center justify-between pointer-events-none">
+        <!-- Offline Standalone Save Button -->
+        <button id="saveOfflineAppBtn" title="Download this complete app as a single offline HTML file for iPhone/Desktop" class="pointer-events-auto glass-panel hover:bg-slate-800/90 active:scale-95 text-slate-100 text-xs font-medium px-3.5 py-2.5 rounded-2xl flex items-center gap-2 transition">
+            <svg class="w-4 h-4 text-sky-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+            </svg>
+            <span>Save App Offline (.html)</span>
+        </button>
+
+        <!-- Toggle HUD Visibility (For clean Live Preview) -->
+        <button id="toggleHudBtn" class="pointer-events-auto glass-panel hover:bg-slate-800/90 active:scale-95 text-slate-100 text-xs font-medium px-3.5 py-2.5 rounded-2xl flex items-center gap-2 transition">
+            <svg id="eyeIcon" class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+            </svg>
+            <span id="toggleHudLabel">Hide UI</span>
+        </button>
+    </div>
+
+    <!-- Restore UI Floating Pill (Shown when UI is hidden) -->
+    <button id="restoreHudBtn" class="hidden fixed bottom-5 right-5 z-30 glass-panel hover:bg-slate-800/90 active:scale-95 text-white text-xs font-semibold px-4 py-3 rounded-full flex items-center gap-2 transition shadow-2xl">
+        <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path>
+        </svg>
+        <span>Show Controls</span>
+    </button>
+
+    <!-- Main Control Dock (Bottom Floating Glassmorphic Card) -->
+    <div id="controlDock" class="fixed bottom-3 left-3 right-3 sm:bottom-5 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-xl z-30 glass-panel rounded-3xl p-4 sm:p-5 transition-all duration-300">
+        
+        <!-- Dock Header -->
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/10">
+            <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center shadow-md">
+                    <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-sm font-bold text-white leading-tight">Seasonal Wallpaper Studio</h1>
+                    <p class="text-[11px] text-slate-400">Up to 2 layered effects • Locked camera</p>
+                </div>
+            </div>
+
+            <!-- Collapse / Expand Drawer Button -->
+            <button id="collapseDockBtn" class="text-xs font-medium text-slate-300 hover:text-white bg-white/10 hover:bg-white/15 px-3 py-1.5 rounded-xl flex items-center gap-1 transition">
+                <span id="collapseDockText">Minimize</span>
+                <svg id="collapseChevron" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                </svg>
+            </button>
+        </div>
+
+        <!-- Collapsible Body -->
+        <div id="dockBody" class="space-y-4 max-h-[65vh] overflow-y-auto custom-scroll pr-0.5">
+            
+            <!-- 1. Background Photo Loader -->
+            <div class="bg-white/5 rounded-2xl p-3 border border-white/10 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-slate-800 border border-white/10 flex items-center justify-center shrink-0 text-sky-400">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                        </svg>
+                    </div>
+                    <div class="truncate">
+                        <p id="bgImageName" class="text-xs font-semibold text-white truncate">Default Night Mountain Scene</p>
+                        <p class="text-[11px] text-slate-400">Upload any photo from your device</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <label for="imageUploadInput" class="cursor-pointer bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 font-semibold text-xs px-3 py-2 rounded-xl transition shadow-sm">
+                        Choose Photo
+                    </label>
+                    <input id="imageUploadInput" type="file" accept="image/*" class="hidden">
+
+                    <button id="fitModeBtn" title="Toggle Cover / Contain Fit" class="bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-medium px-2.5 py-2 rounded-xl transition">
+                        Fit: Cover
+                    </button>
+
+                    <button id="resetBgBtn" title="Reset to Default Scene" class="hidden bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-medium px-2.5 py-2 rounded-xl transition">
+                        Reset
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2. Dual Weather Layer Selectors -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <!-- Selection 1 -->
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="weatherSlot1" class="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                            Selection 1 (Primary)
+                        </label>
+                        <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+                    </div>
+                    <select id="weatherSlot1" class="w-full bg-slate-900/90 border border-white/15 text-white text-xs font-medium rounded-xl px-3 py-2.5 focus:outline-none focus:border-sky-400 transition">
+                        <option value="snow">❄️ Snow</option>
+                        <option value="rain">🌧️ Rain</option>
+                        <option value="lightning">⚡ Lightning</option>
+                        <option value="leaves">🍂 Fall Leaves</option>
+                        <option value="fog">🌫️ Fog</option>
+                    </select>
+                </div>
+
+                <!-- Selection 2 -->
+                <div class="bg-white/5 rounded-2xl p-3 border border-white/10">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="weatherSlot2" class="text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
+                            Selection 2 (Layer 2)
+                        </label>
+                        <span id="slot2Dot" class="w-2 h-2 rounded-full bg-slate-600"></span>
+                    </div>
+                    <select id="weatherSlot2" class="w-full bg-slate-900/90 border border-white/15 text-white text-xs font-medium rounded-xl px-3 py-2.5 focus:outline-none focus:border-indigo-400 transition">
+                        <option value="none">🚫 None (Single Effect)</option>
+                        <option value="snow">❄️ Snow</option>
+                        <option value="rain">🌧️ Rain</option>
+                        <option value="lightning">⚡ Lightning</option>
+                        <option value="leaves">🍂 Fall Leaves</option>
+                        <option value="fog">🌫️ Fog</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- 3. Dedicated Parameter Filters for Active Selections -->
+            <div id="filtersContainer" class="space-y-3">
+                <!-- Slot 1 Filter Card -->
+                <div id="slot1FiltersCard" class="bg-white/5 rounded-2xl p-3.5 border border-white/10 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span id="slot1FilterTitle" class="text-xs font-bold text-sky-300">❄️ Snow Parameters</span>
+                        <button id="resetSlot1ParamsBtn" class="text-[11px] text-slate-400 hover:text-white underline transition">Reset Defaults</button>
+                    </div>
+                    <div id="slot1SlidersGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"><div class="bg-slate-900/60 rounded-xl p-2.5 border border-white/5 space-y-1.5"><div class="flex items-center justify-between text-[11px]"><span class="text-slate-300 font-medium">Flake Density</span><span class="text-sky-300 font-semibold tabular-nums">180</span></div><input type="range" min="30" max="450" step="10"></div><div class="bg-slate-900/60 rounded-xl p-2.5 border border-white/5 space-y-1.5"><div class="flex items-center justify-between text-[11px]"><span class="text-slate-300 font-medium">Fall Speed</span><span class="text-sky-300 font-semibold tabular-nums">1.1x</span></div><input type="range" min="0.3" max="3" step="0.1"></div><div class="bg-slate-900/60 rounded-xl p-2.5 border border-white/5 space-y-1.5"><div class="flex items-center justify-between text-[11px]"><span class="text-slate-300 font-medium">Flake Size</span><span class="text-sky-300 font-semibold tabular-nums">1.1x</span></div><input type="range" min="0.5" max="2.5" step="0.1"></div><div class="bg-slate-900/60 rounded-xl p-2.5 border border-white/5 space-y-1.5"><div class="flex items-center justify-between text-[11px]"><span class="text-slate-300 font-medium">Wind Drift</span><span class="text-sky-300 font-semibold tabular-nums">+0.4</span></div><input type="range" min="-3" max="3" step="0.1"></div></div>
+                </div>
+
+                <!-- Slot 2 Filter Card (Hidden when Selection 2 is None) -->
+                <div id="slot2FiltersCard" class="hidden bg-white/5 rounded-2xl p-3.5 border border-white/10 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span id="slot2FilterTitle" class="text-xs font-bold text-indigo-300">Layer 2 Filters</span>
+                        <button id="resetSlot2ParamsBtn" class="text-[11px] text-slate-400 hover:text-white underline transition">Reset Defaults</button>
+                    </div>
+                    <div id="slot2SlidersGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+                </div>
+            </div>
+
+            <!-- 4. Live Wallpaper Video Loop Recorder & Export -->
+            <div class="bg-gradient-to-r from-sky-500/15 via-indigo-500/15 to-purple-500/15 rounded-2xl p-3.5 border border-sky-400/25 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                    <span class="text-xs font-semibold text-slate-200 whitespace-nowrap">Loop Length:</span>
+                    <div class="flex bg-slate-950/70 p-1 rounded-xl border border-white/10">
+                        <button type="button" data-duration="5" class="duration-btn active-duration bg-sky-500 text-slate-950 font-bold text-xs px-2.5 py-1 rounded-lg transition">5s</button>
+                        <button type="button" data-duration="10" class="duration-btn text-slate-300 hover:text-white font-medium text-xs px-2.5 py-1 rounded-lg transition">10s</button>
+                        <button type="button" data-duration="15" class="duration-btn text-slate-300 hover:text-white font-medium text-xs px-2.5 py-1 rounded-lg transition">15s</button>
+                    </div>
+                </div>
+
+                <button id="recordLoopBtn" class="bg-gradient-to-r from-sky-400 to-indigo-500 hover:from-sky-300 hover:to-indigo-400 active:scale-95 text-slate-950 font-bold text-xs px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 shadow-lg transition">
+                    <span class="w-2.5 h-2.5 rounded-full bg-rose-600"></span>
+                    <span>Record &amp; Export Video</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Video Export & Share Modal (iOS Photos & Desktop Friendly) -->
+    <div id="exportModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl max-w-md w-full p-5 space-y-4 border border-white/15 shadow-2xl">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-base font-bold text-white">Wallpaper Loop Ready</h2>
+                    <p id="exportFileMeta" class="text-xs text-slate-400">5.0s HD Loop • Ready to save</p>
+                </div>
+                <button id="closeExportModalBtn" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 hover:text-white transition">
+                    ×
+                </button>
+            </div>
+
+            <!-- Video Preview Player -->
+            <div class="relative rounded-2xl overflow-hidden bg-black border border-white/10 aspect-[9/16] max-h-[44vh] mx-auto flex items-center justify-center">
+                <video id="exportedVideoPreview" class="w-full h-full object-contain" autoplay="" loop="" muted="" playsinline="" controls=""></video>
+            </div>
+
+            <!-- iPhone Live Photo Conversion Instructions -->
+            <div class="bg-sky-500/10 border border-sky-400/25 rounded-2xl p-3 text-xs text-slate-200 space-y-1">
+                <p class="font-semibold text-sky-300">How to set as iPhone Lock Screen Live Wallpaper:</p>
+                <p class="text-[11px] text-slate-300 leading-relaxed">
+                    1. Tap <strong>Save Video / Share</strong> below and choose <strong>Save Video</strong> to add it to your Photos.<br>
+                    2. Open the video in a free converter app (like <em>intoLive</em>) to save as a <strong>Live Photo</strong>, then set it in <strong>Settings → Wallpaper</strong>.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button id="shareVideoBtn" class="bg-sky-400 hover:bg-sky-300 active:scale-95 text-slate-950 font-bold text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition shadow-md">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path>
+                    </svg>
+                    <span>Share / Save to Photos</span>
+                </button>
+                <a id="downloadVideoLink" download="seasonal-live-wallpaper.mp4" class="bg-white/10 hover:bg-white/20 active:scale-95 text-white font-semibold text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition text-center">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                    </svg>
+                    <span>Direct Download</span>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Toast Notification Banner -->
+    <div id="toastBanner" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 opacity-0 transition-opacity duration-300 glass-panel px-4 py-2 rounded-full text-xs font-medium text-white border border-white/15 shadow-xl">
+        Notification
+    </div>
+
+    <script>
+        /**
+         * Seasonal Live Wallpaper Loop Generator
+         * Self-contained single-file HTML5 Canvas engine with dual-layer seasonal weather physics,
+         * locked camera background rendering, customizable filter sliders, and MediaRecorder loop export.
+         */
+
+        // ==========================================
+        // 1. WEATHER CONFIGURATION & DEFAULT FILTERS
+        // ==========================================
+        const WEATHER_CONFIG = {
+            snow: {
+                label: 'Snow',
+                icon: '❄️',
+                params: [
+                    { key: 'density', label: 'Flake Density', min: 30, max: 450, step: 10, default: 180, format: v => `${v}` },
+                    { key: 'speed', label: 'Fall Speed', min: 0.3, max: 3.0, step: 0.1, default: 1.1, format: v => `${v.toFixed(1)}x` },
+                    { key: 'size', label: 'Flake Size', min: 0.5, max: 2.5, step: 0.1, default: 1.1, format: v => `${v.toFixed(1)}x` },
+                    { key: 'wind', label: 'Wind Drift', min: -3.0, max: 3.0, step: 0.1, default: 0.4, format: v => `${v > 0 ? '+' : ''}${v.toFixed(1)}` }
+                ]
+            },
+            rain: {
+                label: 'Rain',
+                icon: '🌧️',
+                params: [
+                    { key: 'density', label: 'Rain Intensity', min: 60, max: 700, step: 20, default: 320, format: v => `${v}` },
+                    { key: 'speed', label: 'Drop Speed', min: 0.5, max: 2.5, step: 0.1, default: 1.3, format: v => `${v.toFixed(1)}x` },
+                    { key: 'length', label: 'Streak Length', min: 10, max: 55, step: 2, default: 26, format: v => `${v}px` },
+                    { key: 'windAngle', label: 'Wind Slant', min: -25, max: 25, step: 1, default: -8, format: v => `${v}°` }
+                ]
+            },
+            lightning: {
+                label: 'Lightning',
+                icon: '⚡',
+                params: [
+                    { key: 'frequency', label: 'Strike Frequency', min: 1, max: 10, step: 1, default: 4, format: v => `${v}/10` },
+                    { key: 'brightness', label: 'Bolt Brightness', min: 0.3, max: 1.5, step: 0.1, default: 1.0, format: v => `${Math.round(v * 100)}%` },
+                    { key: 'complexity', label: 'Branching', min: 1, max: 5, step: 1, default: 3, format: v => `Lv ${v}` },
+                    { key: 'skyGlow', label: 'Cloud Flash Glow', min: 0.0, max: 1.0, step: 0.05, default: 0.45, format: v => `${Math.round(v * 100)}%` }
+                ]
+            },
+            leaves: {
+                label: 'Fall Leaves',
+                icon: '🍂',
+                params: [
+                    { key: 'count', label: 'Leaf Count', min: 15, max: 180, step: 5, default: 65, format: v => `${v}` },
+                    { key: 'speed', label: 'Fall Speed', min: 0.3, max: 2.5, step: 0.1, default: 1.0, format: v => `${v.toFixed(1)}x` },
+                    { key: 'sway', label: 'Flutter & Sway', min: 0.2, max: 2.5, step: 0.1, default: 1.2, format: v => `${v.toFixed(1)}x` },
+                    { key: 'size', label: 'Leaf Size', min: 0.5, max: 2.2, step: 0.1, default: 1.1, format: v => `${v.toFixed(1)}x` }
+                ]
+            },
+            fog: {
+                label: 'Fog',
+                icon: '🌫️',
+                params: [
+                    { key: 'density', label: 'Density', min: 0.15, max: 1.0, step: 0.05, default: 0.55, format: v => `${Math.round(v * 100)}%` },
+                    { key: 'speed', label: 'Drift Speed', min: 0.1, max: 2.5, step: 0.1, default: 0.8, format: v => `${v.toFixed(1)}x` },
+                    { key: 'height', label: 'Coverage', min: 0.25, max: 1.0, step: 0.05, default: 0.65, format: v => `${Math.round(v * 100)}%` },
+                    { key: 'turbulence', label: 'Wisps / Swirl', min: 0.2, max: 2.0, step: 0.1, default: 1.0, format: v => `${v.toFixed(1)}x` }
+                ]
+            }
+        };
+
+        // ==========================================
+        // 2. APPLICATION STATE
+        // ==========================================
+        const state = {
+            width: window.innerWidth,
+            height: window.innerHeight,
+            dpr: Math.min(window.devicePixelRatio || 1, 2),
+            bgImage: null,
+            bgFitMode: 'cover', // 'cover' or 'contain'
+            slots: [
+                { type: 'snow', params: {}, particles: [], bolts: [], fogBanks: [], nextBoltTimer: 1.2, flashAlpha: 0 },
+                { type: 'none', params: {}, particles: [], bolts: [], fogBanks: [], nextBoltTimer: 2.0, flashAlpha: 0 }
+            ],
+            recordDurationSec: 5,
+            isRecording: false,
+            mediaRecorder: null,
+            recordedChunks: [],
+            exportedBlobUrl: null,
+            exportedFile: null,
+            hudHidden: false,
+            dockCollapsed: false
+        };
+
+        // Initialize default parameter values for a slot
+        function initSlotParams(slotIndex, weatherType) {
+            const slot = state.slots[slotIndex];
+            slot.type = weatherType;
+            slot.params = {};
+            slot.particles = [];
+            slot.bolts = [];
+            slot.fogBanks = [];
+            slot.flashAlpha = 0;
+            slot.nextBoltTimer = 0.8 + Math.random() * 1.5;
+
+            if (weatherType === 'none' || !WEATHER_CONFIG[weatherType]) return;
+
+            WEATHER_CONFIG[weatherType].params.forEach(p => {
+                slot.params[p.key] = p.default;
+            });
+
+            syncParticlesForSlot(slotIndex);
+        }
+
+        // ==========================================
+        // 3. CANVAS SETUP & LOCKED BACKGROUND SCENE
+        // ==========================================
+        const canvas = document.getElementById('wallpaperCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        function resizeCanvas() {
+            state.width = window.innerWidth;
+            state.height = window.innerHeight;
+            state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+            canvas.width = Math.floor(state.width * state.dpr);
+            canvas.height = Math.floor(state.height * state.dpr);
+            ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+
+            // Re-sync particles/fog banks smoothly on viewport resize
+            syncParticlesForSlot(0);
+            syncParticlesForSlot(1);
+        }
+
+        // Default procedural scenic twilight mountain backdrop (Static locked camera)
+        const defaultStars = Array.from({ length: 75 }, (_, i) => ({
+            x: ((i * 197) % 1000) / 1000,
+            y: ((i * 89) % 520) / 1000,
+            r: (i % 3 === 0) ? 1.5 : 0.9,
+            alpha: 0.35 + ((i * 37) % 60) / 100
+        }));
+
+        function drawDefaultLockedBackdrop() {
+            const w = state.width;
+            const h = state.height;
+
+            // Deep twilight gradient sky
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+            skyGrad.addColorStop(0, '#060913');
+            skyGrad.addColorStop(0.42, '#0f1b33');
+            skyGrad.addColorStop(0.76, '#1c2d4a');
+            skyGrad.addColorStop(1, '#0b101d');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, w, h);
+
+            // Subtle static stars
+            for (let i = 0; i < defaultStars.length; i++) {
+                const s = defaultStars[i];
+                ctx.fillStyle = `rgba(226, 238, 255, ${s.alpha})`;
+                ctx.beginPath();
+                ctx.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Soft moon glow
+            const moonX = w * 0.74;
+            const moonY = h * 0.22;
+            const moonGlow = ctx.createRadialGradient(moonX, moonY, 6, moonX, moonY, Math.min(w, h) * 0.22);
+            moonGlow.addColorStop(0, 'rgba(224, 242, 254, 0.45)');
+            moonGlow.addColorStop(0.4, 'rgba(148, 197, 255, 0.12)');
+            moonGlow.addColorStop(1, 'rgba(15, 27, 51, 0)');
+            ctx.fillStyle = moonGlow;
+            ctx.fillRect(0, 0, w, h);
+
+            ctx.fillStyle = 'rgba(240, 249, 255, 0.85)';
+            ctx.beginPath();
+            ctx.arc(moonX, moonY, Math.min(w, h) * 0.032, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Distant Mountain Ridge (Locked silhouette)
+            ctx.fillStyle = '#0d1628';
+            ctx.beginPath();
+            ctx.moveTo(0, h);
+            ctx.lineTo(0, h * 0.66);
+            ctx.lineTo(w * 0.22, h * 0.54);
+            ctx.lineTo(w * 0.46, h * 0.65);
+            ctx.lineTo(w * 0.72, h * 0.50);
+            ctx.lineTo(w, h * 0.62);
+            ctx.lineTo(w, h);
+            ctx.closePath();
+            ctx.fill();
+
+            // Foreground Dark Alpine Ridge
+            ctx.fillStyle = '#070b14';
+            ctx.beginPath();
+            ctx.moveTo(0, h);
+            ctx.lineTo(0, h * 0.76);
+            ctx.lineTo(w * 0.34, h * 0.66);
+            ctx.lineTo(w * 0.65, h * 0.77);
+            ctx.lineTo(w * 0.88, h * 0.69);
+            ctx.lineTo(w, h * 0.74);
+            ctx.lineTo(w, h);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function drawBackground() {
+            const w = state.width;
+            const h = state.height;
+
+            if (!state.bgImage) {
+                drawDefaultLockedBackdrop();
+                return;
+            }
+
+            // Clear solid black letterbox
+            ctx.fillStyle = '#05070c';
+            ctx.fillRect(0, 0, w, h);
+
+            const img = state.bgImage;
+            const imgRatio = img.width / img.height;
+            const canvasRatio = w / h;
+
+            let drawW, drawH, offsetX, offsetY;
+
+            if (state.bgFitMode === 'cover') {
+                if (imgRatio > canvasRatio) {
+                    drawH = h;
+                    drawW = h * imgRatio;
+                    offsetX = (w - drawW) * 0.5;
+                    offsetY = 0;
+                } else {
+                    drawW = w;
+                    drawH = w / imgRatio;
+                    offsetX = 0;
+                    offsetY = (h - drawH) * 0.5;
+                }
+            } else {
+                // Contain
+                if (imgRatio > canvasRatio) {
+                    drawW = w;
+                    drawH = w / imgRatio;
+                    offsetX = 0;
+                    offsetY = (h - drawH) * 0.5;
+                } else {
+                    drawH = h;
+                    drawW = h * imgRatio;
+                    offsetX = (w - drawW) * 0.5;
+                    offsetY = 0;
+                }
+            }
+
+            // Locked camera: zero pan, zero zoom, zero shake
+            ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+        }
+
+        // ==========================================
+        // 4. PARTICLE & WEATHER PHYSICS ENGINES
+        // ==========================================
+        const LEAF_COLORS = [
+            '#d97706', // Amber
+            '#ea580c', // Burnt Orange
+            '#dc2626', // Crimson Red
+            '#b45309', // Warm Ochre
+            '#eab308', // Golden Yellow
+            '#9a3412'  // Russet Brown
+        ];
+
+        function createParticle(type, spawnAtTop = false) {
+            const w = state.width;
+            const h = state.height;
+            const x = Math.random() * (w + 160) - 80;
+            const y = spawnAtTop ? (-20 - Math.random() * 80) : (Math.random() * h);
+
+            if (type === 'snow') {
+                const depth = 0.4 + Math.random() * 0.8;
+                return {
+                    x,
+                    y,
+                    depth,
+                    radius: (1.5 + Math.random() * 2.8) * depth,
+                    vy: (28 + Math.random() * 48) * depth,
+                    swayAmp: 12 + Math.random() * 24,
+                    swayFreq: 0.8 + Math.random() * 1.6,
+                    phase: Math.random() * Math.PI * 2,
+                    alpha: 0.45 + depth * 0.45
+                };
+            }
+
+            if (type === 'rain') {
+                const depth = 0.5 + Math.random() * 0.7;
+                return {
+                    x,
+                    y,
+                    depth,
+                    vy: (560 + Math.random() * 380) * depth,
+                    alpha: 0.25 + depth * 0.42,
+                    width: 0.9 + depth * 0.9
+                };
+            }
+
+            if (type === 'leaves') {
+                const depth = 0.55 + Math.random() * 0.65;
+                return {
+                    x,
+                    y,
+                    depth,
+                    size: (7 + Math.random() * 8) * depth,
+                    vy: (38 + Math.random() * 52) * depth,
+                    vxBase: (Math.random() - 0.5) * 28,
+                    swayAmp: 28 + Math.random() * 48,
+                    swayFreq: 1.0 + Math.random() * 1.4,
+                    rot: Math.random() * Math.PI * 2,
+                    rotSpeed: (Math.random() - 0.5) * 3.5,
+                    flipPhase: Math.random() * Math.PI * 2,
+                    flipSpeed: 2.0 + Math.random() * 3.0,
+                    phase: Math.random() * Math.PI * 2,
+                    color: LEAF_COLORS[Math.floor(Math.random() * LEAF_COLORS.length)]
+                };
+            }
+
+            return { x, y };
+        }
+
+        // Create soft volumetric fog banks across multiple depth planes
+        function createFogBanks() {
+            const w = state.width;
+            const h = state.height;
+            const bankCount = 16;
+            const banks = [];
+
+            for (let i = 0; i < bankCount; i++) {
+                const layerRatio = i / (bankCount - 1); // 0 = high background wisps, 1 = low dense ground fog
+                const radiusX = w * (0.28 + Math.random() * 0.34);
+                const radiusY = h * (0.14 + Math.random() * 0.18);
+                banks.push({
+                    x: Math.random() * (w + radiusX * 2) - radiusX,
+                    // Normalize vertical anchor between upper mist (0.18) and bottom horizon (0.98)
+                    yRatio: 0.18 + layerRatio * 0.80,
+                    radiusX,
+                    radiusY,
+                    // Vary drift speeds slightly & allow alternating gentle currents
+                    speedFactor: (0.45 + layerRatio * 0.85) * (i % 5 === 0 ? -0.55 : 1),
+                    phase: Math.random() * Math.PI * 2,
+                    swirlFreq: 0.25 + Math.random() * 0.45,
+                    swirlAmpX: 18 + Math.random() * 34,
+                    swirlAmpY: 8 + Math.random() * 18,
+                    alphaWeight: 0.28 + layerRatio * 0.32,
+                    warmTint: i % 3 === 0 // Subtle cool-blue vs silver-mist variation
+                });
+            }
+            return banks;
+        }
+
+        function syncParticlesForSlot(slotIndex) {
+            const slot = state.slots[slotIndex];
+            const type = slot.type;
+
+            if (type === 'none' || type === 'lightning') {
+                slot.particles = [];
+                slot.fogBanks = [];
+                return;
+            }
+
+            if (type === 'fog') {
+                slot.particles = [];
+                if (!slot.fogBanks || slot.fogBanks.length === 0) {
+                    slot.fogBanks = createFogBanks();
+                } else {
+                    // Rescale bank radii smoothly when window resizes
+                    const w = state.width;
+                    const h = state.height;
+                    slot.fogBanks.forEach((b, idx) => {
+                        const scale = 0.28 + ((idx * 37) % 34) / 100;
+                        b.radiusX = w * scale;
+                        b.radiusY = h * (0.14 + ((idx * 23) % 18) / 100);
+                    });
+                }
+                return;
+            }
+
+            slot.fogBanks = [];
+            let targetCount = 0;
+            if (type === 'snow') targetCount = slot.params.density || 180;
+            if (type === 'rain') targetCount = slot.params.density || 320;
+            if (type === 'leaves') targetCount = slot.params.count || 65;
+
+            while (slot.particles.length < targetCount) {
+                slot.particles.push(createParticle(type, false));
+            }
+            if (slot.particles.length > targetCount) {
+                slot.particles.length = targetCount;
+            }
+        }
+
+        // Procedural jagged lightning bolt builder
+        function spawnLightningBolt(slot) {
+            const w = state.width;
+            const h = state.height;
+            const complexity = slot.params.complexity || 3;
+
+            const startX = w * (0.15 + Math.random() * 0.7);
+            const startY = 0;
+            const endY = h * (0.48 + Math.random() * 0.34);
+
+            const segments = [];
+
+            function buildBranch(x1, y1, x2, y2, displace, depth) {
+                if (displace < 4 || depth > 6) {
+                    segments.push({ x1, y1, x2, y2, depth });
+                    return;
+                }
+                const midX = (x1 + x2) * 0.5 + (Math.random() - 0.5) * displace;
+                const midY = (y1 + y2) * 0.5;
+                buildBranch(x1, y1, midX, midY, displace * 0.52, depth);
+                buildBranch(midX, midY, x2, y2, displace * 0.52, depth);
+
+                // Fork off secondary branches based on complexity
+                if (depth < complexity && Math.random() < 0.36) {
+                    const forkAngle = (Math.random() - 0.5) * 1.25;
+                    const branchLen = (y2 - y1) * (0.55 + Math.random() * 0.45);
+                    const bx = midX + Math.sin(forkAngle) * branchLen * 0.85;
+                    const by = midY + Math.cos(forkAngle) * branchLen;
+                    buildBranch(midX, midY, bx, by, displace * 0.45, depth + 1);
+                }
+            }
+
+            const endX = startX + (Math.random() - 0.5) * (w * 0.25);
+            buildBranch(startX, startY, endX, endY, 110, 0);
+
+            slot.bolts.push({
+                segments,
+                life: 0.28 + Math.random() * 0.16,
+                maxLife: 0.38
+            });
+
+            slot.flashAlpha = 0.85;
+        }
+
+        // Render & update individual weather layer
+        function updateAndDrawLayer(slot, dt, elapsedSec) {
+            const type = slot.type;
+            if (type === 'none') return;
+
+            const w = state.width;
+            const h = state.height;
+            const p = slot.params;
+
+            // ---------------- SNOW ----------------
+            if (type === 'snow') {
+                const speedMult = p.speed || 1.0;
+                const sizeMult = p.size || 1.0;
+                const wind = (p.wind || 0) * 35;
+
+                ctx.save();
+                for (let i = 0; i < slot.particles.length; i++) {
+                    const f = slot.particles[i];
+                    f.y += f.vy * speedMult * dt;
+                    f.x += (wind * f.depth + Math.sin(elapsedSec * f.swayFreq + f.phase) * f.swayAmp) * dt;
+
+                    if (f.y > h + 15) {
+                        f.y = -15;
+                        f.x = Math.random() * (w + 100) - 50;
+                    }
+                    if (f.x > w + 40) f.x = -40;
+                    if (f.x < -40) f.x = w + 40;
+
+                    const r = f.radius * sizeMult;
+                    ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha})`;
+                    ctx.beginPath();
+                    ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+                return;
+            }
+
+            // ---------------- RAIN ----------------
+            if (type === 'rain') {
+                const speedMult = p.speed || 1.3;
+                const streakLen = p.length || 26;
+                const angleRad = ((p.windAngle || -8) * Math.PI) / 180;
+                const sinA = Math.sin(angleRad);
+                const cosA = Math.cos(angleRad);
+
+                ctx.save();
+                ctx.lineCap = 'round';
+                for (let i = 0; i < slot.particles.length; i++) {
+                    const r = slot.particles[i];
+                    const velocity = r.vy * speedMult;
+                    r.x += sinA * velocity * dt;
+                    r.y += cosA * velocity * dt;
+
+                    if (r.y > h + streakLen) {
+                        r.y = -streakLen - Math.random() * 40;
+                        r.x = Math.random() * (w + 200) - 100;
+                    }
+                    if (r.x > w + 100) r.x = -100;
+                    if (r.x < -100) r.x = w + 100;
+
+                    const len = streakLen * r.depth;
+                    ctx.strokeStyle = `rgba(196, 224, 255, ${r.alpha})`;
+                    ctx.lineWidth = r.width;
+                    ctx.beginPath();
+                    ctx.moveTo(r.x, r.y);
+                    ctx.lineTo(r.x - sinA * len, r.y - cosA * len);
+                    ctx.stroke();
+                }
+                ctx.restore();
+                return;
+            }
+
+            // ---------------- LIGHTNING ----------------
+            if (type === 'lightning') {
+                const freq = p.frequency || 4;
+                const brightness = p.brightness || 1.0;
+                const skyGlow = p.skyGlow !== undefined ? p.skyGlow : 0.45;
+
+                slot.nextBoltTimer -= dt;
+                if (slot.nextBoltTimer <= 0) {
+                    spawnLightningBolt(slot);
+                    // Higher frequency = shorter wait between strikes
+                    const baseInterval = Math.max(0.45, (11 - freq) * 0.55);
+                    slot.nextBoltTimer = baseInterval * (0.45 + Math.random() * 1.1);
+                }
+
+                // Sky sheet-lightning flash illumination
+                if (slot.flashAlpha > 0.01 && skyGlow > 0) {
+                    ctx.save();
+                    const flashGrad = ctx.createRadialGradient(w * 0.5, h * 0.15, 10, w * 0.5, h * 0.35, Math.max(w, h) * 0.85);
+                    flashGrad.addColorStop(0, `rgba(216, 232, 255, ${slot.flashAlpha * skyGlow * 0.65})`);
+                    flashGrad.addColorStop(1, 'rgba(147, 197, 253, 0)');
+                    ctx.fillStyle = flashGrad;
+                    ctx.fillRect(0, 0, w, h);
+                    ctx.restore();
+                    slot.flashAlpha *= Math.pow(0.04, dt);
+                }
+
+                // Draw active bolts
+                for (let b = slot.bolts.length - 1; b >= 0; b--) {
+                    const bolt = slot.bolts[b];
+                    bolt.life -= dt;
+                    if (bolt.life <= 0) {
+                        slot.bolts.splice(b, 1);
+                        continue;
+                    }
+
+                    const alpha = Math.min(1, (bolt.life / bolt.maxLife) * 1.4) * brightness;
+                    ctx.save();
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+
+                    for (let s = 0; s < bolt.segments.length; s++) {
+                        const seg = bolt.segments[s];
+                        const isMain = seg.depth === 0;
+
+                        // Outer electric blue aura
+                        ctx.strokeStyle = `rgba(125, 211, 252, ${alpha * 0.45})`;
+                        ctx.lineWidth = isMain ? 7 : 3.5;
+                        ctx.beginPath();
+                        ctx.moveTo(seg.x1, seg.y1);
+                        ctx.lineTo(seg.x2, seg.y2);
+                        ctx.stroke();
+
+                        // Hot white core
+                        ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(1, alpha)})`;
+                        ctx.lineWidth = isMain ? 2.4 : 1.1;
+                        ctx.beginPath();
+                        ctx.moveTo(seg.x1, seg.y1);
+                        ctx.lineTo(seg.x2, seg.y2);
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+                return;
+            }
+
+            // ---------------- FALL LEAVES ----------------
+            if (type === 'leaves') {
+                const speedMult = p.speed || 1.0;
+                const swayMult = p.sway || 1.2;
+                const sizeMult = p.size || 1.1;
+
+                ctx.save();
+                for (let i = 0; i < slot.particles.length; i++) {
+                    const lf = slot.particles[i];
+                    lf.y += lf.vy * speedMult * dt;
+                    lf.x += (lf.vxBase + Math.sin(elapsedSec * lf.swayFreq * swayMult + lf.phase) * lf.swayAmp * swayMult) * dt;
+                    lf.rot += lf.rotSpeed * swayMult * dt;
+                    lf.flipPhase += lf.flipSpeed * dt;
+
+                    if (lf.y > h + 30) {
+                        lf.y = -25;
+                        lf.x = Math.random() * (w + 120) - 60;
+                    }
+                    if (lf.x > w + 50) lf.x = -50;
+                    if (lf.x < -50) lf.x = w + 50;
+
+                    const sz = lf.size * sizeMult;
+                    const flipScaleY = 0.35 + 0.65 * Math.abs(Math.cos(lf.flipPhase));
+
+                    ctx.save();
+                    ctx.translate(lf.x, lf.y);
+                    ctx.rotate(lf.rot);
+                    ctx.scale(1, flipScaleY);
+
+                    // Draw stylized autumn leaf silhouette
+                    ctx.fillStyle = lf.color;
+                    ctx.beginPath();
+                    ctx.moveTo(0, -sz);
+                    ctx.quadraticCurveTo(sz * 0.95, -sz * 0.25, 0, sz);
+                    ctx.quadraticCurveTo(-sz * 0.95, -sz * 0.25, 0, -sz);
+                    ctx.fill();
+
+                    // Subtle central leaf vein
+                    ctx.strokeStyle = 'rgba(60, 20, 5, 0.35)';
+                    ctx.lineWidth = 0.8;
+                    ctx.beginPath();
+                    ctx.moveTo(0, -sz * 0.7);
+                    ctx.lineTo(0, sz * 0.95);
+                    ctx.stroke();
+
+                    ctx.restore();
+                }
+                ctx.restore();
+                return;
+            }
+
+            // ---------------- FOG ----------------
+            if (type === 'fog') {
+                const density = p.density !== undefined ? p.density : 0.55;
+                const driftSpeed = p.speed !== undefined ? p.speed : 0.8;
+                const coverage = p.height !== undefined ? p.height : 0.65;
+                const turbulence = p.turbulence !== undefined ? p.turbulence : 1.0;
+
+                if (!slot.fogBanks || slot.fogBanks.length === 0) {
+                    slot.fogBanks = createFogBanks();
+                }
+
+                ctx.save();
+
+                // 1. Soft atmospheric horizon & ground haze blanket scaled by Coverage & Density
+                const hazeTop = h * (1 - Math.min(1.0, coverage * 1.15));
+                const hazeGrad = ctx.createLinearGradient(0, hazeTop, 0, h);
+                hazeGrad.addColorStop(0, 'rgba(203, 218, 236, 0)');
+                hazeGrad.addColorStop(0.45, `rgba(198, 214, 234, ${density * 0.22})`);
+                hazeGrad.addColorStop(1, `rgba(212, 224, 240, ${density * 0.48})`);
+                ctx.fillStyle = hazeGrad;
+                ctx.fillRect(0, Math.max(0, hazeTop), w, h - Math.max(0, hazeTop));
+
+                // 2. Drifting volumetric fog banks / wisps
+                const baseDriftPx = 38 * driftSpeed;
+                for (let i = 0; i < slot.fogBanks.length; i++) {
+                    const bank = slot.fogBanks[i];
+
+                    // Horizontal seamless wrap-around drift
+                    bank.x += baseDriftPx * bank.speedFactor * dt;
+                    const wrapMargin = bank.radiusX * 1.15;
+                    if (bank.x > w + wrapMargin) {
+                        bank.x = -wrapMargin;
+                    } else if (bank.x < -wrapMargin) {
+                        bank.x = w + wrapMargin;
+                    }
+
+                    // Organic undulating swirl displacement
+                    const swirlX = Math.sin(elapsedSec * bank.swirlFreq * turbulence + bank.phase) * bank.swirlAmpX * turbulence;
+                    const swirlY = Math.cos(elapsedSec * bank.swirlFreq * 0.85 * turbulence + bank.phase) * bank.swirlAmpY * turbulence;
+
+                    // Map vertical anchor within the active coverage zone from the bottom upward
+                    const anchorY = h - (1 - bank.yRatio) * (h * coverage * 1.08);
+                    const cx = bank.x + swirlX;
+                    const cy = anchorY + swirlY;
+
+                    // Elliptical radial gradient via scaled transform for silky smooth edges
+                    ctx.save();
+                    ctx.translate(cx, cy);
+                    const aspectY = bank.radiusY / bank.radiusX;
+                    ctx.scale(1, aspectY);
+
+                    const alphaCenter = Math.min(0.75, density * bank.alphaWeight);
+                    const alphaMid = alphaCenter * 0.42;
+
+                    const mistGrad = ctx.createRadialGradient(0, 0, bank.radiusX * 0.05, 0, 0, bank.radiusX);
+                    if (bank.warmTint) {
+                        mistGrad.addColorStop(0, `rgba(224, 234, 246, ${alphaCenter})`);
+                        mistGrad.addColorStop(0.5, `rgba(204, 218, 236, ${alphaMid})`);
+                        mistGrad.addColorStop(1, 'rgba(204, 218, 236, 0)');
+                    } else {
+                        mistGrad.addColorStop(0, `rgba(210, 224, 242, ${alphaCenter})`);
+                        mistGrad.addColorStop(0.5, `rgba(188, 206, 228, ${alphaMid})`);
+                        mistGrad.addColorStop(1, 'rgba(188, 206, 228, 0)');
+                    }
+
+                    ctx.fillStyle = mistGrad;
+                    ctx.beginPath();
+                    ctx.arc(0, 0, bank.radiusX, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                }
+
+                ctx.restore();
+            }
+        }
+
+        // ==========================================
+        // 5. MAIN 60FPS ANIMATION LOOP
+        // ==========================================
+        let lastFrameTime = performance.now();
+        let startTime = lastFrameTime;
+
+        function renderLoop(now) {
+            const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
+            lastFrameTime = now;
+            const elapsedSec = (now - startTime) / 1000;
+
+            // 1. Draw locked-camera background
+            drawBackground();
+
+            // 2. Render Selection 1 (Primary)
+            updateAndDrawLayer(state.slots[0], dt, elapsedSec);
+
+            // 3. Render Selection 2 (Secondary Layer)
+            updateAndDrawLayer(state.slots[1], dt, elapsedSec);
+
+            requestAnimationFrame(renderLoop);
+        }
+
+        // ==========================================
+        // 6. DYNAMIC UI SLIDER & FILTER BUILDER
+        // ==========================================
+        function renderSlotFilters(slotIndex) {
+            const slot = state.slots[slotIndex];
+            const cardEl = document.getElementById(slotIndex === 0 ? 'slot1FiltersCard' : 'slot2FiltersCard');
+            const titleEl = document.getElementById(slotIndex === 0 ? 'slot1FilterTitle' : 'slot2FilterTitle');
+            const gridEl = document.getElementById(slotIndex === 0 ? 'slot1SlidersGrid' : 'slot2SlidersGrid');
+
+            if (slot.type === 'none' || !WEATHER_CONFIG[slot.type]) {
+                cardEl.classList.add('hidden');
+                if (slotIndex === 1) {
+                    document.getElementById('slot2Dot').className = 'w-2 h-2 rounded-full bg-slate-600';
+                }
+                return;
+            }
+
+            cardEl.classList.remove('hidden');
+            if (slotIndex === 1) {
+                document.getElementById('slot2Dot').className = 'w-2 h-2 rounded-full bg-indigo-400';
+            }
+
+            const cfg = WEATHER_CONFIG[slot.type];
+            titleEl.textContent = `${cfg.icon} ${cfg.label} Parameters`;
+            gridEl.innerHTML = '';
+
+            cfg.params.forEach(paramDef => {
+                const currentVal = slot.params[paramDef.key];
+
+                const wrapper = document.createElement('div');
+                wrapper.className = 'bg-slate-900/60 rounded-xl p-2.5 border border-white/5 space-y-1.5';
+
+                const header = document.createElement('div');
+                header.className = 'flex items-center justify-between text-[11px]';
+
+                const labelSpan = document.createElement('span');
+                labelSpan.className = 'text-slate-300 font-medium';
+                labelSpan.textContent = paramDef.label;
+
+                const valueSpan = document.createElement('span');
+                valueSpan.className = 'text-sky-300 font-semibold tabular-nums';
+                valueSpan.textContent = paramDef.format(currentVal);
+
+                header.appendChild(labelSpan);
+                header.appendChild(valueSpan);
+
+                const slider = document.createElement('input');
+                slider.type = 'range';
+                slider.min = paramDef.min;
+                slider.max = paramDef.max;
+                slider.step = paramDef.step;
+                slider.value = currentVal;
+
+                slider.addEventListener('input', (e) => {
+                    const val = parseFloat(e.target.value);
+                    slot.params[paramDef.key] = val;
+                    valueSpan.textContent = paramDef.format(val);
+
+                    if (paramDef.key === 'density' || paramDef.key === 'count') {
+                        syncParticlesForSlot(slotIndex);
+                    }
+                });
+
+                wrapper.appendChild(header);
+                wrapper.appendChild(slider);
+                gridEl.appendChild(wrapper);
+            });
+        }
+
+        // ==========================================
+        // 7. VIDEO LOOP RECORDING & IOS SHARE / EXPORT
+        // ==========================================
+        let recordInterval = null;
+        let recordTimeout = null;
+
+        function getSupportedRecorderMime() {
+            const types = [
+                'video/mp4;codecs=avc1',
+                'video/mp4',
+                'video/webm;codecs=vp9',
+                'video/webm;codecs=vp8',
+                'video/webm'
+            ];
+            for (const t of types) {
+                if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t)) {
+                    return t;
+                }
+            }
+            return '';
+        }
+
+        function startLoopRecording() {
+            if (state.isRecording) return;
+
+            if (typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+                showToast('Video recording is not supported in this browser.');
+                return;
+            }
+
+            try {
+                const stream = canvas.captureStream(60);
+                const mimeType = getSupportedRecorderMime();
+                const options = mimeType ? { mimeType, videoBitsPerSecond: 8000000 } : { videoBitsPerSecond: 8000000 };
+
+                state.recordedChunks = [];
+                state.mediaRecorder = new MediaRecorder(stream, options);
+
+                state.mediaRecorder.ondataavailable = (e) => {
+                    if (e.data && e.data.size > 0) {
+                        state.recordedChunks.push(e.data);
+                    }
+                };
+
+                state.mediaRecorder.onstop = () => {
+                    cleanupRecordingTimers();
+                    state.isRecording = false;
+                    document.getElementById('recordingBanner').classList.add('hidden');
+                    document.getElementById('recordLoopBtn').disabled = false;
+
+                    if (state.recordedChunks.length === 0) return;
+
+                    const actualMime = state.mediaRecorder.mimeType || mimeType || 'video/mp4';
+                    const isMp4 = actualMime.includes('mp4');
+                    const ext = isMp4 ? 'mp4' : 'webm';
+                    const fileName = `seasonal-wallpaper-${state.recordDurationSec}s.${ext}`;
+
+                    const blob = new Blob(state.recordedChunks, { type: actualMime });
+                    if (state.exportedBlobUrl) {
+                        URL.revokeObjectURL(state.exportedBlobUrl);
+                    }
+                    state.exportedBlobUrl = URL.createObjectURL(blob);
+                    state.exportedBlob = blob;
+                    state.exportedFileName = fileName;
+                    state.exportedFile = new File([blob], fileName, { type: actualMime });
+
+                    const previewVideo = document.getElementById('exportedVideoPreview');
+                    previewVideo.src = state.exportedBlobUrl;
+
+                    const dlLink = document.getElementById('downloadVideoLink');
+                    dlLink.href = state.exportedBlobUrl;
+                    dlLink.download = fileName;
+
+                    // Pre-generate Base64 Data URL fallback for sandboxed WebViews that block blob: downloads
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                        if (reader.result) {
+                            state.exportedDataUrl = reader.result;
+                            dlLink.href = reader.result;
+                        }
+                    };
+                    reader.readAsDataURL(blob);
+
+                    document.getElementById('exportFileMeta').textContent = `${state.recordDurationSec}.0s Loop (${ext.toUpperCase()}) • Ready to save`;
+                    document.getElementById('exportModal').classList.remove('hidden');
+                };
+
+                state.mediaRecorder.onerror = () => {
+                    cleanupRecordingTimers();
+                    state.isRecording = false;
+                    document.getElementById('recordingBanner').classList.add('hidden');
+                    document.getElementById('recordLoopBtn').disabled = false;
+                    showToast('Recording error occurred.');
+                };
+
+                state.isRecording = true;
+                document.getElementById('recordLoopBtn').disabled = true;
+                document.getElementById('recordingBanner').classList.remove('hidden');
+
+                const startRecTime = performance.now();
+                const totalMs = state.recordDurationSec * 1000;
+                document.getElementById('recordingCountdown').textContent = `${state.recordDurationSec.toFixed(1)}s`;
+
+                state.mediaRecorder.start(250);
+
+                recordInterval = setInterval(() => {
+                    const elapsed = performance.now() - startRecTime;
+                    const remaining = Math.max(0, (totalMs - elapsed) / 1000);
+                    document.getElementById('recordingCountdown').textContent = `${remaining.toFixed(1)}s`;
+                }, 100);
+
+                recordTimeout = setTimeout(() => {
+                    stopLoopRecording(true);
+                }, totalMs);
+            } catch (err) {
+                state.isRecording = false;
+                document.getElementById('recordingBanner').classList.add('hidden');
+                document.getElementById('recordLoopBtn').disabled = false;
+                showToast('Could not start video recording.');
+            }
+        }
+
+        function stopLoopRecording(saveVideo = true) {
+            cleanupRecordingTimers();
+            if (!saveVideo) {
+                state.recordedChunks = [];
+            }
+            if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
+                state.mediaRecorder.stop();
+            } else {
+                state.isRecording = false;
+                document.getElementById('recordingBanner').classList.add('hidden');
+                document.getElementById('recordLoopBtn').disabled = false;
+            }
+        }
+
+        function cleanupRecordingTimers() {
+            if (recordInterval) {
+                clearInterval(recordInterval);
+                recordInterval = null;
+            }
+            if (recordTimeout) {
+                clearTimeout(recordTimeout);
+                recordTimeout = null;
+            }
+        }
+
+        // ==========================================
+        // 8. TOAST & OFFLINE HTML DOWNLOADER
+        // ==========================================
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toastBanner');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 3400);
+        }
+
+        function downloadStandaloneOfflineApp() {
+            const clone = document.documentElement.cloneNode(true);
+            // Strip any injected host runtime scripts cleanly
+            clone.querySelectorAll('[data-bard-client-injected="true"]').forEach(el => el.remove());
+            const htmlContent = '<!DOCTYPE html>\n' + clone.outerHTML;
+            const fileName = 'Seasonal-Live-Wallpaper-Studio.html';
+            const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+            const file = new File([blob], fileName, { type: 'text/html' });
+
+            // Try Native Share Sheet first (best for mobile WebViews / iOS / Android)
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                navigator.share({
+                    files: [file],
+                    title: 'Seasonal Live Wallpaper Studio'
+                }).then(() => {
+                    showToast('Offline App shared!');
+                }).catch((err) => {
+                    if (err && err.name !== 'AbortError') {
+                        triggerHtmlAnchorDownload(blob, fileName);
+                    }
+                });
+                return;
+            }
+
+            triggerHtmlAnchorDownload(blob, fileName);
+        }
+
+        function triggerHtmlAnchorDownload(blob, fileName) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            a.target = '_blank';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 3000);
+            showToast('Offline App Download Triggered! Check Downloads.');
+        }
+
+        // ==========================================
+        // 9. EVENT LISTENERS & INITIALIZATION
+        // ==========================================
+        window.addEventListener('resize', resizeCanvas);
+
+        // Weather Slot 1 & 2 Dropdown Changes
+        document.getElementById('weatherSlot1').addEventListener('change', (e) => {
+            initSlotParams(0, e.target.value);
+            renderSlotFilters(0);
+        });
+
+        document.getElementById('weatherSlot2').addEventListener('change', (e) => {
+            initSlotParams(1, e.target.value);
+            renderSlotFilters(1);
+        });
+
+        // Reset Slot Parameter Defaults
+        document.getElementById('resetSlot1ParamsBtn').addEventListener('click', () => {
+            initSlotParams(0, state.slots[0].type);
+            renderSlotFilters(0);
+            showToast('Reset Selection 1 parameters');
+        });
+
+        document.getElementById('resetSlot2ParamsBtn').addEventListener('click', () => {
+            initSlotParams(1, state.slots[1].type);
+            renderSlotFilters(1);
+            showToast('Reset Selection 2 parameters');
+        });
+
+        // Background Image Upload
+        document.getElementById('imageUploadInput').addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    state.bgImage = img;
+                    document.getElementById('bgImageName').textContent = file.name;
+                    document.getElementById('resetBgBtn').classList.remove('hidden');
+                    showToast('Wallpaper image loaded');
+                };
+                img.onerror = () => showToast('Failed to load image');
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // Toggle Cover / Contain Scaling
+        document.getElementById('fitModeBtn').addEventListener('click', () => {
+            state.bgFitMode = state.bgFitMode === 'cover' ? 'contain' : 'cover';
+            document.getElementById('fitModeBtn').textContent = state.bgFitMode === 'cover' ? 'Fit: Cover' : 'Fit: Contain';
+        });
+
+        // Reset to Default Mountain Backdrop
+        document.getElementById('resetBgBtn').addEventListener('click', () => {
+            state.bgImage = null;
+            document.getElementById('imageUploadInput').value = '';
+            document.getElementById('bgImageName').textContent = 'Default Night Mountain Scene';
+            document.getElementById('resetBgBtn').classList.add('hidden');
+            showToast('Restored default twilight scene');
+        });
+
+        // Duration Selector Pills
+        document.querySelectorAll('.duration-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.duration-btn').forEach(b => {
+                    b.classList.remove('active-duration', 'bg-sky-500', 'text-slate-950', 'font-bold');
+                    b.classList.add('text-slate-300', 'font-medium');
+                });
+                btn.classList.add('active-duration', 'bg-sky-500', 'text-slate-950', 'font-bold');
+                btn.classList.remove('text-slate-300', 'font-medium');
+                state.recordDurationSec = parseInt(btn.dataset.duration, 10) || 5;
+            });
+        });
+
+        // Record & Cancel Buttons
+        document.getElementById('recordLoopBtn').addEventListener('click', startLoopRecording);
+        document.getElementById('cancelRecordBtn').addEventListener('click', () => {
+            stopLoopRecording(false);
+            showToast('Recording cancelled');
+        });
+
+        // Export Modal Controls
+        document.getElementById('closeExportModalBtn').addEventListener('click', () => {
+            document.getElementById('exportModal').classList.add('hidden');
+            document.getElementById('exportedVideoPreview').pause();
+        });
+
+        document.getElementById('shareVideoBtn').addEventListener('click', async () => {
+            // 1. Try native file sharing (works on Android Chrome / iOS Safari)
+            if (state.exportedFile && navigator.canShare && navigator.canShare({ files: [state.exportedFile] })) {
+                try {
+                    await navigator.share({
+                        files: [state.exportedFile],
+                        title: 'Seasonal Live Wallpaper Loop',
+                        text: 'Live wallpaper video loop created with Seasonal Wallpaper Studio'
+                    });
+                    showToast('Video shared!');
+                    return;
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                }
+            }
+
+            // 2. Fallback: Trigger anchor download (uses Data URL if ready, else Blob URL)
+            triggerDirectVideoDownload();
+        });
+
+        document.getElementById('downloadVideoLink').addEventListener('click', (e) => {
+            e.preventDefault();
+            triggerDirectVideoDownload();
+        });
+
+        function triggerDirectVideoDownload() {
+            const href = state.exportedDataUrl || state.exportedBlobUrl;
+            if (!href) {
+                showToast('Please record a video loop first.');
+                return;
+            }
+            const a = document.createElement('a');
+            a.href = href;
+            a.download = state.exportedFileName || 'seasonal-live-wallpaper.mp4';
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+
+            showToast('Download started! Or tap ⋮ on the video player → Download.');
+        }
+
+        // Collapse / Expand Control Dock
+        document.getElementById('collapseDockBtn').addEventListener('click', () => {
+            state.dockCollapsed = !state.dockCollapsed;
+            const dockBody = document.getElementById('dockBody');
+            const collapseText = document.getElementById('collapseDockText');
+            const chevron = document.getElementById('collapseChevron');
+
+            if (state.dockCollapsed) {
+                dockBody.classList.add('hidden');
+                collapseText.textContent = 'Expand';
+                chevron.style.transform = 'rotate(180deg)';
+            } else {
+                dockBody.classList.remove('hidden');
+                collapseText.textContent = 'Minimize';
+                chevron.style.transform = 'rotate(0deg)';
+            }
+        });
+
+        // Hide / Show Entire UI HUD
+        document.getElementById('toggleHudBtn').addEventListener('click', () => {
+            state.hudHidden = true;
+            document.getElementById('controlDock').classList.add('hidden');
+            document.getElementById('topFloatingBar').classList.add('hidden');
+            document.getElementById('restoreHudBtn').classList.remove('hidden');
+        });
+
+        document.getElementById('restoreHudBtn').addEventListener('click', () => {
+            state.hudHidden = false;
+            document.getElementById('controlDock').classList.remove('hidden');
+            document.getElementById('topFloatingBar').classList.remove('hidden');
+            document.getElementById('restoreHudBtn').classList.add('hidden');
+        });
+
+        // Save App Offline (.html)
+        document.getElementById('saveOfflineAppBtn').addEventListener('click', downloadStandaloneOfflineApp);
+
+        // Boot Engine on Window Load
+        window.onload = function () {
+            resizeCanvas();
+            initSlotParams(0, 'snow');
+            initSlotParams(1, 'none');
+            renderSlotFilters(0);
+            renderSlotFilters(1);
+
+            lastFrameTime = performance.now();
+            startTime = lastFrameTime;
+            requestAnimationFrame(renderLoop);
+        };
+    </script>
+
+</body></html>

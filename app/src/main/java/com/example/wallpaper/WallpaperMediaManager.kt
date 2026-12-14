@@ -1,0 +1,677 @@
+package com.example.wallpaper
+
+import android.app.WallpaperManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
+import android.media.ExifInterface
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.media.MediaMuxer
+import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
+import com.example.data.LauncherPreferencesRepository
+import com.example.model.PendingWallpaperDraft
+import com.example.model.SeasonalWallpaperConfig
+import com.example.model.WallpaperFitMode
+import com.example.model.WallpaperKind
+import com.example.model.WallpaperSlotSpec
+import com.example.model.WallpaperTarget
+import com.example.service.VeilWallpaperService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+import kotlin.coroutines.coroutineContext
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+data class WallpaperApplyResult(
+    val homeSpec: WallpaperSlotSpec,
+    val lockSpec: WallpaperSlotSpec,
+    val needsLiveWallpaperActivation: Boolean,
+    val appliedToSystemStatic: Boolean,
+)
+
+object WallpaperMediaManager {
+
+    private const val WALLPAPERS_DIR = "wallpapers"
+    private const val MAX_PHOTO_LONG_SIDE_PX = 2200
+    private const val ENCODE_SHORT_SIDE_PX = 720
+    private const val ENCODE_FPS = 30
+    private const val ENCODE_BITRATE_BPS = 5_500_000
+
+    fun wallpapersDir(context: Context): File =
+        File(context.filesDir, WALLPAPERS_DIR).apply { mkdirs() }
+
+    fun computeTargetWallpaperSize(context: Context): Pair<Int, Int> {
+        val dm = context.resources.displayMetrics
+        val w = dm.widthPixels.coerceAtLeast(720)
+        val h = dm.heightPixels.coerceAtLeast(1280)
+        val longSide = max(w, h)
+        if (longSide <= MAX_PHOTO_LONG_SIDE_PX) return w to h
+        val scale = MAX_PHOTO_LONG_SIDE_PX.toFloat() / longSide.toFloat()
+        return (w * scale).roundToInt().coerceAtLeast(480) to (h * scale).roundToInt().coerceAtLeast(800)
+    }
+
+    /**
+     * Pure scaling rectangle computation so any uploaded photo is formatted cleanly
+     * to match wallpaper target dimensions using either [WallpaperFitMode.COVER] or [WallpaperFitMode.CONTAIN].
+     */
+    fun computeScaledDrawRect(
+        srcW: Int,
+        srcH: Int,
+        targetW: Int,
+        targetH: Int,
+        fitMode: String,
+    ): RectF {
+        if (srcW <= 0 || srcH <= 0 || targetW <= 0 || targetH <= 0) {
+            return RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
+        }
+        val imgRatio = srcW.toFloat() / srcH.toFloat()
+        val targetRatio = targetW.toFloat() / targetH.toFloat()
+        val drawW: Float
+        val drawH: Float
+        if (fitMode == WallpaperFitMode.COVER) {
+            if (imgRatio > targetRatio) {
+                drawH = targetH.toFloat()
+                drawW = drawH * imgRatio
+            } else {
+                drawW = targetW.toFloat()
+                drawH = drawW / imgRatio
+            }
+        } else {
+            if (imgRatio > targetRatio) {
+                drawW = targetW.toFloat()
+                drawH = drawW / imgRatio
+            } else {
+                drawH = targetH.toFloat()
+                drawW = drawH * imgRatio
+            }
+        }
+        val left = (targetW - drawW) * 0.5f
+        val top = (targetH - drawH) * 0.5f
+        return RectF(left, top, left + drawW, top + drawH)
+    }
+
+    fun formatBitmapForWallpaper(
+        source: Bitmap,
+        targetW: Int,
+        targetH: Int,
+        fitMode: String,
+    ): Bitmap {
+        val safeW = targetW.coerceAtLeast(64)
+        val safeH = targetH.coerceAtLeast(64)
+        val out = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.rgb(0x05, 0x07, 0x0c))
+        val dst = computeScaledDrawRect(source.width, source.height, safeW, safeH, fitMode)
+        val src = Rect(0, 0, source.width, source.height)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(source, src, dst, paint)
+        return out
+    }
+
+    fun isVeilLiveWallpaperActive(context: Context): Boolean {
+        val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull() ?: return false
+        val info = runCatching { wm.wallpaperInfo }.getOrNull() ?: return false
+        return info.component == ComponentName(context, VeilWallpaperService::class.java)
+    }
+
+    fun buildLiveWallpaperActivationIntent(context: Context): Intent {
+        val component = ComponentName(context, VeilWallpaperService::class.java)
+        return Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
+            putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, component)
+        }
+    }
+
+    suspend fun importPhotoToFile(
+        context: Context,
+        uri: Uri,
+        prefix: String = "photo",
+    ): Triple<File, String, Pair<Int, Int>>? = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val displayName = resolveDisplayName(context, uri) ?: "Wallpaper photo"
+
+        val orientation = resolver.openInputStream(uri)?.use { stream ->
+            runCatching {
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        } ?: ExifInterface.ORIENTATION_NORMAL
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+        val rawLongSide = max(bounds.outWidth, bounds.outHeight)
+        var sampleSize = 1
+        while (rawLongSide / (sampleSize * 2) >= MAX_PHOTO_LONG_SIDE_PX) {
+            sampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return@withContext null
+
+        val oriented = applyExifOrientation(decoded, orientation)
+        if (oriented !== decoded) {
+            decoded.recycle()
+        }
+
+        val outFile = File(wallpapersDir(context), "${prefix}_${UUID.randomUUID()}.jpg")
+        FileOutputStream(outFile).use { fos ->
+            oriented.compress(Bitmap.CompressFormat.JPEG, 94, fos)
+        }
+        val dims = oriented.width to oriented.height
+        oriented.recycle()
+
+        Triple(outFile, displayName, dims)
+    }
+
+    suspend fun importPhotoDraft(
+        context: Context,
+        uri: Uri,
+        fitMode: String = WallpaperFitMode.COVER,
+    ): PendingWallpaperDraft? = withContext(Dispatchers.IO) {
+        val imported = importPhotoToFile(context, uri, prefix = "photo_src") ?: return@withContext null
+        val (srcFile, name, srcDims) = imported
+        val (targetW, targetH) = computeTargetWallpaperSize(context)
+        PendingWallpaperDraft(
+            kind = WallpaperKind.PHOTO,
+            mediaPath = srcFile.absolutePath,
+            displayName = name,
+            fitMode = fitMode,
+            sourceDimensions = "${srcDims.first}×${srcDims.second}",
+            formattedDimensions = "${targetW}×${targetH}",
+        )
+    }
+
+    suspend fun importVideoDraft(
+        context: Context,
+        uri: Uri,
+        fitMode: String = WallpaperFitMode.COVER,
+    ): PendingWallpaperDraft? = withContext(Dispatchers.IO) {
+        val displayName = resolveDisplayName(context, uri) ?: "Wallpaper video"
+        val outFile = File(wallpapersDir(context), "video_${UUID.randomUUID()}.mp4")
+        val copied = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output, bufferSize = 64 * 1024)
+                }
+            }
+            outFile.exists() && outFile.length() > 0L
+        }.getOrDefault(false)
+
+        if (!copied) {
+            runCatching { outFile.delete() }
+            return@withContext null
+        }
+
+        var dimsLabel: String? = null
+        var durationLabel: String? = null
+        val retriever = MediaMetadataRetriever()
+        runCatching {
+            retriever.setDataSource(outFile.absolutePath)
+            val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+            val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+            val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            if (w != null && h != null) {
+                dimsLabel = if (rot == 90 || rot == 270) "${h}×${w}" else "${w}×${h}"
+            }
+            if (durMs != null && durMs > 0L) {
+                durationLabel = String.format(java.util.Locale.US, "%.1fs", durMs / 1000f)
+            }
+        }.also {
+            runCatching { retriever.release() }
+        }
+
+        PendingWallpaperDraft(
+            kind = WallpaperKind.VIDEO,
+            mediaPath = outFile.absolutePath,
+            displayName = displayName,
+            fitMode = fitMode,
+            sourceDimensions = dimsLabel,
+            durationLabel = durationLabel,
+        )
+    }
+
+    suspend fun createSeasonalVideoDraft(
+        context: Context,
+        config: SeasonalWallpaperConfig,
+        onProgress: (Float) -> Unit,
+    ): PendingWallpaperDraft = withContext(Dispatchers.Default) {
+        val (targetW, targetH) = computeTargetWallpaperSize(context)
+        val durationSec = config.loopDurationSec.coerceIn(5, 15)
+        val encodedFile = encodeSeasonalWallpaperToMp4(
+            context = context,
+            config = config,
+            targetW = targetW,
+            targetH = targetH,
+            onProgress = onProgress,
+        )
+        val slot1Label = com.example.model.SeasonalWeatherCatalog.metaFor(config.slot1.type)?.label ?: "Seasonal"
+        val slot2Label = com.example.model.SeasonalWeatherCatalog.metaFor(config.slot2.type)?.label
+        val title = if (slot2Label != null) "$slot1Label + $slot2Label" else "$slot1Label Loop"
+
+        PendingWallpaperDraft(
+            kind = WallpaperKind.SEASONAL_VIDEO,
+            mediaPath = encodedFile?.absolutePath,
+            displayName = title,
+            fitMode = config.fitMode,
+            formattedDimensions = "${targetW}×${targetH}",
+            durationLabel = "${durationSec}s",
+            seasonalConfig = config,
+            encodedVideoAvailable = encodedFile != null,
+        )
+    }
+
+    /**
+     * Encodes the Seasonal Wallpaper Studio animation + scaled/formatted photo into a real MP4
+     * video sized and aligned for the device screen. Falls back cleanly (returns null) if the
+     * device lacks a compatible H.264 surface encoder.
+     */
+    suspend fun encodeSeasonalWallpaperToMp4(
+        context: Context,
+        config: SeasonalWallpaperConfig,
+        targetW: Int,
+        targetH: Int,
+        onProgress: (Float) -> Unit,
+    ): File? = withContext(Dispatchers.Default) {
+        val (encodeW, encodeH) = computeAlignedEncodeSize(targetW, targetH)
+        val outFile = File(wallpapersDir(context), "seasonal_${UUID.randomUUID()}.mp4")
+
+        val bgBitmap = config.backgroundPhotoPath?.let { path ->
+            decodeScaledBitmapFromFile(path, max(encodeW, encodeH) * 2)
+        }
+
+        val engine = SeasonalWallpaperEngine().apply {
+            configure(config, encodeW, encodeH)
+        }
+
+        var codec: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+        var inputSurface: android.view.Surface? = null
+        var muxerStarted = false
+
+        val success = runCatching {
+            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, encodeW, encodeH).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, ENCODE_BITRATE_BPS)
+                setInteger(MediaFormat.KEY_FRAME_RATE, ENCODE_FPS)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            }
+            val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec = encoder
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val surface = encoder.createInputSurface()
+            inputSurface = surface
+            encoder.start()
+
+            val mediaMuxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = mediaMuxer
+
+            val bufferInfo = MediaCodec.BufferInfo()
+            var trackIndex = -1
+            val totalFrames = config.loopDurationSec.coerceIn(5, 15) * ENCODE_FPS
+            val dtSec = 1f / ENCODE_FPS.toFloat()
+
+            fun drainEncoder(endOfStream: Boolean) {
+                if (endOfStream) {
+                    encoder.signalEndOfInputStream()
+                }
+                while (true) {
+                    val outIdx = encoder.dequeueOutputBuffer(bufferInfo, if (endOfStream) 10_000L else 0L)
+                    when {
+                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                            if (!endOfStream) break
+                        }
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            check(!muxerStarted) { "Format changed twice" }
+                            trackIndex = mediaMuxer.addTrack(encoder.outputFormat)
+                            mediaMuxer.start()
+                            muxerStarted = true
+                        }
+                        outIdx >= 0 -> {
+                            val encodedBuf = encoder.getOutputBuffer(outIdx)
+                            if (encodedBuf != null) {
+                                if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                                    bufferInfo.size = 0
+                                }
+                                if (bufferInfo.size > 0 && muxerStarted && trackIndex >= 0) {
+                                    encodedBuf.position(bufferInfo.offset)
+                                    encodedBuf.limit(bufferInfo.offset + bufferInfo.size)
+                                    mediaMuxer.writeSampleData(trackIndex, encodedBuf, bufferInfo)
+                                }
+                            }
+                            encoder.releaseOutputBuffer(outIdx, false)
+                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+
+            for (frame in 0 until totalFrames) {
+                coroutineContext.ensureActive()
+                val canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    surface.lockHardwareCanvas()
+                } else {
+                    surface.lockCanvas(null)
+                }
+                try {
+                    engine.renderFrame(
+                        canvas = canvas,
+                        backgroundBitmap = bgBitmap,
+                        dtSec = dtSec,
+                        elapsedSec = frame * dtSec,
+                    )
+                } finally {
+                    surface.unlockCanvasAndPost(canvas)
+                }
+                drainEncoder(endOfStream = false)
+                onProgress(((frame + 1).toFloat() / totalFrames.toFloat()).coerceIn(0f, 1f))
+            }
+            drainEncoder(endOfStream = true)
+            true
+        }.getOrElse {
+            false
+        }
+
+        runCatching { codec?.stop() }
+        runCatching { codec?.release() }
+        runCatching { inputSurface?.release() }
+        if (muxerStarted) {
+            runCatching { muxer?.stop() }
+        }
+        runCatching { muxer?.release() }
+        bgBitmap?.recycle()
+
+        if (success && outFile.exists() && outFile.length() > 1024L) {
+            onProgress(1f)
+            outFile
+        } else {
+            runCatching { outFile.delete() }
+            null
+        }
+    }
+
+    suspend fun applyWallpaperDraft(
+        context: Context,
+        draft: PendingWallpaperDraft,
+        target: WallpaperTarget,
+        fitMode: String,
+        currentHome: WallpaperSlotSpec,
+        currentLock: WallpaperSlotSpec,
+        prefsRepository: LauncherPreferencesRepository,
+    ): WallpaperApplyResult = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
+        val (targetW, targetH) = computeTargetWallpaperSize(context)
+        val liveServiceAlreadyActive = isVeilLiveWallpaperActive(context)
+
+        val finalSpec: WallpaperSlotSpec = when (draft.kind) {
+            WallpaperKind.PHOTO -> {
+                val srcPath = draft.mediaPath
+                val formattedFile = srcPath?.let { path ->
+                    val rawBmp = decodeScaledBitmapFromFile(path, max(targetW, targetH) * 2)
+                    if (rawBmp != null) {
+                        val formatted = formatBitmapForWallpaper(rawBmp, targetW, targetH, fitMode)
+                        rawBmp.recycle()
+                        val out = File(wallpapersDir(context), "photo_fmt_${UUID.randomUUID()}.jpg")
+                        FileOutputStream(out).use { fos ->
+                            formatted.compress(Bitmap.CompressFormat.JPEG, 94, fos)
+                        }
+                        formatted.recycle()
+                        out
+                    } else {
+                        null
+                    }
+                }
+                WallpaperSlotSpec(
+                    kind = WallpaperKind.PHOTO,
+                    mediaPath = formattedFile?.absolutePath ?: draft.mediaPath,
+                    displayName = draft.displayName.ifBlank { "Photo" },
+                    fitMode = fitMode,
+                    updatedAtMs = now,
+                )
+            }
+            WallpaperKind.VIDEO -> WallpaperSlotSpec(
+                kind = WallpaperKind.VIDEO,
+                mediaPath = draft.mediaPath,
+                displayName = draft.displayName.ifBlank { "Video" },
+                fitMode = fitMode,
+                updatedAtMs = now,
+            )
+            WallpaperKind.SEASONAL_VIDEO -> WallpaperSlotSpec(
+                kind = WallpaperKind.SEASONAL_VIDEO,
+                mediaPath = draft.mediaPath,
+                displayName = draft.displayName.ifBlank { "Seasonal Video" },
+                fitMode = fitMode,
+                seasonalConfig = draft.seasonalConfig?.copy(fitMode = fitMode),
+                updatedAtMs = now,
+            )
+            else -> WallpaperSlotSpec(kind = WallpaperKind.SYSTEM, updatedAtMs = now)
+        }
+
+        // Preserve pre-existing system Home photo when user targets Lock Screen with a video
+        var nextHome = when (target) {
+            WallpaperTarget.HOME, WallpaperTarget.BOTH -> finalSpec
+            WallpaperTarget.LOCK -> currentHome
+        }
+        val nextLock = when (target) {
+            WallpaperTarget.LOCK, WallpaperTarget.BOTH -> finalSpec
+            WallpaperTarget.HOME -> currentLock
+        }
+
+        if (target == WallpaperTarget.LOCK &&
+            finalSpec.isVideoType() &&
+            nextHome.kind == WallpaperKind.SYSTEM &&
+            wm != null &&
+            !liveServiceAlreadyActive
+        ) {
+            snapshotSystemHomeDrawable(context, wm, targetW, targetH)?.let { snapshot ->
+                nextHome = snapshot
+            }
+        }
+
+        var appliedStatic = false
+        if (finalSpec.kind == WallpaperKind.PHOTO && wm != null) {
+            val bmp = finalSpec.mediaPath?.let { decodeScaledBitmapFromFile(it, max(targetW, targetH)) }
+            if (bmp != null) {
+                val otherSlotIsLive = when (target) {
+                    WallpaperTarget.HOME -> nextLock.isVideoType() && liveServiceAlreadyActive
+                    WallpaperTarget.LOCK -> nextHome.isVideoType() && liveServiceAlreadyActive
+                    WallpaperTarget.BOTH -> false
+                }
+                val flags = when (target) {
+                    WallpaperTarget.HOME -> WallpaperManager.FLAG_SYSTEM
+                    WallpaperTarget.LOCK -> WallpaperManager.FLAG_LOCK
+                    WallpaperTarget.BOTH -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+                }
+                if (!otherSlotIsLive || target == WallpaperTarget.LOCK) {
+                    appliedStatic = runCatching {
+                        wm.setBitmap(bmp, null, true, flags)
+                        true
+                    }.getOrDefault(false)
+                }
+                bmp.recycle()
+            }
+        }
+
+        prefsRepository.setWallpaperSpecs(homeSpec = nextHome, lockSpec = nextLock)
+        cleanupOrphanedFiles(
+            context = context,
+            keepPaths = collectReferencedPaths(nextHome, nextLock),
+        )
+
+        val requiresLiveActivation = (nextHome.isVideoType() || nextLock.isVideoType()) &&
+            !isVeilLiveWallpaperActive(context)
+
+        WallpaperApplyResult(
+            homeSpec = nextHome,
+            lockSpec = nextLock,
+            needsLiveWallpaperActivation = requiresLiveActivation,
+            appliedToSystemStatic = appliedStatic,
+        )
+    }
+
+    suspend fun clearWallpaperSlot(
+        context: Context,
+        target: WallpaperTarget,
+        currentHome: WallpaperSlotSpec,
+        currentLock: WallpaperSlotSpec,
+        prefsRepository: LauncherPreferencesRepository,
+    ) = withContext(Dispatchers.IO) {
+        val cleared = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM, updatedAtMs = System.currentTimeMillis())
+        val nextHome = if (target == WallpaperTarget.HOME || target == WallpaperTarget.BOTH) cleared else currentHome
+        val nextLock = if (target == WallpaperTarget.LOCK || target == WallpaperTarget.BOTH) cleared else currentLock
+        prefsRepository.setWallpaperSpecs(homeSpec = nextHome, lockSpec = nextLock)
+        cleanupOrphanedFiles(
+            context = context,
+            keepPaths = collectReferencedPaths(nextHome, nextLock),
+        )
+    }
+
+    fun decodeScaledBitmapFromFile(path: String, maxDimPx: Int): Bitmap? {
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val longSide = max(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        while (longSide / (sample * 2) >= maxDimPx) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return runCatching { BitmapFactory.decodeFile(path, opts) }.getOrNull()
+    }
+
+    private fun computeAlignedEncodeSize(targetW: Int, targetH: Int): Pair<Int, Int> {
+        fun align16(v: Int): Int = ((v + 8) / 16 * 16).coerceAtLeast(16)
+        return if (targetW <= targetH) {
+            val w = align16(min(targetW, ENCODE_SHORT_SIDE_PX))
+            val h = align16((w.toFloat() * targetH / max(1, targetW)).roundToInt())
+            w to h
+        } else {
+            val h = align16(min(targetH, ENCODE_SHORT_SIDE_PX))
+            val w = align16((h.toFloat() * targetW / max(1, targetH)).roundToInt())
+            w to h
+        }
+    }
+
+    private fun snapshotSystemHomeDrawable(
+        context: Context,
+        wm: WallpaperManager,
+        targetW: Int,
+        targetH: Int,
+    ): WallpaperSlotSpec? {
+        val drawable = runCatching { wm.peekDrawable() ?: wm.drawable }.getOrNull() ?: return null
+        val rawBmp = if (drawable is BitmapDrawable && drawable.bitmap != null && !drawable.bitmap.isRecycled) {
+            drawable.bitmap
+        } else {
+            null
+        } ?: return null
+        val formatted = formatBitmapForWallpaper(rawBmp, targetW, targetH, WallpaperFitMode.COVER)
+        val out = File(wallpapersDir(context), "home_snapshot_${UUID.randomUUID()}.jpg")
+        FileOutputStream(out).use { fos ->
+            formatted.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+        }
+        formatted.recycle()
+        return WallpaperSlotSpec(
+            kind = WallpaperKind.PHOTO,
+            mediaPath = out.absolutePath,
+            displayName = "Previous Home Wallpaper",
+            fitMode = WallpaperFitMode.COVER,
+            updatedAtMs = System.currentTimeMillis(),
+        )
+    }
+
+    private fun collectReferencedPaths(vararg specs: WallpaperSlotSpec): Set<String> =
+        buildSet {
+            specs.forEach { spec ->
+                spec.mediaPath?.let { add(it) }
+                spec.seasonalConfig?.backgroundPhotoPath?.let { add(it) }
+            }
+        }
+
+    private fun cleanupOrphanedFiles(context: Context, keepPaths: Set<String>) {
+        val dir = wallpapersDir(context)
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.absolutePath !in keepPaths) {
+                // Keep files created very recently (< 10 mins) just in case user is mid-edit in Studio
+                val ageMs = System.currentTimeMillis() - file.lastModified()
+                if (ageMs > 10L * 60L * 1000L || !file.name.startsWith("studio_")) {
+                    runCatching { file.delete() }
+                }
+            }
+        }
+    }
+
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.preScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.preScale(-1f, 1f)
+            }
+            else -> return bitmap
+        }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
+
+    private fun resolveDisplayName(context: Context, uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) cursor.getString(idx) else null
+                    } else {
+                        null
+                    }
+                }
+        }.getOrNull()
+    }
+
+    private fun WallpaperSlotSpec.isVideoType(): Boolean =
+        kind == WallpaperKind.VIDEO || kind == WallpaperKind.SEASONAL_VIDEO
+}

@@ -30,6 +30,7 @@ import com.example.model.ListAlignment
 import com.example.model.NotificationPreviewPrivacy
 import com.example.model.StackedWidgetPage
 import com.example.model.UnreadPreview
+import com.example.model.WallpaperSlotSpec
 import com.example.model.WidgetSlotConfig
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -87,6 +88,7 @@ class LauncherPreferencesRepository(
         Types.newParameterizedType(Map::class.java, String::class.java, HomeItemPosition::class.java),
     )
     private val activeMediaAdapter = moshi.adapter(ActiveMedia::class.java)
+    private val wallpaperSlotAdapter = moshi.adapter(WallpaperSlotSpec::class.java)
     private val backupAdapter = moshi.adapter(LauncherBackupSnapshot::class.java).indent("  ")
 
     private object Keys {
@@ -162,6 +164,8 @@ class LauncherPreferencesRepository(
         val EDGE_PANEL_HANDLE_OPACITY = floatPreferencesKey("edge_panel_handle_opacity")
         val EDGE_PANEL_AUTO_HIDE_IDLE = booleanPreferencesKey("edge_panel_auto_hide_idle")
         val EDGE_PANEL_SHOW_OVER_APPS = booleanPreferencesKey("edge_panel_show_over_apps")
+        val HOME_WALLPAPER_SPEC_JSON = stringPreferencesKey("home_wallpaper_spec_json")
+        val LOCK_WALLPAPER_SPEC_JSON = stringPreferencesKey("lock_wallpaper_spec_json")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -334,6 +338,12 @@ class LauncherPreferencesRepository(
                 ).coerceIn(0f, 1f),
             edgePanelAutoHideIdle = prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] ?: false,
             edgePanelShowOverApps = true,
+            homeWallpaperSpec = prefs[Keys.HOME_WALLPAPER_SPEC_JSON]?.let { json ->
+                runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
+            } ?: WallpaperSlotSpec(),
+            lockWallpaperSpec = prefs[Keys.LOCK_WALLPAPER_SPEC_JSON]?.let { json ->
+                runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
+            } ?: WallpaperSlotSpec(),
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -636,6 +646,8 @@ class LauncherPreferencesRepository(
             edgePanelHandleOpacity = current.edgePanelHandleOpacity,
             edgePanelAutoHideIdle = current.edgePanelAutoHideIdle,
             edgePanelShowOverApps = true,
+            homeWallpaperSpec = current.homeWallpaperSpec,
+            lockWallpaperSpec = current.lockWallpaperSpec,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -754,9 +766,17 @@ class LauncherPreferencesRepository(
             prefs[Keys.EDGE_PANEL_HANDLE_OPACITY] = parsed.edgePanelHandleOpacity.coerceIn(0f, 1f)
             prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] = parsed.edgePanelAutoHideIdle
             prefs[Keys.EDGE_PANEL_SHOW_OVER_APPS] = true
+            prefs[Keys.HOME_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(parsed.homeWallpaperSpec)
+            prefs[Keys.LOCK_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(parsed.lockWallpaperSpec)
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
+        WallpaperConfigStore.write(
+            context = context,
+            home = parsed.homeWallpaperSpec,
+            lock = parsed.lockWallpaperSpec,
+            notifyService = true,
+        )
         return true
     }
 
@@ -1746,5 +1766,32 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit {
             it[Keys.EDGE_PANEL_APP_KEYS_JSON] = stringListAdapter.toJson(emptyList())
         }
+    }
+
+    suspend fun setWallpaperSpecs(
+        homeSpec: WallpaperSlotSpec? = null,
+        lockSpec: WallpaperSlotSpec? = null,
+    ) {
+        var resolvedHome = WallpaperSlotSpec()
+        var resolvedLock = WallpaperSlotSpec()
+        context.launcherDataStore.edit { prefs ->
+            val currentHome = prefs[Keys.HOME_WALLPAPER_SPEC_JSON]?.let { json ->
+                runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
+            } ?: WallpaperSlotSpec()
+            val currentLock = prefs[Keys.LOCK_WALLPAPER_SPEC_JSON]?.let { json ->
+                runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
+            } ?: WallpaperSlotSpec()
+
+            resolvedHome = homeSpec ?: currentHome
+            resolvedLock = lockSpec ?: currentLock
+            prefs[Keys.HOME_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(resolvedHome)
+            prefs[Keys.LOCK_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(resolvedLock)
+        }
+        WallpaperConfigStore.write(
+            context = context,
+            home = resolvedHome,
+            lock = resolvedLock,
+            notifyService = true,
+        )
     }
 }

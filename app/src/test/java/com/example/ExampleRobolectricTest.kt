@@ -1,16 +1,42 @@
 package com.example
 
+import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.provider.Settings
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.LauncherPreferencesRepository
+import com.example.data.WallpaperConfigStore
 import com.example.model.ClockStyleId
 import com.example.model.LauncherPreferences
+import com.example.model.SeasonalWallpaperConfig
+import com.example.model.SeasonalWeatherCatalog
+import com.example.model.SeasonalWeatherType
+import com.example.model.WallpaperFitMode
+import com.example.model.WallpaperKind
+import com.example.model.WallpaperSlotSpec
 import com.example.ui.components.resolveClockPalette
+import com.example.ui.components.resolveDualActionButtonIconColor
+import com.example.ui.theme.AdaptiveCharcoal
 import com.example.ui.theme.AdaptiveContrastState
+import com.example.ui.theme.AdaptiveOffWhiteLowDim
+import com.example.ui.theme.AdaptiveOffWhiteNormal
+import com.example.ui.theme.NORMAL_LUMINANCE_THRESHOLD
+import com.example.ui.theme.OVERRIDE_LUMINANCE_THRESHOLD
+import com.example.ui.theme.VeilIceCyan
+import com.example.ui.theme.WallpaperLuminanceSampler
 import com.example.ui.theme.readAdaptiveContrastState
 import com.example.ui.theme.resolveAdaptiveContrastColor
+import com.example.ui.theme.resolveAdaptiveElementAppearance
+import com.example.wallpaper.SeasonalWallpaperEngine
+import com.example.wallpaper.WallpaperMediaManager
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,50 +57,119 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `adaptive contrast preserves color at 10 percent and shifts to white below 10 percent`() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    val config = Configuration(context.resources.configuration).apply {
-      uiMode = Configuration.UI_MODE_NIGHT_NO
+  fun `wallpaper sampler computes per-element relative luminance per screen region`() {
+    // Top half black (#000000 -> L=0.0), bottom half white (#FFFFFF -> L=1.0)
+    val bitmap = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888).apply {
+      for (y in 0 until 100) {
+        for (x in 0 until 100) {
+          setPixel(x, y, android.graphics.Color.BLACK)
+        }
+      }
+      for (y in 100 until 200) {
+        for (x in 0 until 100) {
+          setPixel(x, y, android.graphics.Color.WHITE)
+        }
+      }
     }
+    val sampler = WallpaperLuminanceSampler(testBitmap = bitmap)
+    val screen = IntSize(width = 1000, height = 2000)
 
-    // 10% perceived brightness on HLG scale (0.10 -> (0.10 / 0.5)^2 / 12 = 0.003333 -> use 0.004f >= 10%)
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.004f)
-    Settings.Secure.putInt(context.contentResolver, "night_display_activated", 0)
-    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 0)
-    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
+    val topHeaderRect = Rect(40f, 100f, 900f, 400f)
+    val bottomIconRect = Rect(40f, 1200f, 400f, 1400f)
+    val straddlingRect = Rect(40f, 900f, 400f, 1100f)
 
-    val aboveTenState = readAdaptiveContrastState(context, config)
-    assertFalse(aboveTenState.isDimOrBedtime)
-    assertEquals(0f, aboveTenState.dimLiftFactor, 0.001f)
-    assertEquals(Color.Black, resolveAdaptiveContrastColor(Color.Black, aboveTenState))
-
-    // Under 10% perceived brightness (0.002f -> ~7.7%)
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.002f)
-    val belowTenState = readAdaptiveContrastState(context, config)
-    assertEquals(1.0f, belowTenState.dimLiftFactor, 0.001f)
-    assertEquals(Color.White, resolveAdaptiveContrastColor(Color.Black, belowTenState))
+    assertEquals(0.0f, sampler.sampleRegionLuminance(topHeaderRect, screen), 0.01f)
+    assertEquals(1.0f, sampler.sampleRegionLuminance(bottomIconRect, screen), 0.01f)
+    assertEquals(0.50f, sampler.sampleRegionLuminance(straddlingRect, screen), 0.08f)
   }
 
   @Test
-  fun `adaptive contrast shifts to brightest white for night light and extra dim`() {
+  fun `hybrid adaptive contrast switches at 0_48 normally and raises threshold to 0_72 under low brightness or bedtime grayscale`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val config = Configuration(context.resources.configuration).apply {
       uiMode = Configuration.UI_MODE_NIGHT_NO
     }
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.5f)
-    Settings.Secure.putInt(context.contentResolver, "night_display_activated", 1)
 
-    val nightLightState = readAdaptiveContrastState(context, config)
-    assertTrue(nightLightState.isDimOrBedtime)
-    assertEquals(1.0f, nightLightState.dimLiftFactor, 0.001f)
-    assertEquals(Color.White, resolveAdaptiveContrastColor(Color(0xFF202020), nightLightState))
-
+    // Raw SCREEN_BRIGHTNESS = 20 (normal indoor brightness on Android gamma/HBM slider < 83%) -> threshold 0.48f
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", -1f)
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 20)
     Settings.Secure.putInt(context.contentResolver, "night_display_activated", 0)
-    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 1)
-    val extraDimState = readAdaptiveContrastState(context, config)
-    assertTrue(extraDimState.isDimOrBedtime)
-    assertEquals(1.0f, extraDimState.dimLiftFactor, 0.001f)
-    assertEquals(Color.White, resolveAdaptiveContrastColor(Color(0xFF101010), extraDimState))
+    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 0)
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer", -1)
+
+    val normalState = readAdaptiveContrastState(context, config)
+    assertFalse(normalState.isOverrideActive)
+    assertEquals(NORMAL_LUMINANCE_THRESHOLD, normalState.luminanceThreshold, 0.001f)
+
+    val darkRegionNormal = resolveAdaptiveElementAppearance(0.47f, normalState)
+    assertEquals(AdaptiveOffWhiteNormal, darkRegionNormal.foregroundColor)
+    assertEquals(1.5f, darkRegionNormal.haloRadiusDp, 0.01f)
+    assertEquals(0.33f, darkRegionNormal.haloColor.alpha, 0.02f)
+
+    val midLightRegionNormal = resolveAdaptiveElementAppearance(0.55f, normalState)
+    assertEquals(AdaptiveCharcoal, midLightRegionNormal.foregroundColor)
+    assertEquals(1.5f, midLightRegionNormal.haloRadiusDp, 0.01f)
+    assertEquals(0.33f, midLightRegionNormal.haloColor.alpha, 0.02f)
+
+    // Raw SCREEN_BRIGHTNESS = 1 (< 2 == ~<10% perceptual slider) -> threshold 0.72f, #F5F5F5 + 2.0dp 45% black shadow
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 1)
+    val lowBrightnessState = readAdaptiveContrastState(context, config)
+    assertTrue(lowBrightnessState.isLowBrightness)
+    assertTrue(lowBrightnessState.isOverrideActive)
+    assertEquals(OVERRIDE_LUMINANCE_THRESHOLD, lowBrightnessState.luminanceThreshold, 0.001f)
+
+    val midLightLowBright = resolveAdaptiveElementAppearance(0.65f, lowBrightnessState)
+    assertEquals(AdaptiveOffWhiteLowDim, midLightLowBright.foregroundColor)
+    assertEquals(2.0f, midLightLowBright.haloRadiusDp, 0.01f)
+    assertEquals(0.45f, midLightLowBright.haloColor.alpha, 0.02f)
+
+    val veryBrightLowBright = resolveAdaptiveElementAppearance(0.85f, lowBrightnessState)
+    assertEquals(AdaptiveCharcoal, veryBrightLowBright.foregroundColor)
+
+    // Synced screen_brightness_float precision: 0.0045f (~10% slider) triggers, 0.0098f (~27% slider) stays normal
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 1)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.0045f)
+    val floatLowState = readAdaptiveContrastState(context, config)
+    assertTrue(floatLowState.isLowBrightness)
+    assertTrue(floatLowState.isOverrideActive)
+
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 3)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.0098f)
+    val floatNormalState = readAdaptiveContrastState(context, config)
+    assertFalse(floatNormalState.isLowBrightness)
+    assertFalse(floatNormalState.isOverrideActive)
+
+    // Bedtime / Grayscale daltonizer override at normal brightness -> still raises threshold to 0.72f
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", -1f)
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 200)
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 1)
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer", 0)
+    val grayscaleState = readAdaptiveContrastState(context, config)
+    assertTrue(grayscaleState.isDimOrBedtime)
+    assertTrue(grayscaleState.isOverrideActive)
+    assertEquals(OVERRIDE_LUMINANCE_THRESHOLD, grayscaleState.luminanceThreshold, 0.001f)
+    assertEquals(AdaptiveOffWhiteLowDim, resolveAdaptiveElementAppearance(0.60f, grayscaleState).foregroundColor)
+    assertEquals(AdaptiveOffWhiteLowDim, resolveAdaptiveContrastColor(Color(0xFF202020), grayscaleState))
+
+    // Automatic revert: brightness >= 2 AND Bedtime/Grayscale turned off -> restores 0.48 threshold & 1.5dp ~33% shadow
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 2)
+    val revertedState = readAdaptiveContrastState(context, config)
+    assertFalse(revertedState.isLowBrightness)
+    assertFalse(revertedState.isDimOrBedtime)
+    assertFalse(revertedState.isOverrideActive)
+    assertEquals(NORMAL_LUMINANCE_THRESHOLD, revertedState.luminanceThreshold, 0.001f)
+
+    val revertedDark = resolveAdaptiveElementAppearance(0.30f, revertedState)
+    assertEquals(AdaptiveOffWhiteNormal, revertedDark.foregroundColor)
+    assertEquals(1.5f, revertedDark.haloRadiusDp, 0.01f)
+    assertEquals(0.33f, revertedDark.haloColor.alpha, 0.02f)
+
+    val revertedMidLight = resolveAdaptiveElementAppearance(0.60f, revertedState)
+    assertEquals(AdaptiveCharcoal, revertedMidLight.foregroundColor)
+    assertEquals(1.5f, revertedMidLight.haloRadiusDp, 0.01f)
+    assertEquals(0.33f, revertedMidLight.haloColor.alpha, 0.02f)
   }
 
   @Test
@@ -122,5 +217,202 @@ class ExampleRobolectricTest {
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.DIGITAL_FORECAST_CARD))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.BOLD_NUMERIC_DAY))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.CHRONO_MONO))
+  }
+
+  @Test
+  fun `button icon color drives dark or light pill luminance cleanly`() {
+    val blackIcon = resolveDualActionButtonIconColor(
+      dynamicWallpaperColor = false,
+      customColorArgb = null,
+      iconColorArgb = 0xFF000000L,
+      wallpaperTint = VeilIceCyan,
+      adaptiveContrast = AdaptiveContrastState(),
+    )
+    assertTrue(blackIcon.luminance() < 0.45f)
+
+    val whiteIcon = resolveDualActionButtonIconColor(
+      dynamicWallpaperColor = false,
+      customColorArgb = null,
+      iconColorArgb = 0xFFFFFFFFL,
+      wallpaperTint = VeilIceCyan,
+      adaptiveContrast = AdaptiveContrastState(),
+    )
+    assertFalse(whiteIcon.luminance() < 0.45f)
+
+    val dimShiftedIcon = resolveDualActionButtonIconColor(
+      dynamicWallpaperColor = false,
+      customColorArgb = null,
+      iconColorArgb = 0xFF000000L,
+      wallpaperTint = VeilIceCyan,
+      adaptiveContrast = AdaptiveContrastState(
+        brightnessFraction = 0.05f,
+        isLowBrightness = true,
+        isDimOrBedtime = false,
+        dimLiftFactor = 1.0f,
+      ),
+    )
+    assertEquals(AdaptiveOffWhiteLowDim, dimShiftedIcon)
+  }
+
+  @Test
+  fun `scheduled dark theme alone does not lock launcher into bedtime override`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+    uiModeManager.nightMode = UiModeManager.MODE_NIGHT_AUTO
+
+    val nightConfig = Configuration(context.resources.configuration).apply {
+      uiMode = Configuration.UI_MODE_NIGHT_YES
+    }
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 140)
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer", -1)
+
+    val state = readAdaptiveContrastState(context, nightConfig)
+    assertFalse(state.isLowBrightness)
+    assertFalse(state.isDimOrBedtime)
+    assertFalse(state.isOverrideActive)
+    assertEquals(NORMAL_LUMINANCE_THRESHOLD, state.luminanceThreshold, 0.001f)
+  }
+
+  @Test
+  fun `explicit black color applies in normal mode shifts to off white under bedtime and reverts cleanly`() {
+    val normalState = AdaptiveContrastState(
+      brightnessFraction = 0.6f,
+      isLowBrightness = false,
+      isDimOrBedtime = false,
+      dimLiftFactor = 0f,
+    )
+    val normalBlack = resolveAdaptiveElementAppearance(
+      backgroundLuminance = 0.25f,
+      adaptive = normalState,
+      explicitColor = Color.Black,
+    )
+    assertEquals(Color.Black, normalBlack.foregroundColor)
+    assertEquals(Color.White.copy(alpha = 0.33f), normalBlack.haloColor)
+    assertEquals(1.5f, normalBlack.haloRadiusDp, 0.01f)
+
+    val bedtimeState = AdaptiveContrastState(
+      brightnessFraction = 0.6f,
+      isLowBrightness = false,
+      isDimOrBedtime = true,
+      dimLiftFactor = 1.0f,
+    )
+    val bedtimeShifted = resolveAdaptiveElementAppearance(
+      backgroundLuminance = 0.25f,
+      adaptive = bedtimeState,
+      explicitColor = Color.Black,
+    )
+    assertEquals(AdaptiveOffWhiteLowDim, bedtimeShifted.foregroundColor)
+    assertEquals(0.45f, bedtimeShifted.haloColor.alpha, 0.02f)
+    assertEquals(2.0f, bedtimeShifted.haloRadiusDp, 0.01f)
+
+    val revertedBlack = resolveAdaptiveElementAppearance(
+      backgroundLuminance = 0.25f,
+      adaptive = normalState,
+      explicitColor = Color.Black,
+    )
+    assertEquals(Color.Black, revertedBlack.foregroundColor)
+  }
+
+  @Test
+  fun `wallpaper formatter scales cover and contain rectangles and formats target bitmap dimensions`() {
+    val coverLandscapeIntoPortrait = WallpaperMediaManager.computeScaledDrawRect(
+      srcW = 1920,
+      srcH = 1080,
+      targetW = 1080,
+      targetH = 2340,
+      fitMode = WallpaperFitMode.COVER,
+    )
+    assertEquals(2340f, coverLandscapeIntoPortrait.height(), 0.5f)
+    assertTrue(coverLandscapeIntoPortrait.width() > 1080f)
+    assertTrue(coverLandscapeIntoPortrait.left < 0f)
+
+    val containLandscapeIntoPortrait = WallpaperMediaManager.computeScaledDrawRect(
+      srcW = 1920,
+      srcH = 1080,
+      targetW = 1080,
+      targetH = 2340,
+      fitMode = WallpaperFitMode.CONTAIN,
+    )
+    assertEquals(1080f, containLandscapeIntoPortrait.width(), 0.5f)
+    assertEquals(607.5f, containLandscapeIntoPortrait.height(), 1.0f)
+    assertTrue(containLandscapeIntoPortrait.top > 0f)
+
+    val source = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
+    val formatted = WallpaperMediaManager.formatBitmapForWallpaper(
+      source = source,
+      targetW = 108,
+      targetH = 234,
+      fitMode = WallpaperFitMode.COVER,
+    )
+    assertEquals(108, formatted.width)
+    assertEquals(234, formatted.height)
+    source.recycle()
+    formatted.recycle()
+  }
+
+  @Test
+  fun `seasonal wallpaper engine configures and renders all five weather layers smoothly`() {
+    val engine = SeasonalWallpaperEngine()
+    val outBitmap = Bitmap.createBitmap(360, 720, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(outBitmap)
+    val bgBitmap = Bitmap.createBitmap(360, 240, Bitmap.Config.ARGB_8888)
+
+    SeasonalWeatherType.primaryChoices.forEach { weatherType ->
+      val config = SeasonalWallpaperConfig(
+        fitMode = WallpaperFitMode.COVER,
+        slot1 = SeasonalWeatherCatalog.defaultSlot(weatherType),
+        slot2 = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.FOG),
+        loopDurationSec = 10,
+      )
+      engine.configure(config, 360, 720)
+      engine.renderFrame(canvas, backgroundBitmap = null, dtSec = 0.016f, elapsedSec = 1.2f)
+      engine.renderFrame(canvas, backgroundBitmap = bgBitmap, dtSec = 0.016f, elapsedSec = 2.4f)
+    }
+
+    bgBitmap.recycle()
+    outBitmap.recycle()
+  }
+
+  @Test
+  fun `dual wallpaper specs persist independently for home and lock screen`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    val homePhoto = WallpaperSlotSpec(
+      kind = WallpaperKind.PHOTO,
+      mediaPath = "/tmp/home_photo.jpg",
+      displayName = "Mountain Dawn",
+      fitMode = WallpaperFitMode.COVER,
+      updatedAtMs = 1001L,
+    )
+    val lockSeasonal = WallpaperSlotSpec(
+      kind = WallpaperKind.SEASONAL_VIDEO,
+      mediaPath = "/tmp/lock_snow.mp4",
+      displayName = "Snow + Fog",
+      fitMode = WallpaperFitMode.CONTAIN,
+      seasonalConfig = SeasonalWallpaperConfig(
+        fitMode = WallpaperFitMode.CONTAIN,
+        slot1 = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.SNOW),
+        slot2 = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.FOG),
+        loopDurationSec = 15,
+      ),
+      updatedAtMs = 2002L,
+    )
+
+    repo.setWallpaperSpecs(homeSpec = homePhoto, lockSpec = lockSeasonal)
+
+    val loadedPrefs = repo.preferencesFlow.first()
+    assertEquals(WallpaperKind.PHOTO, loadedPrefs.homeWallpaperSpec.kind)
+    assertEquals("/tmp/home_photo.jpg", loadedPrefs.homeWallpaperSpec.mediaPath)
+    assertEquals(WallpaperKind.SEASONAL_VIDEO, loadedPrefs.lockWallpaperSpec.kind)
+    assertEquals("/tmp/lock_snow.mp4", loadedPrefs.lockWallpaperSpec.mediaPath)
+    assertEquals(15, loadedPrefs.lockWallpaperSpec.seasonalConfig?.loopDurationSec)
+
+    val mirrored = WallpaperConfigStore.read(context)
+    assertEquals(homePhoto.kind, mirrored.home.kind)
+    assertEquals(homePhoto.mediaPath, mirrored.home.mediaPath)
+    assertEquals(lockSeasonal.kind, mirrored.lock.kind)
+    assertEquals(lockSeasonal.mediaPath, mirrored.lock.mediaPath)
   }
 }
