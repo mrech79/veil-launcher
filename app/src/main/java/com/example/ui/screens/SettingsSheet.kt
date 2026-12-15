@@ -528,8 +528,8 @@ fun SettingsBottomSheet(
     val exportBackupTitle = stringResource(R.string.settings_backup_export)
     val importBackupTitle = stringResource(R.string.settings_backup_import)
 
-    val systemHeaderMatch = matchesFilter(trimmedQuery, systemGroupTitle, "notification", "system", "backup", "privacy", "keyboard", "drawer")
-    val dotsMatch = systemHeaderMatch || matchesFilter(trimmedQuery, dotsTitle, "notification", "dot", "badge", "alert", "clear", "tasker", "macrodroid")
+    val systemHeaderMatch = matchesFilter(trimmedQuery, systemGroupTitle, "notification", "access", "listener", "system", "backup", "privacy", "keyboard", "drawer")
+    val dotsMatch = systemHeaderMatch || matchesFilter(trimmedQuery, dotsTitle, "notification", "access", "listener", "dot", "badge", "alert", "clear")
     val privacyMatch = systemHeaderMatch || matchesFilter(trimmedQuery, privacyTitle, "privacy", "preview", "notification", "alert")
     val statusBarMatch = systemHeaderMatch || matchesFilter(trimmedQuery, statusBarTitle, "status bar", "system bar", "fullscreen", "hide", "swipe")
     val autoKeyboardMatch = systemHeaderMatch || matchesFilter(trimmedQuery, autoKeyboardTitle, "keyboard", "drawer", "all apps", "search")
@@ -1525,7 +1525,7 @@ fun SettingsBottomSheet(
                             }
                         }
 
-                        if ((!isSearching || dotsMatch) && state.preferences.showNotificationDots) {
+                        if (!isSearching || dotsMatch) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = Color.White.copy(alpha = 0.04f),
@@ -1536,20 +1536,53 @@ fun SettingsBottomSheet(
                             ) {
                                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                     Text(
+                                        text = if (state.hasNotificationListenerAccess) {
+                                            stringResource(R.string.settings_notification_access_granted)
+                                        } else {
+                                            stringResource(R.string.settings_notification_access_needed)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (state.hasNotificationListenerAccess) accentColor else VeilSilver,
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
                                         text = if (state.isDefaultHomeApp) {
                                             stringResource(R.string.settings_alerts_status_default_home)
                                         } else {
                                             stringResource(R.string.settings_alerts_status_need_default_home)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (state.isDefaultHomeApp) accentColor else VeilSilver,
+                                        color = VeilMutedSilver,
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = stringResource(R.string.settings_alerts_automation_hint),
+                                        text = stringResource(R.string.settings_alerts_native_note),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = VeilMutedSilver,
                                     )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    TextButton(
+                                        onClick = {
+                                            val notifIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                            runCatching { context.startActivity(notifIntent) }
+                                                .onFailure {
+                                                    runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                                                }
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("setting_open_notification_listener_settings"),
+                                    ) {
+                                        Text(
+                                            text = if (state.hasNotificationListenerAccess) {
+                                                stringResource(R.string.settings_notification_access_manage)
+                                            } else {
+                                                stringResource(R.string.settings_notification_access_enable)
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = accentColor,
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -399,65 +399,6 @@ class LauncherPreferencesRepository(
         return updated
     }
 
-    /**
-     * Atomically updates DataStore ActiveMedia from an external broadcast (MacroDroid / Tasker).
-     * Ignores updates while a native MediaSession (isExternalSource == false) is actively playing,
-     * unless clearing the matching external package cache without disturbing the native session.
-     */
-    suspend fun updateActiveMediaFromBroadcast(
-        packageName: String?,
-        title: String?,
-        artist: String?,
-        isPlaying: Boolean?,
-        cleared: Boolean,
-        lastExternalPackage: String?,
-    ): Boolean {
-        var applied = false
-        context.launcherDataStore.edit { prefs ->
-            val current = prefs[Keys.ACTIVE_MEDIA_JSON]?.let { json ->
-                runCatching { activeMediaAdapter.fromJson(json) }.getOrNull()
-            }?.takeIf { it.packageName.isNotBlank() }
-
-            val isNativePlaying = current != null && !current.isExternalSource && current.isPlaying
-            if (isNativePlaying) {
-                applied = cleared && packageName != null && packageName == lastExternalPackage
-                return@edit
-            }
-
-            if (cleared) {
-                val shouldClearStored = current != null && (
-                    packageName == null ||
-                        current.packageName == packageName ||
-                        current.isExternalSource
-                    )
-                if (shouldClearStored) {
-                    prefs.remove(Keys.ACTIVE_MEDIA_JSON)
-                    cachedActiveMedia = null
-                }
-                applied = true
-                return@edit
-            }
-
-            val targetPkg = packageName?.takeIf { it.isNotBlank() }
-                ?: current?.takeIf { it.isExternalSource }?.packageName
-                ?: return@edit
-
-            val samePackage = current?.packageName == targetPkg
-            val nextMedia = ActiveMedia(
-                packageName = targetPkg,
-                title = title ?: if (samePackage) current?.title else null,
-                artist = artist ?: if (samePackage) current?.artist else null,
-                isPlaying = isPlaying ?: if (samePackage) (current?.isPlaying ?: true) else true,
-                isExternalSource = true,
-                updatedAt = System.currentTimeMillis(),
-            )
-            prefs[Keys.ACTIVE_MEDIA_JSON] = activeMediaAdapter.toJson(nextMedia)
-            cachedActiveMedia = nextMedia
-            applied = true
-        }
-        return applied
-    }
-
     suspend fun seedDefaultsIfNeeded(installedApps: List<AppItem>) {
         if (installedApps.isEmpty()) return
         context.launcherDataStore.edit { prefs ->
@@ -1240,49 +1181,6 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.UNREAD_APP_KEYS_JSON] = stringListAdapter.toJson(emptyList())
             prefs[Keys.UNREAD_PREVIEWS_JSON] = unreadPreviewMapAdapter.toJson(emptyMap())
-        }
-    }
-
-    suspend fun setPackageUnreadFromBroadcast(
-        packageName: String,
-        badgeKeys: List<String>,
-        appLabel: String,
-        previewText: String,
-        cleared: Boolean,
-    ) {
-        val cleanPkg = packageName.trim()
-        if (cleanPkg.isEmpty()) return
-        context.launcherDataStore.edit { prefs ->
-            val currentKeys = prefs[Keys.UNREAD_APP_KEYS_JSON]?.let {
-                runCatching { stringListAdapter.fromJson(it) }.getOrNull()
-            }.orEmpty().toMutableSet()
-            val currentPreviews = prefs[Keys.UNREAD_PREVIEWS_JSON]?.let {
-                runCatching { unreadPreviewMapAdapter.fromJson(it) }.getOrNull()
-            }.orEmpty().toMutableMap()
-
-            if (cleared) {
-                val toRemove = (currentKeys + currentPreviews.keys + badgeKeys).filter { key ->
-                    key == cleanPkg || key.startsWith("$cleanPkg|")
-                }.toSet()
-                currentKeys.removeAll(toRemove)
-                toRemove.forEach { currentPreviews.remove(it) }
-            } else {
-                val targetKeys = badgeKeys.ifEmpty { listOf("$cleanPkg|0") }
-                val trimmedMsg = previewText.trim()
-                val now = System.currentTimeMillis()
-                targetKeys.forEach { badgeKey ->
-                    currentKeys.add(badgeKey)
-                    currentPreviews[badgeKey] = UnreadPreview(
-                        badgeKey = badgeKey,
-                        appLabel = appLabel,
-                        message = trimmedMsg,
-                        timestampMs = now,
-                    )
-                }
-            }
-
-            prefs[Keys.UNREAD_APP_KEYS_JSON] = stringListAdapter.toJson(currentKeys.toList())
-            prefs[Keys.UNREAD_PREVIEWS_JSON] = unreadPreviewMapAdapter.toJson(currentPreviews)
         }
     }
 

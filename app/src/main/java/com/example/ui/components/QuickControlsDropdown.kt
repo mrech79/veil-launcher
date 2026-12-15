@@ -110,6 +110,8 @@ fun QuickControlsDropdown(
     musicApp: AppItem?,
     activeAlerts: List<FolderNotificationItem>,
     notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
+    hasNotificationListenerAccess: Boolean = true,
+    onOpenNotificationAccessSettings: () -> Unit = {},
     onExtendSecondStage: () -> Unit,
     onCollapseStep: () -> Unit,
     onDismiss: () -> Unit,
@@ -117,9 +119,10 @@ fun QuickControlsDropdown(
     onDismissAlert: (String) -> Unit,
     onClearAllAlerts: () -> Unit,
     onOpenMusicApp: () -> Unit,
-    onMediaPrevious: () -> Unit,
+    onMediaRewind15: () -> Unit,
     onMediaPlayPause: () -> Unit,
-    onMediaNext: () -> Unit,
+    onMediaFastForward15: () -> Unit,
+    onMediaSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accentColor = LocalVeilAccent.current
@@ -415,7 +418,7 @@ fun QuickControlsDropdown(
                             )
                         }
 
-                        if (musicPlayback.isPlaying || musicPlayback.hasActiveSession) {
+                        if (musicPlayback.hasActiveSession) {
                             Spacer(modifier = Modifier.height(12.dp))
                             HomeMusicPlayerCard(
                                 playback = musicPlayback,
@@ -424,10 +427,53 @@ fun QuickControlsDropdown(
                                     onDismiss()
                                     onOpenMusicApp()
                                 },
-                                onPrevious = onMediaPrevious,
+                                onRewind15 = onMediaRewind15,
                                 onPlayPause = onMediaPlayPause,
-                                onNext = onMediaNext,
+                                onFastForward15 = onMediaFastForward15,
+                                onSeekTo = onMediaSeekTo,
                             )
+                        }
+                    }
+
+                    if (!hasNotificationListenerAccess && activeAlerts.isEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = VeilCardGlass,
+                            border = BorderStroke(0.75.dp, VeilHairline),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onDismiss()
+                                    onOpenNotificationAccessSettings()
+                                }
+                                .testTag("shade_enable_notification_access"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.shade_enable_notifications_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VeilMutedSilver,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.notification_access_enable_btn),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = accentColor,
+                                )
+                            }
                         }
                     }
 
@@ -515,15 +561,32 @@ fun QuickControlsDropdown(
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = alert.app.label,
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontWeight = FontWeight.SemiBold,
-                                                ),
-                                                color = VeilSilver,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = alert.app.label,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    ),
+                                                    color = VeilSilver,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                if (alert.count > 1) {
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = accentColor.copy(alpha = 0.22f),
+                                                    ) {
+                                                        Text(
+                                                            text = "${alert.count}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = accentColor,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
                                             if (notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL &&
                                                 alert.message.isNotBlank()
                                             ) {

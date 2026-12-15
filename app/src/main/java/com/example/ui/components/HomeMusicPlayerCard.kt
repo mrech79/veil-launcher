@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,164 +22,340 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.MediaPlaybackRepository
 import com.example.model.AppItem
 import com.example.model.MusicPlaybackState
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilMutedSilver
-import com.example.ui.theme.VeilSilver
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 @Composable
 fun HomeMusicPlayerCard(
     playback: MusicPlaybackState,
     musicApp: AppItem?,
     onOpenMusicApp: () -> Unit,
-    onPrevious: () -> Unit,
+    onRewind15: () -> Unit,
     onPlayPause: () -> Unit,
-    onNext: () -> Unit,
+    onFastForward15: () -> Unit,
+    onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accentColor = LocalVeilAccent.current
     val canOpenPlayer = musicApp != null || !playback.activePackageName.isNullOrBlank()
+    val hasArtwork = playback.artwork != null
     val statusFallback = if (playback.isPlaying) {
         stringResource(R.string.music_now_playing)
     } else {
         stringResource(R.string.music_paused)
     }
+
+    val titleText = playback.mediaTitle?.takeIf { it.isNotBlank() }
+        ?: musicApp?.label
+        ?: statusFallback
     val subtitleText = when {
-        !playback.mediaTitle.isNullOrBlank() && !playback.mediaArtist.isNullOrBlank() ->
-            "${playback.mediaTitle} · ${playback.mediaArtist}"
-        !playback.mediaTitle.isNullOrBlank() -> playback.mediaTitle
+        !playback.mediaArtist.isNullOrBlank() && musicApp != null ->
+            "${playback.mediaArtist} · ${musicApp.label}"
+        !playback.mediaArtist.isNullOrBlank() -> playback.mediaArtist
+        !playback.mediaTitle.isNullOrBlank() && musicApp != null -> musicApp.label
         else -> statusFallback
     }
 
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubPositionMs by remember { mutableLongStateOf(playback.positionMs) }
+    var nowElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+
+    LaunchedEffect(
+        playback.isPlaying,
+        playback.positionMs,
+        playback.positionUpdateElapsedMs,
+        playback.playbackSpeed,
+        playback.durationMs,
+    ) {
+        nowElapsedMs = SystemClock.elapsedRealtime()
+        if (!playback.isPlaying || playback.durationMs <= 0L) return@LaunchedEffect
+        while (true) {
+            delay(500L)
+            nowElapsedMs = SystemClock.elapsedRealtime()
+        }
+    }
+
+    val displayPositionMs = if (isScrubbing) {
+        scrubPositionMs
+    } else {
+        MediaPlaybackRepository.computeLivePositionMs(
+            positionMs = playback.positionMs,
+            durationMs = playback.durationMs,
+            isPlaying = playback.isPlaying,
+            playbackSpeed = playback.playbackSpeed,
+            positionUpdateElapsedMs = playback.positionUpdateElapsedMs,
+            currentElapsedMs = nowElapsedMs,
+        )
+    }
+
+    val primaryTextColor = if (hasArtwork) Color.White else MaterialTheme.colorScheme.onSurface
+    val secondaryTextColor = if (hasArtwork) Color.White.copy(alpha = 0.80f) else accentColor
+    val controlTint = if (hasArtwork) Color.White.copy(alpha = 0.92f) else primaryTextColor.copy(alpha = 0.86f)
+    val cdSeekSlider = stringResource(R.string.cd_music_seek_slider)
+
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = VeilCardGlass,
+        shape = RoundedCornerShape(20.dp),
+        color = if (hasArtwork) Color(0xFF0A0D12) else VeilCardGlass,
         border = BorderStroke(1.dp, VeilHairlineStrong),
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_music_player_card"),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (playback.artwork != null) {
+                Image(
+                    bitmap = playback.artwork,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF080B10).copy(alpha = 0.62f),
+                                    Color(0xFF05070B).copy(alpha = 0.88f),
+                                ),
+                            ),
+                        ),
+                )
+            }
+
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(enabled = canOpenPlayer, onClick = onOpenMusicApp)
-                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
-                if (musicApp != null) {
-                    MonochromeAppIcon(app = musicApp, size = 32.dp)
-                } else {
-                    Box(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(accentColor.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center,
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = canOpenPlayer, onClick = onOpenMusicApp)
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.MusicNote,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        if (musicApp != null) {
+                            MonochromeAppIcon(
+                                app = musicApp,
+                                size = 34.dp,
+                                tint = primaryTextColor,
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(accentColor.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MusicNote,
+                                    contentDescription = null,
+                                    tint = primaryTextColor,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Column {
+                            Text(
+                                text = titleText,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = primaryTextColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = subtitleText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = secondaryTextColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        IconButton(
+                            onClick = onRewind15,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("music_rewind_15_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Replay,
+                                    contentDescription = stringResource(R.string.cd_music_rewind_15),
+                                    tint = controlTint,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                                Text(
+                                    text = "15",
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = controlTint,
+                                    modifier = Modifier.offset(y = 1.5.dp),
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onPlayPause,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (hasArtwork) {
+                                        Color.White.copy(alpha = 0.20f)
+                                    } else {
+                                        accentColor.copy(alpha = 0.18f)
+                                    },
+                                )
+                                .testTag("music_play_pause_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (playback.isPlaying) {
+                                    Icons.Rounded.Pause
+                                } else {
+                                    Icons.Rounded.PlayArrow
+                                },
+                                contentDescription = stringResource(R.string.cd_music_play_pause),
+                                tint = if (hasArtwork) Color.White else accentColor,
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onFastForward15,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("music_forward_15_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Replay,
+                                    contentDescription = stringResource(R.string.cd_music_forward_15),
+                                    tint = controlTint,
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .graphicsLayer { scaleX = -1f },
+                                )
+                                Text(
+                                    text = "15",
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = controlTint,
+                                    modifier = Modifier.offset(y = 1.5.dp),
+                                )
+                            }
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Column {
-                    Text(
-                        text = musicApp?.label ?: stringResource(R.string.music_now_playing),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = VeilSilver,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = subtitleText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                IconButton(
-                    onClick = onPrevious,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .testTag("music_prev_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = stringResource(R.string.cd_music_prev),
-                        tint = VeilMutedSilver,
-                    )
-                }
-
-                IconButton(
-                    onClick = onPlayPause,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.16f))
-                        .testTag("music_play_pause_button"),
-                ) {
-                    Icon(
-                        imageVector = if (playback.isPlaying) {
-                            Icons.Rounded.Pause
-                        } else {
-                            Icons.Rounded.PlayArrow
+                if (playback.durationMs > 0L) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val sliderFraction = (displayPositionMs.toFloat() / playback.durationMs.toFloat())
+                        .coerceIn(0f, 1f)
+                    Slider(
+                        value = sliderFraction,
+                        onValueChange = { fraction ->
+                            isScrubbing = true
+                            scrubPositionMs = (fraction.coerceIn(0f, 1f) * playback.durationMs).toLong()
                         },
-                        contentDescription = stringResource(R.string.cd_music_play_pause),
-                        tint = accentColor,
+                        onValueChangeFinished = {
+                            val target = scrubPositionMs
+                            isScrubbing = false
+                            onSeekTo(target)
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = if (hasArtwork) Color.White else accentColor,
+                            activeTrackColor = if (hasArtwork) Color.White else accentColor,
+                            inactiveTrackColor = primaryTextColor.copy(alpha = 0.24f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .semantics { contentDescription = cdSeekSlider }
+                            .testTag("music_progress_slider"),
                     )
-                }
-
-                IconButton(
-                    onClick = onNext,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .testTag("music_next_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = stringResource(R.string.cd_music_next),
-                        tint = VeilMutedSilver,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                    ) {
+                        Text(
+                            text = formatMediaDuration(displayPositionMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = primaryTextColor.copy(alpha = 0.78f),
+                        )
+                        Text(
+                            text = formatMediaDuration(playback.durationMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = primaryTextColor.copy(alpha = 0.78f),
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+private fun formatMediaDuration(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSec / 3600L
+    val minutes = (totalSec % 3600L) / 60L
+    val seconds = totalSec % 60L
+    return if (hours > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%d:%02d", minutes, seconds)
     }
 }

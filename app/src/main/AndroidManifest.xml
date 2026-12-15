@@ -65,26 +65,6 @@
             </intent-filter>
         </activity>
 
-        <receiver
-            android:name=".data.BadgeUpdateReceiver"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.example.ACTION_UPDATE_BADGE" />
-                <action android:name="ACTION_UPDATE_BADGE" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
-            android:name=".data.MediaUpdateReceiver"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.example.ACTION_UPDATE_MEDIA" />
-                <action android:name="ACTION_UPDATE_MEDIA" />
-            </intent-filter>
-        </receiver>
-
         <service
             android:name=".service.EdgePanelOverlayService"
             android:enabled="true"
@@ -107,6 +87,17 @@
             <meta-data
                 android:name="android.service.wallpaper"
                 android:resource="@xml/veil_wallpaper" />
+        </service>
+
+        <service
+            android:name=".service.VeilNotificationListener"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
     </application>
 

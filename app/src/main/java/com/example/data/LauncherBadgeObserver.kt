@@ -16,9 +16,8 @@ data class LauncherBadgeSnapshot(
 )
 
 /**
- * Provides default-home launcher status checks.
- * System shortcut badge polling is intentionally disabled so Veil uses only
- * external BadgeUpdateReceiver (MacroDroid / Tasker) broadcasts for unread dots and previews.
+ * Provides default-home launcher and shortcut host status checks via LauncherApps
+ * without relying on external automation broadcasts.
  */
 class LauncherBadgeObserver(
     private val context: Context,

@@ -1,16 +1,25 @@
 package com.example
 
+import android.app.Notification
 import android.app.UiModeManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.Bundle
+import android.os.Process
 import android.provider.Settings
+import android.service.notification.StatusBarNotification
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.LauncherPreferencesRepository
+import com.example.data.MediaPlaybackRepository
+import com.example.data.SessionSelectionCandidate
 import com.example.data.WallpaperConfigStore
 import com.example.model.ClockStyleId
 import com.example.model.LauncherPreferences
@@ -20,6 +29,7 @@ import com.example.model.SeasonalWeatherType
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
+import com.example.service.VeilNotificationListener
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveDualActionButtonIconColor
 import com.example.ui.theme.AdaptiveCharcoal
@@ -39,6 +49,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -414,5 +425,154 @@ class ExampleRobolectricTest {
     assertEquals(homePhoto.mediaPath, mirrored.home.mediaPath)
     assertEquals(lockSeasonal.kind, mirrored.lock.kind)
     assertEquals(lockSeasonal.mediaPath, mirrored.lock.mediaPath)
+  }
+
+  @Test
+  fun `notification listener access check matches enabled component names cleanly`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val component = VeilNotificationListener.componentName(context)
+
+    Settings.Secure.putString(context.contentResolver, "enabled_notification_listeners", "")
+    assertFalse(VeilNotificationListener.hasNotificationAccess(context))
+
+    Settings.Secure.putString(
+      context.contentResolver,
+      "enabled_notification_listeners",
+      "com.other.app/com.other.Listener:${component.flattenToString()}",
+    )
+    assertTrue(VeilNotificationListener.hasNotificationAccess(context))
+
+    Settings.Secure.putString(
+      context.contentResolver,
+      "enabled_notification_listeners",
+      component.flattenToShortString(),
+    )
+    assertTrue(VeilNotificationListener.hasNotificationAccess(context))
+  }
+
+  @Test
+  fun `notification listener filters ongoing media and self notifications while counting real app alerts`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val user = Process.myUserHandle()
+
+    fun makeSbn(
+      pkg: String,
+      id: Int,
+      title: String? = null,
+      text: String? = null,
+      flags: Int = 0,
+      template: String? = null,
+      category: String? = null,
+      mediaSessionToken: MediaSession.Token? = null,
+      postTime: Long = 1000L + id,
+    ): StatusBarNotification {
+      val extras = Bundle().apply {
+        if (title != null) putCharSequence(Notification.EXTRA_TITLE, title)
+        if (text != null) putCharSequence(Notification.EXTRA_TEXT, text)
+        if (template != null) putString(Notification.EXTRA_TEMPLATE, template)
+        if (mediaSessionToken != null) putParcelable(Notification.EXTRA_MEDIA_SESSION, mediaSessionToken)
+      }
+      @Suppress("DEPRECATION")
+      val notif = Notification.Builder(context)
+        .setContentTitle(title ?: "")
+        .setContentText(text ?: "")
+        .setExtras(extras)
+        .apply { if (category != null) setCategory(category) }
+        .build()
+      notif.flags = notif.flags or flags
+      return StatusBarNotification(pkg, pkg, id, null, 10000, 0, 0, notif, user, postTime)
+    }
+
+    val selfSbn = makeSbn(context.packageName, 1, title = "Veil Edge", text = "Active")
+    assertFalse(VeilNotificationListener.isNotificationEligible(context, selfSbn))
+
+    val ongoingSbn = makeSbn(
+      "com.example.vpn",
+      2,
+      title = "VPN Connected",
+      flags = Notification.FLAG_ONGOING_EVENT,
+    )
+    assertFalse(VeilNotificationListener.isNotificationEligible(context, ongoingSbn))
+
+    val mediaStyleSbn = makeSbn(
+      "com.spotify.music",
+      3,
+      title = "Track",
+      text = "Artist",
+      template = Notification.MediaStyle::class.java.name,
+    )
+    assertFalse(VeilNotificationListener.isNotificationEligible(context, mediaStyleSbn))
+
+    val summarySbn = makeSbn(
+      "com.whatsapp",
+      4,
+      title = "2 messages",
+      flags = Notification.FLAG_GROUP_SUMMARY,
+    )
+    assertFalse(VeilNotificationListener.isNotificationEligible(context, summarySbn))
+
+    val msg1 = makeSbn("com.whatsapp", 10, title = "Alex", text = "Hey there!", postTime = 5000L)
+    val msg2 = makeSbn("com.whatsapp", 11, title = "Alex", text = "On my way", postTime = 7000L)
+    val mail = makeSbn("com.google.android.gm", 12, title = "Receipt", text = "Order confirmed", postTime = 6000L)
+
+    val entries = listOfNotNull(
+      VeilNotificationListener.toEntry(context, selfSbn),
+      VeilNotificationListener.toEntry(context, ongoingSbn),
+      VeilNotificationListener.toEntry(context, mediaStyleSbn),
+      VeilNotificationListener.toEntry(context, summarySbn),
+      VeilNotificationListener.toEntry(context, msg1),
+      VeilNotificationListener.toEntry(context, msg2),
+      VeilNotificationListener.toEntry(context, mail),
+    )
+
+    val snapshot = VeilNotificationListener.buildSnapshot(entries, isConnected = true)
+    assertTrue(snapshot.isConnected)
+    assertEquals(2, snapshot.unreadCountsByPackage["com.whatsapp"])
+    assertEquals(1, snapshot.unreadCountsByPackage["com.google.android.gm"])
+    assertEquals(setOf("com.whatsapp|0", "com.google.android.gm|0"), snapshot.unreadBadgeKeys)
+    assertEquals("Alex: On my way", snapshot.latestPreviewByBadgeKey["com.whatsapp|0"]?.message)
+    assertEquals("Receipt: Order confirmed", snapshot.latestPreviewByBadgeKey["com.google.android.gm|0"]?.message)
+  }
+
+  @Test
+  fun `media session prioritization picks playing over paused and computes 15s seek math`() {
+    val playingOverPaused = MediaPlaybackRepository.selectBestCandidateIndex(
+      listOf(
+        SessionSelectionCandidate(0, "com.spotify.music", PlaybackState.STATE_PAUSED, 9000L),
+        SessionSelectionCandidate(1, "com.audible.application", PlaybackState.STATE_PLAYING, 5000L),
+      ),
+    )
+    assertEquals(1, playingOverPaused)
+
+    val recentPaused = MediaPlaybackRepository.selectBestCandidateIndex(
+      listOf(
+        SessionSelectionCandidate(0, "com.spotify.music", PlaybackState.STATE_PAUSED, 4000L),
+        SessionSelectionCandidate(1, "com.audible.application", PlaybackState.STATE_PAUSED, 8000L),
+      ),
+    )
+    assertEquals(1, recentPaused)
+
+    val stoppedOnly = MediaPlaybackRepository.selectBestCandidateIndex(
+      listOf(
+        SessionSelectionCandidate(0, "com.spotify.music", PlaybackState.STATE_STOPPED, 9000L),
+        SessionSelectionCandidate(1, "com.game.sfx", PlaybackState.STATE_NONE, 10000L),
+      ),
+    )
+    assertNull(stoppedOnly)
+    assertNull(MediaPlaybackRepository.selectBestCandidateIndex(emptyList()))
+
+    val livePos = MediaPlaybackRepository.computeLivePositionMs(
+      positionMs = 10_000L,
+      durationMs = 120_000L,
+      isPlaying = true,
+      playbackSpeed = 1.5f,
+      positionUpdateElapsedMs = 1_000L,
+      currentElapsedMs = 5_000L,
+    )
+    assertEquals(16_000L, livePos)
+
+    assertEquals(0L, MediaPlaybackRepository.computeSeekTargetMs(8_000L, -15_000L, 120_000L))
+    assertEquals(120_000L, MediaPlaybackRepository.computeSeekTargetMs(112_000L, 15_000L, 120_000L))
+    assertEquals(45_000L, MediaPlaybackRepository.computeSeekTargetMs(30_000L, 15_000L, 120_000L))
   }
 }

@@ -171,6 +171,7 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshNextAlarm()
         viewModel.refreshWeatherIfStale()
         viewModel.refreshLiveWallpaperStatus()
+        viewModel.refreshNotificationListenerStatus()
         viewModel.syncSystemWideStatusBarPolicy()
         val resumeSnapshot = viewModel.uiState.value
         syncSystemBars(
@@ -616,10 +617,13 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenWeatherApp = viewModel::openWeatherApp,
                             onOpenMusicApp = viewModel::openMusicApp,
-                            onMediaPrevious = viewModel::mediaPrevious,
+                            onMediaRewind15 = viewModel::mediaRewind15,
                             onMediaPlayPause = viewModel::mediaPlayPause,
-                            onMediaNext = viewModel::mediaNext,
+                            onMediaFastForward15 = viewModel::mediaFastForward15,
+                            onMediaSeekTo = viewModel::mediaSeekTo,
                             onSetMusicPlayerPosition = viewModel::setMusicPlayerPosition,
+                            onOpenNotificationAccessSettings = viewModel::openNotificationListenerSettings,
+                            onDismissNotificationAccessPrompt = viewModel::dismissNotificationAccessPrompt,
                             onEnterWidgetEditMode = viewModel::enterWidgetEditMode,
                             onExitWidgetEditMode = viewModel::exitWidgetEditMode,
                             onCommitBuiltInHeaderTransform = viewModel::setBuiltInHeaderTransform,
@@ -708,6 +712,8 @@ class MainActivity : ComponentActivity() {
                             musicApp = state.musicApp,
                             activeAlerts = state.activeAlerts,
                             notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
+                            hasNotificationListenerAccess = state.hasNotificationListenerAccess,
+                            onOpenNotificationAccessSettings = viewModel::openNotificationListenerSettings,
                             onExtendSecondStage = viewModel::onHomeSwipeDown,
                             onCollapseStep = viewModel::collapseShadeStep,
                             onDismiss = viewModel::closeShade,
@@ -715,9 +721,10 @@ class MainActivity : ComponentActivity() {
                             onDismissAlert = viewModel::dismissAppAlert,
                             onClearAllAlerts = viewModel::clearAllAlerts,
                             onOpenMusicApp = viewModel::openMusicApp,
-                            onMediaPrevious = viewModel::mediaPrevious,
+                            onMediaRewind15 = viewModel::mediaRewind15,
                             onMediaPlayPause = viewModel::mediaPlayPause,
-                            onMediaNext = viewModel::mediaNext,
+                            onMediaFastForward15 = viewModel::mediaFastForward15,
+                            onMediaSeekTo = viewModel::mediaSeekTo,
                         )
 
                         AllAppsDrawer(

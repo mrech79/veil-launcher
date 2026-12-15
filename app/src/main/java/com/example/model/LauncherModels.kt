@@ -425,7 +425,11 @@ data class MusicPlaybackState(
     val activePackageName: String? = null,
     val mediaTitle: String? = null,
     val mediaArtist: String? = null,
-    val isExternalSource: Boolean = false,
+    val artwork: ImageBitmap? = null,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val playbackSpeed: Float = 1f,
+    val positionUpdateElapsedMs: Long = 0L,
     val updatedAt: Long = 0L,
 )
 
@@ -637,6 +641,7 @@ sealed interface AppsLoadState {
 data class FolderNotificationItem(
     val app: AppItem,
     val message: String,
+    val count: Int = 1,
 )
 
 @Immutable
@@ -646,6 +651,7 @@ data class HomeFolderUi(
     val isExpanded: Boolean,
     val hasUnread: Boolean = false,
     val unreadBadgeKeys: Set<String> = emptySet(),
+    val unreadCountsByBadgeKey: Map<String, Int> = emptyMap(),
     val unreadNotifications: List<FolderNotificationItem> = emptyList(),
 )
 
@@ -670,7 +676,10 @@ data class LauncherUiState(
     val homeFolders: List<HomeFolderUi> = emptyList(),
     val activeAlerts: List<FolderNotificationItem> = emptyList(),
     val unreadBadgeKeys: Set<String> = emptySet(),
+    val unreadCountsByBadgeKey: Map<String, Int> = emptyMap(),
     val unreadMessagesByBadgeKey: Map<String, String> = emptyMap(),
+    val hasNotificationListenerAccess: Boolean = false,
+    val isNotificationAccessPromptDismissed: Boolean = false,
     val isDefaultHomeApp: Boolean = false,
     val primaryButtonApp: AppItem? = null,
     val secondaryButtonApp: AppItem? = null,

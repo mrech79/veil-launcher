@@ -73,6 +73,7 @@ import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlaylistAdd
@@ -86,6 +87,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -230,10 +233,13 @@ fun HomeScreen(
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     onOpenMusicApp: () -> Unit,
-    onMediaPrevious: () -> Unit,
+    onMediaRewind15: () -> Unit,
     onMediaPlayPause: () -> Unit,
-    onMediaNext: () -> Unit,
+    onMediaFastForward15: () -> Unit,
+    onMediaSeekTo: (Long) -> Unit,
     onSetMusicPlayerPosition: (Float, Float) -> Unit,
+    onOpenNotificationAccessSettings: () -> Unit = {},
+    onDismissNotificationAccessPrompt: () -> Unit = {},
     onEnterWidgetEditMode: (String) -> Unit,
     onExitWidgetEditMode: () -> Unit,
     onCommitBuiltInHeaderTransform: (
@@ -684,7 +690,7 @@ fun HomeScreen(
                 val canvasMaxHeightDp = (maxHeight.value - 8f).coerceAtLeast(180f)
                 val defaultSafeBottomDp = (maxHeight.value - 96f).coerceAtLeast(160f)
 
-                val showMusicCard = state.preferences.showMusicPlayerOnHome && state.musicPlayback.isPlaying
+                val showMusicCard = state.preferences.showMusicPlayerOnHome && state.musicPlayback.hasActiveSession
                 val hasBuiltInHeader = state.preferences.showBuiltInClock ||
                     state.preferences.showBuiltInWeather ||
                     state.preferences.builtInHeaderStackedPages.isNotEmpty()
@@ -1066,9 +1072,10 @@ fun HomeScreen(
                         onReportRestingBounds = onReportRestingBounds,
                         onCommitPosition = onSetMusicPlayerPosition,
                         onOpenMusicApp = onOpenMusicApp,
-                        onPrevious = onMediaPrevious,
+                        onRewind15 = onMediaRewind15,
                         onPlayPause = onMediaPlayPause,
-                        onNext = onMediaNext,
+                        onFastForward15 = onMediaFastForward15,
+                        onSeekTo = onMediaSeekTo,
                     )
                 }
 
@@ -1107,6 +1114,7 @@ fun HomeScreen(
                     val resolvedY = savedPos?.yDp ?: (defaultFavYMap[app.componentKey] ?: 190f)
                     val hasUnread = state.preferences.showNotificationDots &&
                         app.badgeKey() in state.unreadBadgeKeys
+                    val unreadCount = state.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
                     val previewText = unreadMessages[app.badgeKey()]?.takeIf {
                         hasUnread && showFullPreview
                     }
@@ -1121,6 +1129,7 @@ fun HomeScreen(
                         iconScale = preferredScale,
                         isRightAligned = isRightAligned,
                         hasUnread = hasUnread,
+                        unreadCount = unreadCount,
                         previewText = previewText,
                         textShadow = textShadow,
                         savedXdp = savedPos?.xDp,
@@ -1279,6 +1288,32 @@ fun HomeScreen(
                         .onGloballyPositioned { coords ->
                             dualButtonBoundsInRoot = coords.boundsInRoot()
                         },
+                )
+            }
+
+            val showNotificationPrompt = !state.hasNotificationListenerAccess &&
+                !state.isNotificationAccessPromptDismissed &&
+                (state.preferences.showNotificationDots || state.preferences.showMusicPlayerOnHome) &&
+                !state.isDrawerOpen &&
+                !state.isSettingsOpen &&
+                !state.isClockSettingsOpen &&
+                !state.isWallpaperStyleOpen &&
+                !state.isSeasonalStudioOpen &&
+                !hasExpandedFolder &&
+                state.shadeStage == 0 &&
+                !state.isEdgePanelOpen
+            AnimatedVisibility(
+                visible = showNotificationPrompt,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(start = 24.dp, end = 24.dp, bottom = 96.dp),
+            ) {
+                NotificationAccessPromptBanner(
+                    onEnableClick = onOpenNotificationAccessSettings,
+                    onDismissClick = onDismissNotificationAccessPrompt,
                 )
             }
         }
@@ -1490,47 +1525,160 @@ private fun Modifier.verticalFadingEdge(
 }
 
 @Composable
+private fun NotificationAccessPromptBanner(
+    onEnableClick: () -> Unit,
+    onDismissClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accentColor = LocalVeilAccent.current
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = VeilDarkGlassDeep.copy(alpha = 0.90f),
+        border = BorderStroke(1.dp, VeilHairlineStrong),
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 460.dp)
+            .testTag("home_notification_access_banner"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.NotificationsActive,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.notification_access_banner_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = VeilSilver,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.notification_access_banner_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VeilMutedSilver,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Button(
+                onClick = onEnableClick,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentColor.copy(alpha = 0.22f),
+                    contentColor = accentColor,
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("home_notification_access_enable"),
+            ) {
+                Text(
+                    text = stringResource(R.string.notification_access_enable_btn),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+            }
+            IconButton(
+                onClick = onDismissClick,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("home_notification_access_dismiss"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.cd_dismiss_notification_prompt),
+                    tint = VeilMutedSilver,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun UnreadIndicatorDot(
     size: Dp,
     modifier: Modifier = Modifier,
+    count: Int = 1,
     withDarkBorder: Boolean = false,
     scale: Float = 1f,
 ) {
     val accentColor = LocalVeilAccent.current
     val cdUnread = stringResource(R.string.cd_unread_indicator)
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .size(size)
-            .drawBehind {
-                val glowRadius = (this.size.maxDimension / 2f) * 2.2f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = 0.45f),
-                            Color.Transparent,
-                        ),
-                        center = center,
-                        radius = glowRadius,
-                    ),
-                    radius = glowRadius,
-                    center = center,
+    if (count > 1) {
+        val countLabel = if (count > 99) "99+" else "$count"
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .heightIn(min = 16.dp)
+                .widthIn(min = 16.dp)
+                .clip(CircleShape)
+                .background(accentColor)
+                .then(
+                    if (withDarkBorder) {
+                        Modifier.border(1.5.dp, Color(0xFF0A0D12), CircleShape)
+                    } else {
+                        Modifier
+                    },
                 )
-            }
-            .clip(CircleShape)
-            .background(accentColor)
-            .then(
-                if (withDarkBorder) {
-                    Modifier.border(1.5.dp, Color(0xFF0A0D12), CircleShape)
-                } else {
-                    Modifier
-                },
+                .padding(horizontal = 4.dp, vertical = 1.dp)
+                .semantics { contentDescription = "$cdUnread: $countLabel" },
+        ) {
+            Text(
+                text = countLabel,
+                fontSize = 9.sp,
+                lineHeight = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF0A0D12),
             )
-            .semantics { contentDescription = cdUnread },
-    )
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .size(size)
+                .drawBehind {
+                    val glowRadius = (this.size.maxDimension / 2f) * 2.2f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.45f),
+                                Color.Transparent,
+                            ),
+                            center = center,
+                            radius = glowRadius,
+                        ),
+                        radius = glowRadius,
+                        center = center,
+                    )
+                }
+                .clip(CircleShape)
+                .background(accentColor)
+                .then(
+                    if (withDarkBorder) {
+                        Modifier.border(1.5.dp, Color(0xFF0A0D12), CircleShape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .semantics { contentDescription = cdUnread },
+        )
+    }
 }
 
 @Composable
@@ -1547,9 +1695,10 @@ private fun FreeformMusicPlayerItem(
     onReportRestingBounds: (String, Rect) -> Unit,
     onCommitPosition: (Float, Float) -> Unit,
     onOpenMusicApp: () -> Unit,
-    onPrevious: () -> Unit,
+    onRewind15: () -> Unit,
     onPlayPause: () -> Unit,
-    onNext: () -> Unit,
+    onFastForward15: () -> Unit,
+    onSeekTo: (Long) -> Unit,
 ) {
     val itemId = "music_player"
     val density = LocalDensity.current
@@ -1673,9 +1822,10 @@ private fun FreeformMusicPlayerItem(
             playback = playback,
             musicApp = musicApp,
             onOpenMusicApp = onOpenMusicApp,
-            onPrevious = onPrevious,
+            onRewind15 = onRewind15,
             onPlayPause = onPlayPause,
-            onNext = onNext,
+            onFastForward15 = onFastForward15,
+            onSeekTo = onSeekTo,
         )
     }
 }
@@ -1692,6 +1842,7 @@ private fun FreeformHomeAppItem(
     iconScale: Float,
     isRightAligned: Boolean,
     hasUnread: Boolean,
+    unreadCount: Int = 1,
     previewText: String?,
     textShadow: Shadow,
     savedXdp: Float?,
@@ -1927,6 +2078,7 @@ private fun FreeformHomeAppItem(
                     contrastHaloColor = iconAppearance.haloColor,
                     contrastHaloRadius = adaptiveHaloRadiusDp,
                     hasUnread = hasUnread,
+                    unreadCount = unreadCount,
                     dotTestTag = "home_app_unread_dot_${app.packageName}",
                 )
                 Spacer(modifier = Modifier.width(12.dp))
@@ -1998,6 +2150,7 @@ private fun FreeformHomeAppItem(
                     contrastHaloColor = iconAppearance.haloColor,
                     contrastHaloRadius = adaptiveHaloRadiusDp,
                     hasUnread = hasUnread,
+                    unreadCount = unreadCount,
                     dotTestTag = "home_app_unread_dot_${app.packageName}",
                 )
             }
@@ -2092,6 +2245,7 @@ private fun AppIconWithUnreadDot(
     contrastHaloColor: Color? = null,
     contrastHaloRadius: Dp = 0.dp,
     hasUnread: Boolean,
+    unreadCount: Int = 1,
     dotTestTag: String,
 ) {
     Box(contentAlignment = Alignment.Center) {
@@ -2108,6 +2262,7 @@ private fun AppIconWithUnreadDot(
         if (hasUnread) {
             UnreadIndicatorDot(
                 size = 8.dp,
+                count = unreadCount,
                 withDarkBorder = true,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -2699,8 +2854,10 @@ private fun FolderGlyphBox(
             }
         }
         if (showFolderUnread) {
+            val totalUnreadInFolder = folderUi.unreadCountsByBadgeKey.values.sum().coerceAtLeast(1)
             UnreadIndicatorDot(
                 size = 8.dp,
+                count = totalUnreadInFolder,
                 withDarkBorder = true,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -3475,8 +3632,10 @@ private fun PinnedOpenFolderOverlay(
                                                         tintBitmap = customAppIconTint != null,
                                                     )
                                                     if (appHasUnread && !isReordering) {
+                                                        val appUnreadCount = folderUi.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
                                                         UnreadIndicatorDot(
                                                             size = 9.dp,
+                                                            count = appUnreadCount,
                                                             withDarkBorder = true,
                                                             scale = syncedDotScale,
                                                             modifier = Modifier
@@ -3726,8 +3885,10 @@ private fun PinnedOpenFolderOverlay(
                                                         tintBitmap = customAppIconTint != null,
                                                     )
                                                     if (appHasUnread && !isReordering) {
+                                                        val appUnreadCount = folderUi.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
                                                         UnreadIndicatorDot(
                                                             size = 8.dp,
+                                                            count = appUnreadCount,
                                                             withDarkBorder = true,
                                                             scale = syncedDotScale,
                                                             modifier = Modifier
@@ -3847,8 +4008,10 @@ private fun PinnedOpenFolderOverlay(
                                                         tintBitmap = customAppIconTint != null,
                                                     )
                                                     if (appHasUnread && !isReordering) {
+                                                        val appUnreadCount = folderUi.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
                                                         UnreadIndicatorDot(
                                                             size = 8.dp,
+                                                            count = appUnreadCount,
                                                             withDarkBorder = true,
                                                             scale = syncedDotScale,
                                                             modifier = Modifier

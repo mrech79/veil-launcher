@@ -263,9 +263,10 @@
     <string name="widget_another_launcher_ok">OK</string>
 
     <string name="settings_alerts_clear_all">Clear all active alerts</string>
-    <string name="settings_alerts_status_default_home">Default Home active: automatic LauncherApps badge detection enabled.</string>
-    <string name="settings_alerts_status_need_default_home">Set Veil as your default Home app below to enable automatic LauncherApps badge detection.</string>
-    <string name="settings_alerts_automation_hint">Automation (Tasker / MacroDroid): send action com.example.ACTION_UPDATE_BADGE with extras package_name, preview_text, and cleared (true/false).</string>
+    <string name="settings_alerts_status_default_home">Default Home active: LauncherApps host status enabled.</string>
+    <string name="settings_alerts_status_need_default_home">Set Veil as your default Home app below to enable LauncherApps host status.</string>
+    <string name="settings_alerts_native_note">Notification Access lets Veil mirror live unread badges, message previews, and active media sessions directly from Android.</string>
+    <string name="settings_open_notification_settings">Open Android notification settings</string>
     <string name="action_change_app_icon">Change icon</string>
     <string name="picker_app_pack_icon_title">Icon for %1$s</string>
     <string name="picker_app_pack_icon_reset">Use default</string>
@@ -476,4 +477,18 @@
     <string name="wallpaper_status_applied">Wallpaper updated</string>
     <string name="wallpaper_status_import_error">Could not load selected media</string>
     <string name="wallpaper_status_cleared">Wallpaper slot reset to System</string>
+
+    <string name="notification_listener_label">Veil Notifications &amp; Media</string>
+    <string name="notification_access_banner_title">Enable Notification &amp; Media Sync</string>
+    <string name="notification_access_banner_subtitle">Mirror unread badges, alerts, and active media controls</string>
+    <string name="notification_access_enable_btn">Enable</string>
+    <string name="cd_dismiss_notification_prompt">Dismiss notification access prompt</string>
+    <string name="settings_notification_access_granted">Notification Access: Granted</string>
+    <string name="settings_notification_access_needed">Notification Access: Not granted</string>
+    <string name="settings_notification_access_enable">Enable Notification Access</string>
+    <string name="settings_notification_access_manage">Manage Notification Access</string>
+    <string name="cd_music_rewind_15">Rewind 15 seconds</string>
+    <string name="cd_music_forward_15">Fast forward 15 seconds</string>
+    <string name="cd_music_seek_slider">Playback progress</string>
+    <string name="shade_enable_notifications_hint">Enable Notification Access for live alerts &amp; media</string>
 </resources>

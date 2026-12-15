@@ -186,7 +186,8 @@ class EdgePanelOverlayService :
             prefsRepository.preferencesFlow,
             installedAppsFlow,
             appPackIconsFlow,
-        ) { prefs, rawApps, packIcons ->
+            VeilNotificationListener.snapshotFlow,
+        ) { prefs, rawApps, packIcons, notifSnapshot ->
             val relabeled = rawApps.map { app ->
                 val customLabel = prefs.customAppLabels[app.componentKey]
                 if (customLabel.isNullOrBlank()) app else app.copy(label = customLabel)
@@ -196,7 +197,7 @@ class EdgePanelOverlayService :
                 .take(EdgePanelDefaults.MAX_APPS)
                 .mapNotNull { key -> appByKey[key] }
             val unreadKeys = if (prefs.showNotificationDots) {
-                prefs.unreadAppKeys + prefs.unreadPreviews.keys
+                notifSnapshot.unreadBadgeKeys
             } else {
                 emptySet()
             }

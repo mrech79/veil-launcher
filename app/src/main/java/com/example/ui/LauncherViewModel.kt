@@ -8,14 +8,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioManager
-import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.DateFormat
-import android.view.KeyEvent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -26,11 +23,9 @@ import com.example.data.LauncherBadgeObserver
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.LauncherWidgetHost
 import com.example.data.MediaPlaybackRepository
-import com.example.data.MediaUpdateReceiver
 import com.example.data.NativeSessionSnapshot
 import com.example.data.SystemWidgetProviderUi
 import com.example.data.WeatherRepository
-import com.example.model.ActiveMedia
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
@@ -49,6 +44,8 @@ import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperTarget
 import com.example.model.WeatherState
 import com.example.model.WidgetSlotConfig
+import com.example.service.NotificationListenerSnapshot
+import com.example.service.VeilNotificationListener
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
 import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +102,7 @@ private data class InteractionState(
     val isReorderingFolders: Boolean = false,
     val isReorderingFavorites: Boolean = false,
     val shadeStage: Int = 0,
+    val isNotificationAccessPromptDismissed: Boolean = false,
     val statusMessage: String? = null,
 )
 
@@ -147,12 +145,14 @@ class LauncherViewModel(
     val widgetHost = LauncherWidgetHost(appContext)
 
     private val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private val weatherStateFlow = MutableStateFlow<WeatherState>(
         if (weatherRepository.hasLocationPermission()) WeatherState.Loading else WeatherState.NeedsPermission,
     )
     private val nextAlarmFlow = MutableStateFlow(readNextAlarmFormatted())
+    private val hasNotificationAccessFlow = MutableStateFlow(
+        VeilNotificationListener.hasNotificationAccess(appContext),
+    )
     private val interactionStateFlow = MutableStateFlow(InteractionState())
     private val installedIconPacksFlow = MutableStateFlow<List<IconPackInfo>>(emptyList())
     private var lastSystemShadeExpandMs: Long = 0L
@@ -263,6 +263,8 @@ class LauncherViewModel(
         appPackIconsFlow,
         folderPackIconsFlow,
         nextAlarmFlow,
+        VeilNotificationListener.snapshotFlow,
+        hasNotificationAccessFlow,
     ) { values ->
         val clock = values[0] as ClockSnapshot
         val battery = values[1] as BatterySnapshot
@@ -279,64 +281,10 @@ class LauncherViewModel(
         @Suppress("UNCHECKED_CAST")
         val folderPackIcons = values[9] as Map<String, ImageBitmap>
         val nextAlarmText = values[10] as String?
+        val notificationSnapshot = values[11] as NotificationListenerSnapshot
+        val hasNotificationAccess = values[12] as Boolean
 
-        val storedMedia = prefs.activeMedia
-        val nowMs = System.currentTimeMillis()
-        val isStoredExternalExpired = storedMedia != null &&
-            storedMedia.isExternalSource &&
-            !storedMedia.isPlaying &&
-            (nowMs - storedMedia.updatedAt) >= LauncherPreferencesRepository.PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS
-
-        val musicPlayback = when {
-            nativeSession.hasBoundController && !nativeSession.packageName.isNullOrBlank() && nativeSession.isPlaying -> {
-                val preservedUpdatedAt = storedMedia
-                    ?.takeIf { !it.isExternalSource && it.packageName == nativeSession.packageName && it.isPlaying }
-                    ?.updatedAt ?: nowMs
-                MusicPlaybackState(
-                    isPlaying = true,
-                    hasActiveSession = true,
-                    activePackageName = nativeSession.packageName,
-                    mediaTitle = nativeSession.title,
-                    mediaArtist = nativeSession.artist,
-                    isExternalSource = false,
-                    updatedAt = preservedUpdatedAt,
-                )
-            }
-            storedMedia != null && !isStoredExternalExpired && (storedMedia.isExternalSource || nativeSession.hasBoundController) -> {
-                MusicPlaybackState(
-                    isPlaying = storedMedia.isPlaying,
-                    hasActiveSession = true,
-                    activePackageName = storedMedia.packageName,
-                    mediaTitle = storedMedia.title,
-                    mediaArtist = storedMedia.artist,
-                    isExternalSource = storedMedia.isExternalSource,
-                    updatedAt = storedMedia.updatedAt,
-                )
-            }
-            nativeSession.hasBoundController && !nativeSession.packageName.isNullOrBlank() -> {
-                MusicPlaybackState(
-                    isPlaying = nativeSession.isPlaying,
-                    hasActiveSession = true,
-                    activePackageName = nativeSession.packageName,
-                    mediaTitle = nativeSession.title,
-                    mediaArtist = nativeSession.artist,
-                    isExternalSource = false,
-                    updatedAt = nowMs,
-                )
-            }
-            nativeSession.isAudioFallbackPlaying -> {
-                MusicPlaybackState(
-                    isPlaying = true,
-                    hasActiveSession = true,
-                    activePackageName = nativeSession.audioFallbackPackageName,
-                    mediaTitle = null,
-                    mediaArtist = null,
-                    isExternalSource = false,
-                    updatedAt = 0L,
-                )
-            }
-            else -> MusicPlaybackState()
-        }
+        val musicPlayback = nativeSession.toMusicPlaybackState()
 
         // Apply user-defined custom app labels cleanly while keeping originalLabel intact
         val labeledApps = rawApps.map { app ->
@@ -352,17 +300,25 @@ class LauncherViewModel(
 
         val appByKey = labeledApps.associateBy { it.componentKey }
         val activeUnread = if (prefs.showNotificationDots) {
-            prefs.unreadAppKeys
+            notificationSnapshot.unreadBadgeKeys
         } else {
             emptySet()
+        }
+        val unreadCountsByBadgeKey = if (prefs.showNotificationDots) {
+            notificationSnapshot.unreadCountsByBadgeKey
+        } else {
+            emptyMap()
         }
 
         val unreadMessages = if (prefs.showNotificationDots) {
             buildMap {
                 activeUnread.forEach { badgeKey ->
-                    val broadcastMsg = prefs.unreadPreviews[badgeKey]?.message?.trim().orEmpty()
-                    if (broadcastMsg.isNotEmpty()) {
-                        put(badgeKey, broadcastMsg)
+                    val previewMsg = notificationSnapshot.latestPreviewByBadgeKey[badgeKey]
+                        ?.message
+                        ?.trim()
+                        .orEmpty()
+                    if (previewMsg.isNotEmpty()) {
+                        put(badgeKey, previewMsg)
                     }
                 }
             }
@@ -376,10 +332,16 @@ class LauncherViewModel(
             val folderApps = folder.appKeys.mapNotNull { appByKey[it] }
             val unreadFolderApps = folderApps.filter { it.badgeKey() in activeUnread }
             val folderUnreadKeys = unreadFolderApps.map { it.badgeKey() }.toSet()
+            val folderUnreadCounts = unreadFolderApps.associate { app ->
+                val bKey = app.badgeKey()
+                bKey to (unreadCountsByBadgeKey[bKey] ?: 1)
+            }
             val notifications = unreadFolderApps.map { app ->
+                val bKey = app.badgeKey()
                 FolderNotificationItem(
                     app = app,
-                    message = unreadMessages[app.badgeKey()].orEmpty(),
+                    message = unreadMessages[bKey].orEmpty(),
+                    count = unreadCountsByBadgeKey[bKey] ?: 1,
                 )
             }
             HomeFolderUi(
@@ -388,6 +350,7 @@ class LauncherViewModel(
                 isExpanded = folder.id in ui.expandedFolderIds,
                 hasUnread = folderUnreadKeys.isNotEmpty(),
                 unreadBadgeKeys = folderUnreadKeys,
+                unreadCountsByBadgeKey = folderUnreadCounts,
                 unreadNotifications = notifications,
             )
         }
@@ -406,6 +369,7 @@ class LauncherViewModel(
                             FolderNotificationItem(
                                 app = app,
                                 message = unreadMessages[bKey].orEmpty(),
+                                count = unreadCountsByBadgeKey[bKey] ?: 1,
                             ),
                         )
                     }
@@ -417,6 +381,7 @@ class LauncherViewModel(
                             FolderNotificationItem(
                                 app = app,
                                 message = unreadMessages[bKey].orEmpty(),
+                                count = unreadCountsByBadgeKey[bKey] ?: 1,
                             ),
                         )
                     }
@@ -460,7 +425,10 @@ class LauncherViewModel(
             homeFolders = homeFolders,
             activeAlerts = activeAlerts,
             unreadBadgeKeys = activeUnread,
+            unreadCountsByBadgeKey = unreadCountsByBadgeKey,
             unreadMessagesByBadgeKey = unreadMessages,
+            hasNotificationListenerAccess = hasNotificationAccess,
+            isNotificationAccessPromptDismissed = ui.isNotificationAccessPromptDismissed,
             isDefaultHomeApp = badgeObserver.isDefaultLauncher(),
             primaryButtonApp = primaryApp,
             secondaryButtonApp = secondaryApp,
@@ -535,88 +503,6 @@ class LauncherViewModel(
                 applySystemWideStatusBarPolicy(showStatusBar = shouldShowStatusBar)
             }
         }
-        viewModelScope.launch {
-            nativeSessionFlow.collect { native ->
-                val currentStored = prefsRepository.getActiveMedia()
-                val now = System.currentTimeMillis()
-                if (native.hasBoundController && !native.packageName.isNullOrBlank()) {
-                    if (native.isPlaying) {
-                        val unchanged = currentStored != null &&
-                            !currentStored.isExternalSource &&
-                            currentStored.isPlaying &&
-                            currentStored.packageName == native.packageName &&
-                            currentStored.title == native.title &&
-                            currentStored.artist == native.artist
-                        if (!unchanged) {
-                            prefsRepository.setActiveMedia(
-                                ActiveMedia(
-                                    packageName = native.packageName,
-                                    title = native.title,
-                                    artist = native.artist,
-                                    isPlaying = true,
-                                    isExternalSource = false,
-                                    updatedAt = now,
-                                ),
-                            )
-                        }
-                    } else {
-                        val isExternalPlaying = currentStored?.isExternalSource == true && currentStored.isPlaying
-                        if (!isExternalPlaying && (currentStored == null || !currentStored.isExternalSource)) {
-                            val unchanged = currentStored != null &&
-                                !currentStored.isExternalSource &&
-                                !currentStored.isPlaying &&
-                                currentStored.packageName == native.packageName &&
-                                currentStored.title == native.title &&
-                                currentStored.artist == native.artist
-                            if (!unchanged) {
-                                prefsRepository.setActiveMedia(
-                                    ActiveMedia(
-                                        packageName = native.packageName,
-                                        title = native.title,
-                                        artist = native.artist,
-                                        isPlaying = false,
-                                        isExternalSource = false,
-                                        updatedAt = now,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                } else if (currentStored != null) {
-                    if (currentStored.isExternalSource) {
-                        if (!currentStored.isPlaying &&
-                            (now - currentStored.updatedAt) >= LauncherPreferencesRepository.PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS
-                        ) {
-                            prefsRepository.setActiveMedia(null)
-                            MediaUpdateReceiver.clearExternalState()
-                        }
-                    } else {
-                        prefsRepository.setActiveMedia(null)
-                    }
-                }
-            }
-        }
-        viewModelScope.launch {
-            prefsRepository.activeMediaFlow.collectLatest { media ->
-                if (media != null && media.isExternalSource && !media.isPlaying) {
-                    val elapsed = (System.currentTimeMillis() - media.updatedAt).coerceAtLeast(0L)
-                    val remaining = (LauncherPreferencesRepository.PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS - elapsed)
-                        .coerceAtLeast(0L)
-                    if (remaining > 0L) {
-                        delay(remaining)
-                    }
-                    val latest = prefsRepository.getActiveMedia()
-                    if (latest != null &&
-                        latest.isExternalSource &&
-                        !latest.isPlaying &&
-                        (System.currentTimeMillis() - latest.updatedAt) >= LauncherPreferencesRepository.PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS
-                    ) {
-                        prefsRepository.setActiveMedia(null)
-                        MediaUpdateReceiver.clearExternalState()
-                    }
-                }
-            }
-        }
         if (weatherRepository.hasLocationPermission()) {
             refreshWeather()
         }
@@ -635,7 +521,44 @@ class LauncherViewModel(
         super.onCleared()
     }
 
-    fun refreshBadgeDetection() = Unit
+    fun refreshNotificationListenerStatus() {
+        val granted = VeilNotificationListener.hasNotificationAccess(appContext)
+        hasNotificationAccessFlow.value = granted
+        if (granted) {
+            VeilNotificationListener.requestRebindIfNeeded(appContext)
+            interactionStateFlow.update {
+                if (it.isNotificationAccessPromptDismissed) {
+                    it.copy(isNotificationAccessPromptDismissed = false)
+                } else {
+                    it
+                }
+            }
+        }
+        mediaPlaybackRepository.refreshSessions()
+    }
+
+    fun dismissNotificationAccessPrompt() {
+        interactionStateFlow.update {
+            it.copy(isNotificationAccessPromptDismissed = true)
+        }
+    }
+
+    fun openNotificationListenerSettings() {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            appContext.startActivity(intent)
+        }.onFailure {
+            runCatching {
+                appContext.startActivity(
+                    Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
+
+    fun refreshBadgeDetection() = refreshNotificationListenerStatus()
 
     fun refreshNextAlarm() {
         nextAlarmFlow.value = readNextAlarmFormatted()
@@ -774,8 +697,6 @@ class LauncherViewModel(
                 it.copy(statusMessage = appContext.getString(R.string.error_launch_app, app.label))
             }
         } else {
-            val badgeKey = app.badgeKey()
-            viewModelScope.launch { prefsRepository.clearAppUnread(badgeKey) }
             interactionStateFlow.update {
                 it.copy(isDrawerOpen = false, drawerSearchQuery = "")
             }
@@ -803,58 +724,34 @@ class LauncherViewModel(
 
     fun mediaPrevious() = skipPrevious()
 
+    fun mediaRewind15() {
+        val targetPkg = uiState.value.musicPlayback.activePackageName
+        mediaPlaybackRepository.rewind15s(targetPkg)
+    }
+
+    fun mediaFastForward15() {
+        val targetPkg = uiState.value.musicPlayback.activePackageName
+        mediaPlaybackRepository.fastForward15s(targetPkg)
+    }
+
+    fun mediaSeekTo(positionMs: Long) {
+        val targetPkg = uiState.value.musicPlayback.activePackageName
+        mediaPlaybackRepository.seekTo(targetPkg, positionMs)
+    }
+
     fun togglePlayPause() {
-        val activeMedia = uiState.value.preferences.activeMedia
-        val targetPkg = activeMedia?.packageName ?: uiState.value.musicPlayback.activePackageName
-        val controller = mediaPlaybackRepository.findActiveMediaController(targetPkg)
-        if (controller != null) {
-            val pbState = controller.playbackState?.state
-            val currentlyPlaying = pbState == PlaybackState.STATE_PLAYING ||
-                pbState == PlaybackState.STATE_BUFFERING
-            if (currentlyPlaying) {
-                controller.transportControls.pause()
-            } else {
-                controller.transportControls.play()
-            }
-        } else {
-            dispatchMediaKeyEventFallback(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-            viewModelScope.launch {
-                val updated = prefsRepository.toggleActiveMediaPlayPause()
-                if (updated != null && updated.isExternalSource) {
-                    MediaUpdateReceiver.syncOptimisticPlayState(updated.packageName, updated.isPlaying)
-                }
-            }
-        }
+        val targetPkg = uiState.value.musicPlayback.activePackageName
+        mediaPlaybackRepository.togglePlayPause(targetPkg)
     }
 
     fun skipNext() {
-        val activeMedia = uiState.value.preferences.activeMedia
-        val targetPkg = activeMedia?.packageName ?: uiState.value.musicPlayback.activePackageName
-        val controller = mediaPlaybackRepository.findActiveMediaController(targetPkg)
-        if (controller != null) {
-            controller.transportControls.skipToNext()
-        } else {
-            dispatchMediaKeyEventFallback(KeyEvent.KEYCODE_MEDIA_NEXT)
-        }
+        val targetPkg = uiState.value.musicPlayback.activePackageName
+        mediaPlaybackRepository.skipNext(targetPkg)
     }
 
     fun skipPrevious() {
-        val activeMedia = uiState.value.preferences.activeMedia
-        val targetPkg = activeMedia?.packageName ?: uiState.value.musicPlayback.activePackageName
-        val controller = mediaPlaybackRepository.findActiveMediaController(targetPkg)
-        if (controller != null) {
-            controller.transportControls.skipToPrevious()
-        } else {
-            dispatchMediaKeyEventFallback(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-        }
-    }
-
-    private fun dispatchMediaKeyEventFallback(keyCode: Int) {
-        val now = SystemClock.uptimeMillis()
-        runCatching {
-            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
-        }
+        val targetPkg = uiState.value.musicPlayback.activePackageName
+        mediaPlaybackRepository.skipPrevious(targetPkg)
     }
 
     private fun launchButtonAppOrOpenSettings(app: AppItem?) {
@@ -2017,29 +1914,23 @@ class LauncherViewModel(
     }
 
     fun clearAlertsForFolder(folderId: String) {
-        viewModelScope.launch {
-            val folderBadgeKeys = uiState.value.homeFolders
-                .firstOrNull { it.folder.id == folderId }
-                ?.apps
-                ?.map { it.badgeKey() }
-                ?.toSet()
-                .orEmpty()
-            if (folderBadgeKeys.isNotEmpty()) {
-                prefsRepository.clearAppsUnreadBatch(folderBadgeKeys)
-            }
+        val folderBadgeKeys = uiState.value.homeFolders
+            .firstOrNull { it.folder.id == folderId }
+            ?.apps
+            ?.map { it.badgeKey() }
+            ?.toSet()
+            .orEmpty()
+        if (folderBadgeKeys.isNotEmpty()) {
+            VeilNotificationListener.dismissBatch(folderBadgeKeys)
         }
     }
 
     fun dismissAppAlert(badgeKey: String) {
-        viewModelScope.launch {
-            prefsRepository.clearAppUnread(badgeKey)
-        }
+        VeilNotificationListener.dismissForBadgeKey(badgeKey)
     }
 
     fun clearAllAlerts() {
-        viewModelScope.launch {
-            prefsRepository.clearAllUnread()
-        }
+        VeilNotificationListener.dismissAll()
     }
 
     fun setFavoriteApps(keys: List<String>) {
