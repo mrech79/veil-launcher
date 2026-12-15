@@ -58,6 +58,7 @@ import com.example.service.VeilNotificationListener
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
 import com.example.ui.theme.ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD
 import com.example.ui.theme.AdaptiveContrastState
+import com.example.ui.theme.LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD
 import com.example.ui.theme.SETTINGS_SCREEN_BRIGHTNESS_FLOAT
 import com.example.ui.theme.WallpaperLuminanceSampler
 import com.example.ui.theme.readAdaptiveContrastState
@@ -414,12 +415,14 @@ class LauncherViewModel(
         val notificationSnapshot = values[11] as NotificationListenerSnapshot
         val hasNotificationAccess = values[12] as Boolean
         val rawAdaptive = values[13] as AdaptiveContrastState
+        val sliderPercent = rawAdaptive.brightnessPercent
+        val isPerceptualLowBrightness = sliderPercent < LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD
         val adaptiveOverrideActive = prefs.adaptiveNightContrastEnabled &&
-            (rawAdaptive.isLowBrightness || rawAdaptive.isDimOrBedtime)
+            (isPerceptualLowBrightness || rawAdaptive.isDimOrBedtime)
         val adaptiveStatus = AdaptiveNightContrastStatus(
             brightnessFraction = rawAdaptive.brightnessFraction,
-            brightnessPercent = rawAdaptive.brightnessPercent,
-            isLowBrightness = rawAdaptive.isLowBrightness,
+            brightnessPercent = sliderPercent,
+            isLowBrightness = isPerceptualLowBrightness,
             isBedtimeOrNightActive = rawAdaptive.isDimOrBedtime,
             wallpaperLuminance = rawAdaptive.wallpaperLuminance,
             isLightWallpaperRegion = rawAdaptive.wallpaperLuminance > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD,

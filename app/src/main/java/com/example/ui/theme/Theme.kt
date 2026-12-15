@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.Display
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +41,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.SurfaceStyleId
 import com.example.model.UnifiedVeilColorScale
 import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private fun veilColorScheme(accent: Color): ColorScheme = darkColorScheme(
     primary = accent,
@@ -76,8 +80,72 @@ internal enum class BrightnessSettingSource {
 }
 
 internal const val LOW_BRIGHTNESS_RAW_THRESHOLD = 38
-internal const val LOW_BRIGHTNESS_FLOAT_THRESHOLD = 0.15f
+internal const val LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD = 15
+internal const val DEFAULT_MIN_LINEAR_BRIGHTNESS = 0.002f
+internal const val DEFAULT_MAX_LINEAR_BRIGHTNESS = 1.0f
 internal const val SETTINGS_SCREEN_BRIGHTNESS_FLOAT = "screen_brightness_float"
+
+// AOSP BrightnessUtils.convertLinearToGammaFloat constants (ITU-R BT.2100 HLG inverse curve)
+private const val GAMMA_R = 0.5f
+private const val GAMMA_A = 0.17883277f
+private const val GAMMA_B = 0.28466892f
+private const val GAMMA_C = 0.55991073f
+
+internal fun readDeviceLinearBrightnessRange(context: Context): Pair<Float, Float> {
+    runCatching {
+        val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+        if (display != null) {
+            val info = display.javaClass.getMethod("getBrightnessInfo").invoke(display)
+            if (info != null) {
+                val minVal = info.javaClass.getField("brightnessMinimum").getFloat(info)
+                val maxVal = info.javaClass.getField("brightnessMaximum").getFloat(info)
+                if (minVal.isFinite() && maxVal.isFinite() && minVal in 0f..0.25f && maxVal in 0.5f..1f && maxVal > minVal) {
+                    return minVal to maxVal
+                }
+            }
+        }
+    }
+    runCatching {
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (powerManager != null) {
+            val method = powerManager.javaClass.getMethod(
+                "getBrightnessConstraint",
+                Int::class.javaPrimitiveType,
+            )
+            val minVal = (method.invoke(powerManager, 0) as? Float) ?: Float.NaN
+            val maxVal = (method.invoke(powerManager, 1) as? Float) ?: Float.NaN
+            if (minVal.isFinite() && maxVal.isFinite() && minVal in 0f..0.25f && maxVal in 0.5f..1f && maxVal > minVal) {
+                return minVal to maxVal
+            }
+        }
+    }
+    return DEFAULT_MIN_LINEAR_BRIGHTNESS to DEFAULT_MAX_LINEAR_BRIGHTNESS
+}
+
+/**
+ * Converts Android's linear hardware `screen_brightness_float` (0.0f..1.0f) to AOSP's perceptual
+ * Display brightness slider fraction (0.0f..1.0f) using the HLG inverse gamma curve
+ * (`BrightnessUtils.convertLinearToGammaFloat`).
+ */
+internal fun convertLinearToGammaSliderFraction(
+    linear: Float,
+    minLinear: Float = DEFAULT_MIN_LINEAR_BRIGHTNESS,
+    maxLinear: Float = DEFAULT_MAX_LINEAR_BRIGHTNESS,
+): Float {
+    val safeMin = minLinear.coerceIn(0f, 0.5f)
+    val safeMax = maxLinear.coerceIn((safeMin + 1e-4f).coerceAtMost(1f), 1f)
+    val norm = ((linear.coerceIn(0f, 1f) - safeMin) / (safeMax - safeMin)).coerceIn(0f, 1f)
+    // AOSP HLG curve scales normalized [0..1] into [0..12] so 1/12 maps smoothly to 0.5 (50%)
+    // and 1.0 maps cleanly to 1.0 (100%).
+    val scaled = norm * 12f
+    val sliderFraction = if (scaled <= 1f) {
+        sqrt(scaled) * GAMMA_R
+    } else {
+        GAMMA_A * ln((scaled - GAMMA_B).coerceAtLeast(1e-6f)) + GAMMA_C
+    }
+    return sliderFraction.coerceIn(0f, 1f)
+}
 
 internal fun readAdaptiveContrastState(
     context: Context,
@@ -97,15 +165,23 @@ internal fun readAdaptiveContrastState(
     val hasValidFloat = floatBrightness.isFinite() && floatBrightness in 0f..1f
     val hasValidRawInt = rawBrightnessInt in 0..255
 
-    // On Pixel / modern Android OLED panels, screen_brightness_float (0.0f..1.0f) is the
-    // authoritative brightness curve; legacy integer screen_brightness can lag or disagree
-    // nonlinearly, so always prefer screen_brightness_float whenever valid.
+    // Convert linear hardware screen_brightness_float via AOSP's perceptual gamma inverse curve
+    // so Adaptive Night Contrast and the brightness readout match Android's Display slider %.
     val (normalizedBrightness, isLowBrightness) = when {
         hasValidFloat -> {
-            floatBrightness to (floatBrightness < LOW_BRIGHTNESS_FLOAT_THRESHOLD)
+            val (minLinear, maxLinear) = readDeviceLinearBrightnessRange(context)
+            val sliderFraction = convertLinearToGammaSliderFraction(
+                linear = floatBrightness,
+                minLinear = minLinear,
+                maxLinear = maxLinear,
+            )
+            val sliderPercent = (sliderFraction * 100f).roundToInt().coerceIn(0, 100)
+            sliderFraction to (sliderPercent < LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD)
         }
         hasValidRawInt -> {
-            (rawBrightnessInt / 255f).coerceIn(0f, 1f) to (rawBrightnessInt < LOW_BRIGHTNESS_RAW_THRESHOLD)
+            val fallbackFraction = (rawBrightnessInt / 255f).coerceIn(0f, 1f)
+            val fallbackPercent = (fallbackFraction * 100f).roundToInt().coerceIn(0, 100)
+            fallbackFraction to (fallbackPercent < LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD)
         }
         else -> 1f to false
     }

@@ -50,6 +50,7 @@ import com.example.ui.theme.NORMAL_LUMINANCE_THRESHOLD
 import com.example.ui.theme.OVERRIDE_LUMINANCE_THRESHOLD
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.WallpaperLuminanceSampler
+import com.example.ui.theme.convertLinearToGammaSliderFraction
 import com.example.ui.theme.readAdaptiveContrastState
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveAdaptiveContrastColor
@@ -151,18 +152,20 @@ class ExampleRobolectricTest {
     val veryBrightLowBright = resolveAdaptiveElementAppearance(0.85f, lowBrightnessState)
     assertEquals(AdaptiveCharcoal, veryBrightLowBright.foregroundColor)
 
-    // Synced screen_brightness_float precision: 0.10f (<15%) triggers, 0.25f (>=15%) stays normal
+    // Perceptual screen_brightness_float curve: 0.005f (~10% slider) triggers, 0.01f (~16% slider) stays normal
     Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 25)
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.10f)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.005f)
     val floatLowState = readAdaptiveContrastState(context, config)
     assertTrue(floatLowState.isLowBrightness)
     assertTrue(floatLowState.isOverrideActive)
+    assertTrue(floatLowState.brightnessPercent < 15)
 
     Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 64)
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.25f)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.01f)
     val floatNormalState = readAdaptiveContrastState(context, config)
     assertFalse(floatNormalState.isLowBrightness)
     assertFalse(floatNormalState.isOverrideActive)
+    assertTrue(floatNormalState.brightnessPercent >= 15)
 
     // Bedtime / Grayscale daltonizer override at normal brightness -> HSL lightness shift into 78%..90%
     Settings.System.putFloat(context.contentResolver, "screen_brightness_float", -1f)
@@ -737,17 +740,20 @@ class ExampleRobolectricTest {
     assertFalse(cleared.isDimOrBedtime)
     assertFalse(cleared.isOverrideActive)
 
-    // Boundary 0.14f (<15%) triggers low brightness cleanly; 0.16f (>=15%) reverts
-    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 36)
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.14f)
+    // Perceptual slider boundary: 0.007f (~12% slider < 15%) triggers; 0.01f (~16% slider >= 15%) reverts
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 30)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.007f)
     val boundaryLow = readAdaptiveContrastState(context, config)
     assertTrue(boundaryLow.isLowBrightness)
     assertTrue(boundaryLow.isOverrideActive)
+    assertTrue(boundaryLow.brightnessPercent < 15)
 
     Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 42)
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.16f)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.01f)
     val boundaryNormal = readAdaptiveContrastState(context, config)
     assertFalse(boundaryNormal.isLowBrightness)
+    assertFalse(boundaryNormal.isOverrideActive)
+    assertTrue(boundaryNormal.brightnessPercent >= 15)
     assertFalse(boundaryNormal.isOverrideActive)
   }
 
@@ -847,12 +853,13 @@ class ExampleRobolectricTest {
     Settings.Secure.putInt(context.contentResolver, "bedtime_mode", 0)
     Settings.Global.putInt(context.contentResolver, "bedtime_mode", 0)
 
-    // Simulate Pixel OLED low float (< 0.15f)
+    // Simulate Pixel OLED low perceptual brightness (< 15% slider, linear ~0.005f)
     Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 12)
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.08f)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.005f)
     val dimState = readAdaptiveContrastState(context, config)
     assertTrue(dimState.isLowBrightness)
     assertTrue(dimState.isOverrideActive)
+    assertTrue(dimState.brightnessPercent < 15)
 
     val userNavy = Color(0xFF0D2B6B)
     val shiftedDim = resolveAdaptiveElementAppearance(
@@ -951,5 +958,50 @@ class ExampleRobolectricTest {
       component.flattenToString(),
     )
     assertTrue(VeilAccessibilityService.isEnabled(context))
+  }
+
+  @Test
+  fun `perceptual gamma brightness conversion matches aosp display slider curve and only triggers below 15 percent`() {
+    val atMin = convertLinearToGammaSliderFraction(0.002f)
+    val atLow10Pct = convertLinearToGammaSliderFraction(0.005f)
+    val atPixel16Pct = convertLinearToGammaSliderFraction(0.01f)
+    val atMidLinear = convertLinearToGammaSliderFraction(0.15f)
+    val atMax = convertLinearToGammaSliderFraction(1.0f)
+
+    assertEquals(0f, atMin, 0.001f)
+    assertTrue((atLow10Pct * 100f) < 15f)
+    assertEquals(16, (atPixel16Pct * 100f).toInt() + if ((atPixel16Pct * 100f) % 1f >= 0.5f) 1 else 0)
+    assertTrue((atMidLinear * 100f) > 60f)
+    assertEquals(1f, atMax, 0.001f)
+
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val config = Configuration(context.resources.configuration).apply {
+      uiMode = Configuration.UI_MODE_NIGHT_NO
+    }
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
+    Settings.Secure.putInt(context.contentResolver, "night_display_activated", 0)
+    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 0)
+    Settings.Secure.putInt(context.contentResolver, "bedtime_mode", 0)
+    Settings.Global.putInt(context.contentResolver, "bedtime_mode", 0)
+
+    // 0.15f linear is ~63% perceptual slider -> must NOT trigger low-brightness mode
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.15f)
+    val midSliderState = readAdaptiveContrastState(context, config)
+    assertFalse(midSliderState.isLowBrightness)
+    assertFalse(midSliderState.isOverrideActive)
+    assertTrue(midSliderState.brightnessPercent in 60..70)
+
+    // 0.01f linear is ~16% perceptual slider -> must NOT trigger low-brightness mode
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.01f)
+    val sixteenPctState = readAdaptiveContrastState(context, config)
+    assertFalse(sixteenPctState.isLowBrightness)
+    assertEquals(16, sixteenPctState.brightnessPercent)
+
+    // 0.005f linear is ~10% perceptual slider (< 15%) -> triggers low-brightness mode
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.005f)
+    val tenPctState = readAdaptiveContrastState(context, config)
+    assertTrue(tenPctState.isLowBrightness)
+    assertTrue(tenPctState.isOverrideActive)
+    assertTrue(tenPctState.brightnessPercent in 8..12)
   }
 }
