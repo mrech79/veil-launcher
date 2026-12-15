@@ -1,4 +1,4 @@
-name: Build Veil Launcher AAB
+name: Build Signed Veil Launcher AAB
 
 on:
   push:
@@ -18,14 +18,22 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
+      - name: Decode Upload Keystore
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > my-upload-key.jks
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Release AAB
-        run: ./gradlew bundleRelease
+      - name: Build Signed Release AAB
+        run: |
+          ./gradlew bundleRelease \
+            -Pandroid.injected.signing.store.file="${{ github.workspace }}/my-upload-key.jks" \
+            -Pandroid.injected.signing.store.password="${{ secrets.KEYSTORE_PASSWORD }}" \
+            -Pandroid.injected.signing.key.alias="${{ secrets.KEY_ALIAS }}" \
+            -Pandroid.injected.signing.key.password="${{ secrets.KEY_PASSWORD }}"
 
-      - name: Upload AAB Artifact
+      - name: Upload Signed AAB Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: veil-launcher-aab
+          name: veil-launcher-signed-aab
           path: app/build/outputs/bundle/release/*.aab
