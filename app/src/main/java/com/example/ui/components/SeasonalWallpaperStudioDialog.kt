@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -16,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,6 +58,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +80,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
 import com.example.R
 import com.example.model.PendingWallpaperDraft
 import com.example.model.SeasonalParamDef
@@ -147,21 +155,43 @@ fun SeasonalWallpaperStudioDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
+        val dialogView = LocalView.current
+        SideEffect {
+            val win = (dialogView.parent as? DialogWindowProvider)?.window
+            if (win != null) {
+                WindowCompat.setDecorFitsSystemWindows(win, false)
+                @Suppress("DEPRECATION")
+                win.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                win.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    win.isNavigationBarContrastEnforced = false
+                }
+            }
+        }
+
+        BackHandler(enabled = hudHidden && !isEncoding) {
+            hudHidden = false
+        }
+
         BackHandler {
             if (isEncoding) {
                 encodingJob?.cancel()
                 isEncoding = false
+            } else if (hudHidden) {
+                hudHidden = false
             } else {
                 onDismiss()
             }
         }
 
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFF07090E))
                 .testTag("seasonal_studio_dialog"),
         ) {
+            val dockScrollMaxHeight = (maxHeight * 0.34f).coerceIn(150.dp, 280.dp)
             // Full-bleed locked-camera wallpaper canvas
             SeasonalLiveCanvas(
                 config = config,
@@ -243,25 +273,28 @@ fun SeasonalWallpaperStudioDialog(
                 Surface(
                     shape = CircleShape,
                     color = glassPanelColor,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    border = BorderStroke(1.2.dp, studioSkyAccent.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
+                        .zIndex(20f)
                         .navigationBarsPadding()
-                        .padding(20.dp)
+                        .imePadding()
+                        .padding(horizontal = 20.dp, vertical = 28.dp)
+                        .heightIn(min = 48.dp)
                         .clip(CircleShape)
                         .clickable { hudHidden = false }
                         .testTag("studio_show_controls_btn"),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Tune,
                             contentDescription = null,
                             tint = studioSkyAccent,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = stringResource(R.string.wallpaper_studio_show_controls),
@@ -277,22 +310,34 @@ fun SeasonalWallpaperStudioDialog(
                 Surface(
                     shape = RoundedCornerShape(26.dp),
                     color = glassPanelColor,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .zIndex(10f)
                         .navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                        .imePadding()
+                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp)
                         .widthIn(max = 580.dp)
                         .fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     ) {
-                        // Dock Header
+                        // Dock Header (tappable when collapsed to reliably reopen controls)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (dockCollapsed) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable { dockCollapsed = false }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -336,17 +381,18 @@ fun SeasonalWallpaperStudioDialog(
                             }
 
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color.White.copy(alpha = 0.10f),
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color.White.copy(alpha = 0.12f),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .heightIn(min = 42.dp)
+                                    .clip(RoundedCornerShape(14.dp))
                                     .clickable { dockCollapsed = !dockCollapsed }
                                     .testTag("studio_collapse_dock_btn"),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 ) {
                                     Text(
                                         text = if (dockCollapsed) {
@@ -354,8 +400,8 @@ fun SeasonalWallpaperStudioDialog(
                                         } else {
                                             stringResource(R.string.wallpaper_studio_minimize)
                                         },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFCBD5E1),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color(0xFFE2E8F0),
                                     )
                                     Icon(
                                         imageVector = if (dockCollapsed) {
@@ -364,8 +410,8 @@ fun SeasonalWallpaperStudioDialog(
                                             Icons.Rounded.KeyboardArrowDown
                                         },
                                         contentDescription = null,
-                                        tint = Color(0xFFCBD5E1),
-                                        modifier = Modifier.size(16.dp),
+                                        tint = Color(0xFFE2E8F0),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
@@ -378,12 +424,16 @@ fun SeasonalWallpaperStudioDialog(
                         ) {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier
-                                    .padding(top = 12.dp)
-                                    .heightIn(max = 420.dp)
-                                    .verticalScroll(rememberScrollState()),
+                                modifier = Modifier.padding(top = 10.dp),
                             ) {
                                 HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier
+                                        .heightIn(max = dockScrollMaxHeight)
+                                        .verticalScroll(rememberScrollState()),
+                                ) {
 
                                 // 1. Background Photo Loader
                                 Surface(
@@ -591,8 +641,9 @@ fun SeasonalWallpaperStudioDialog(
                                         },
                                     )
                                 }
+                                } // End scrollable parameters column
 
-                                // 4. Loop Length & "Set Video Wallpaper" (Replaces "Record & Export Video")
+                                // 4. Pinned Loop Length & "Set Video Wallpaper" Footer (always visible above nav bar)
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     border = BorderStroke(1.dp, studioSkyAccent.copy(alpha = 0.30f)),

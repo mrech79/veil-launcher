@@ -98,13 +98,16 @@ internal fun readAdaptiveContrastState(
         floatMatchesRaw -> {
             // Prefer sub-integer screen_brightness_float when synced with SCREEN_BRIGHTNESS:
             // on high-nit OLED curves (83% -> 26/255, 27% -> 3/255), ~10% slider sits near 0.0050f.
-            floatBrightness to (floatBrightness < LOW_BRIGHTNESS_FLOAT_THRESHOLD)
+            floatBrightness to (floatBrightness <= LOW_BRIGHTNESS_FLOAT_THRESHOLD)
+        }
+        preferredBrightnessSource == BrightnessSettingSource.FLOAT && hasValidFloat -> {
+            floatBrightness to (floatBrightness <= LOW_BRIGHTNESS_FLOAT_THRESHOLD)
         }
         hasValidRawInt -> {
             (rawBrightnessInt / 255f).coerceIn(0f, 1f) to (rawBrightnessInt < LOW_BRIGHTNESS_RAW_THRESHOLD)
         }
         hasValidFloat -> {
-            floatBrightness to (floatBrightness < LOW_BRIGHTNESS_FLOAT_THRESHOLD)
+            floatBrightness to (floatBrightness <= LOW_BRIGHTNESS_FLOAT_THRESHOLD)
         }
         else -> 1f to false
     }
@@ -119,7 +122,37 @@ internal fun readAdaptiveContrastState(
         enabled && mode == 0
     }.getOrDefault(false)
 
-    val isDimOrBedtime = grayscaleMode
+    val nightDisplayActivated = runCatching {
+        Settings.Secure.getInt(resolver, "night_display_activated", 0) == 1
+    }.getOrDefault(false)
+
+    val extraDimActivated = runCatching {
+        Settings.Secure.getInt(resolver, "reduce_bright_colors_activated", 0) == 1
+    }.getOrDefault(false)
+
+    val bedtimeSettingActive = runCatching {
+        Settings.Secure.getInt(resolver, "bedtime_mode", 0) == 1 ||
+            Settings.Secure.getInt(resolver, "wind_down_activated", 0) == 1 ||
+            Settings.Secure.getInt(resolver, "grayscale_mode", 0) == 1 ||
+            Settings.Secure.getInt(resolver, "bedtime_grayscale_enabled", 0) == 1 ||
+            Settings.Global.getInt(resolver, "bedtime_mode", 0) == 1
+    }.getOrDefault(false)
+
+    val wallpaperDimmed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        runCatching {
+            val wm = WallpaperManager.getInstance(context)
+            val method = WallpaperManager::class.java.getMethod("getWallpaperDimAmount")
+            ((method.invoke(wm) as? Float) ?: 0f) >= 0.15f
+        }.getOrDefault(false)
+    } else {
+        false
+    }
+
+    val isDimOrBedtime = grayscaleMode ||
+        nightDisplayActivated ||
+        extraDimActivated ||
+        bedtimeSettingActive ||
+        wallpaperDimmed
     val overrideActive = isLowBrightness || isDimOrBedtime
 
     return AdaptiveContrastState(
@@ -214,6 +247,13 @@ fun MyApplicationTheme(
             floatBrightnessUri,
             runCatching { Settings.Secure.getUriFor("accessibility_display_daltonizer_enabled") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("accessibility_display_daltonizer") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("night_display_activated") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("reduce_bright_colors_activated") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("bedtime_mode") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("wind_down_activated") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("grayscale_mode") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("bedtime_grayscale_enabled") }.getOrNull(),
+            runCatching { Settings.Global.getUriFor("bedtime_mode") }.getOrNull(),
         ).forEach { uri ->
             runCatching {
                 resolver.registerContentObserver(uri, false, observer)
@@ -275,6 +315,7 @@ fun MyApplicationTheme(
                     veilAccent = computeVeilAccentFromWallpaperColors(colors)
                     wallpaperTint = computeRawWallpaperTint(colors)
                     isLightWallpaper = computeIsLightWallpaper(colors)
+                    brightnessTick++
                     wallpaperSampler.refreshAsync()
                 }
             }

@@ -575,4 +575,128 @@ class ExampleRobolectricTest {
     assertEquals(120_000L, MediaPlaybackRepository.computeSeekTargetMs(112_000L, 15_000L, 120_000L))
     assertEquals(45_000L, MediaPlaybackRepository.computeSeekTargetMs(30_000L, 15_000L, 120_000L))
   }
+
+  @Test
+  fun `home media player only qualifies Spotify or Audible playing buffering or paused with active notification`() {
+    // Playing/buffering Spotify or Audible qualifies even without notification check
+    assertTrue(
+      MediaPlaybackRepository.isQualifyingHomeMediaSession(
+        packageName = "com.spotify.music",
+        playbackStateCode = PlaybackState.STATE_PLAYING,
+        activeNotificationPackages = emptySet(),
+      ),
+    )
+    assertTrue(
+      MediaPlaybackRepository.isQualifyingHomeMediaSession(
+        packageName = "com.audible.application",
+        playbackStateCode = PlaybackState.STATE_BUFFERING,
+        activeNotificationPackages = emptySet(),
+      ),
+    )
+
+    // Paused Spotify/Audible qualifies ONLY while an active notification exists
+    assertTrue(
+      MediaPlaybackRepository.isQualifyingHomeMediaSession(
+        packageName = "com.spotify.music",
+        playbackStateCode = PlaybackState.STATE_PAUSED,
+        activeNotificationPackages = setOf("com.spotify.music"),
+      ),
+    )
+    assertFalse(
+      MediaPlaybackRepository.isQualifyingHomeMediaSession(
+        packageName = "com.spotify.music",
+        playbackStateCode = PlaybackState.STATE_PAUSED,
+        activeNotificationPackages = emptySet(),
+      ),
+    )
+
+    // Stopped sessions and non-Spotify/Audible players never qualify on Home
+    assertFalse(
+      MediaPlaybackRepository.isQualifyingHomeMediaSession(
+        packageName = "com.spotify.music",
+        playbackStateCode = PlaybackState.STATE_STOPPED,
+        activeNotificationPackages = setOf("com.spotify.music"),
+      ),
+    )
+    assertFalse(
+      MediaPlaybackRepository.isQualifyingHomeMediaSession(
+        packageName = "com.google.android.apps.youtube.music",
+        playbackStateCode = PlaybackState.STATE_PLAYING,
+        activeNotificationPackages = setOf("com.google.android.apps.youtube.music"),
+      ),
+    )
+
+    val selectedPaused = MediaPlaybackRepository.selectBestHomeCandidateIndex(
+      candidates = listOf(
+        SessionSelectionCandidate(0, "com.google.android.apps.youtube.music", PlaybackState.STATE_PLAYING, 9999L),
+        SessionSelectionCandidate(1, "com.audible.application", PlaybackState.STATE_PAUSED, 5000L),
+      ),
+      activeNotificationPackages = setOf("com.audible.application"),
+    )
+    assertEquals(1, selectedPaused)
+  }
+
+  @Test
+  fun `night display extra dim bedtime flags and low float threshold trigger and revert adaptive contrast`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val config = Configuration(context.resources.configuration).apply {
+      uiMode = Configuration.UI_MODE_NIGHT_NO
+    }
+
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 180)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", -1f)
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
+    Settings.Secure.putInt(context.contentResolver, "night_display_activated", 1)
+    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 0)
+    val nightLightState = readAdaptiveContrastState(context, config)
+    assertTrue(nightLightState.isDimOrBedtime)
+    assertTrue(nightLightState.isOverrideActive)
+
+    Settings.Secure.putInt(context.contentResolver, "night_display_activated", 0)
+    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 1)
+    val extraDimState = readAdaptiveContrastState(context, config)
+    assertTrue(extraDimState.isDimOrBedtime)
+    assertTrue(extraDimState.isOverrideActive)
+
+    // Clear Bedtime signals -> reverts to normal 0.48 threshold
+    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 0)
+    val cleared = readAdaptiveContrastState(context, config)
+    assertFalse(cleared.isDimOrBedtime)
+    assertFalse(cleared.isOverrideActive)
+
+    // Boundary 0.0050f triggers low brightness cleanly
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 1)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.0050f)
+    val boundaryLow = readAdaptiveContrastState(context, config)
+    assertTrue(boundaryLow.isLowBrightness)
+    assertTrue(boundaryLow.isOverrideActive)
+  }
+
+  @Test
+  fun `fog wrap margin covers horizontal swirl and lock screen video prompts activation if unsynced`() {
+    val margin = SeasonalWallpaperEngine.computeFogWrapMarginPx(
+      radiusX = 220f,
+      swirlAmpX = 30f,
+      turbulence = 1.5f,
+      scaleFactor = 1.2f,
+    )
+    assertTrue(margin >= 220f + 54f)
+
+    assertTrue(
+      WallpaperMediaManager.shouldRequireLiveWallpaperActivation(
+        homeIsVideo = true,
+        lockIsVideo = true,
+        isHomeLiveActive = true,
+        isLockLiveActive = false,
+      ),
+    )
+    assertFalse(
+      WallpaperMediaManager.shouldRequireLiveWallpaperActivation(
+        homeIsVideo = true,
+        lockIsVideo = true,
+        isHomeLiveActive = true,
+        isLockLiveActive = true,
+      ),
+    )
+  }
 }

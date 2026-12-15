@@ -318,14 +318,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchSystemWallpaperChooser() {
-        val wpIntent = Intent(Intent.ACTION_SET_WALLPAPER)
+        val chooserIntent = WallpaperMediaManager.buildFilteredWallpaperChooserIntent(
+            context = this,
+            chooserTitle = getString(R.string.home_menu_wallpaper_style),
+        )
         runCatching {
-            startActivity(
-                Intent.createChooser(
-                    wpIntent,
-                    getString(R.string.home_menu_wallpaper_style),
-                ),
-            )
+            startActivity(chooserIntent)
         }.onFailure {
             runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
         }
@@ -621,6 +619,7 @@ class MainActivity : ComponentActivity() {
                             onMediaPlayPause = viewModel::mediaPlayPause,
                             onMediaFastForward15 = viewModel::mediaFastForward15,
                             onMediaSeekTo = viewModel::mediaSeekTo,
+                            onDismissMusicPlayer = viewModel::dismissHomeMediaCard,
                             onSetMusicPlayerPosition = viewModel::setMusicPlayerPosition,
                             onOpenNotificationAccessSettings = viewModel::openNotificationListenerSettings,
                             onDismissNotificationAccessPrompt = viewModel::dismissNotificationAccessPrompt,
@@ -838,7 +837,9 @@ class MainActivity : ComponentActivity() {
                                 isBusy = state.isWallpaperBusy,
                                 onPickPhotoUri = viewModel::pickPhotoForWallpaper,
                                 onPickVideoUri = viewModel::pickVideoForWallpaper,
-                                onOpenSeasonalStudio = viewModel::openSeasonalStudio,
+                                onOpenSeasonalStudio = { initialConfig ->
+                                    viewModel.openSeasonalStudio(initialConfig)
+                                },
                                 onToggleDraftFitMode = viewModel::togglePendingWallpaperFitMode,
                                 onApplyDraft = { target ->
                                     viewModel.applyPendingWallpaper(target) {
@@ -858,7 +859,8 @@ class MainActivity : ComponentActivity() {
                         }
 
                         if (state.isSeasonalStudioOpen) {
-                            val existingSeasonal = state.preferences.homeWallpaperSpec.seasonalConfig
+                            val existingSeasonal = state.editingSeasonalConfig
+                                ?: state.preferences.homeWallpaperSpec.seasonalConfig
                                 ?: state.preferences.lockWallpaperSpec.seasonalConfig
                                 ?: SeasonalWallpaperConfig()
                             SeasonalWallpaperStudioDialog(

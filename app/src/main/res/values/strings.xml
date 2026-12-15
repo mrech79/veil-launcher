@@ -439,7 +439,7 @@
     <string name="settings_wallpaper_style_desc">Set separate photos, videos, or seasonal loops for Home and Lock screen</string>
     <string name="wallpaper_style_title">Wallpaper &amp; style</string>
     <string name="wallpaper_style_subtitle">Independent Home &amp; Lock Screen photos, videos, and seasonal loops</string>
-    <string name="wallpaper_system_picker_btn">System Wallpaper</string>
+    <string name="wallpaper_system_picker_btn">System</string>
     <string name="wallpaper_home_screen_label">Home Screen</string>
     <string name="wallpaper_lock_screen_label">Lock Screen</string>
     <string name="wallpaper_both_screens_label">Home &amp; Lock Screen</string>

@@ -133,6 +133,20 @@ class SeasonalWallpaperEngine {
         Color.rgb(0x9a, 0x34, 0x12),
     )
 
+    private val hazeGradientColors = IntArray(3)
+    private val fogPuffColors = IntArray(3)
+    private val fogGradientStopsHaze = floatArrayOf(0f, 0.45f, 1f)
+    private val fogGradientStopsPuff = floatArrayOf(0.05f, 0.5f, 1f)
+
+    companion object {
+        fun computeFogWrapMarginPx(
+            radiusX: Float,
+            swirlAmpX: Float,
+            turbulence: Float,
+            scaleFactor: Float,
+        ): Float = radiusX + abs(swirlAmpX * turbulence * scaleFactor) + 16f
+    }
+
     fun configure(
         config: SeasonalWallpaperConfig,
         width: Int,
@@ -518,17 +532,16 @@ class SeasonalWallpaperEngine {
                 }
 
                 val hazeTop = max(0f, h * (1f - min(1.0f, coverage * 1.15f)))
+                hazeGradientColors[0] = Color.argb(0, 203, 218, 236)
+                hazeGradientColors[1] = Color.argb((density * 0.22f * 255f).roundToInt().coerceIn(0, 255), 198, 214, 234)
+                hazeGradientColors[2] = Color.argb((density * 0.48f * 255f).roundToInt().coerceIn(0, 255), 212, 224, 240)
                 fillPaint.shader = LinearGradient(
                     0f,
                     hazeTop,
                     0f,
                     h,
-                    intArrayOf(
-                        Color.argb(0, 203, 218, 236),
-                        Color.argb((density * 0.22f * 255f).roundToInt().coerceIn(0, 255), 198, 214, 234),
-                        Color.argb((density * 0.48f * 255f).roundToInt().coerceIn(0, 255), 212, 224, 240),
-                    ),
-                    floatArrayOf(0f, 0.45f, 1f),
+                    hazeGradientColors,
+                    fogGradientStopsHaze,
                     Shader.TileMode.CLAMP,
                 )
                 canvas.drawRect(0f, hazeTop, w, h, fillPaint)
@@ -537,11 +550,16 @@ class SeasonalWallpaperEngine {
                 val baseDriftPx = 38f * driftSpeed * scaleFactor
                 for (bank in slot.fogBanks) {
                     bank.x += baseDriftPx * bank.speedFactor * dt
-                    val wrapMargin = bank.radiusX * 1.15f
+                    val wrapMargin = computeFogWrapMarginPx(
+                        radiusX = bank.radiusX,
+                        swirlAmpX = bank.swirlAmpX,
+                        turbulence = turbulence,
+                        scaleFactor = scaleFactor,
+                    )
                     if (bank.x > w + wrapMargin) {
-                        bank.x = -wrapMargin
+                        bank.x -= (w + wrapMargin * 2f)
                     } else if (bank.x < -wrapMargin) {
-                        bank.x = w + wrapMargin
+                        bank.x += (w + wrapMargin * 2f)
                     }
 
                     val swirlX = sin(elapsedSec * bank.swirlFreq * turbulence + bank.phase) *
@@ -563,25 +581,21 @@ class SeasonalWallpaperEngine {
                     val aC = (alphaCenter * 255f).roundToInt().coerceIn(0, 255)
                     val aM = (alphaMid * 255f).roundToInt().coerceIn(0, 255)
 
-                    val colors = if (bank.warmTint) {
-                        intArrayOf(
-                            Color.argb(aC, 224, 234, 246),
-                            Color.argb(aM, 204, 218, 236),
-                            Color.argb(0, 204, 218, 236),
-                        )
+                    if (bank.warmTint) {
+                        fogPuffColors[0] = Color.argb(aC, 224, 234, 246)
+                        fogPuffColors[1] = Color.argb(aM, 204, 218, 236)
+                        fogPuffColors[2] = Color.argb(0, 204, 218, 236)
                     } else {
-                        intArrayOf(
-                            Color.argb(aC, 210, 224, 242),
-                            Color.argb(aM, 188, 206, 228),
-                            Color.argb(0, 188, 206, 228),
-                        )
+                        fogPuffColors[0] = Color.argb(aC, 210, 224, 242)
+                        fogPuffColors[1] = Color.argb(aM, 188, 206, 228)
+                        fogPuffColors[2] = Color.argb(0, 188, 206, 228)
                     }
                     fillPaint.shader = RadialGradient(
                         0f,
                         0f,
                         max(2f, bank.radiusX),
-                        colors,
-                        floatArrayOf(0.05f, 0.5f, 1f),
+                        fogPuffColors,
+                        fogGradientStopsPuff,
                         Shader.TileMode.CLAMP,
                     )
                     canvas.drawCircle(0f, 0f, bank.radiusX, fillPaint)

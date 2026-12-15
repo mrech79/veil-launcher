@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -71,6 +72,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.PendingWallpaperDraft
+import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
@@ -93,7 +95,7 @@ fun WallpaperStyleDialog(
     isBusy: Boolean,
     onPickPhotoUri: (android.net.Uri) -> Unit,
     onPickVideoUri: (android.net.Uri) -> Unit,
-    onOpenSeasonalStudio: () -> Unit,
+    onOpenSeasonalStudio: (SeasonalWallpaperConfig?) -> Unit,
     onToggleDraftFitMode: () -> Unit,
     onApplyDraft: (WallpaperTarget) -> Unit,
     onDiscardDraft: () -> Unit,
@@ -216,6 +218,7 @@ fun WallpaperStyleDialog(
                         if (pendingDraft == null) {
                             TextButton(
                                 onClick = onOpenSystemWallpaperChooser,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier.testTag("wallpaper_system_picker_btn"),
                             ) {
                                 Icon(
@@ -229,6 +232,8 @@ fun WallpaperStyleDialog(
                                     text = stringResource(R.string.wallpaper_system_picker_btn),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = accentColor,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -327,7 +332,7 @@ private fun WallpaperOverviewBody(
     accentColor: Color,
     onUploadPhoto: () -> Unit,
     onUploadVideo: () -> Unit,
-    onOpenSeasonalStudio: () -> Unit,
+    onOpenSeasonalStudio: (SeasonalWallpaperConfig?) -> Unit,
     onClearSlot: (WallpaperTarget) -> Unit,
     onActivateSystemLiveWallpaper: () -> Unit,
 ) {
@@ -393,6 +398,11 @@ private fun WallpaperOverviewBody(
                 icon = Icons.Outlined.Home,
                 spec = homeSpec,
                 accentColor = accentColor,
+                onClick = if (homeSpec.kind == WallpaperKind.SEASONAL_VIDEO) {
+                    { onOpenSeasonalStudio(homeSpec.seasonalConfig ?: SeasonalWallpaperConfig()) }
+                } else {
+                    null
+                },
                 onClear = { onClearSlot(WallpaperTarget.HOME) },
                 modifier = Modifier
                     .weight(1f)
@@ -404,6 +414,11 @@ private fun WallpaperOverviewBody(
                 icon = Icons.Outlined.Lock,
                 spec = lockSpec,
                 accentColor = accentColor,
+                onClick = if (lockSpec.kind == WallpaperKind.SEASONAL_VIDEO) {
+                    { onOpenSeasonalStudio(lockSpec.seasonalConfig ?: SeasonalWallpaperConfig()) }
+                } else {
+                    null
+                },
                 onClear = { onClearSlot(WallpaperTarget.LOCK) },
                 modifier = Modifier
                     .weight(1f)
@@ -458,7 +473,7 @@ private fun WallpaperOverviewBody(
                         ),
                     ),
                 )
-                .clickable(enabled = !isBusy, onClick = onOpenSeasonalStudio)
+                .clickable(enabled = !isBusy) { onOpenSeasonalStudio(null) }
                 .testTag("wallpaper_open_seasonal_studio_btn"),
         ) {
             Row(
@@ -511,6 +526,7 @@ private fun WallpaperSlotPreviewCard(
     icon: ImageVector,
     spec: WallpaperSlotSpec,
     accentColor: Color,
+    onClick: (() -> Unit)?,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -525,7 +541,15 @@ private fun WallpaperSlotPreviewCard(
         shape = RoundedCornerShape(20.dp),
         color = VeilCardGlass,
         border = BorderStroke(1.dp, VeilHairlineStrong),
-        modifier = modifier,
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         Column(
             modifier = Modifier.padding(10.dp),

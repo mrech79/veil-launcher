@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
+import android.view.Choreographer
 import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
 import com.example.data.WallpaperConfigStore
@@ -58,14 +59,16 @@ class VeilWallpaperService : WallpaperService() {
         private var seasonalBgBitmap: Bitmap? = null
 
         private var liveSeasonalRunning = false
-        private var lastFrameMs = 0L
-        private var startFrameMs = 0L
+        private var lastFrameNanos = 0L
+        private var startFrameNanos = 0L
 
-        private val frameRunnable = object : Runnable {
-            override fun run() {
+        private val frameCallback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
                 if (!liveSeasonalRunning || !visible) return
-                drawLiveSeasonalFrame()
-                mainHandler.postDelayed(this, 16L)
+                drawLiveSeasonalFrame(frameTimeNanos)
+                if (liveSeasonalRunning && visible) {
+                    Choreographer.getInstance().postFrameCallback(this)
+                }
             }
         }
 
@@ -284,26 +287,28 @@ class VeilWallpaperService : WallpaperService() {
         private fun startLiveSeasonalLoop() {
             if (liveSeasonalRunning) return
             liveSeasonalRunning = true
-            val now = SystemClock.uptimeMillis()
-            lastFrameMs = now
-            if (startFrameMs == 0L) startFrameMs = now
-            mainHandler.removeCallbacks(frameRunnable)
-            mainHandler.post(frameRunnable)
+            lastFrameNanos = 0L
+            if (startFrameNanos == 0L) startFrameNanos = System.nanoTime()
+            Choreographer.getInstance().removeFrameCallback(frameCallback)
+            Choreographer.getInstance().postFrameCallback(frameCallback)
         }
 
         private fun stopLiveSeasonalLoop() {
             liveSeasonalRunning = false
-            mainHandler.removeCallbacks(frameRunnable)
+            Choreographer.getInstance().removeFrameCallback(frameCallback)
         }
 
-        private fun drawLiveSeasonalFrame() {
+        private fun drawLiveSeasonalFrame(frameTimeNanos: Long = System.nanoTime()) {
             val holder = surfaceHolder
             if (!holder.surface.isValid) return
-            val now = SystemClock.uptimeMillis()
-            val dtSec = if (lastFrameMs > 0L) ((now - lastFrameMs) / 1000f).coerceIn(0f, 0.05f) else 0.016f
-            lastFrameMs = now
-            if (startFrameMs == 0L) startFrameMs = now
-            val elapsedSec = (now - startFrameMs) / 1000f
+            val dtSec = if (lastFrameNanos > 0L) {
+                ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            } else {
+                0f
+            }
+            lastFrameNanos = frameTimeNanos
+            if (startFrameNanos == 0L) startFrameNanos = frameTimeNanos
+            val elapsedSec = (frameTimeNanos - startFrameNanos) / 1_000_000_000f
 
             val canvas: Canvas? = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

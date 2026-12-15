@@ -27,10 +27,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -109,6 +112,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
@@ -237,6 +241,7 @@ fun HomeScreen(
     onMediaPlayPause: () -> Unit,
     onMediaFastForward15: () -> Unit,
     onMediaSeekTo: (Long) -> Unit,
+    onDismissMusicPlayer: () -> Unit = {},
     onSetMusicPlayerPosition: (Float, Float) -> Unit,
     onOpenNotificationAccessSettings: () -> Unit = {},
     onDismissNotificationAccessPrompt: () -> Unit = {},
@@ -1076,6 +1081,7 @@ fun HomeScreen(
                         onPlayPause = onMediaPlayPause,
                         onFastForward15 = onMediaFastForward15,
                         onSeekTo = onMediaSeekTo,
+                        onSwipeDismiss = onDismissMusicPlayer,
                     )
                 }
 
@@ -1699,21 +1705,30 @@ private fun FreeformMusicPlayerItem(
     onPlayPause: () -> Unit,
     onFastForward15: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onSwipeDismiss: () -> Unit,
 ) {
     val itemId = "music_player"
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
     var liveXdp by remember { mutableFloatStateOf(savedXdp) }
     var liveYdp by remember { mutableFloatStateOf(savedYdp) }
     var isDragging by remember { mutableStateOf(false) }
     var measuredWidthDp by remember { mutableFloatStateOf(minOf(canvasMaxWidthDp, 340f)) }
     var measuredHeightDp by remember { mutableFloatStateOf(72f) }
+    val swipeOffsetX = remember { Animatable(0f) }
+    val dismissThresholdPx = with(density) { 96.dp.toPx() }
 
     val latestCommit by rememberUpdatedState(onCommitPosition)
     val latestSnap by rememberUpdatedState(onSnapDragPosition)
     val latestDragFinished by rememberUpdatedState(onItemDragFinished)
+    val latestSwipeDismiss by rememberUpdatedState(onSwipeDismiss)
     var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val latestCoords by rememberUpdatedState(itemCoords)
+
+    LaunchedEffect(playback.activePackageName, playback.mediaTitle, playback.mediaArtist) {
+        swipeOffsetX.snapTo(0f)
+    }
 
     LaunchedEffect(savedXdp, savedYdp, isDragging) {
         if (!isDragging) {
@@ -1738,9 +1753,14 @@ private fun FreeformMusicPlayerItem(
         modifier = Modifier
             .offset {
                 IntOffset(
-                    x = with(density) { liveXdp.coerceIn(0f, maxX).dp.roundToPx() },
+                    x = with(density) { liveXdp.coerceIn(0f, maxX).dp.roundToPx() } +
+                        swipeOffsetX.value.roundToInt(),
                     y = with(density) { liveYdp.coerceIn(canvasMinYDp, maxY).dp.roundToPx() },
                 )
+            }
+            .graphicsLayer {
+                alpha = (1f - (abs(swipeOffsetX.value) / (dismissThresholdPx * 1.4f)))
+                    .coerceIn(0.25f, 1f)
             }
             .widthIn(max = minOf(canvasMaxWidthDp, 460f).dp)
             .zIndex(if (isDragging) 14f else 1f)
@@ -1751,6 +1771,45 @@ private fun FreeformMusicPlayerItem(
             .onGloballyPositioned { coords ->
                 itemCoords = coords
             }
+            .draggable(
+                orientation = Orientation.Horizontal,
+                enabled = !isDragging,
+                state = rememberDraggableState { delta ->
+                    coroutineScope.launch {
+                        swipeOffsetX.snapTo(swipeOffsetX.value + delta)
+                    }
+                },
+                onDragStopped = { velocity ->
+                    val cur = swipeOffsetX.value
+                    val shouldDismiss = abs(cur) >= dismissThresholdPx || abs(velocity) >= 900f
+                    if (shouldDismiss) {
+                        val direction = when {
+                            abs(cur) > 12f -> if (cur >= 0f) 1f else -1f
+                            velocity >= 0f -> 1f
+                            else -> -1f
+                        }
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val exitTarget = direction * (with(density) { measuredWidthDp.dp.toPx() } + 80f)
+                        coroutineScope.launch {
+                            swipeOffsetX.animateTo(
+                                targetValue = exitTarget,
+                                animationSpec = tween(durationMillis = 160),
+                            )
+                            latestSwipeDismiss()
+                        }
+                    } else {
+                        coroutineScope.launch {
+                            swipeOffsetX.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium,
+                                ),
+                            )
+                        }
+                    }
+                },
+            )
             .pointerInput(itemId, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
                 fun toRoot(localPos: Offset): Offset =
                     latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos

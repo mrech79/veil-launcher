@@ -4,6 +4,7 @@ import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -22,6 +23,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.service.wallpaper.WallpaperService
 import com.example.data.LauncherPreferencesRepository
 import com.example.model.PendingWallpaperDraft
 import com.example.model.SeasonalWallpaperConfig
@@ -133,10 +135,118 @@ object WallpaperMediaManager {
         return info.component == ComponentName(context, VeilWallpaperService::class.java)
     }
 
+    fun isLockScreenLiveWallpaperActive(context: Context): Boolean {
+        val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull() ?: return false
+        val veilComponent = ComponentName(context, VeilWallpaperService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val lockInfo = runCatching { wm.getWallpaperInfo(WallpaperManager.FLAG_LOCK) }.getOrNull()
+            if (lockInfo != null) {
+                return lockInfo.component == veilComponent
+            }
+        }
+        val homeLive = isVeilLiveWallpaperActive(context)
+        if (!homeLive) return false
+        val lockId = runCatching { wm.getWallpaperId(WallpaperManager.FLAG_LOCK) }.getOrDefault(-1)
+        return lockId < 0
+    }
+
+    fun shouldRequireLiveWallpaperActivation(
+        homeIsVideo: Boolean,
+        lockIsVideo: Boolean,
+        isHomeLiveActive: Boolean,
+        isLockLiveActive: Boolean,
+    ): Boolean {
+        if (!homeIsVideo && !lockIsVideo) return false
+        if (!isHomeLiveActive) return true
+        if (lockIsVideo && !isLockLiveActive) return true
+        return false
+    }
+
     fun buildLiveWallpaperActivationIntent(context: Context): Intent {
         val component = ComponentName(context, VeilWallpaperService::class.java)
         return Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
             putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, component)
+        }
+    }
+
+    fun isInstalledWallpaperPackageValid(
+        packageManager: PackageManager,
+        packageName: String?,
+        isComponentEnabled: Boolean,
+    ): Boolean {
+        if (packageName.isNullOrBlank() || !isComponentEnabled) return false
+        return runCatching {
+            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getApplicationInfo(
+                    packageName,
+                    PackageManager.ApplicationInfoFlags.of(0L),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getApplicationInfo(packageName, 0)
+            }
+            val archived = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                appInfo.isArchived
+            val apkExists = appInfo.sourceDir.isNullOrBlank() || File(appInfo.sourceDir).exists()
+            appInfo.enabled && !archived && apkExists
+        }.getOrDefault(false)
+    }
+
+    fun buildFilteredWallpaperChooserIntent(
+        context: Context,
+        chooserTitle: String,
+    ): Intent {
+        val pm = context.packageManager
+        val baseIntent = Intent(Intent.ACTION_SET_WALLPAPER)
+        val allActivities = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(
+                    baseIntent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(baseIntent, PackageManager.MATCH_DISABLED_COMPONENTS)
+            }
+        }.getOrDefault(emptyList())
+
+        val excludedComponents = ArrayList<ComponentName>()
+        allActivities.forEach { ri ->
+            val ai = ri.activityInfo ?: return@forEach
+            val isValid = isInstalledWallpaperPackageValid(
+                packageManager = pm,
+                packageName = ai.packageName,
+                isComponentEnabled = ai.enabled,
+            )
+            if (!isValid) {
+                excludedComponents.add(ComponentName(ai.packageName, ai.name))
+            }
+        }
+
+        // Also detect any stale/uninstalled/disabled Live Wallpaper services so chooser hides broken pickers
+        val liveServices = runCatching {
+            val svcIntent = Intent(WallpaperService.SERVICE_INTERFACE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentServices(
+                    svcIntent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentServices(svcIntent, PackageManager.MATCH_DISABLED_COMPONENTS)
+            }
+        }.getOrDefault(emptyList())
+        liveServices.forEach { ri ->
+            val si = ri.serviceInfo ?: return@forEach
+            if (!isInstalledWallpaperPackageValid(pm, si.packageName, si.enabled)) {
+                excludedComponents.add(ComponentName(si.packageName, si.name))
+            }
+        }
+
+        return Intent.createChooser(baseIntent, chooserTitle).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && excludedComponents.isNotEmpty()) {
+                putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, excludedComponents.distinct().toTypedArray())
+            }
         }
     }
 
@@ -514,13 +624,19 @@ object WallpaperMediaManager {
                     WallpaperTarget.LOCK -> WallpaperManager.FLAG_LOCK
                     WallpaperTarget.BOTH -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
                 }
-                if (!otherSlotIsLive || target == WallpaperTarget.LOCK) {
+                if (!otherSlotIsLive || target == WallpaperTarget.LOCK || target == WallpaperTarget.BOTH) {
                     appliedStatic = runCatching {
                         wm.setBitmap(bmp, null, true, flags)
                         true
                     }.getOrDefault(false)
                 }
                 bmp.recycle()
+            }
+        } else if (wm != null && (target == WallpaperTarget.LOCK || target == WallpaperTarget.BOTH) && nextLock.isVideoType()) {
+            // If Home is already running VeilWallpaperService, clear any standalone static lock bitmap
+            // so the Lock Screen is free to render the live wallpaper service instead of remaining frozen.
+            if (liveServiceAlreadyActive && !isLockScreenLiveWallpaperActive(context)) {
+                runCatching { wm.clear(WallpaperManager.FLAG_LOCK) }
             }
         }
 
@@ -530,8 +646,14 @@ object WallpaperMediaManager {
             keepPaths = collectReferencedPaths(nextHome, nextLock),
         )
 
-        val requiresLiveActivation = (nextHome.isVideoType() || nextLock.isVideoType()) &&
-            !isVeilLiveWallpaperActive(context)
+        val homeLiveActive = isVeilLiveWallpaperActive(context)
+        val lockLiveActive = isLockScreenLiveWallpaperActive(context)
+        val requiresLiveActivation = shouldRequireLiveWallpaperActivation(
+            homeIsVideo = nextHome.isVideoType(),
+            lockIsVideo = nextLock.isVideoType(),
+            isHomeLiveActive = homeLiveActive,
+            isLockLiveActive = lockLiveActive,
+        )
 
         WallpaperApplyResult(
             homeSpec = nextHome,

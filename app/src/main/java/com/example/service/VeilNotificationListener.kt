@@ -31,6 +31,7 @@ data class NotificationListenerSnapshot(
     val unreadCountsByBadgeKey: Map<String, Int> = emptyMap(),
     val unreadBadgeKeys: Set<String> = emptySet(),
     val latestPreviewByBadgeKey: Map<String, UnreadPreview> = emptyMap(),
+    val activeNotificationPackages: Set<String> = emptySet(),
 )
 
 class VeilNotificationListener : NotificationListenerService() {
@@ -45,6 +46,7 @@ class VeilNotificationListener : NotificationListenerService() {
         @Volatile
         private var activeInstance: VeilNotificationListener? = null
         private val activeEntriesByKey = linkedMapOf<String, ActiveNotificationEntry>()
+        private val activeRawPackagesByKey = linkedMapOf<String, String>()
         private val locallyDismissedKeys = mutableSetOf<String>()
 
         private val _snapshotFlow = MutableStateFlow(NotificationListenerSnapshot())
@@ -216,6 +218,7 @@ class VeilNotificationListener : NotificationListenerService() {
         fun buildSnapshot(
             entries: List<ActiveNotificationEntry>,
             isConnected: Boolean,
+            activeNotificationPackages: Set<String> = emptySet(),
         ): NotificationListenerSnapshot {
             val sorted = entries.sortedByDescending { it.timestampMs }
             val countsByPackage = linkedMapOf<String, Int>()
@@ -242,12 +245,17 @@ class VeilNotificationListener : NotificationListenerService() {
                 unreadCountsByBadgeKey = countsByBadgeKey,
                 unreadBadgeKeys = countsByBadgeKey.keys.toSet(),
                 latestPreviewByBadgeKey = previewsByBadgeKey,
+                activeNotificationPackages = activeNotificationPackages,
             )
         }
 
         private fun publishSnapshotLocked(isConnected: Boolean) {
             val visibleEntries = activeEntriesByKey.values.filter { it.sbnKey !in locallyDismissedKeys }
-            _snapshotFlow.value = buildSnapshot(visibleEntries, isConnected = isConnected)
+            _snapshotFlow.value = buildSnapshot(
+                entries = visibleEntries,
+                isConnected = isConnected,
+                activeNotificationPackages = activeRawPackagesByKey.values.toSet(),
+            )
         }
     }
 
@@ -265,6 +273,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 activeInstance = null
             }
             activeEntriesByKey.clear()
+            activeRawPackagesByKey.clear()
             locallyDismissedKeys.clear()
             publishSnapshotLocked(isConnected = false)
         }
@@ -275,9 +284,13 @@ class VeilNotificationListener : NotificationListenerService() {
         super.onNotificationPosted(sbn)
         if (sbn != null) {
             val key = sbn.key
+            val pkg = sbn.packageName
             synchronized(lock) {
                 if (!key.isNullOrBlank()) {
                     locallyDismissedKeys.remove(key)
+                    if (!pkg.isNullOrBlank() && pkg != applicationContext.packageName) {
+                        activeRawPackagesByKey[key] = pkg
+                    }
                 }
                 val entry = toEntry(applicationContext, sbn)
                 if (entry != null) {
@@ -298,6 +311,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 if (!key.isNullOrBlank()) {
                     locallyDismissedKeys.remove(key)
                     activeEntriesByKey.remove(key)
+                    activeRawPackagesByKey.remove(key)
                 }
             }
         }
@@ -309,9 +323,17 @@ class VeilNotificationListener : NotificationListenerService() {
         synchronized(lock) {
             if (currentActive != null) {
                 activeEntriesByKey.clear()
+                activeRawPackagesByKey.clear()
                 val activeKeys = HashSet<String>(currentActive.size)
                 currentActive.forEach { sbn ->
-                    sbn.key?.let { activeKeys.add(it) }
+                    val sbnKey = sbn.key
+                    val sbnPkg = sbn.packageName
+                    if (!sbnKey.isNullOrBlank()) {
+                        activeKeys.add(sbnKey)
+                        if (!sbnPkg.isNullOrBlank() && sbnPkg != applicationContext.packageName) {
+                            activeRawPackagesByKey[sbnKey] = sbnPkg
+                        }
+                    }
                     val entry = toEntry(applicationContext, sbn)
                     if (entry != null) {
                         activeEntriesByKey[entry.sbnKey] = entry
@@ -320,6 +342,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 locallyDismissedKeys.retainAll(activeKeys)
             } else if (!preserveIfUnavailable) {
                 activeEntriesByKey.clear()
+                activeRawPackagesByKey.clear()
             }
             publishSnapshotLocked(isConnected = activeInstance != null)
         }

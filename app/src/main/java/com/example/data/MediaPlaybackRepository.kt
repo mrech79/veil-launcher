@@ -20,12 +20,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 data class NativeSessionSnapshot(
     val hasBoundController: Boolean = false,
     val packageName: String? = null,
     val isPlaying: Boolean = false,
+    val playbackStateCode: Int? = null,
     val title: String? = null,
     val artist: String? = null,
     val artwork: ImageBitmap? = null,
@@ -69,6 +71,11 @@ class MediaPlaybackRepository(
         const val SEEK_STEP_MS = 15_000L
         private const val MAX_ARTWORK_DIM_PX = 512
 
+        val HOME_ALLOWED_MEDIA_PACKAGES: Set<String> = setOf(
+            "com.spotify.music",
+            "com.audible.application",
+        )
+
         fun isPlayingPlaybackState(state: Int?): Boolean {
             return state == PlaybackState.STATE_PLAYING ||
                 state == PlaybackState.STATE_BUFFERING ||
@@ -84,9 +91,55 @@ class MediaPlaybackRepository(
                 state == PlaybackState.STATE_CONNECTING
         }
 
+        fun isQualifyingHomeMediaSession(
+            packageName: String?,
+            playbackStateCode: Int?,
+            activeNotificationPackages: Set<String>,
+        ): Boolean {
+            val pkg = packageName?.takeIf { it.isNotBlank() } ?: return false
+            if (pkg !in HOME_ALLOWED_MEDIA_PACKAGES) return false
+            if (isPlayingPlaybackState(playbackStateCode)) return true
+            if (playbackStateCode == PlaybackState.STATE_PAUSED) {
+                return pkg in activeNotificationPackages
+            }
+            return false
+        }
+
         fun selectBestCandidateIndex(candidates: List<SessionSelectionCandidate>): Int? {
             val eligible = candidates.filter {
                 it.packageName.isNotBlank() && isEligibleSessionState(it.playbackStateCode)
+            }
+            if (eligible.isEmpty()) return null
+
+            val playing = eligible
+                .filter { isPlayingPlaybackState(it.playbackStateCode) }
+                .sortedWith(
+                    compareByDescending<SessionSelectionCandidate> { it.lastActiveTimestampMs }
+                        .thenBy { it.index },
+                )
+            if (playing.isNotEmpty()) {
+                return playing.first().index
+            }
+
+            return eligible
+                .sortedWith(
+                    compareByDescending<SessionSelectionCandidate> { it.lastActiveTimestampMs }
+                        .thenBy { it.index },
+                )
+                .firstOrNull()
+                ?.index
+        }
+
+        fun selectBestHomeCandidateIndex(
+            candidates: List<SessionSelectionCandidate>,
+            activeNotificationPackages: Set<String>,
+        ): Int? {
+            val eligible = candidates.filter {
+                isQualifyingHomeMediaSession(
+                    packageName = it.packageName,
+                    playbackStateCode = it.playbackStateCode,
+                    activeNotificationPackages = activeNotificationPackages,
+                )
             }
             if (eligible.isEmpty()) return null
 
@@ -177,15 +230,25 @@ class MediaPlaybackRepository(
     fun findActiveMediaController(
         targetPackageName: String? = null,
         controllersOverride: List<MediaController>? = null,
+        homeScopedOnly: Boolean = true,
+        activeNotificationPackages: Set<String> =
+            VeilNotificationListener.snapshotFlow.value.activeNotificationPackages,
     ): MediaController? {
         val controllers = controllersOverride ?: readActiveSessionsSafely()
         if (controllers.isEmpty()) return null
 
-        val scoped = if (!targetPackageName.isNullOrBlank()) {
-            val matching = controllers.filter { it.packageName == targetPackageName }
-            if (matching.isNotEmpty()) matching else controllers
+        val packageFiltered = if (homeScopedOnly) {
+            controllers.filter { it.packageName in HOME_ALLOWED_MEDIA_PACKAGES }
         } else {
             controllers
+        }
+        if (packageFiltered.isEmpty()) return null
+
+        val scoped = if (!targetPackageName.isNullOrBlank()) {
+            val matching = packageFiltered.filter { it.packageName == targetPackageName }
+            if (matching.isNotEmpty()) matching else packageFiltered
+        } else {
+            packageFiltered
         }
 
         val nowElapsed = SystemClock.elapsedRealtime()
@@ -212,7 +275,11 @@ class MediaPlaybackRepository(
             }
         }
 
-        val selectedIdx = selectBestCandidateIndex(candidates) ?: return null
+        val selectedIdx = if (homeScopedOnly) {
+            selectBestHomeCandidateIndex(candidates, activeNotificationPackages)
+        } else {
+            selectBestCandidateIndex(candidates)
+        } ?: return null
         return scoped.getOrNull(selectedIdx)
     }
 
@@ -262,17 +329,21 @@ class MediaPlaybackRepository(
 
     private fun readNativeSessionSnapshot(
         controllersOverride: List<MediaController>? = null,
+        activeNotificationPackages: Set<String> =
+            VeilNotificationListener.snapshotFlow.value.activeNotificationPackages,
     ): NativeSessionSnapshot {
         val controller = findActiveMediaController(
             targetPackageName = null,
             controllersOverride = controllersOverride,
+            homeScopedOnly = true,
+            activeNotificationPackages = activeNotificationPackages,
         ) ?: return NativeSessionSnapshot()
 
         val pkg = controller.packageName?.takeIf { it.isNotBlank() }
             ?: return NativeSessionSnapshot()
         val pbState = controller.playbackState
         val stateCode = pbState?.state
-        if (!isEligibleSessionState(stateCode)) {
+        if (!isQualifyingHomeMediaSession(pkg, stateCode, activeNotificationPackages)) {
             return NativeSessionSnapshot()
         }
         val isPlaying = isPlayingPlaybackState(stateCode)
@@ -297,6 +368,7 @@ class MediaPlaybackRepository(
             hasBoundController = true,
             packageName = pkg,
             isPlaying = isPlaying,
+            playbackStateCode = stateCode,
             title = title,
             artist = artist,
             artwork = artwork,
@@ -406,10 +478,19 @@ class MediaPlaybackRepository(
                 ensureSessionListenerBound()
             }
         }
+        val notifCollector = launch {
+            VeilNotificationListener.snapshotFlow
+                .map { it.activeNotificationPackages }
+                .distinctUntilChanged()
+                .collect {
+                    syncAndEmit()
+                }
+        }
 
         awaitClose {
             rebindCollector.cancel()
             refreshCollector.cancel()
+            notifCollector.cancel()
             activeSessionListener?.let { listener ->
                 runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(listener) }
             }

@@ -36,6 +36,12 @@
         <intent>
             <action android:name="com.gau.go.launcherex.theme" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_WALLPAPER" />
+        </intent>
+        <intent>
+            <action android:name="android.service.wallpaper.WallpaperService" />
+        </intent>
     </queries>
 
     <application

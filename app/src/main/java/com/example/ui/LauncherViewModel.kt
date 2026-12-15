@@ -93,6 +93,7 @@ private data class InteractionState(
     val isClockSettingsOpen: Boolean = false,
     val isWallpaperStyleOpen: Boolean = false,
     val isSeasonalStudioOpen: Boolean = false,
+    val editingSeasonalConfig: SeasonalWallpaperConfig? = null,
     val pendingWallpaperDraft: PendingWallpaperDraft? = null,
     val isVeilLiveWallpaperActive: Boolean = false,
     val isWallpaperBusy: Boolean = false,
@@ -103,6 +104,8 @@ private data class InteractionState(
     val isReorderingFavorites: Boolean = false,
     val shadeStage: Int = 0,
     val isNotificationAccessPromptDismissed: Boolean = false,
+    val dismissedMediaSignature: String? = null,
+    val dismissedMediaWasPaused: Boolean = false,
     val statusMessage: String? = null,
 )
 
@@ -284,7 +287,27 @@ class LauncherViewModel(
         val notificationSnapshot = values[11] as NotificationListenerSnapshot
         val hasNotificationAccess = values[12] as Boolean
 
-        val musicPlayback = nativeSession.toMusicPlaybackState()
+        val rawMusicPlayback = if (
+            nativeSession.hasBoundController &&
+            MediaPlaybackRepository.isQualifyingHomeMediaSession(
+                packageName = nativeSession.packageName,
+                playbackStateCode = nativeSession.playbackStateCode,
+                activeNotificationPackages = notificationSnapshot.activeNotificationPackages,
+            )
+        ) {
+            nativeSession.toMusicPlaybackState()
+        } else {
+            MusicPlaybackState()
+        }
+        val currentMediaSig = if (rawMusicPlayback.hasActiveSession) {
+            "${nativeSession.packageName}|${nativeSession.title.orEmpty()}|${nativeSession.artist.orEmpty()}"
+        } else {
+            null
+        }
+        val isDismissedForCurrentSession = currentMediaSig != null &&
+            ui.dismissedMediaSignature == currentMediaSig &&
+            (!ui.dismissedMediaWasPaused || !nativeSession.isPlaying)
+        val musicPlayback = if (isDismissedForCurrentSession) MusicPlaybackState() else rawMusicPlayback
 
         // Apply user-defined custom app labels cleanly while keeping originalLabel intact
         val labeledApps = rawApps.map { app ->
@@ -446,6 +469,7 @@ class LauncherViewModel(
             isClockSettingsOpen = ui.isClockSettingsOpen,
             isWallpaperStyleOpen = ui.isWallpaperStyleOpen,
             isSeasonalStudioOpen = ui.isSeasonalStudioOpen,
+            editingSeasonalConfig = ui.editingSeasonalConfig,
             pendingWallpaperDraft = ui.pendingWallpaperDraft,
             isVeilLiveWallpaperActive = ui.isVeilLiveWallpaperActive,
             isWallpaperBusy = ui.isWallpaperBusy,
@@ -752,6 +776,18 @@ class LauncherViewModel(
     fun skipPrevious() {
         val targetPkg = uiState.value.musicPlayback.activePackageName
         mediaPlaybackRepository.skipPrevious(targetPkg)
+    }
+
+    fun dismissHomeMediaCard() {
+        val snap = nativeSessionFlow.value
+        val pkg = snap.packageName?.takeIf { it.isNotBlank() } ?: return
+        val sig = "$pkg|${snap.title.orEmpty()}|${snap.artist.orEmpty()}"
+        interactionStateFlow.update {
+            it.copy(
+                dismissedMediaSignature = sig,
+                dismissedMediaWasPaused = !snap.isPlaying,
+            )
+        }
     }
 
     private fun launchButtonAppOrOpenSettings(app: AppItem?) {
@@ -1123,11 +1159,12 @@ class LauncherViewModel(
         }
     }
 
-    fun openSeasonalStudio() {
+    fun openSeasonalStudio(initialConfig: SeasonalWallpaperConfig? = null) {
         interactionStateFlow.update {
             it.copy(
                 isSeasonalStudioOpen = true,
                 isWallpaperStyleOpen = false,
+                editingSeasonalConfig = initialConfig,
                 pendingWallpaperDraft = null,
             )
         }
@@ -1138,6 +1175,7 @@ class LauncherViewModel(
             it.copy(
                 isSeasonalStudioOpen = false,
                 isWallpaperStyleOpen = true,
+                editingSeasonalConfig = null,
             )
         }
     }

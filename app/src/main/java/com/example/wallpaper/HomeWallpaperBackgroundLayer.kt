@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -136,17 +137,21 @@ fun SeasonalLiveCanvas(
     var frameTickNanos by remember { mutableLongStateOf(0L) }
     var elapsedSec by remember { mutableStateOf(0f) }
     var lastFrameNanos by remember { mutableLongStateOf(0L) }
+    var lastFrameDtSec by remember { mutableFloatStateOf(0f) }
+    var lastAppliedTickNanos by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(isPlaying) {
         lastFrameNanos = 0L
+        lastFrameDtSec = 0f
         while (isPlaying) {
             withFrameNanos { nanos ->
                 val dt = if (lastFrameNanos == 0L) {
-                    0.016f
+                    0f
                 } else {
                     ((nanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 }
                 lastFrameNanos = nanos
+                lastFrameDtSec = dt
                 elapsedSec += dt
                 frameTickNanos = nanos
             }
@@ -157,7 +162,12 @@ fun SeasonalLiveCanvas(
         val w = size.width.toInt().coerceAtLeast(1)
         val h = size.height.toInt().coerceAtLeast(1)
         engine.configure(config, w, h)
-        val dt = if (frameTickNanos == 0L) 0f else 0.016f
+        val dt = if (frameTickNanos != 0L && frameTickNanos != lastAppliedTickNanos) {
+            lastAppliedTickNanos = frameTickNanos
+            lastFrameDtSec
+        } else {
+            0f
+        }
         drawIntoCanvas { canvas ->
             engine.renderFrame(
                 canvas = canvas.nativeCanvas,
