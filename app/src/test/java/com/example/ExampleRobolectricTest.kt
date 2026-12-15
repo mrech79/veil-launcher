@@ -961,17 +961,21 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `perceptual gamma brightness conversion matches aosp display slider curve and only triggers below 15 percent`() {
-    val atMin = convertLinearToGammaSliderFraction(0.002f)
-    val atLow10Pct = convertLinearToGammaSliderFraction(0.005f)
+  fun `perceptual gamma brightness conversion matches pixel oled display slider curve and only triggers below 15 percent`() {
+    val atZero = convertLinearToGammaSliderFraction(0f)
+    val atLow008 = convertLinearToGammaSliderFraction(0.008f)
     val atPixel16Pct = convertLinearToGammaSliderFraction(0.01f)
+    val atPixel35Pct = convertLinearToGammaSliderFraction(0.02f)
+    val atPixel52Pct = convertLinearToGammaSliderFraction(0.03f)
     val atMidLinear = convertLinearToGammaSliderFraction(0.15f)
     val atMax = convertLinearToGammaSliderFraction(1.0f)
 
-    assertEquals(0f, atMin, 0.001f)
-    assertTrue((atLow10Pct * 100f) < 15f)
+    assertEquals(0f, atZero, 0.001f)
+    assertTrue((atLow008 * 100f) < 15f)
     assertEquals(16, (atPixel16Pct * 100f).toInt() + if ((atPixel16Pct * 100f) % 1f >= 0.5f) 1 else 0)
-    assertTrue((atMidLinear * 100f) > 60f)
+    assertEquals(35, (atPixel35Pct * 100f).toInt() + if ((atPixel35Pct * 100f) % 1f >= 0.5f) 1 else 0)
+    assertEquals(52, (atPixel52Pct * 100f).toInt() + if ((atPixel52Pct * 100f) % 1f >= 0.5f) 1 else 0)
+    assertTrue((atMidLinear * 100f) in 68f..74f)
     assertEquals(1f, atMax, 0.001f)
 
     val context = ApplicationProvider.getApplicationContext<Context>()
@@ -984,24 +988,30 @@ class ExampleRobolectricTest {
     Settings.Secure.putInt(context.contentResolver, "bedtime_mode", 0)
     Settings.Global.putInt(context.contentResolver, "bedtime_mode", 0)
 
-    // 0.15f linear is ~63% perceptual slider -> must NOT trigger low-brightness mode
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.15f)
-    val midSliderState = readAdaptiveContrastState(context, config)
-    assertFalse(midSliderState.isLowBrightness)
-    assertFalse(midSliderState.isOverrideActive)
-    assertTrue(midSliderState.brightnessPercent in 60..70)
+    // 0.03f linear is 52% Display slider -> must NOT trigger low-brightness mode
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.03f)
+    val fiftyTwoPctState = readAdaptiveContrastState(context, config)
+    assertFalse(fiftyTwoPctState.isLowBrightness)
+    assertFalse(fiftyTwoPctState.isOverrideActive)
+    assertEquals(52, fiftyTwoPctState.brightnessPercent)
 
-    // 0.01f linear is ~16% perceptual slider -> must NOT trigger low-brightness mode
+    // 0.02f linear is 35% Display slider -> must NOT trigger low-brightness mode
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.02f)
+    val thirtyFivePctState = readAdaptiveContrastState(context, config)
+    assertFalse(thirtyFivePctState.isLowBrightness)
+    assertEquals(35, thirtyFivePctState.brightnessPercent)
+
+    // 0.01f linear is 16% Display slider -> must NOT trigger low-brightness mode
     Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.01f)
     val sixteenPctState = readAdaptiveContrastState(context, config)
     assertFalse(sixteenPctState.isLowBrightness)
     assertEquals(16, sixteenPctState.brightnessPercent)
 
-    // 0.005f linear is ~10% perceptual slider (< 15%) -> triggers low-brightness mode
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.005f)
-    val tenPctState = readAdaptiveContrastState(context, config)
-    assertTrue(tenPctState.isLowBrightness)
-    assertTrue(tenPctState.isOverrideActive)
-    assertTrue(tenPctState.brightnessPercent in 8..12)
+    // 0.008f linear is < 15% Display slider -> triggers low-brightness mode
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.008f)
+    val lowSliderState = readAdaptiveContrastState(context, config)
+    assertTrue(lowSliderState.isLowBrightness)
+    assertTrue(lowSliderState.isOverrideActive)
+    assertTrue(lowSliderState.brightnessPercent < 15)
   }
 }

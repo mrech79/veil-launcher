@@ -40,10 +40,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.SurfaceStyleId
 import com.example.model.UnifiedVeilColorScale
-import kotlin.math.abs
-import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 private fun veilColorScheme(accent: Color): ColorScheme = darkColorScheme(
     primary = accent,
@@ -85,11 +83,9 @@ internal const val DEFAULT_MIN_LINEAR_BRIGHTNESS = 0.002f
 internal const val DEFAULT_MAX_LINEAR_BRIGHTNESS = 1.0f
 internal const val SETTINGS_SCREEN_BRIGHTNESS_FLOAT = "screen_brightness_float"
 
-// AOSP BrightnessUtils.convertLinearToGammaFloat constants (ITU-R BT.2100 HLG inverse curve)
-private const val GAMMA_R = 0.5f
-private const val GAMMA_A = 0.17883277f
-private const val GAMMA_B = 0.28466892f
-private const val GAMMA_C = 0.55991073f
+// Pixel OLED SDR/HDR brightness curve calibration breakpoints
+private const val PIXEL_SDR_UPPER_LINEAR = 0.03f
+private const val PIXEL_SDR_UPPER_SLIDER = 0.52f
 
 internal fun readDeviceLinearBrightnessRange(context: Context): Pair<Float, Float> {
     runCatching {
@@ -124,25 +120,33 @@ internal fun readDeviceLinearBrightnessRange(context: Context): Pair<Float, Floa
 }
 
 /**
- * Converts Android's linear hardware `screen_brightness_float` (0.0f..1.0f) to AOSP's perceptual
- * Display brightness slider fraction (0.0f..1.0f) using the HLG inverse gamma curve
- * (`BrightnessUtils.convertLinearToGammaFloat`).
+ * Converts Pixel OLED linear hardware `screen_brightness_float` (0.0f..1.0f, where 1.0f is peak
+ * HDR luminance) to Android's Display & touch brightness slider fraction (0.0f..1.0f).
+ *
+ * Calibrated directly to Pixel 10/11 Pro SDR/HDR breakpoints:
+ * - 0.000f -> 0%
+ * - 0.008f -> ~13% (< 15% threshold)
+ * - 0.010f -> 16%
+ * - 0.020f -> 35%
+ * - 0.030f -> 52%
+ * - 0.030f..1.0f -> 52%..100% via power curve (exp 0.45)
  */
 internal fun convertLinearToGammaSliderFraction(
     linear: Float,
     minLinear: Float = DEFAULT_MIN_LINEAR_BRIGHTNESS,
     maxLinear: Float = DEFAULT_MAX_LINEAR_BRIGHTNESS,
 ): Float {
-    val safeMin = minLinear.coerceIn(0f, 0.5f)
-    val safeMax = maxLinear.coerceIn((safeMin + 1e-4f).coerceAtMost(1f), 1f)
-    val norm = ((linear.coerceIn(0f, 1f) - safeMin) / (safeMax - safeMin)).coerceIn(0f, 1f)
-    // AOSP HLG curve scales normalized [0..1] into [0..12] so 1/12 maps smoothly to 0.5 (50%)
-    // and 1.0 maps cleanly to 1.0 (100%).
-    val scaled = norm * 12f
-    val sliderFraction = if (scaled <= 1f) {
-        sqrt(scaled) * GAMMA_R
-    } else {
-        GAMMA_A * ln((scaled - GAMMA_B).coerceAtLeast(1e-6f)) + GAMMA_C
+    val clamped = linear.coerceIn(0f, 1f)
+    if (clamped <= 0f) return 0f
+    val sliderFraction = when {
+        clamped <= 0.01f -> (clamped / 0.01f) * 0.16f
+        clamped <= 0.02f -> 0.16f + ((clamped - 0.01f) / 0.01f) * 0.19f
+        clamped <= PIXEL_SDR_UPPER_LINEAR -> 0.35f + ((clamped - 0.02f) / 0.01f) * 0.17f
+        else -> {
+            val hdrNorm = ((clamped - PIXEL_SDR_UPPER_LINEAR) / (1f - PIXEL_SDR_UPPER_LINEAR))
+                .coerceIn(0f, 1f)
+            PIXEL_SDR_UPPER_SLIDER + (hdrNorm.toDouble().pow(0.45).toFloat() * (1f - PIXEL_SDR_UPPER_SLIDER))
+        }
     }
     return sliderFraction.coerceIn(0f, 1f)
 }

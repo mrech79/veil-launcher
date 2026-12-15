@@ -2016,9 +2016,7 @@ private fun FreeformHomeAppItem(
     val adaptiveLabelColor = unifiedContrast.foregroundColor
     val adaptiveSecondaryLabelColor = unifiedContrast.secondaryForegroundColor
     val adaptiveTextShadow = unifiedContrast.toTextShadow(density)
-    val adaptiveHaloRadiusDp = unifiedContrast.textShadowBlurDp.dp
     val adaptiveIconTint = unifiedContrast.foregroundColor
-    val adaptiveIconHaloColor = unifiedContrast.textShadowColor
 
     LaunchedEffect(savedXdp, savedYdp, isRightAligned, measuredWidthDp, isDragging) {
         if (!isDragging) {
@@ -2044,10 +2042,10 @@ private fun FreeformHomeAppItem(
     val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
     val clampedX = liveXdp.coerceIn(0f, maxX)
     val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
-    val rowBackdropColor = if (isPressed || isDragging) {
-        VeilHairline.copy(alpha = 0.22f)
-    } else {
-        unifiedContrast.containerScrimColor
+    val rowBackdropColor = when {
+        isPressed || isDragging -> VeilHairline.copy(alpha = 0.22f)
+        unifiedContrast.isNightOverrideActive -> unifiedContrast.containerScrimColor
+        else -> Color.Transparent
     }
 
     Box(
@@ -2186,8 +2184,8 @@ private fun FreeformHomeAppItem(
                     useMonochromeIcons = useMonochromeIcons,
                     customAppIconTint = adaptiveIconTint,
                     tintBitmap = useMonochromeIcons || customAppIconTint != null,
-                    contrastHaloColor = adaptiveIconHaloColor,
-                    contrastHaloRadius = adaptiveHaloRadiusDp,
+                    contrastHaloColor = null,
+                    contrastHaloRadius = 0.dp,
                     hasUnread = hasUnread,
                     unreadCount = unreadCount,
                     dotTestTag = "home_app_unread_dot_${app.packageName}",
@@ -2258,8 +2256,8 @@ private fun FreeformHomeAppItem(
                     useMonochromeIcons = useMonochromeIcons,
                     customAppIconTint = adaptiveIconTint,
                     tintBitmap = useMonochromeIcons || customAppIconTint != null,
-                    contrastHaloColor = adaptiveIconHaloColor,
-                    contrastHaloRadius = adaptiveHaloRadiusDp,
+                    contrastHaloColor = null,
+                    contrastHaloRadius = 0.dp,
                     hasUnread = hasUnread,
                     unreadCount = unreadCount,
                     dotTestTag = "home_app_unread_dot_${app.packageName}",
@@ -2364,11 +2362,12 @@ private fun AppIconWithUnreadDot(
             app = app,
             size = iconSize,
             tint = customAppIconTint ?: VeilSilver,
+            showGlassBackdrop = false,
             packBitmap = packBitmap,
             monochrome = useMonochromeIcons,
             tintBitmap = tintBitmap,
-            contrastHaloColor = contrastHaloColor,
-            contrastHaloRadius = contrastHaloRadius,
+            contrastHaloColor = null,
+            contrastHaloRadius = 0.dp,
         )
         if (hasUnread) {
             UnreadIndicatorDot(
@@ -2478,8 +2477,6 @@ private fun FreeformHomeFolderItem(
     val adaptiveLabelColor = folderUnifiedContrast.foregroundColor
     val adaptiveSecondaryLabelColor = folderUnifiedContrast.secondaryForegroundColor
     val adaptiveTextShadow = folderUnifiedContrast.toTextShadow(density)
-    val adaptiveHaloRadiusDp = folderUnifiedContrast.textShadowBlurDp.dp
-    val adaptiveFolderHaloColor = folderUnifiedContrast.textShadowColor
 
     LaunchedEffect(savedXdp, savedYdp, isRightAligned, measuredWidthDp, isDragging) {
         if (!isDragging) {
@@ -2505,10 +2502,10 @@ private fun FreeformHomeFolderItem(
     val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
     val clampedX = liveXdp.coerceIn(0f, maxX)
     val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
-    val folderBackdropColor = if (isPressed || isDragging) {
-        VeilHairline.copy(alpha = 0.22f)
-    } else {
-        folderUnifiedContrast.containerScrimColor
+    val folderBackdropColor = when {
+        isPressed || isDragging -> VeilHairline.copy(alpha = 0.22f)
+        folderUnifiedContrast.isNightOverrideActive -> folderUnifiedContrast.containerScrimColor
+        else -> Color.Transparent
     }
 
     Column(
@@ -2656,8 +2653,8 @@ private fun FreeformHomeFolderItem(
                         hasExplicitColor = true,
                         folderIconSize = folderIconSize,
                         showFolderUnread = showFolderUnread,
-                        contrastHaloColor = adaptiveFolderHaloColor,
-                        contrastHaloRadius = adaptiveHaloRadiusDp,
+                        contrastHaloColor = null,
+                        contrastHaloRadius = 0.dp,
                         onIconPositioned = onIconPositioned,
                     )
 
@@ -2749,8 +2746,8 @@ private fun FreeformHomeFolderItem(
                         hasExplicitColor = true,
                         folderIconSize = folderIconSize,
                         showFolderUnread = showFolderUnread,
-                        contrastHaloColor = adaptiveFolderHaloColor,
-                        contrastHaloRadius = adaptiveHaloRadiusDp,
+                        contrastHaloColor = null,
+                        contrastHaloRadius = 0.dp,
                         onIconPositioned = onIconPositioned,
                     )
                 }
@@ -2902,27 +2899,6 @@ private fun FolderGlyphBox(
         modifier = Modifier
             .onGloballyPositioned { coords ->
                 onIconPositioned(coords.boundsInRoot().center)
-            }
-            .drawBehind {
-                val halo = contrastHaloColor
-                val haloPx = contrastHaloRadius.toPx()
-                if (halo != null && halo.alpha > 0.01f && haloPx > 0.5f) {
-                    val center = Offset(this.size.width / 2f, this.size.height / 2f)
-                    val radius = (this.size.maxDimension * 0.5f) + (haloPx * 2.2f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                halo,
-                                halo.copy(alpha = halo.alpha * 0.45f),
-                                Color.Transparent,
-                            ),
-                            center = center,
-                            radius = radius,
-                        ),
-                        radius = radius,
-                        center = center,
-                    )
-                }
             },
     ) {
         Box(
