@@ -205,6 +205,7 @@ import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilPopupBorder
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSurfacePalette
@@ -2011,18 +2012,13 @@ private fun FreeformHomeAppItem(
     var rowCoords by remember(app.componentKey) { mutableStateOf<LayoutCoordinates?>(null) }
     var itemBoundsInRoot by remember(app.componentKey) { mutableStateOf(Rect.Zero) }
     val latestRowCoords by rememberUpdatedState(rowCoords)
-    val iconAppearance = rememberWallpaperRegionContrast(
-        itemBoundsInRoot,
-        explicitColor = customAppIconTint,
-    )
-    val labelAppearance = rememberWallpaperRegionContrast(
-        itemBoundsInRoot,
-        explicitColor = explicitLabelColor,
-    )
-    val adaptiveLabelColor = labelAppearance.foregroundColor
-    val adaptiveSecondaryLabelColor = labelAppearance.foregroundColor.copy(alpha = 0.78f)
-    val adaptiveTextShadow = labelAppearance.toTextShadow(density)
-    val adaptiveHaloRadiusDp = iconAppearance.haloRadiusDp.dp
+    val unifiedContrast = rememberAnimatedUnifiedAdaptiveContrast(itemBoundsInRoot)
+    val adaptiveLabelColor = unifiedContrast.foregroundColor
+    val adaptiveSecondaryLabelColor = unifiedContrast.secondaryForegroundColor
+    val adaptiveTextShadow = unifiedContrast.toTextShadow(density)
+    val adaptiveHaloRadiusDp = unifiedContrast.textShadowBlurDp.dp
+    val adaptiveIconTint = unifiedContrast.foregroundColor
+    val adaptiveIconHaloColor = unifiedContrast.textShadowColor
 
     LaunchedEffect(savedXdp, savedYdp, isRightAligned, measuredWidthDp, isDragging) {
         if (!isDragging) {
@@ -2048,6 +2044,11 @@ private fun FreeformHomeAppItem(
     val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
     val clampedX = liveXdp.coerceIn(0f, maxX)
     val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
+    val rowBackdropColor = if (isPressed || isDragging) {
+        VeilHairline.copy(alpha = 0.22f)
+    } else {
+        unifiedContrast.containerScrimColor
+    }
 
     Box(
         modifier = Modifier
@@ -2074,7 +2075,7 @@ private fun FreeformHomeAppItem(
                 .widthIn(min = 52.dp, max = minOf(canvasMaxWidthDp, 320f).dp)
                 .heightIn(min = minRowHeightDp)
                 .clip(shape)
-                .background(VeilHairline.copy(alpha = if (isPressed || isDragging) 0.22f else 0f))
+                .background(rowBackdropColor)
                 .onGloballyPositioned { coords ->
                     rowCoords = coords
                     itemBoundsInRoot = coords.boundsInRoot()
@@ -2183,9 +2184,9 @@ private fun FreeformHomeAppItem(
                     iconSize = iconSize,
                     packBitmap = packBitmap,
                     useMonochromeIcons = useMonochromeIcons,
-                    customAppIconTint = iconAppearance.foregroundColor,
+                    customAppIconTint = adaptiveIconTint,
                     tintBitmap = useMonochromeIcons || customAppIconTint != null,
-                    contrastHaloColor = iconAppearance.haloColor,
+                    contrastHaloColor = adaptiveIconHaloColor,
                     contrastHaloRadius = adaptiveHaloRadiusDp,
                     hasUnread = hasUnread,
                     unreadCount = unreadCount,
@@ -2255,9 +2256,9 @@ private fun FreeformHomeAppItem(
                     iconSize = iconSize,
                     packBitmap = packBitmap,
                     useMonochromeIcons = useMonochromeIcons,
-                    customAppIconTint = iconAppearance.foregroundColor,
+                    customAppIconTint = adaptiveIconTint,
                     tintBitmap = useMonochromeIcons || customAppIconTint != null,
-                    contrastHaloColor = iconAppearance.haloColor,
+                    contrastHaloColor = adaptiveIconHaloColor,
                     contrastHaloRadius = adaptiveHaloRadiusDp,
                     hasUnread = hasUnread,
                     unreadCount = unreadCount,
@@ -2472,23 +2473,13 @@ private fun FreeformHomeFolderItem(
     var rowCoords by remember(folderUi.folder.id) { mutableStateOf<LayoutCoordinates?>(null) }
     var folderBoundsInRoot by remember(folderUi.folder.id) { mutableStateOf(Rect.Zero) }
     val latestRowCoords by rememberUpdatedState(rowCoords)
-    val rawExplicitFolderColor = remember(rawFolderColorArgb, folderUi.folder.followGlobalColor, masterAccent) {
-        UnifiedVeilColorScale.colorFromArgb(rawFolderColorArgb)
-            ?: if (folderUi.folder.followGlobalColor) masterAccent else null
-    }
-    val folderIconAppearance = rememberWallpaperRegionContrast(
-        folderBoundsInRoot,
-        explicitColor = rawExplicitFolderColor,
-    )
-    val folderLabelAppearance = rememberWallpaperRegionContrast(
-        folderBoundsInRoot,
-        explicitColor = explicitLabelColor,
-    )
-    val adaptiveFolderTint = folderIconAppearance.foregroundColor
-    val adaptiveLabelColor = folderLabelAppearance.foregroundColor
-    val adaptiveSecondaryLabelColor = folderLabelAppearance.foregroundColor.copy(alpha = 0.78f)
-    val adaptiveTextShadow = folderLabelAppearance.toTextShadow(density)
-    val adaptiveHaloRadiusDp = folderIconAppearance.haloRadiusDp.dp
+    val folderUnifiedContrast = rememberAnimatedUnifiedAdaptiveContrast(folderBoundsInRoot)
+    val adaptiveFolderTint = folderUnifiedContrast.foregroundColor
+    val adaptiveLabelColor = folderUnifiedContrast.foregroundColor
+    val adaptiveSecondaryLabelColor = folderUnifiedContrast.secondaryForegroundColor
+    val adaptiveTextShadow = folderUnifiedContrast.toTextShadow(density)
+    val adaptiveHaloRadiusDp = folderUnifiedContrast.textShadowBlurDp.dp
+    val adaptiveFolderHaloColor = folderUnifiedContrast.textShadowColor
 
     LaunchedEffect(savedXdp, savedYdp, isRightAligned, measuredWidthDp, isDragging) {
         if (!isDragging) {
@@ -2514,6 +2505,11 @@ private fun FreeformHomeFolderItem(
     val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
     val clampedX = liveXdp.coerceIn(0f, maxX)
     val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
+    val folderBackdropColor = if (isPressed || isDragging) {
+        VeilHairline.copy(alpha = 0.22f)
+    } else {
+        folderUnifiedContrast.containerScrimColor
+    }
 
     Column(
         horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
@@ -2546,7 +2542,7 @@ private fun FreeformHomeFolderItem(
                     )
                     .heightIn(min = minRowHeightDp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(VeilHairline.copy(alpha = if (isPressed || isDragging) 0.22f else 0f))
+                    .background(folderBackdropColor)
                     .onSizeChanged { sz ->
                         measuredWidthDp = sz.width / density.density
                         measuredHeightDp = sz.height / density.density
@@ -2660,7 +2656,7 @@ private fun FreeformHomeFolderItem(
                         hasExplicitColor = true,
                         folderIconSize = folderIconSize,
                         showFolderUnread = showFolderUnread,
-                        contrastHaloColor = folderIconAppearance.haloColor,
+                        contrastHaloColor = adaptiveFolderHaloColor,
                         contrastHaloRadius = adaptiveHaloRadiusDp,
                         onIconPositioned = onIconPositioned,
                     )
@@ -2753,7 +2749,7 @@ private fun FreeformHomeFolderItem(
                         hasExplicitColor = true,
                         folderIconSize = folderIconSize,
                         showFolderUnread = showFolderUnread,
-                        contrastHaloColor = folderIconAppearance.haloColor,
+                        contrastHaloColor = adaptiveFolderHaloColor,
                         contrastHaloRadius = adaptiveHaloRadiusDp,
                         onIconPositioned = onIconPositioned,
                     )

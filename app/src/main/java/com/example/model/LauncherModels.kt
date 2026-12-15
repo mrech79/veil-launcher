@@ -692,6 +692,18 @@ data class HomeFolderUi(
 )
 
 @Immutable
+data class AdaptiveNightContrastStatus(
+    val brightnessFraction: Float = 1f,
+    val brightnessPercent: Int = 100,
+    val isLowBrightness: Boolean = false,
+    val isBedtimeOrNightActive: Boolean = false,
+    val wallpaperLuminance: Float = 0.25f,
+    val isLightWallpaperRegion: Boolean = false,
+    val isNightOverrideActive: Boolean = false,
+    val adaptiveNightContrastEnabled: Boolean = true,
+)
+
+@Immutable
 data class LauncherUiState(
     val timeText: String = "",
     val dateText: String = "",
@@ -726,6 +738,7 @@ data class LauncherUiState(
     val installedIconPacks: List<IconPackInfo> = emptyList(),
     val appPackIcons: Map<String, ImageBitmap> = emptyMap(),
     val folderPackIcons: Map<String, ImageBitmap> = emptyMap(),
+    val adaptiveContrastStatus: AdaptiveNightContrastStatus = AdaptiveNightContrastStatus(),
     val isDrawerOpen: Boolean = false,
     val drawerSearchQuery: String = "",
     val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,

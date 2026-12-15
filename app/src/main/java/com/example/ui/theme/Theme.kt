@@ -84,6 +84,7 @@ internal fun readAdaptiveContrastState(
     config: Configuration,
     preferredBrightnessSource: BrightnessSettingSource = BrightnessSettingSource.AUTO,
     adaptiveNightContrastEnabled: Boolean = true,
+    wallpaperLuminance: Float = 0.25f,
 ): AdaptiveContrastState {
     val resolver = context.contentResolver
     val floatBrightness = runCatching {
@@ -109,14 +110,12 @@ internal fun readAdaptiveContrastState(
         else -> 1f to false
     }
 
-    val grayscaleMode = runCatching {
-        val enabled = Settings.Secure.getInt(
+    val daltonizerEnabled = runCatching {
+        Settings.Secure.getInt(
             resolver,
             "accessibility_display_daltonizer_enabled",
             0,
         ) == 1
-        val mode = Settings.Secure.getInt(resolver, "accessibility_display_daltonizer", -1)
-        enabled && mode == 0
     }.getOrDefault(false)
 
     val nightDisplayActivated = runCatching {
@@ -135,7 +134,7 @@ internal fun readAdaptiveContrastState(
             Settings.Global.getInt(resolver, "bedtime_mode", 0) == 1
     }.getOrDefault(false)
 
-    val isDimOrBedtime = grayscaleMode ||
+    val isDimOrBedtime = daltonizerEnabled ||
         nightDisplayActivated ||
         extraDimActivated ||
         bedtimeSettingActive
@@ -147,6 +146,7 @@ internal fun readAdaptiveContrastState(
         isDimOrBedtime = isDimOrBedtime,
         dimLiftFactor = if (overrideActive) 1.0f else 0f,
         adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
+        wallpaperLuminance = wallpaperLuminance.coerceIn(0f, 1f),
     )
 }
 
@@ -157,6 +157,7 @@ fun MyApplicationTheme(
     masterAccentColorArgb: Long? = null,
     adaptiveNightContrastEnabled: Boolean = true,
     externalRefreshSignal: Int = 0,
+    adaptiveContrastOverride: AdaptiveContrastState? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -342,20 +343,30 @@ fun MyApplicationTheme(
         }
     }
 
-    val adaptiveContrast = remember(
+    val localWallpaperLuminance = remember(wallpaperSampler, wallpaperSampler.revision, isLightWallpaper) {
+        if (wallpaperSampler.hasSampledBitmap) {
+            wallpaperSampler.sampleTopCenterLuminance()
+        } else {
+            if (isLightWallpaper) 0.78f else 0.25f
+        }
+    }
+    val adaptiveContrast = adaptiveContrastOverride ?: remember(
         brightnessTick,
         externalRefreshSignal,
         preferredBrightnessSource,
         adaptiveNightContrastEnabled,
         configuration.uiMode,
+        localWallpaperLuminance,
     ) {
         readAdaptiveContrastState(
             context = context,
             config = configuration,
             preferredBrightnessSource = preferredBrightnessSource,
             adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
+            wallpaperLuminance = localWallpaperLuminance,
         )
     }
+    val effectiveIsLightWallpaper = adaptiveContrastOverride?.isLightWallpaperRegion ?: isLightWallpaper
     val customMasterAccent = remember(masterAccentColorArgb) {
         UnifiedVeilColorScale.colorFromArgb(masterAccentColorArgb)
     }
@@ -363,7 +374,7 @@ fun MyApplicationTheme(
         dynamicWallpaperAccent -> veilAccent
         customMasterAccent != null -> resolveAdaptiveColor(
             baseColor = customMasterAccent,
-            backgroundLuminance = if (isLightWallpaper) 0.78f else 0.18f,
+            backgroundLuminance = if (effectiveIsLightWallpaper) 0.78f else 0.18f,
             adaptive = adaptiveContrast,
             allowLightSurfaceDeepening = false,
         )
@@ -374,7 +385,7 @@ fun MyApplicationTheme(
     CompositionLocalProvider(
         LocalVeilAccent provides activeAccent,
         LocalWallpaperTint provides wallpaperTint,
-        LocalIsLightWallpaper provides isLightWallpaper,
+        LocalIsLightWallpaper provides effectiveIsLightWallpaper,
         LocalAdaptiveContrast provides adaptiveContrast,
         LocalWallpaperLuminanceSampler provides wallpaperSampler,
         LocalSurfaceStyle provides surfaceStyle,

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import com.example.model.SurfaceStyleId
+import kotlin.math.roundToInt
 
 // Minimalist translucent obsidian & frosted silver palette designed to float over any live wallpaper
 val VeilIceCyan = Color(0xFF9CE7FF)
@@ -50,8 +51,15 @@ val AdaptiveOffWhiteNormal = Color(0xFFF2F2F2)
 val AdaptiveOffWhiteLowDim = Color(0xFFE6E6E6)
 val AdaptiveCharcoal = Color(0xFF1A1A1A)
 
+// Unified Adaptive Night Contrast tokens
+val AdaptiveNightSoftWhite = Color(0xFFF2F4F7)
+val AdaptiveDayCharcoal = Color(0xFF1A1C1E)
+val AdaptiveNightScrim = Color(0xFF0F1218).copy(alpha = 0.45f)
+val AdaptiveDayLightGlassPill = Color.White.copy(alpha = 0.28f)
+
 const val NORMAL_LUMINANCE_THRESHOLD = 0.48f
 const val OVERRIDE_LUMINANCE_THRESHOLD = 0.72f
+const val ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD = 0.55f
 const val ADAPTIVE_CONTRAST_ANIMATION_MS = 250
 
 @Immutable
@@ -61,12 +69,36 @@ data class AdaptiveContrastState(
     val isDimOrBedtime: Boolean = false,
     val dimLiftFactor: Float = 0f,
     val adaptiveNightContrastEnabled: Boolean = true,
+    val wallpaperLuminance: Float = 0.25f,
 ) {
+    val brightnessPercent: Int
+        get() = (brightnessFraction.coerceIn(0f, 1f) * 100f).roundToInt().coerceIn(0, 100)
+
+    val isLightWallpaperRegion: Boolean
+        get() = wallpaperLuminance > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD
+
     val isOverrideActive: Boolean
         get() = adaptiveNightContrastEnabled && (isLowBrightness || isDimOrBedtime || dimLiftFactor >= 0.99f)
 
     val luminanceThreshold: Float
         get() = if (isOverrideActive) OVERRIDE_LUMINANCE_THRESHOLD else NORMAL_LUMINANCE_THRESHOLD
+}
+
+@Immutable
+data class UnifiedAdaptiveContrastAppearance(
+    val foregroundColor: Color,
+    val secondaryForegroundColor: Color,
+    val containerScrimColor: Color,
+    val textShadowColor: Color,
+    val textShadowBlurDp: Float,
+    val isDarkForeground: Boolean,
+    val isNightOverrideActive: Boolean,
+) {
+    fun toTextShadow(density: Density): Shadow = Shadow(
+        color = textShadowColor,
+        offset = Offset.Zero,
+        blurRadius = with(density) { textShadowBlurDp.dp.toPx() },
+    )
 }
 
 @Immutable
@@ -341,6 +373,109 @@ fun rememberWallpaperRegionContrast(
         backgroundLuminance = sampledLuminance,
         adaptive = adaptiveContrast,
         explicitColor = explicitColor,
+    )
+}
+
+/**
+ * Single source of truth for Adaptive Night Contrast across header widgets, folder glyphs,
+ * and home screen labels:
+ * - Brightness < 15% OR Bedtime/Night Mode active (with Adaptive Night Contrast enabled):
+ *   soft white (#F2F4F7) over a subtle dark translucent scrim (0xFF0F1218 @ 45%).
+ * - Normal brightness >= 15% AND Bedtime/Night Mode OFF:
+ *   - Light wallpaper region (luminance > 0.55): high-contrast dark charcoal (#1A1C1E)
+ *     with a subtle light glass pill.
+ *   - Dark wallpaper region (luminance <= 0.55): soft white (#F2F4F7).
+ */
+fun resolveUnifiedAdaptiveContrast(
+    adaptive: AdaptiveContrastState,
+    regionLuminance: Float = adaptive.wallpaperLuminance,
+): UnifiedAdaptiveContrastAppearance {
+    val luma = regionLuminance.coerceIn(0f, 1f)
+    return when {
+        adaptive.isOverrideActive -> UnifiedAdaptiveContrastAppearance(
+            foregroundColor = AdaptiveNightSoftWhite,
+            secondaryForegroundColor = AdaptiveNightSoftWhite.copy(alpha = 0.82f),
+            containerScrimColor = AdaptiveNightScrim,
+            textShadowColor = Color.Black.copy(alpha = 0.48f),
+            textShadowBlurDp = 2.0f,
+            isDarkForeground = false,
+            isNightOverrideActive = true,
+        )
+        luma > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD -> UnifiedAdaptiveContrastAppearance(
+            foregroundColor = AdaptiveDayCharcoal,
+            secondaryForegroundColor = AdaptiveDayCharcoal.copy(alpha = 0.78f),
+            containerScrimColor = AdaptiveDayLightGlassPill,
+            textShadowColor = Color.White.copy(alpha = 0.34f),
+            textShadowBlurDp = 1.5f,
+            isDarkForeground = true,
+            isNightOverrideActive = false,
+        )
+        else -> UnifiedAdaptiveContrastAppearance(
+            foregroundColor = AdaptiveNightSoftWhite,
+            secondaryForegroundColor = AdaptiveNightSoftWhite.copy(alpha = 0.80f),
+            containerScrimColor = Color.Transparent,
+            textShadowColor = Color.Black.copy(alpha = 0.45f),
+            textShadowBlurDp = 2.0f,
+            isDarkForeground = false,
+            isNightOverrideActive = false,
+        )
+    }
+}
+
+@Composable
+fun rememberAnimatedUnifiedAdaptiveContrast(
+    boundsInScreen: Rect = Rect.Zero,
+    adaptive: AdaptiveContrastState = LocalAdaptiveContrast.current,
+): UnifiedAdaptiveContrastAppearance {
+    val sampler = LocalWallpaperLuminanceSampler.current
+    val screenSize = LocalScreenBoundsSize.current
+    val samplerRevision = sampler?.revision ?: 0
+    val effectiveLuminance = remember(sampler, samplerRevision, boundsInScreen, screenSize, adaptive.wallpaperLuminance) {
+        if (sampler != null && sampler.hasSampledBitmap && boundsInScreen != Rect.Zero && screenSize.width > 0 && screenSize.height > 0) {
+            sampler.sampleRegionLuminance(boundsInScreen, screenSize)
+        } else {
+            adaptive.wallpaperLuminance
+        }
+    }
+    val target = remember(adaptive, effectiveLuminance) {
+        resolveUnifiedAdaptiveContrast(
+            adaptive = adaptive,
+            regionLuminance = effectiveLuminance,
+        )
+    }
+    val foregroundColor = animateColorAsState(
+        targetValue = target.foregroundColor,
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "unified_adaptive_fg",
+    ).value
+    val secondaryForegroundColor = animateColorAsState(
+        targetValue = target.secondaryForegroundColor,
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "unified_adaptive_secondary_fg",
+    ).value
+    val containerScrimColor = animateColorAsState(
+        targetValue = target.containerScrimColor,
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "unified_adaptive_scrim",
+    ).value
+    val textShadowColor = animateColorAsState(
+        targetValue = target.textShadowColor,
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "unified_adaptive_shadow_color",
+    ).value
+    val textShadowBlurDp = animateFloatAsState(
+        targetValue = target.textShadowBlurDp,
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "unified_adaptive_shadow_blur",
+    ).value
+    return UnifiedAdaptiveContrastAppearance(
+        foregroundColor = foregroundColor,
+        secondaryForegroundColor = secondaryForegroundColor,
+        containerScrimColor = containerScrimColor,
+        textShadowColor = textShadowColor,
+        textShadowBlurDp = textShadowBlurDp,
+        isDarkForeground = target.isDarkForeground,
+        isNightOverrideActive = target.isNightOverrideActive,
     )
 }
 

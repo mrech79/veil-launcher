@@ -454,59 +454,35 @@ fun SettingsBottomSheet(
     // Group 3 labels
     val iconsThemeGroupTitle = stringResource(R.string.settings_group_icons_theme)
     val iconPackTitle = stringResource(R.string.settings_icon_style)
-    val monochromeTitle = stringResource(R.string.settings_use_monochrome_icons)
     val iconSizeTitle = stringResource(R.string.settings_menu_icon_size)
-    val masterThemeTitle = stringResource(R.string.settings_master_theme_title)
-    val surfaceStyleLabel = stringResource(R.string.settings_surface_style_label)
-    val colorSourceLabel = stringResource(R.string.settings_color_source_label)
-    val masterAccentHueTitle = stringResource(R.string.settings_master_accent_hue_title)
     val adaptiveNightContrastTitle = stringResource(R.string.settings_adaptive_night_contrast_title)
 
     val iconsThemeHeaderMatch = matchesFilter(
         trimmedQuery,
         iconsThemeGroupTitle,
-        masterThemeTitle,
         "icon",
         "theme",
-        "color",
-        "accent",
-        "wallpaper",
-        "surface",
-        "glass",
         "night",
         "contrast",
+        "bedtime",
+        "brightness",
     )
     val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw")
-    val monochromeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, monochromeTitle, "monochrome", "tint", "grayscale", "icon")
     val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale")
-    val masterThemeMatch = iconsThemeHeaderMatch || matchesFilter(
+    val adaptiveNightContrastMatch = iconsThemeHeaderMatch || matchesFilter(
         trimmedQuery,
-        masterThemeTitle,
-        surfaceStyleLabel,
-        colorSourceLabel,
-        masterAccentHueTitle,
         adaptiveNightContrastTitle,
-        "master theme",
-        "surface style",
-        "auto glass",
-        "dark translucent",
-        "light translucent",
-        "clear",
-        "dynamic",
-        "hue",
-        "accent",
-        "folder",
-        "label",
         "adaptive night contrast",
         "bedtime",
         "brightness",
         "contrast",
+        "luminance",
+        "night",
     )
     val showGroupIconsTheme = !isSearching ||
         iconPackMatch ||
-        monochromeMatch ||
         iconSizeMatch ||
-        masterThemeMatch
+        adaptiveNightContrastMatch
 
     // Group 4 labels
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
@@ -1131,16 +1107,6 @@ fun SettingsBottomSheet(
                             )
                         }
 
-                        if (!isSearching || monochromeMatch) {
-                            SettingsSwitchRow(
-                                title = monochromeTitle,
-                                subtitle = stringResource(R.string.settings_use_monochrome_icons_desc),
-                                checked = state.preferences.useMonochromeIcons,
-                                onCheckedChange = onSetUseMonochromeIcons,
-                                testTag = "setting_use_monochrome_icons",
-                            )
-                        }
-
                         if (!isSearching || iconSizeMatch) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(
@@ -1180,178 +1146,56 @@ fun SettingsBottomSheet(
                             )
                         }
 
-                        val adaptiveContrast = LocalAdaptiveContrast.current
-                        if (!isSearching || masterThemeMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
+                        if (!isSearching || adaptiveNightContrastMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
 
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                            SettingsSwitchRow(
+                                title = adaptiveNightContrastTitle,
+                                subtitle = stringResource(R.string.settings_adaptive_night_contrast_desc),
+                                checked = state.preferences.adaptiveNightContrastEnabled,
+                                onCheckedChange = onSetAdaptiveNightContrastEnabled,
+                                testTag = "setting_adaptive_night_contrast",
+                            )
+
+                            val adaptiveStatus = state.adaptiveContrastStatus
+                            val wallpaperLumaPercent = (adaptiveStatus.wallpaperLuminance * 100f).roundToInt().coerceIn(0, 100)
+                            val brightnessLabel = stringResource(
+                                R.string.settings_adaptive_status_brightness,
+                                adaptiveStatus.brightnessPercent,
+                            )
+                            val bedtimeLabel = stringResource(
+                                if (adaptiveStatus.isBedtimeOrNightActive) {
+                                    R.string.settings_adaptive_status_bedtime_active
+                                } else {
+                                    R.string.settings_adaptive_status_bedtime_off
+                                },
+                            )
+                            val wallpaperLabel = stringResource(
+                                if (adaptiveStatus.isLightWallpaperRegion) {
+                                    R.string.settings_adaptive_status_wallpaper_light
+                                } else {
+                                    R.string.settings_adaptive_status_wallpaper_dark
+                                },
+                                wallpaperLumaPercent,
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp, bottom = 4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(VeilCardGlass)
+                                    .border(1.dp, VeilHairline, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("setting_adaptive_night_contrast_status"),
+                            ) {
                                 Text(
-                                    text = masterThemeTitle.uppercase(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = accentColor,
-                                )
-                                Text(
-                                    text = stringResource(R.string.settings_master_theme_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = VeilMutedSilver,
-                                    modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
-                                )
-
-                                // 1. Surface Style selector
-                                Text(
-                                    text = surfaceStyleLabel,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = VeilSilver,
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                val surfaceStyleOptions = listOf(
-                                    SurfaceStyleId.AUTO_GLASS to stringResource(R.string.surface_style_auto_glass),
-                                    SurfaceStyleId.DARK_TRANSLUCENT to stringResource(R.string.surface_style_dark_translucent),
-                                    SurfaceStyleId.LIGHT_TRANSLUCENT to stringResource(R.string.surface_style_light_translucent),
-                                    SurfaceStyleId.CLEAR to stringResource(R.string.surface_style_clear),
-                                )
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    items(surfaceStyleOptions, key = { it.first }) { (styleId, label) ->
-                                        val selected = state.preferences.surfaceStyle == styleId
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = { onSetSurfaceStyle(styleId) },
-                                            label = { Text(label, maxLines = 1) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                containerColor = Color.Transparent,
-                                                labelColor = VeilMutedSilver,
-                                                selectedContainerColor = accentColor.copy(alpha = 0.20f),
-                                                selectedLabelColor = accentColor,
-                                            ),
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .testTag("setting_surface_style_$styleId"),
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // 2. Color Source toggle (Dynamic Wallpaper Tint vs. Master Accent Hue)
-                                Text(
-                                    text = colorSourceLabel,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = VeilSilver,
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    val isDynamic = state.preferences.dynamicWallpaperAccent
-                                    FilterChip(
-                                        selected = isDynamic,
-                                        onClick = { onSetDynamicWallpaperAccent(true) },
-                                        label = {
-                                            Text(
-                                                text = stringResource(R.string.color_source_dynamic),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = Color.Transparent,
-                                            labelColor = VeilMutedSilver,
-                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
-                                            selectedLabelColor = accentColor,
-                                        ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("setting_color_source_dynamic"),
-                                    )
-                                    FilterChip(
-                                        selected = !isDynamic,
-                                        onClick = { onSetDynamicWallpaperAccent(false) },
-                                        label = {
-                                            Text(
-                                                text = stringResource(R.string.color_source_custom_hue),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = Color.Transparent,
-                                            labelColor = VeilMutedSilver,
-                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
-                                            selectedLabelColor = accentColor,
-                                        ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("setting_color_source_custom"),
-                                    )
-                                }
-
-                                AnimatedVisibility(
-                                    visible = !state.preferences.dynamicWallpaperAccent,
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut(),
-                                ) {
-                                    Column {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        UnifiedColorScaleControl(
-                                            label = masterAccentHueTitle,
-                                            subtitle = stringResource(R.string.settings_master_accent_hue_desc),
-                                            selectedArgb = state.preferences.masterAccentColorArgb,
-                                            defaultLabel = stringResource(R.string.settings_color_default),
-                                            onSelectArgb = onSetMasterAccentColorArgb,
-                                            defaultTestTag = "setting_master_accent_default",
-                                            scaleTestTag = "setting_master_accent_scale",
-                                            previewContent = { previewColor ->
-                                                val resolved = resolveAdaptiveColor(
-                                                    baseColor = previewColor ?: accentColor,
-                                                    adaptive = adaptiveContrast,
-                                                )
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .background(VeilCardGlass)
-                                                        .border(1.dp, VeilHairlineStrong, CircleShape)
-                                                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = folderIconForKey(FolderIconKey.DEFAULT),
-                                                        contentDescription = null,
-                                                        tint = resolved,
-                                                        modifier = Modifier.size(15.dp),
-                                                    )
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.Apps,
-                                                        contentDescription = null,
-                                                        tint = resolved,
-                                                        modifier = Modifier.size(15.dp),
-                                                    )
-                                                    Text(
-                                                        text = "Aa",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                        color = resolved,
-                                                    )
-                                                }
-                                            },
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                // 3. Single Adaptive Night Contrast toggle
-                                SettingsSwitchRow(
-                                    title = adaptiveNightContrastTitle,
-                                    subtitle = stringResource(R.string.settings_adaptive_night_contrast_desc),
-                                    checked = state.preferences.adaptiveNightContrastEnabled,
-                                    onCheckedChange = onSetAdaptiveNightContrastEnabled,
-                                    testTag = "setting_adaptive_night_contrast",
+                                    text = "$brightnessLabel  ·  $bedtimeLabel  ·  $wallpaperLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (adaptiveStatus.isNightOverrideActive) accentColor else VeilMutedSilver,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

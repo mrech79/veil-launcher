@@ -3,9 +3,7 @@ package com.example
 import android.Manifest
 import android.app.Activity
 import android.app.WallpaperManager
-import android.app.admin.DevicePolicyManager
 import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -76,7 +74,7 @@ import com.example.model.LauncherPreferences
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WidgetSlotConfig
 import com.example.service.EdgePanelOverlayService
-import com.example.service.VeilDeviceAdminReceiver
+import com.example.service.VeilAccessibilityService
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ClockSettingsDialog
 import com.example.ui.components.QuickControlsDropdown
@@ -94,6 +92,7 @@ import com.example.ui.screens.PendingFolderWidgetReplace
 import com.example.ui.screens.ReplaceFolderWidgetDialog
 import com.example.ui.screens.SettingsBottomSheet
 import com.example.ui.screens.SingleAppPickerDialog
+import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalVeilAccent
@@ -137,6 +136,7 @@ class MainActivity : ComponentActivity() {
     private var hasOverlayPermission by mutableStateOf(false)
     private var pendingOverlayPermissionReturn: Boolean = false
     private var openEdgePanelPickerRequested by mutableStateOf(false)
+    private var showAccessibilityLockDialog by mutableStateOf(false)
     private var currentLightNavBar: Boolean = false
     private var currentLightStatusBar: Boolean = false
     private var lastAppliedShowStatusBar: Boolean? = null
@@ -176,6 +176,7 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshWeatherIfStale()
         viewModel.refreshLiveWallpaperStatus()
         viewModel.refreshNotificationListenerStatus()
+        viewModel.refreshAdaptiveContrast()
         viewModel.syncSystemWideStatusBarPolicy()
         val resumeSnapshot = viewModel.uiState.value
         syncSystemBars(
@@ -196,6 +197,7 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             adaptiveContrastRefreshTick++
+            viewModel.refreshAdaptiveContrast()
             val snapshot = viewModel.uiState.value
             syncSystemBars(
                 showStatusBar = snapshot.preferences.showSystemBars || snapshot.shadeStage > 0,
@@ -334,20 +336,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun lockScreenOrRequestAdmin() {
-        val dpm = getSystemService(DevicePolicyManager::class.java) ?: return
-        val adminComponent = ComponentName(this, VeilDeviceAdminReceiver::class.java)
-        if (dpm.isAdminActive(adminComponent)) {
-            runCatching { dpm.lockNow() }
-        } else {
-            val activateIntent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
-                putExtra(
-                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    getString(R.string.device_admin_lock_explanation),
-                )
-            }
-            runCatching { startActivity(activateIntent) }
+        if (VeilAccessibilityService.isEnabled(this) && VeilAccessibilityService.lockScreenNow()) {
+            return
         }
+        showAccessibilityLockDialog = true
     }
 
     @Deprecated("Required by AppWidgetHost.startAppWidgetConfigureActivityForResult")
@@ -552,12 +544,23 @@ class MainActivity : ComponentActivity() {
                 label = "home_screen_drawer_alpha",
             )
 
+            val vmAdaptive = state.adaptiveContrastStatus
+            val adaptiveContrastOverride = AdaptiveContrastState(
+                brightnessFraction = vmAdaptive.brightnessFraction,
+                isLowBrightness = vmAdaptive.isLowBrightness,
+                isDimOrBedtime = vmAdaptive.isBedtimeOrNightActive,
+                dimLiftFactor = if (vmAdaptive.isNightOverrideActive) 1.0f else 0f,
+                adaptiveNightContrastEnabled = vmAdaptive.adaptiveNightContrastEnabled,
+                wallpaperLuminance = vmAdaptive.wallpaperLuminance,
+            )
+
             MyApplicationTheme(
                 dynamicWallpaperAccent = state.preferences.dynamicWallpaperAccent,
                 surfaceStyle = state.preferences.surfaceStyle,
                 masterAccentColorArgb = state.preferences.masterAccentColorArgb,
                 adaptiveNightContrastEnabled = state.preferences.adaptiveNightContrastEnabled,
                 externalRefreshSignal = adaptiveContrastRefreshTick,
+                adaptiveContrastOverride = adaptiveContrastOverride,
             ) {
                 val isLightWallpaper = LocalIsLightWallpaper.current
                 val wallpaperTint = LocalWallpaperTint.current
@@ -1432,6 +1435,18 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = { externalLauncherConflictProvider = null },
                             )
                         }
+
+                        if (showAccessibilityLockDialog) {
+                            AccessibilityLockPermissionDialog(
+                                onOpenAccessibilitySettings = {
+                                    showAccessibilityLockDialog = false
+                                    runCatching {
+                                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    }
+                                },
+                                onDismiss = { showAccessibilityLockDialog = false },
+                            )
+                        }
                     }
                 }
             }
@@ -1552,6 +1567,54 @@ private fun AnotherLauncherWidgetDialog(
                 ),
             ) {
                 Text(stringResource(R.string.widget_another_launcher_ok))
+            }
+        },
+    )
+}
+
+@Composable
+private fun AccessibilityLockPermissionDialog(
+    onOpenAccessibilitySettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val accentColor = LocalVeilAccent.current
+    val dialogShape = RoundedCornerShape(28.dp)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = dialogShape,
+        containerColor = VeilDarkGlassDeep,
+        titleContentColor = VeilSilver,
+        textContentColor = VeilMutedSilver,
+        modifier = Modifier
+            .border(1.dp, VeilHairlineStrong, dialogShape)
+            .testTag("accessibility_lock_dialog"),
+        title = {
+            Text(
+                text = stringResource(R.string.accessibility_lock_dialog_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.accessibility_lock_dialog_body),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onOpenAccessibilitySettings,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentColor,
+                    contentColor = Color(0xFF06131A),
+                ),
+                modifier = Modifier.testTag("accessibility_lock_open_settings"),
+            ) {
+                Text(stringResource(R.string.accessibility_lock_dialog_open_settings))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
             }
         },
     )

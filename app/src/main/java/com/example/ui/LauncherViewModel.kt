@@ -3,17 +3,25 @@ package com.example.ui
 import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.Application
+import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.ContentObserver
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.DateFormat
+import android.view.Display
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
@@ -26,6 +34,7 @@ import com.example.data.MediaPlaybackRepository
 import com.example.data.NativeSessionSnapshot
 import com.example.data.SystemWidgetProviderUi
 import com.example.data.WeatherRepository
+import com.example.model.AdaptiveNightContrastStatus
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
@@ -47,6 +56,11 @@ import com.example.model.WidgetSlotConfig
 import com.example.service.NotificationListenerSnapshot
 import com.example.service.VeilNotificationListener
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
+import com.example.ui.theme.ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD
+import com.example.ui.theme.AdaptiveContrastState
+import com.example.ui.theme.SETTINGS_SCREEN_BRIGHTNESS_FLOAT
+import com.example.ui.theme.WallpaperLuminanceSampler
+import com.example.ui.theme.readAdaptiveContrastState
 import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -248,6 +262,118 @@ class LauncherViewModel(
         }
     }
 
+    private val wallpaperLuminanceSampler = WallpaperLuminanceSampler(appContext)
+    private val adaptiveWallpaperLuminanceFlow = MutableStateFlow(
+        wallpaperLuminanceSampler.sampleTopCenterLuminance(),
+    )
+    private val adaptiveSystemTickFlow = MutableStateFlow(0)
+
+    private val adaptiveSystemContrastFlow: Flow<AdaptiveContrastState> = callbackFlow {
+        val handler = Handler(Looper.getMainLooper())
+        val resolver = appContext.contentResolver
+        fun emitSnapshot() {
+            val state = readAdaptiveContrastState(
+                context = appContext,
+                config = appContext.resources.configuration,
+                adaptiveNightContrastEnabled = true,
+                wallpaperLuminance = adaptiveWallpaperLuminanceFlow.value,
+            )
+            trySend(state)
+        }
+
+        val observer = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                emitSnapshot()
+            }
+
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                emitSnapshot()
+            }
+        }
+        listOfNotNull(
+            runCatching { Settings.System.getUriFor(SETTINGS_SCREEN_BRIGHTNESS_FLOAT) }.getOrNull(),
+            runCatching { Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS) }.getOrNull(),
+            runCatching { Settings.System.getUriFor("screen_auto_brightness_adj") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("accessibility_display_daltonizer_enabled") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("accessibility_display_daltonizer") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("night_display_activated") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("reduce_bright_colors_activated") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("bedtime_mode") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("wind_down_activated") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("grayscale_mode") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("bedtime_grayscale_enabled") }.getOrNull(),
+            runCatching { Settings.Global.getUriFor("bedtime_mode") }.getOrNull(),
+        ).forEach { uri ->
+            runCatching { resolver.registerContentObserver(uri, false, observer) }
+        }
+
+        val displayManager = runCatching {
+            appContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        }.getOrNull()
+        val displayListener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY) emitSnapshot()
+            }
+        }
+        runCatching { displayManager?.registerDisplayListener(displayListener, handler) }
+
+        val systemBroadcastReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_WALLPAPER_CHANGED) {
+                    refreshAdaptiveWallpaperLuminance()
+                }
+                emitSnapshot()
+            }
+        }
+        runCatching {
+            @Suppress("DEPRECATION")
+            ContextCompat.registerReceiver(
+                appContext,
+                systemBroadcastReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_CONFIGURATION_CHANGED)
+                    addAction(Intent.ACTION_WALLPAPER_CHANGED)
+                },
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+
+        val wallpaperManager = runCatching { WallpaperManager.getInstance(appContext) }.getOrNull()
+        val colorsListener = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperManager != null) {
+            val l = WallpaperManager.OnColorsChangedListener { _, which ->
+                if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
+                    refreshAdaptiveWallpaperLuminance()
+                    emitSnapshot()
+                }
+            }
+            val registered = runCatching {
+                wallpaperManager.addOnColorsChangedListener(l, handler)
+            }.isSuccess
+            if (registered) l else null
+        } else {
+            null
+        }
+
+        val tickJob = launch {
+            combine(adaptiveSystemTickFlow, adaptiveWallpaperLuminanceFlow) { _, _ -> Unit }
+                .collect { emitSnapshot() }
+        }
+
+        emitSnapshot()
+
+        awaitClose {
+            tickJob.cancel()
+            runCatching { resolver.unregisterContentObserver(observer) }
+            runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+            runCatching { appContext.unregisterReceiver(systemBroadcastReceiver) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperManager != null && colorsListener != null) {
+                runCatching { wallpaperManager.removeOnColorsChangedListener(colorsListener) }
+            }
+        }
+    }
+
     private val alarmChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             nextAlarmFlow.value = readNextAlarmFormatted()
@@ -268,6 +394,7 @@ class LauncherViewModel(
         nextAlarmFlow,
         VeilNotificationListener.snapshotFlow,
         hasNotificationAccessFlow,
+        adaptiveSystemContrastFlow,
     ) { values ->
         val clock = values[0] as ClockSnapshot
         val battery = values[1] as BatterySnapshot
@@ -286,6 +413,19 @@ class LauncherViewModel(
         val nextAlarmText = values[10] as String?
         val notificationSnapshot = values[11] as NotificationListenerSnapshot
         val hasNotificationAccess = values[12] as Boolean
+        val rawAdaptive = values[13] as AdaptiveContrastState
+        val adaptiveOverrideActive = prefs.adaptiveNightContrastEnabled &&
+            (rawAdaptive.isLowBrightness || rawAdaptive.isDimOrBedtime)
+        val adaptiveStatus = AdaptiveNightContrastStatus(
+            brightnessFraction = rawAdaptive.brightnessFraction,
+            brightnessPercent = rawAdaptive.brightnessPercent,
+            isLowBrightness = rawAdaptive.isLowBrightness,
+            isBedtimeOrNightActive = rawAdaptive.isDimOrBedtime,
+            wallpaperLuminance = rawAdaptive.wallpaperLuminance,
+            isLightWallpaperRegion = rawAdaptive.wallpaperLuminance > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD,
+            isNightOverrideActive = adaptiveOverrideActive,
+            adaptiveNightContrastEnabled = prefs.adaptiveNightContrastEnabled,
+        )
 
         val rawMusicPlayback = if (
             nativeSession.hasBoundController &&
@@ -462,6 +602,7 @@ class LauncherViewModel(
             installedIconPacks = installedPacks,
             appPackIcons = appPackIcons,
             folderPackIcons = folderPackIcons,
+            adaptiveContrastStatus = adaptiveStatus,
             isDrawerOpen = ui.isDrawerOpen,
             drawerSearchQuery = ui.drawerSearchQuery,
             drawerProfileFilter = ui.drawerProfileFilter,
@@ -527,6 +668,15 @@ class LauncherViewModel(
                 applySystemWideStatusBarPolicy(showStatusBar = shouldShowStatusBar)
             }
         }
+        viewModelScope.launch {
+            prefsRepository.preferencesFlow
+                .map { it.homeWallpaperSpec.updatedAtMs }
+                .distinctUntilChanged()
+                .collect {
+                    refreshAdaptiveWallpaperLuminance()
+                }
+        }
+        refreshAdaptiveContrast()
         if (weatherRepository.hasLocationPermission()) {
             refreshWeather()
         }
@@ -537,6 +687,19 @@ class LauncherViewModel(
                     refreshWeather(silentIfLoaded = true)
                 }
             }
+        }
+    }
+
+    fun refreshAdaptiveContrast() {
+        adaptiveSystemTickFlow.update { it + 1 }
+        refreshAdaptiveWallpaperLuminance()
+    }
+
+    private fun refreshAdaptiveWallpaperLuminance() {
+        viewModelScope.launch {
+            val luma = wallpaperLuminanceSampler.refreshAndSampleTopCenterLuminance()
+            adaptiveWallpaperLuminanceFlow.value = luma
+            adaptiveSystemTickFlow.update { it + 1 }
         }
     }
 

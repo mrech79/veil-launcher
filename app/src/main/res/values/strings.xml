@@ -520,4 +520,16 @@
     <string name="device_admin_lock_label">Veil Screen Lock</string>
     <string name="device_admin_lock_description">Allows double-tapping empty space on the Home Screen to lock your device.</string>
     <string name="device_admin_lock_explanation">Grant Screen Lock permission so double-tapping empty space on your Home Screen can immediately lock your device.</string>
+
+    <string name="accessibility_lock_service_label">Veil Biometric Screen Lock</string>
+    <string name="accessibility_lock_service_description">Allows Veil Launcher to lock the screen on double-tap while keeping fingerprint and face unlock active.</string>
+    <string name="accessibility_lock_dialog_title">Enable Biometric-Safe Screen Lock</string>
+    <string name="accessibility_lock_dialog_body">Veil uses Android Accessibility solely to lock your screen when you double-tap empty Home Screen space so fingerprint and face unlock stay active on wake. Veil cannot read screen content.</string>
+    <string name="accessibility_lock_dialog_open_settings">Open Accessibility Settings</string>
+
+    <string name="settings_adaptive_status_brightness">Brightness: %1$d%%</string>
+    <string name="settings_adaptive_status_bedtime_active">Bedtime/Night: Active</string>
+    <string name="settings_adaptive_status_bedtime_off">Bedtime/Night: Off</string>
+    <string name="settings_adaptive_status_wallpaper_light">Wallpaper: Light (%1$d%%)</string>
+    <string name="settings_adaptive_status_wallpaper_dark">Wallpaper: Dark (%1$d%%)</string>
 </resources>

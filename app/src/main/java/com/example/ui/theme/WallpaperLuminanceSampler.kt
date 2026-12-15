@@ -68,16 +68,41 @@ class WallpaperLuminanceSampler {
         this.fallbackLuminance = fallbackLuminance.coerceIn(0f, 1f)
     }
 
+    val hasSampledBitmap: Boolean
+        get() = sampledBitmap?.let { !it.isRecycled && it.width > 0 && it.height > 0 } == true
+
     fun refreshAsync() {
         val ctx = context ?: return
         scope.launch {
-            val result = withContext(Dispatchers.Default) {
-                loadDownsampledWallpaper(ctx)
-            }
-            sampledBitmap = result.first
-            fallbackLuminance = result.second
-            revision++
+            refreshAndSampleTopCenterLuminance()
         }
+    }
+
+    suspend fun refreshAndSampleTopCenterLuminance(): Float {
+        val ctx = context ?: return sampleTopCenterLuminance()
+        val result = withContext(Dispatchers.Default) {
+            loadDownsampledWallpaper(ctx)
+        }
+        sampledBitmap = result.first
+        fallbackLuminance = result.second
+        revision++
+        return sampleTopCenterLuminance()
+    }
+
+    /**
+     * Samples the average relative luminance (0f..1f) of the top/center wallpaper region behind
+     * the header widget and home screen icons.
+     */
+    fun sampleTopCenterLuminance(): Float {
+        val bitmap = sampledBitmap
+        if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+            return fallbackLuminance
+        }
+        val left = (bitmap.width * 0.10f).toInt().coerceIn(0, bitmap.width - 1)
+        val top = (bitmap.height * 0.06f).toInt().coerceIn(0, bitmap.height - 1)
+        val right = (bitmap.width * 0.90f).roundToInt().coerceIn(left + 1, bitmap.width)
+        val bottom = (bitmap.height * 0.68f).roundToInt().coerceIn(top + 1, bitmap.height)
+        return averageLuminanceInRect(bitmap, left, top, right, bottom)
     }
 
     /**

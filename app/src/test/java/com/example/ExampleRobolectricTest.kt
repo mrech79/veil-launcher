@@ -33,12 +33,17 @@ import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WidgetAppearanceMode
+import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
 import com.example.service.VeilWallpaperService
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveDualActionButtonIconColor
 import com.example.ui.theme.AdaptiveCharcoal
 import com.example.ui.theme.AdaptiveContrastState
+import com.example.ui.theme.AdaptiveDayCharcoal
+import com.example.ui.theme.AdaptiveDayLightGlassPill
+import com.example.ui.theme.AdaptiveNightScrim
+import com.example.ui.theme.AdaptiveNightSoftWhite
 import com.example.ui.theme.AdaptiveOffWhiteLowDim
 import com.example.ui.theme.AdaptiveOffWhiteNormal
 import com.example.ui.theme.NORMAL_LUMINANCE_THRESHOLD
@@ -49,6 +54,7 @@ import com.example.ui.theme.readAdaptiveContrastState
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveAdaptiveContrastColor
 import com.example.ui.theme.resolveAdaptiveElementAppearance
+import com.example.ui.theme.resolveUnifiedAdaptiveContrast
 import com.example.wallpaper.SeasonalWallpaperEngine
 import com.example.wallpaper.WallpaperMediaManager
 import androidx.compose.ui.graphics.toArgb
@@ -875,5 +881,75 @@ class ExampleRobolectricTest {
       Color.White,
       resolveAdaptiveElementAppearance(0.85f, fullOledState, explicitColor = Color.White).foregroundColor,
     )
+  }
+
+  @Test
+  fun `unified adaptive night contrast resolves exact light dark and bedtime scrim rules and reverts cleanly`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val config = Configuration(context.resources.configuration).apply {
+      uiMode = Configuration.UI_MODE_NIGHT_NO
+    }
+
+    // Normal brightness (>= 15%) and Bedtime/Night OFF
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.70f)
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
+    Settings.Secure.putInt(context.contentResolver, "night_display_activated", 0)
+    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 0)
+    Settings.Secure.putInt(context.contentResolver, "bedtime_mode", 0)
+    Settings.Global.putInt(context.contentResolver, "bedtime_mode", 0)
+
+    val lightDayState = readAdaptiveContrastState(context, config, wallpaperLuminance = 0.72f)
+    val lightDayUi = resolveUnifiedAdaptiveContrast(lightDayState)
+    assertEquals(AdaptiveDayCharcoal, lightDayUi.foregroundColor)
+    assertEquals(AdaptiveDayLightGlassPill, lightDayUi.containerScrimColor)
+    assertFalse(lightDayUi.isNightOverrideActive)
+
+    val darkDayState = readAdaptiveContrastState(context, config, wallpaperLuminance = 0.25f)
+    val darkDayUi = resolveUnifiedAdaptiveContrast(darkDayState)
+    assertEquals(AdaptiveNightSoftWhite, darkDayUi.foregroundColor)
+    assertEquals(Color.Transparent, darkDayUi.containerScrimColor)
+    assertFalse(darkDayUi.isNightOverrideActive)
+
+    // Bedtime daltonizer enabled alone (even with default daltonizer value) activates soft white + dark scrim
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 1)
+    val bedtimeState = readAdaptiveContrastState(context, config, wallpaperLuminance = 0.72f)
+    assertTrue(bedtimeState.isDimOrBedtime)
+    assertTrue(bedtimeState.isOverrideActive)
+    val bedtimeUi = resolveUnifiedAdaptiveContrast(bedtimeState)
+    assertEquals(AdaptiveNightSoftWhite, bedtimeUi.foregroundColor)
+    assertEquals(AdaptiveNightScrim, bedtimeUi.containerScrimColor)
+    assertTrue(bedtimeUi.isNightOverrideActive)
+
+    // Reverts cleanly when Bedtime turns off and brightness >= 15%
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
+    val reverted = readAdaptiveContrastState(context, config, wallpaperLuminance = 0.72f)
+    val revertedUi = resolveUnifiedAdaptiveContrast(reverted)
+    assertEquals(AdaptiveDayCharcoal, revertedUi.foregroundColor)
+    assertFalse(revertedUi.isNightOverrideActive)
+  }
+
+  @Test
+  fun `veil accessibility service enabled check matches enabled accessibility service setting`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val component = VeilAccessibilityService.componentName(context)
+
+    Settings.Secure.putInt(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+    Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
+    assertFalse(VeilAccessibilityService.isEnabled(context))
+
+    Settings.Secure.putInt(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+    Settings.Secure.putString(
+      context.contentResolver,
+      Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+      "com.other.pkg/.OtherService:${component.flattenToShortString()}",
+    )
+    assertTrue(VeilAccessibilityService.isEnabled(context))
+
+    Settings.Secure.putString(
+      context.contentResolver,
+      Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+      component.flattenToString(),
+    )
+    assertTrue(VeilAccessibilityService.isEnabled(context))
   }
 }

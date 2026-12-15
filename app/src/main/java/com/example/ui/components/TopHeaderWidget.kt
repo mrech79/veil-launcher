@@ -150,6 +150,7 @@ import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
 import kotlinx.coroutines.launch
@@ -385,7 +386,9 @@ fun BuiltInHeaderCard(
     }
 
     var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var headerBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     val latestCoords by rememberUpdatedState(itemCoords)
+    val headerUnifiedContrast = rememberAnimatedUnifiedAdaptiveContrast(headerBoundsInRoot)
 
     LaunchedEffect(liveOffsetXDp, liveTopOffsetDp, measuredWidthDp, measuredHeightDp, isBuiltInDragging) {
         if (!isBuiltInDragging) {
@@ -449,6 +452,7 @@ fun BuiltInHeaderCard(
             }
             .onGloballyPositioned { coords ->
                 itemCoords = coords
+                headerBoundsInRoot = coords.boundsInRoot()
             }
             .pointerInput(BUILTIN_HEADER_WIDGET_KEY, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
                 fun toRoot(localPos: Offset): Offset =
@@ -553,14 +557,29 @@ fun BuiltInHeaderCard(
             @Composable
             fun BuiltInHeaderPrimaryPage() {
                 val alignedHorizontal = resolveClockHorizontalAlignment(clockTextAlignment)
+                val isForecastCardStyle = showBuiltInClock && (
+                    clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
+                        clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD
+                    )
+                val headerScrimColor = if (!isForecastCardStyle) {
+                    headerUnifiedContrast.containerScrimColor
+                } else {
+                    Color.Transparent
+                }
                 Column(
                     horizontalAlignment = alignedHorizontal,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(headerScrimColor)
+                        .then(
+                            if (!isForecastCardStyle) {
+                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
-                    val isForecastCardStyle = showBuiltInClock && (
-                        clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
-                            clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD
-                        )
                     if (showBuiltInClock) {
                         StyledClockContent(
                             clockStyleId = clockStyleId,
@@ -610,26 +629,11 @@ fun BuiltInHeaderCard(
                         val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
                         val weatherScale = clampedScale * 1.0f
                         var weatherBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-                        val explicitWeatherColor = remember(labelFontColorArgb, masterAccent) {
-                            UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb) ?: masterAccent
-                        }
-                        val weatherAdaptiveContrast = LocalAdaptiveContrast.current
-                        val weatherIsLightWallpaper = LocalIsLightWallpaper.current
-                        val weatherAppearance = rememberWallpaperRegionContrast(
-                            weatherBoundsInRoot,
-                            explicitColor = explicitWeatherColor,
+                        val weatherUnifiedContrast = rememberAnimatedUnifiedAdaptiveContrast(
+                            boundsInScreen = if (weatherBoundsInRoot != Rect.Zero) weatherBoundsInRoot else headerBoundsInRoot,
                         )
-                        val matchedWeatherColor by animateColorAsState(
-                            targetValue = resolveAdaptiveColor(
-                                baseColor = explicitWeatherColor ?: weatherAppearance.foregroundColor,
-                                backgroundLuminance = if (weatherIsLightWallpaper) 0.78f else 0.25f,
-                                adaptive = weatherAdaptiveContrast,
-                                allowLightSurfaceDeepening = false,
-                            ),
-                            animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
-                            label = "header_weather_adaptive_color",
-                        )
-                        val weatherTextShadow = weatherAppearance.toTextShadow(density)
+                        val matchedWeatherColor = weatherUnifiedContrast.foregroundColor
+                        val weatherTextShadow = weatherUnifiedContrast.toTextShadow(density)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = when (clockTextAlignment) {
@@ -1170,33 +1174,17 @@ fun StyledClockContent(
         )
     }
     var clockBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    val explicitClockLabelColor = remember(labelFontColorArgb, masterAccent) {
-        UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb) ?: masterAccent
-    }
-    val wallpaperClockAppearance = rememberWallpaperRegionContrast(
-        clockBoundsInRoot,
-        explicitColor = explicitClockLabelColor,
-    )
+    val unifiedClockContrast = rememberAnimatedUnifiedAdaptiveContrast(clockBoundsInRoot)
     val useAdaptiveOverWallpaper = isOverWallpaper
     val effectiveShadow = when {
-        useAdaptiveOverWallpaper -> wallpaperClockAppearance.toTextShadow(density)
+        useAdaptiveOverWallpaper -> unifiedClockContrast.toTextShadow(density)
         else -> textShadow
     }
-    val rawMatchedOpenColor = if (useAdaptiveOverWallpaper) {
-        explicitClockLabelColor ?: wallpaperClockAppearance.foregroundColor
+    val matchedOpenColor = if (useAdaptiveOverWallpaper) {
+        unifiedClockContrast.foregroundColor
     } else {
         palette.openTextForeground
     }
-    val matchedOpenColor by animateColorAsState(
-        targetValue = resolveAdaptiveColor(
-            baseColor = rawMatchedOpenColor,
-            backgroundLuminance = if (isLightWallpaper) 0.78f else 0.25f,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = false,
-        ),
-        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
-        label = "styled_clock_adaptive_color",
-    )
 
     Column(
         horizontalAlignment = horizontalAlign,
@@ -1969,86 +1957,6 @@ fun ClockSettingsDialog(
                                 )
                             }
                         }
-                    }
-                }
-
-                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
-
-                // 3-option Widget Appearance selector: Follow Theme | Translucent Glass | Custom Tint
-                Text(
-                    text = stringResource(R.string.clock_widget_appearance_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = accentColor,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                val appearanceOptions = listOf(
-                    WidgetAppearanceMode.FOLLOW_THEME to stringResource(R.string.widget_appearance_follow_theme),
-                    WidgetAppearanceMode.TRANSLUCENT_GLASS to stringResource(R.string.widget_appearance_translucent_glass),
-                    WidgetAppearanceMode.CUSTOM_TINT to stringResource(R.string.widget_appearance_custom_tint),
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    appearanceOptions.forEach { (mode, label) ->
-                        val selected = widgetAppearanceMode == mode
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) accentColor.copy(alpha = 0.20f) else VeilCardGlass,
-                            border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) accentColor else VeilHairlineStrong,
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSetWidgetAppearanceMode(mode) }
-                                .testTag("widget_appearance_$mode"),
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) accentColor else VeilSilver,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Custom tint slider is shown ONLY when "Custom Tint" mode is active
-                AnimatedVisibility(visible = widgetAppearanceMode == WidgetAppearanceMode.CUSTOM_TINT) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        val previewCardColor = UnifiedVeilColorScale.colorFromArgb(cardColorArgb)
-                            ?: Color(ClockWidgetDefaults.DEFAULT_CARD_COLOR_ARGB.toInt())
-                        UnifiedColorScaleControl(
-                            label = stringResource(R.string.clock_setting_card_color),
-                            subtitle = stringResource(R.string.clock_setting_custom_tint_desc),
-                            selectedArgb = cardColorArgb,
-                            defaultLabel = stringResource(R.string.clock_setting_card_color_default),
-                            onSelectArgb = { nextArgb ->
-                                onSetCardColorArgb(nextArgb)
-                            },
-                            defaultTestTag = "clock_card_color_default",
-                            scaleTestTag = "clock_card_color_scale",
-                            dimmed = false,
-                            previewContent = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(previewCardColor)
-                                        .border(1.dp, VeilHairlineStrong, CircleShape),
-                                )
-                            },
-                        )
                     }
                 }
 
