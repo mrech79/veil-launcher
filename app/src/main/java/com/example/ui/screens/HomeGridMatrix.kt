@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 const val HOME_GRID_COLUMNS = 5
-const val HOME_GRID_ROWS = 8
+const val HOME_GRID_ROWS = 16
 const val HOME_ALIGNED_SCALE = 1.5f
 const val HOME_DRAG_FINGER_LIFT_DP = 52f
 
