@@ -293,7 +293,7 @@ fun WidgetSlotView(
                     )
                 }
                 .width(targetWidth)
-                .zIndex(if (isEditing || isActivelyDragging || showHoldMenu) 14f else 1f)
+                .zIndex(if (isEditing || isActivelyDragging || showHoldMenu) 25f else 1f)
                 .graphicsLayer {
                     scaleX = editScale
                     scaleY = editScale
@@ -1068,6 +1068,9 @@ private fun SystemAppWidgetContainer(
     }
     val (containerColor, containerBorder) = when {
         compact -> Color.Transparent to null
+        adaptiveContrast.isOverrideActive -> {
+            Color.White.copy(alpha = 0.22f) to BorderStroke(1.dp, Color.White.copy(alpha = 0.32f))
+        }
         widgetAppearanceMode == WidgetAppearanceMode.TRANSLUCENT_GLASS || clockDarkTranslucent -> {
             Color(0x9207111C) to BorderStroke(1.dp, VeilHairlineStrong)
         }
@@ -1245,24 +1248,34 @@ private fun BuiltInMinimalWidgetCard(
         explicitColor = explicitLabelColor,
     )
     val useAdaptiveOverWallpaper = !compact
-    val textShadow = remember(compact, widgetAppearance, density) {
+    val textShadow = remember(compact, adaptiveContrast.isOverrideActive, widgetAppearance, density) {
         when {
             compact -> null
+            adaptiveContrast.isOverrideActive -> androidx.compose.ui.graphics.Shadow(
+                color = Color.Black.copy(alpha = 0.85f),
+                offset = androidx.compose.ui.geometry.Offset(0f, with(density) { 0.8.dp.toPx() }),
+                blurRadius = with(density) { 1.4.dp.toPx() },
+            )
             else -> widgetAppearance.toTextShadow(density)
         }
     }
     val rawEffectiveOpenColor = when {
         compact -> VeilSilver
+        adaptiveContrast.isOverrideActive -> Color.White
         useAdaptiveOverWallpaper -> explicitLabelColor ?: widgetAppearance.foregroundColor
         else -> clockPalette.openTextForeground
     }
     val effectiveOpenColor by animateColorAsState(
-        targetValue = resolveAdaptiveColor(
-            baseColor = rawEffectiveOpenColor,
-            backgroundLuminance = if (compact) 0.08f else if (isLightWallpaper) 0.78f else 0.25f,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = false,
-        ),
+        targetValue = if (!compact && adaptiveContrast.isOverrideActive) {
+            Color.White
+        } else {
+            resolveAdaptiveColor(
+                baseColor = rawEffectiveOpenColor,
+                backgroundLuminance = if (compact) 0.08f else if (isLightWallpaper) 0.78f else 0.25f,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = false,
+            )
+        },
         animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
         label = "builtin_widget_open_color",
     )

@@ -135,6 +135,9 @@ fun resolveDualActionButtonIconColor(
 ): Color {
     val customTint = UnifiedVeilColorScale.colorFromArgb(customColorArgb)
     val customIconTint = UnifiedVeilColorScale.colorFromArgb(iconColorArgb)
+    if (adaptiveContrast.isOverrideActive && customIconTint == null && customTint == null) {
+        return Color.White
+    }
     val rawIdleIconTint = customIconTint ?: when {
         dynamicWallpaperColor -> lerp(VeilSilver, wallpaperTint, 0.24f)
         customTint != null -> lerp(VeilSilver, customTint, 0.32f)
@@ -571,11 +574,15 @@ fun DualActionButton(
                                 MonochromeAppIcon(
                                     app = slotApp,
                                     size = 32.dp,
-                                    tint = activeDirectionColor,
+                                    tint = if (adaptiveContrast.isOverrideActive && iconColorArgb == null && customColorArgb == null) {
+                                        Color.White
+                                    } else {
+                                        activeDirectionColor
+                                    },
                                     showGlassBackdrop = false,
                                     packBitmap = appPackIcons[slotApp.componentKey],
                                     monochrome = useMonochromeIcons,
-                                    tintBitmap = UnifiedVeilColorScale.colorFromArgb(iconColorArgb) != null,
+                                    tintBitmap = useMonochromeIcons || UnifiedVeilColorScale.colorFromArgb(iconColorArgb) != null,
                                 )
                             } else {
                                 val directionIcon = when (state.direction) {
@@ -611,7 +618,7 @@ fun DualActionButton(
                                     showGlassBackdrop = false,
                                     packBitmap = appPackIcons[primaryApp.componentKey],
                                     monochrome = useMonochromeIcons,
-                                    tintBitmap = UnifiedVeilColorScale.colorFromArgb(iconColorArgb) != null,
+                                    tintBitmap = useMonochromeIcons || UnifiedVeilColorScale.colorFromArgb(iconColorArgb) != null,
                                 )
                             } else {
                                 Icon(

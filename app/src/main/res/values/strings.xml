@@ -22,7 +22,7 @@
     <string name="weather_now">Now</string>
 
     <string name="empty_home_title">Your space is clear</string>
-    <string name="empty_home_hint">Long-press anywhere to pick favorites &amp; folders, or swipe up for all apps.</string>
+    <string name="empty_home_hint">Long-press anywhere to add widgets &amp; folders, or swipe up for all apps.</string>
     <string name="empty_folder_hint">Empty folder — long-press home to add apps</string>
     <string name="swipe_up_label">All apps</string>
 
@@ -61,8 +61,8 @@
     <string name="settings_show_labels_desc">Display app names on home and inside folders</string>
     <string name="settings_show_folder_labels">Show folder labels</string>
     <string name="settings_show_folder_labels_desc">Display folder names on the home screen</string>
-    <string name="settings_menu_icon_size">Favorites &amp; folder icon size</string>
-    <string name="settings_menu_icon_size_desc">Adjust icon size across favorites, folders, and subfolders</string>
+    <string name="settings_menu_icon_size">Folder &amp; app icon size</string>
+    <string name="settings_menu_icon_size_desc">Adjust icon size across folders and the app drawer</string>
     <string name="settings_show_system_bars">Show top status bar</string>
     <string name="settings_show_system_bars_desc">Keep the top status bar visible; when off, it hides until you swipe down</string>
     <string name="settings_use_fahrenheit">Fahrenheit (°F)</string>
@@ -224,8 +224,8 @@
     <string name="clock_open_system_alarms">Open Clock &amp; Alarms</string>
     <string name="cd_active_alarm">Next active alarm</string>
 
-    <string name="settings_list_alignment">Favorites &amp; folder alignment</string>
-    <string name="settings_list_alignment_desc">Justify favorites and folder items to the left or right edge</string>
+    <string name="settings_list_alignment">Home &amp; folder alignment</string>
+    <string name="settings_list_alignment_desc">Justify home and folder items to the left or right edge</string>
     <string name="alignment_left">Left</string>
     <string name="alignment_right">Right</string>
 
@@ -310,7 +310,7 @@
     <string name="settings_group_notifications_system">Notifications, System &amp; Backup</string>
 
     <string name="settings_summary_clock_header">%1$s · %2$d widgets</string>
-    <string name="settings_summary_home_folders">%1$d favs · %2$d folders</string>
+    <string name="settings_summary_home_folders">%1$d folders · %2$d widgets</string>
     <string name="settings_summary_action_button">%1$d/5 actions assigned</string>
 
     <string name="settings_edit_home_layout">Edit Layout on Home</string>
@@ -426,8 +426,8 @@
     <string name="clock_alignment_center">Center</string>
     <string name="clock_alignment_right">Right</string>
 
-    <string name="settings_global_folder_color_title">Folder icon color</string>
-    <string name="settings_global_folder_color_desc">Default color applied to folder icons across Home and open headers</string>
+    <string name="settings_global_folder_color_title">Global folder color</string>
+    <string name="settings_global_folder_color_desc">Single color scale applied to all home and open folder icons</string>
     <string name="settings_app_icon_color_title">App icon color</string>
     <string name="settings_app_icon_color_desc">Tint app icons across Home, Drawer, and Edge Panel</string>
     <string name="settings_label_font_color_title">Label &amp; font color</string>
@@ -450,7 +450,9 @@
     <string name="settings_master_accent_hue_title">Master Accent Hue</string>
     <string name="settings_master_accent_hue_desc">Applies across folders, icons, labels, and widget accents</string>
     <string name="settings_adaptive_night_contrast_title">Adaptive Night Contrast</string>
-    <string name="settings_adaptive_night_contrast_desc">Automatically lift legibility at low brightness (&lt;15%) or Bedtime Mode</string>
+    <string name="settings_adaptive_night_contrast_desc">Automatically switch to crisp transparent night contrast below your brightness threshold or whenever Bedtime / Extra Dim is active</string>
+    <string name="settings_adaptive_brightness_threshold_title">Brightness activation threshold</string>
+    <string name="settings_adaptive_brightness_threshold_desc">Activate below %1$d%% brightness (Bedtime &amp; Extra Dim always trigger)</string>
 
     <string name="live_wallpaper_label">Veil Live Wallpaper</string>
     <string name="live_wallpaper_description">Supports independent Home and Lock Screen photos, looping videos, and Seasonal Live Wallpapers.</string>
@@ -487,6 +489,7 @@
     <string name="wallpaper_studio_show_controls">Show Controls</string>
     <string name="wallpaper_studio_minimize">Minimize</string>
     <string name="wallpaper_studio_expand">Expand</string>
+    <string name="wallpaper_studio_set_short">Set</string>
     <string name="wallpaper_studio_slot1">Selection 1 (Primary)</string>
     <string name="wallpaper_studio_slot2">Selection 2 (Layer 2)</string>
     <string name="wallpaper_studio_reset_defaults">Reset Defaults</string>

@@ -434,6 +434,9 @@ object WallpaperMediaManager {
                 setInteger(MediaFormat.KEY_BIT_RATE, ENCODE_BITRATE_BPS)
                 setInteger(MediaFormat.KEY_FRAME_RATE, ENCODE_FPS)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+                }
             }
             val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
             codec = encoder
@@ -447,6 +450,8 @@ object WallpaperMediaManager {
 
             val bufferInfo = MediaCodec.BufferInfo()
             var trackIndex = -1
+            var encodedSampleIndex = 0L
+            val frameDurationUs = 1_000_000L / ENCODE_FPS.toLong()
             val totalFrames = config.loopDurationSec.coerceIn(5, 15) * ENCODE_FPS
             val dtSec = 1f / ENCODE_FPS.toFloat()
 
@@ -473,6 +478,8 @@ object WallpaperMediaManager {
                                     bufferInfo.size = 0
                                 }
                                 if (bufferInfo.size > 0 && muxerStarted && trackIndex >= 0) {
+                                    bufferInfo.presentationTimeUs = encodedSampleIndex * frameDurationUs
+                                    encodedSampleIndex++
                                     encodedBuf.position(bufferInfo.offset)
                                     encodedBuf.limit(bufferInfo.offset + bufferInfo.size)
                                     mediaMuxer.writeSampleData(trackIndex, encodedBuf, bufferInfo)
@@ -520,6 +527,7 @@ object WallpaperMediaManager {
             runCatching { muxer?.stop() }
         }
         runCatching { muxer?.release() }
+        engine.release()
         bgBitmap?.recycle()
 
         if (success && outFile.exists() && outFile.length() > 1024L) {

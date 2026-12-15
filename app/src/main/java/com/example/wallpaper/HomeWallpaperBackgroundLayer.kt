@@ -86,28 +86,37 @@ fun WallpaperSpecCanvas(
 
         WallpaperKind.VIDEO,
         WallpaperKind.SEASONAL_VIDEO -> {
-            val videoFile = remember(spec.mediaPath, spec.updatedAtMs) {
-                spec.mediaPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
-            }
-            var videoPlaybackFailed by remember(spec.mediaPath, spec.updatedAtMs) {
-                mutableStateOf(false)
-            }
-
-            if (videoFile != null && !videoPlaybackFailed) {
-                LoopingVideoSurface(
-                    videoPath = videoFile.absolutePath,
-                    fitMode = spec.fitMode,
+            val seasonalCfg = spec.seasonalConfig
+            if (spec.kind == WallpaperKind.SEASONAL_VIDEO && seasonalCfg != null) {
+                SeasonalLiveCanvas(
+                    config = seasonalCfg.copy(fitMode = spec.fitMode),
                     isPlaying = isPlaying,
-                    onPlaybackError = { videoPlaybackFailed = true },
                     modifier = modifier.fillMaxSize(),
                 )
             } else {
-                val seasonal = spec.seasonalConfig ?: SeasonalWallpaperConfig(fitMode = spec.fitMode)
-                SeasonalLiveCanvas(
-                    config = seasonal,
-                    isPlaying = isPlaying,
-                    modifier = modifier.fillMaxSize(),
-                )
+                val videoFile = remember(spec.mediaPath, spec.updatedAtMs) {
+                    spec.mediaPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+                }
+                var videoPlaybackFailed by remember(spec.mediaPath, spec.updatedAtMs) {
+                    mutableStateOf(false)
+                }
+
+                if (videoFile != null && !videoPlaybackFailed) {
+                    LoopingVideoSurface(
+                        videoPath = videoFile.absolutePath,
+                        fitMode = spec.fitMode,
+                        isPlaying = isPlaying,
+                        onPlaybackError = { videoPlaybackFailed = true },
+                        modifier = modifier.fillMaxSize(),
+                    )
+                } else {
+                    val seasonal = seasonalCfg ?: SeasonalWallpaperConfig(fitMode = spec.fitMode)
+                    SeasonalLiveCanvas(
+                        config = seasonal,
+                        isPlaying = isPlaying,
+                        modifier = modifier.fillMaxSize(),
+                    )
+                }
             }
         }
 
@@ -134,6 +143,9 @@ fun SeasonalLiveCanvas(
     }
 
     val engine = remember { SeasonalWallpaperEngine() }
+    DisposableEffect(engine) {
+        onDispose { engine.release() }
+    }
     var frameTickNanos by remember { mutableLongStateOf(0L) }
     var elapsedSec by remember { mutableStateOf(0f) }
     var lastFrameNanos by remember { mutableLongStateOf(0L) }

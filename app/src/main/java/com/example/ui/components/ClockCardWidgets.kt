@@ -45,10 +45,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -127,12 +129,46 @@ fun resolveClockPalette(
             ?: VeilSilver
     }
     val openBgLuma = if (isLightWallpaper) 0.78f else 0.18f
-    val openTextForeground = resolveAdaptiveColor(
-        baseColor = openBaseColor,
-        backgroundLuminance = openBgLuma,
-        adaptive = adaptiveContrast,
-        allowLightSurfaceDeepening = isLightWallpaper && !hasExplicitOpenColor,
-    )
+    val openTextForeground = if (adaptiveContrast.isOverrideActive) {
+        Color.White
+    } else {
+        resolveAdaptiveColor(
+            baseColor = openBaseColor,
+            backgroundLuminance = openBgLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = isLightWallpaper && !hasExplicitOpenColor,
+        )
+    }
+
+    if (adaptiveContrast.isOverrideActive && (effectiveMode == WidgetAppearanceMode.FOLLOW_THEME || effectiveMode == WidgetAppearanceMode.TRANSLUCENT_GLASS || effectiveMode == WidgetAppearanceMode.CUSTOM_TINT)) {
+        val cardBg = Color.White.copy(alpha = 0.22f)
+        val masterTint = UnifiedVeilColorScale.colorFromArgb(masterAccentColorArgb)
+        val secondAccent = resolveAdaptiveColor(
+            baseColor = masterTint ?: Color(0xFFFF6B6B),
+            backgroundLuminance = 0.20f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
+        )
+        return ResolvedClockPalette(
+            cardBackground = cardBg,
+            cardHighlightTop = Color.White.copy(alpha = 0.28f),
+            cardHighlightRim = Color.White.copy(alpha = 0.48f),
+            cardShadowBottom = Color.Black.copy(alpha = 0.28f),
+            cardBorder = Color.White.copy(alpha = 0.34f),
+            openTextForeground = Color.White,
+            cardForeground = Color.White,
+            dialFace = Color.White.copy(alpha = 0.18f),
+            dialInnerRing = Color.White.copy(alpha = 0.42f),
+            dialBezelLight = Color.White.copy(alpha = 0.56f),
+            dialBezelMid = Color.White.copy(alpha = 0.26f),
+            dialBezelDark = Color.Black.copy(alpha = 0.44f),
+            dialTickAndHands = Color.White,
+            secondHandAccent = secondAccent,
+            dividerColor = Color.White.copy(alpha = 0.34f),
+            isLightCard = false,
+            isDarkTranslucent = false,
+        )
+    }
 
     if (effectiveMode == WidgetAppearanceMode.FOLLOW_THEME) {
         val surface = resolveSurfacePalette(
@@ -571,25 +607,46 @@ fun ForecastCardClockWidget(
     modifier: Modifier = Modifier,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val density = LocalDensity.current
+    val nightGlassActive = adaptiveContrast.isOverrideActive
+    val nightTextShadow = remember(nightGlassActive, density) {
+        if (nightGlassActive) {
+            Shadow(
+                color = Color.Black.copy(alpha = 0.85f),
+                offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
+                blurRadius = with(density) { 1.4.dp.toPx() },
+            )
+        } else {
+            null
+        }
+    }
     val cardBgLuma = palette.cardBackground.luminance()
     val dialBgLuma = palette.dialFace.luminance()
     val resolvedCardForeground by animateColorAsState(
-        targetValue = resolveAdaptiveColor(
-            baseColor = palette.cardForeground,
-            backgroundLuminance = cardBgLuma,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = palette.isLightCard,
-        ),
+        targetValue = if (nightGlassActive) {
+            Color.White
+        } else {
+            resolveAdaptiveColor(
+                baseColor = palette.cardForeground,
+                backgroundLuminance = cardBgLuma,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = palette.isLightCard,
+            )
+        },
         animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
         label = "forecast_card_fg",
     )
     val resolvedDialForeground by animateColorAsState(
-        targetValue = resolveAdaptiveColor(
-            baseColor = palette.dialTickAndHands,
-            backgroundLuminance = dialBgLuma,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = !palette.isLightCard && !adaptiveContrast.isOverrideActive,
-        ),
+        targetValue = if (nightGlassActive) {
+            Color.White
+        } else {
+            resolveAdaptiveColor(
+                baseColor = palette.dialTickAndHands,
+                backgroundLuminance = dialBgLuma,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = !palette.isLightCard && !adaptiveContrast.isOverrideActive,
+            )
+        },
         animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
         label = "forecast_dial_fg",
     )
@@ -600,11 +657,12 @@ fun ForecastCardClockWidget(
         palette.cardHighlightTop,
         palette.cardBackground,
         palette.isDarkTranslucent,
+        nightGlassActive,
     ) {
-        val bottomTint = if (palette.isDarkTranslucent) {
-            Color(0xA604080F)
-        } else {
-            lerp(palette.cardBackground, Color.Black, 0.20f)
+        val bottomTint = when {
+            nightGlassActive -> Color.White.copy(alpha = 0.16f)
+            palette.isDarkTranslucent -> Color(0xA604080F)
+            else -> lerp(palette.cardBackground, Color.Black, 0.20f)
         }
         Brush.verticalGradient(
             colors = listOf(
@@ -720,6 +778,7 @@ fun ForecastCardClockWidget(
                                     fontFamily = primaryFont,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = ((if (compactCard) 12.5f else 23f) * scale.coerceIn(0.55f, 1.3f)).sp,
+                                    shadow = nightTextShadow,
                                 ),
                                 color = resolvedDialForeground,
                                 maxLines = 1,
@@ -740,6 +799,7 @@ fun ForecastCardClockWidget(
                             fontFamily = secondaryFont,
                             fontWeight = FontWeight.Normal,
                             fontSize = ((if (compactCard) 8.5f else 13f) * scale.coerceIn(0.6f, 1.3f)).sp,
+                            shadow = nightTextShadow,
                         ),
                         color = resolvedCardForeground.copy(alpha = 0.90f),
                         maxLines = 1,
@@ -751,6 +811,7 @@ fun ForecastCardClockWidget(
                             fontFamily = primaryFont,
                             fontWeight = FontWeight.Medium,
                             fontSize = ((if (compactCard) 11.5f else 20f) * scale.coerceIn(0.6f, 1.3f)).sp,
+                            shadow = nightTextShadow,
                         ),
                         color = resolvedCardForeground,
                         maxLines = 1,
@@ -794,6 +855,7 @@ fun ForecastCardClockWidget(
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontFamily = secondaryFont,
                                             fontSize = ((if (compactCard) 8f else 11.5f) * scale.coerceIn(0.65f, 1.3f)).sp,
+                                            shadow = nightTextShadow,
                                         ),
                                         color = resolvedCardForeground,
                                         maxLines = 1,
@@ -834,6 +896,7 @@ fun ForecastCardClockWidget(
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
+                                        textShadow = nightTextShadow,
                                     )
                                     ForecastColumnCell(
                                         weatherCode = day1?.weatherCode ?: weatherState.weatherCode,
@@ -843,6 +906,7 @@ fun ForecastCardClockWidget(
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
+                                        textShadow = nightTextShadow,
                                     )
                                     ForecastColumnCell(
                                         weatherCode = day2?.weatherCode ?: day1?.weatherCode ?: weatherState.weatherCode,
@@ -852,6 +916,7 @@ fun ForecastCardClockWidget(
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
+                                        textShadow = nightTextShadow,
                                     )
                                 }
                             }
@@ -868,6 +933,7 @@ fun ForecastCardClockWidget(
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = secondaryFont,
                                         fontSize = ((if (compactCard) 8f else 11f) * scale.coerceIn(0.65f, 1.3f)).sp,
+                                        shadow = nightTextShadow,
                                     ),
                                     color = resolvedCardForeground.copy(alpha = 0.85f),
                                     modifier = Modifier
@@ -893,6 +959,7 @@ fun ForecastCardClockWidget(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
                                     fontSize = ((if (compactCard) 8.5f else 12f) * scale.coerceIn(0.65f, 1.3f)).sp,
+                                    shadow = nightTextShadow,
                                 ),
                                 color = resolvedCardForeground.copy(alpha = 0.92f),
                                 textAlign = TextAlign.Center,
@@ -916,6 +983,7 @@ private fun ForecastColumnCell(
     fontFamily: FontFamily,
     compact: Boolean,
     scale: Float,
+    textShadow: Shadow? = null,
 ) {
     val safeScale = scale.coerceIn(0.60f, 1.3f)
     Column(
@@ -934,6 +1002,7 @@ private fun ForecastColumnCell(
                 fontFamily = fontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = ((if (compact) 9f else 15f) * safeScale).sp,
+                shadow = textShadow,
             ),
             color = foreground,
             maxLines = 1,
@@ -944,6 +1013,7 @@ private fun ForecastColumnCell(
                 fontFamily = fontFamily,
                 fontWeight = FontWeight.Normal,
                 fontSize = ((if (compact) 7.5f else 11f) * safeScale).sp,
+                shadow = textShadow,
             ),
             color = foreground.copy(alpha = 0.88f),
             maxLines = 1,

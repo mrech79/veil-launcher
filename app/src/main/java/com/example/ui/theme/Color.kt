@@ -69,6 +69,7 @@ data class AdaptiveContrastState(
     val isDimOrBedtime: Boolean = false,
     val dimLiftFactor: Float = 0f,
     val adaptiveNightContrastEnabled: Boolean = true,
+    val brightnessThresholdPercent: Int = 15,
     val wallpaperLuminance: Float = 0.25f,
 ) {
     val brightnessPercent: Int
@@ -96,7 +97,7 @@ data class UnifiedAdaptiveContrastAppearance(
 ) {
     fun toTextShadow(density: Density): Shadow = Shadow(
         color = textShadowColor,
-        offset = Offset.Zero,
+        offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
         blurRadius = with(density) { textShadowBlurDp.dp.toPx() },
     )
 }
@@ -119,7 +120,7 @@ data class AdaptiveElementAppearance(
 ) {
     fun toTextShadow(density: Density): Shadow = Shadow(
         color = haloColor,
-        offset = Offset.Zero,
+        offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
         blurRadius = with(density) { haloRadiusDp.dp.toPx() },
     )
 }
@@ -141,15 +142,26 @@ fun resolveSurfacePalette(
     adaptive: AdaptiveContrastState = AdaptiveContrastState(),
     opacityOverride: Float? = null,
 ): ResolvedSurfacePalette {
-    val nightForceDark = adaptive.isOverrideActive
+    if (adaptive.isOverrideActive) {
+        // Light-transparent frosted glass containers during Adaptive Night Contrast;
+        // isLightSurface stays false so icons/labels remain crisp white with tight dark shadow.
+        val glassAlpha = opacityOverride?.coerceIn(0.14f, 0.34f) ?: 0.22f
+        return ResolvedSurfacePalette(
+            containerBase = Color.White,
+            cardColor = Color.White.copy(alpha = glassAlpha),
+            borderColor = Color.White.copy(alpha = 0.32f),
+            effectiveLuminance = 0.20f,
+            isLightSurface = false,
+        )
+    }
     val useLight = when (surfaceStyle) {
-        SurfaceStyleId.LIGHT_TRANSLUCENT -> !nightForceDark
+        SurfaceStyleId.LIGHT_TRANSLUCENT -> true
         SurfaceStyleId.DARK_TRANSLUCENT -> false
         SurfaceStyleId.CLEAR -> false
-        else -> isLightWallpaper && !nightForceDark
+        else -> isLightWallpaper
     }
     return when {
-        surfaceStyle == SurfaceStyleId.CLEAR && !nightForceDark -> {
+        surfaceStyle == SurfaceStyleId.CLEAR -> {
             val baseAlpha = opacityOverride?.coerceIn(0.08f, 0.45f) ?: 0.16f
             val clearTint = if (isLightWallpaper) {
                 Color.White.copy(alpha = baseAlpha)
@@ -292,21 +304,31 @@ fun resolveAdaptiveElementAppearance(
             haloColor = if (isDarkFg) {
                 Color.White.copy(alpha = 0.33f)
             } else {
-                Color.Black.copy(alpha = if (overrideActive) 0.45f else 0.33f)
+                Color.Black.copy(alpha = if (overrideActive) 0.85f else 0.33f)
             },
-            haloRadiusDp = if (!isDarkFg && overrideActive) 2.0f else 1.5f,
+            haloRadiusDp = if (!isDarkFg && overrideActive) 1.4f else 1.5f,
             isLightForeground = !isDarkFg,
         )
     }
 
     val overrideActive = adaptive.isOverrideActive
+    if (overrideActive) {
+        // Low light / Bedtime / Extra Dim: crisp white glyphs & text with tight dark stroke shadow
+        return AdaptiveElementAppearance(
+            foregroundColor = Color.White,
+            haloColor = Color.Black.copy(alpha = 0.85f),
+            haloRadiusDp = 1.4f,
+            isLightForeground = true,
+        )
+    }
+
     val threshold = adaptive.luminanceThreshold
     val useLightForeground = bgLuma < threshold
     return if (useLightForeground) {
         AdaptiveElementAppearance(
-            foregroundColor = if (overrideActive) AdaptiveOffWhiteLowDim else AdaptiveOffWhiteNormal,
-            haloColor = Color.Black.copy(alpha = if (overrideActive) 0.45f else 0.33f),
-            haloRadiusDp = if (overrideActive) 2.0f else 1.5f,
+            foregroundColor = AdaptiveOffWhiteNormal,
+            haloColor = Color.Black.copy(alpha = 0.33f),
+            haloRadiusDp = 1.5f,
             isLightForeground = true,
         )
     } else {
@@ -393,18 +415,18 @@ fun resolveUnifiedAdaptiveContrast(
     val luma = regionLuminance.coerceIn(0f, 1f)
     return when {
         adaptive.isOverrideActive -> UnifiedAdaptiveContrastAppearance(
-            foregroundColor = AdaptiveNightSoftWhite,
-            secondaryForegroundColor = AdaptiveNightSoftWhite.copy(alpha = 0.82f),
-            containerScrimColor = AdaptiveNightScrim,
-            textShadowColor = Color.Black.copy(alpha = 0.48f),
-            textShadowBlurDp = 2.0f,
+            foregroundColor = Color.White,
+            secondaryForegroundColor = Color(0xFFF8FAFC).copy(alpha = 0.92f),
+            containerScrimColor = Color.Transparent,
+            textShadowColor = Color.Black.copy(alpha = 0.85f),
+            textShadowBlurDp = 1.4f,
             isDarkForeground = false,
             isNightOverrideActive = true,
         )
         luma > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD -> UnifiedAdaptiveContrastAppearance(
             foregroundColor = AdaptiveDayCharcoal,
             secondaryForegroundColor = AdaptiveDayCharcoal.copy(alpha = 0.78f),
-            containerScrimColor = AdaptiveDayLightGlassPill,
+            containerScrimColor = Color.Transparent,
             textShadowColor = Color.White.copy(alpha = 0.34f),
             textShadowBlurDp = 1.5f,
             isDarkForeground = true,
@@ -415,7 +437,7 @@ fun resolveUnifiedAdaptiveContrast(
             secondaryForegroundColor = AdaptiveNightSoftWhite.copy(alpha = 0.80f),
             containerScrimColor = Color.Transparent,
             textShadowColor = Color.Black.copy(alpha = 0.45f),
-            textShadowBlurDp = 2.0f,
+            textShadowBlurDp = 1.5f,
             isDarkForeground = false,
             isNightOverrideActive = false,
         )

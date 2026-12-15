@@ -58,7 +58,8 @@ import com.example.service.VeilNotificationListener
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
 import com.example.ui.theme.ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD
 import com.example.ui.theme.AdaptiveContrastState
-import com.example.ui.theme.LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD
+import com.example.ui.theme.MAX_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT
+import com.example.ui.theme.MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT
 import com.example.ui.theme.SETTINGS_SCREEN_BRIGHTNESS_FLOAT
 import com.example.ui.theme.WallpaperLuminanceSampler
 import com.example.ui.theme.readAdaptiveContrastState
@@ -416,12 +417,17 @@ class LauncherViewModel(
         val hasNotificationAccess = values[12] as Boolean
         val rawAdaptive = values[13] as AdaptiveContrastState
         val sliderPercent = rawAdaptive.brightnessPercent
-        val isPerceptualLowBrightness = sliderPercent < LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD
+        val thresholdPercent = prefs.adaptiveContrastBrightnessThresholdPercent.coerceIn(
+            MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT,
+            MAX_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT,
+        )
+        val isPerceptualLowBrightness = sliderPercent < thresholdPercent
         val adaptiveOverrideActive = prefs.adaptiveNightContrastEnabled &&
             (isPerceptualLowBrightness || rawAdaptive.isDimOrBedtime)
         val adaptiveStatus = AdaptiveNightContrastStatus(
             brightnessFraction = rawAdaptive.brightnessFraction,
             brightnessPercent = sliderPercent,
+            thresholdPercent = thresholdPercent,
             isLowBrightness = isPerceptualLowBrightness,
             isBedtimeOrNightActive = rawAdaptive.isDimOrBedtime,
             wallpaperLuminance = rawAdaptive.wallpaperLuminance,
@@ -2139,6 +2145,10 @@ class LauncherViewModel(
 
     fun setAdaptiveNightContrastEnabled(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setAdaptiveNightContrastEnabled(enabled) }
+    }
+
+    fun setAdaptiveContrastBrightnessThresholdPercent(percent: Int) {
+        viewModelScope.launch { prefsRepository.setAdaptiveContrastBrightnessThresholdPercent(percent) }
     }
 
     fun setAutoOpenDrawerKeyboard(enabled: Boolean) {

@@ -545,6 +545,7 @@ data class LauncherPreferences(
     val surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
     val masterAccentColorArgb: Long? = null,
     val adaptiveNightContrastEnabled: Boolean = true,
+    val adaptiveContrastBrightnessThresholdPercent: Int = 15,
     val autoOpenDrawerKeyboard: Boolean = false,
     val unreadAppKeys: Set<String> = emptySet(),
     val unreadPreviews: Map<String, UnreadPreview> = emptyMap(),
@@ -629,6 +630,7 @@ data class LauncherBackupSnapshot(
     val surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
     val masterAccentColorArgb: Long? = null,
     val adaptiveNightContrastEnabled: Boolean = true,
+    val adaptiveContrastBrightnessThresholdPercent: Int = 15,
     val autoOpenDrawerKeyboard: Boolean = false,
     val edgePanelEnabled: Boolean = false,
     val edgePanelAppKeys: List<String> = emptyList(),
@@ -701,6 +703,7 @@ data class AdaptiveNightContrastStatus(
     val isLightWallpaperRegion: Boolean = false,
     val isNightOverrideActive: Boolean = false,
     val adaptiveNightContrastEnabled: Boolean = true,
+    val thresholdPercent: Int = 15,
 )
 
 @Immutable

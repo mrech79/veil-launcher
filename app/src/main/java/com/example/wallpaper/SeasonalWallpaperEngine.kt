@@ -134,11 +134,28 @@ class SeasonalWallpaperEngine {
     )
 
     private val hazeGradientColors = IntArray(3)
-    private val fogPuffColors = IntArray(3)
     private val fogGradientStopsHaze = floatArrayOf(0f, 0.45f, 1f)
     private val fogGradientStopsPuff = floatArrayOf(0.05f, 0.5f, 1f)
 
+    private val fogSpriteCache = HashMap<Boolean, Bitmap>(2)
+    private val fogSrcRect = Rect(0, 0, FOG_SPRITE_SIZE_PX, FOG_SPRITE_SIZE_PX)
+    private val fogBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    private var cachedSkyWidth = -1f
+    private var cachedSkyHeight = -1f
+    private var cachedSkyShader: LinearGradient? = null
+    private var cachedMoonShader: RadialGradient? = null
+
+    private var cachedHazeWidth = -1f
+    private var cachedHazeHeight = -1f
+    private var cachedHazeDensity = -1f
+    private var cachedHazeCoverage = -1f
+    private var cachedHazeTop = 0f
+    private var cachedHazeShader: LinearGradient? = null
+
     companion object {
+        private const val FOG_SPRITE_SIZE_PX = 256
+
         fun computeFogWrapMarginPx(
             radiusX: Float,
             swirlAmpX: Float,
@@ -165,6 +182,54 @@ class SeasonalWallpaperEngine {
         slots[0] = LayerRuntime()
         slots[1] = LayerRuntime()
         configure(config, width, height)
+    }
+
+    fun release() {
+        fogSpriteCache.values.forEach { bmp ->
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+        fogSpriteCache.clear()
+        cachedSkyShader = null
+        cachedMoonShader = null
+        cachedHazeShader = null
+    }
+
+    internal fun fogSpriteCacheSize(): Int = fogSpriteCache.size
+
+    private fun getOrCreateFogSprite(warmTint: Boolean): Bitmap {
+        val existing = fogSpriteCache[warmTint]
+        if (existing != null && !existing.isRecycled) return existing
+
+        val size = FOG_SPRITE_SIZE_PX
+        val center = size * 0.5f
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val spriteCanvas = Canvas(bmp)
+        val colors = if (warmTint) {
+            intArrayOf(
+                Color.argb(255, 224, 234, 246),
+                Color.argb(107, 204, 218, 236),
+                Color.argb(0, 204, 218, 236),
+            )
+        } else {
+            intArrayOf(
+                Color.argb(255, 210, 224, 242),
+                Color.argb(107, 188, 206, 228),
+                Color.argb(0, 188, 206, 228),
+            )
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                center,
+                center,
+                center,
+                colors,
+                fogGradientStopsPuff,
+                Shader.TileMode.CLAMP,
+            )
+        }
+        spriteCanvas.drawCircle(center, center, center, paint)
+        fogSpriteCache[warmTint] = bmp
+        return bmp
     }
 
     private fun syncSlot(index: Int, spec: SeasonalSlotConfig, sizeChanged: Boolean) {
@@ -287,21 +352,40 @@ class SeasonalWallpaperEngine {
     }
 
     private fun drawDefaultLockedBackdrop(canvas: Canvas, w: Float, h: Float) {
-        val skyGrad = LinearGradient(
-            0f,
-            0f,
-            0f,
-            h,
-            intArrayOf(
-                Color.rgb(0x06, 0x09, 0x13),
-                Color.rgb(0x0f, 0x1b, 0x33),
-                Color.rgb(0x1c, 0x2d, 0x4a),
-                Color.rgb(0x0b, 0x10, 0x1d),
-            ),
-            floatArrayOf(0f, 0.42f, 0.76f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        fillPaint.shader = skyGrad
+        if (cachedSkyShader == null || cachedSkyWidth != w || cachedSkyHeight != h) {
+            cachedSkyWidth = w
+            cachedSkyHeight = h
+            cachedSkyShader = LinearGradient(
+                0f,
+                0f,
+                0f,
+                h,
+                intArrayOf(
+                    Color.rgb(0x06, 0x09, 0x13),
+                    Color.rgb(0x0f, 0x1b, 0x33),
+                    Color.rgb(0x1c, 0x2d, 0x4a),
+                    Color.rgb(0x0b, 0x10, 0x1d),
+                ),
+                floatArrayOf(0f, 0.42f, 0.76f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            val moonX = w * 0.74f
+            val moonY = h * 0.22f
+            val glowRadius = (min(w, h) * 0.22f).coerceAtLeast(16f)
+            cachedMoonShader = RadialGradient(
+                moonX,
+                moonY,
+                glowRadius,
+                intArrayOf(
+                    Color.argb(115, 224, 242, 254),
+                    Color.argb(31, 148, 197, 255),
+                    Color.argb(0, 15, 27, 51),
+                ),
+                floatArrayOf(0f, 0.4f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        fillPaint.shader = cachedSkyShader
         canvas.drawRect(0f, 0f, w, h, fillPaint)
         fillPaint.shader = null
 
@@ -313,19 +397,7 @@ class SeasonalWallpaperEngine {
 
         val moonX = w * 0.74f
         val moonY = h * 0.22f
-        val glowRadius = (min(w, h) * 0.22f).coerceAtLeast(16f)
-        fillPaint.shader = RadialGradient(
-            moonX,
-            moonY,
-            glowRadius,
-            intArrayOf(
-                Color.argb(115, 224, 242, 254),
-                Color.argb(31, 148, 197, 255),
-                Color.argb(0, 15, 27, 51),
-            ),
-            floatArrayOf(0f, 0.4f, 1f),
-            Shader.TileMode.CLAMP,
-        )
+        fillPaint.shader = cachedMoonShader
         canvas.drawRect(0f, 0f, w, h, fillPaint)
         fillPaint.shader = null
 
@@ -532,20 +604,46 @@ class SeasonalWallpaperEngine {
                 }
 
                 val hazeTop = max(0f, h * (1f - min(1.0f, coverage * 1.15f)))
-                hazeGradientColors[0] = Color.argb(0, 203, 218, 236)
-                hazeGradientColors[1] = Color.argb((density * 0.22f * 255f).roundToInt().coerceIn(0, 255), 198, 214, 234)
-                hazeGradientColors[2] = Color.argb((density * 0.48f * 255f).roundToInt().coerceIn(0, 255), 212, 224, 240)
-                fillPaint.shader = LinearGradient(
-                    0f,
-                    hazeTop,
-                    0f,
-                    h,
-                    hazeGradientColors,
-                    fogGradientStopsHaze,
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawRect(0f, hazeTop, w, h, fillPaint)
+                if (cachedHazeShader == null ||
+                    cachedHazeWidth != w ||
+                    cachedHazeHeight != h ||
+                    cachedHazeDensity != density ||
+                    cachedHazeCoverage != coverage
+                ) {
+                    cachedHazeWidth = w
+                    cachedHazeHeight = h
+                    cachedHazeDensity = density
+                    cachedHazeCoverage = coverage
+                    cachedHazeTop = hazeTop
+                    hazeGradientColors[0] = Color.argb(0, 203, 218, 236)
+                    hazeGradientColors[1] = Color.argb(
+                        (density * 0.22f * 255f).roundToInt().coerceIn(0, 255),
+                        198,
+                        214,
+                        234,
+                    )
+                    hazeGradientColors[2] = Color.argb(
+                        (density * 0.48f * 255f).roundToInt().coerceIn(0, 255),
+                        212,
+                        224,
+                        240,
+                    )
+                    cachedHazeShader = LinearGradient(
+                        0f,
+                        hazeTop,
+                        0f,
+                        h,
+                        hazeGradientColors,
+                        fogGradientStopsHaze,
+                        Shader.TileMode.CLAMP,
+                    )
+                }
+                fillPaint.shader = cachedHazeShader
+                canvas.drawRect(0f, cachedHazeTop, w, h, fillPaint)
                 fillPaint.shader = null
+
+                val warmSprite = getOrCreateFogSprite(warmTint = true)
+                val coolSprite = getOrCreateFogSprite(warmTint = false)
 
                 val baseDriftPx = 38f * driftSpeed * scaleFactor
                 for (bank in slot.fogBanks) {
@@ -571,36 +669,20 @@ class SeasonalWallpaperEngine {
                     val cx = bank.x + swirlX
                     val cy = anchorY + swirlY
 
-                    canvas.save()
-                    canvas.translate(cx, cy)
-                    val aspectY = (bank.radiusY / max(1f, bank.radiusX)).coerceAtLeast(0.1f)
-                    canvas.scale(1f, aspectY)
-
                     val alphaCenter = min(0.75f, density * bank.alphaWeight)
-                    val alphaMid = alphaCenter * 0.42f
-                    val aC = (alphaCenter * 255f).roundToInt().coerceIn(0, 255)
-                    val aM = (alphaMid * 255f).roundToInt().coerceIn(0, 255)
-
-                    if (bank.warmTint) {
-                        fogPuffColors[0] = Color.argb(aC, 224, 234, 246)
-                        fogPuffColors[1] = Color.argb(aM, 204, 218, 236)
-                        fogPuffColors[2] = Color.argb(0, 204, 218, 236)
-                    } else {
-                        fogPuffColors[0] = Color.argb(aC, 210, 224, 242)
-                        fogPuffColors[1] = Color.argb(aM, 188, 206, 228)
-                        fogPuffColors[2] = Color.argb(0, 188, 206, 228)
-                    }
-                    fillPaint.shader = RadialGradient(
-                        0f,
-                        0f,
-                        max(2f, bank.radiusX),
-                        fogPuffColors,
-                        fogGradientStopsPuff,
-                        Shader.TileMode.CLAMP,
+                    fogBitmapPaint.alpha = (alphaCenter * 255f).roundToInt().coerceIn(0, 255)
+                    dstRect.set(
+                        cx - bank.radiusX,
+                        cy - bank.radiusY,
+                        cx + bank.radiusX,
+                        cy + bank.radiusY,
                     )
-                    canvas.drawCircle(0f, 0f, bank.radiusX, fillPaint)
-                    fillPaint.shader = null
-                    canvas.restore()
+                    canvas.drawBitmap(
+                        if (bank.warmTint) warmSprite else coolSprite,
+                        fogSrcRect,
+                        dstRect,
+                        fogBitmapPaint,
+                    )
                 }
             }
         }

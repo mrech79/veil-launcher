@@ -357,8 +357,14 @@ fun BuiltInHeaderCard(
             isLightWallpaper = isLightWallpaper,
         )
     }
-    val effectiveTextShadow = if (widgetAppearanceMode == WidgetAppearanceMode.TRANSLUCENT_GLASS || clockDarkTranslucent) {
+    val effectiveTextShadow = if (!adaptiveContrast.isOverrideActive && (widgetAppearanceMode == WidgetAppearanceMode.TRANSLUCENT_GLASS || clockDarkTranslucent)) {
         null
+    } else if (adaptiveContrast.isOverrideActive) {
+        Shadow(
+            color = Color.Black.copy(alpha = 0.85f),
+            offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
+            blurRadius = with(density) { 1.4.dp.toPx() },
+        )
     } else {
         textShadow
     }
@@ -441,7 +447,7 @@ fun BuiltInHeaderCard(
                 )
             }
             .width(targetWidth)
-            .zIndex(if (isBuiltInEditing || isBuiltInDragging || showHoldMenu) 14f else 1f)
+            .zIndex(if (isBuiltInEditing || isBuiltInDragging || showHoldMenu) 25f else 1f)
             .graphicsLayer {
                 scaleX = builtInScaleAnim
                 scaleY = builtInScaleAnim
@@ -561,11 +567,7 @@ fun BuiltInHeaderCard(
                     clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
                         clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD
                     )
-                val headerScrimColor = if (!isForecastCardStyle) {
-                    headerUnifiedContrast.containerScrimColor
-                } else {
-                    Color.Transparent
-                }
+                val headerScrimColor = Color.Transparent
                 Column(
                     horizontalAlignment = alignedHorizontal,
                     modifier = Modifier

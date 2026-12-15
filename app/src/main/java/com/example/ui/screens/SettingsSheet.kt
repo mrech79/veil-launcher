@@ -231,6 +231,7 @@ fun SettingsBottomSheet(
     onSetSurfaceStyle: (String) -> Unit = {},
     onSetMasterAccentColorArgb: (Long?) -> Unit = {},
     onSetAdaptiveNightContrastEnabled: (Boolean) -> Unit = {},
+    onSetAdaptiveContrastBrightnessThresholdPercent: (Int) -> Unit = {},
     onSetShowNotificationDots: (Boolean) -> Unit,
     onSetNotificationPreviewPrivacy: (String) -> Unit,
     onSetShowSystemBars: (Boolean) -> Unit,
@@ -468,13 +469,15 @@ fun SettingsBottomSheet(
         "brightness",
     )
     val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw")
-    val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale")
+    val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale", "folder", "color", "palette")
     val adaptiveNightContrastMatch = iconsThemeHeaderMatch || matchesFilter(
         trimmedQuery,
         adaptiveNightContrastTitle,
         "adaptive night contrast",
         "bedtime",
+        "extra dim",
         "brightness",
+        "threshold",
         "contrast",
         "luminance",
         "night",
@@ -861,8 +864,8 @@ fun SettingsBottomSheet(
                         title = homeFoldersGroupTitle,
                         summary = stringResource(
                             R.string.settings_summary_home_folders,
-                            state.favoriteApps.size,
                             state.preferences.folders.size,
+                            state.preferences.headerWidgets.size,
                         ),
                         expanded = isExpanded,
                         accentColor = accentColor,
@@ -1144,6 +1147,40 @@ fun SettingsBottomSheet(
                                 ),
                                 modifier = Modifier.testTag("setting_menu_icon_size_slider"),
                             )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            val adaptiveContrast = LocalAdaptiveContrast.current
+                            UnifiedColorScaleControl(
+                                label = stringResource(R.string.settings_global_folder_color_title),
+                                subtitle = stringResource(R.string.settings_global_folder_color_desc),
+                                selectedArgb = state.preferences.globalFolderColorArgb,
+                                defaultLabel = stringResource(R.string.settings_color_default),
+                                onSelectArgb = onSetGlobalFolderColorArgb,
+                                defaultTestTag = "setting_global_folder_color_default",
+                                scaleTestTag = "setting_global_folder_color_scale",
+                                previewContent = { previewColor ->
+                                    val resolved = resolveAdaptiveContrastColor(
+                                        previewColor ?: accentColor,
+                                        adaptiveContrast,
+                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(VeilCardGlass)
+                                            .border(1.dp, VeilHairlineStrong, CircleShape),
+                                    ) {
+                                        Icon(
+                                            imageVector = folderIconForKey(FolderIconKey.DEFAULT),
+                                            contentDescription = null,
+                                            tint = resolved,
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
+                                },
+                            )
                         }
 
                         if (!isSearching || adaptiveNightContrastMatch) {
@@ -1158,6 +1195,47 @@ fun SettingsBottomSheet(
                             )
 
                             val adaptiveStatus = state.adaptiveContrastStatus
+                            if (state.preferences.adaptiveNightContrastEnabled || isSearching) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_adaptive_brightness_threshold_title),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = VeilSilver,
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.settings_adaptive_brightness_threshold_desc,
+                                                adaptiveStatus.thresholdPercent,
+                                            ),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = VeilMutedSilver,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = "${adaptiveStatus.thresholdPercent}%",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = accentColor,
+                                    )
+                                }
+                                Slider(
+                                    value = adaptiveStatus.thresholdPercent.toFloat(),
+                                    onValueChange = { onSetAdaptiveContrastBrightnessThresholdPercent(it.roundToInt()) },
+                                    valueRange = 5f..50f,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = accentColor,
+                                        activeTrackColor = accentColor,
+                                        inactiveTrackColor = VeilHairlineStrong,
+                                    ),
+                                    modifier = Modifier.testTag("setting_adaptive_brightness_threshold_slider"),
+                                )
+                            }
                             val wallpaperLumaPercent = (adaptiveStatus.wallpaperLuminance * 100f).roundToInt().coerceIn(0, 100)
                             val brightnessLabel = stringResource(
                                 R.string.settings_adaptive_status_brightness,
@@ -2969,8 +3047,6 @@ fun FolderEditorDialog(
 ) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var iconKey by remember { mutableStateOf(existing?.iconKey ?: FolderIconKey.DEFAULT) }
-    var iconColorArgb by remember { mutableStateOf(existing?.iconColorArgb) }
-    var followGlobalColor by remember { mutableStateOf(existing?.followGlobalColor ?: true) }
     var iconPackPackage by remember { mutableStateOf(existing?.iconPackPackage) }
     var iconPackDrawable by remember { mutableStateOf(existing?.iconPackDrawable) }
     var topWidget by remember { mutableStateOf(existing?.topWidget) }
@@ -3024,9 +3100,8 @@ fun FolderEditorDialog(
     }
 
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val effectiveColorArgb = if (followGlobalColor) globalFolderColorArgb else iconColorArgb
     val previewTint = resolveAdaptiveContrastColor(
-        UnifiedVeilColorScale.colorFromArgb(effectiveColorArgb) ?: VeilIceCyan,
+        UnifiedVeilColorScale.colorFromArgb(globalFolderColorArgb) ?: VeilIceCyan,
         adaptiveContrast,
     )
 
@@ -3204,112 +3279,6 @@ fun FolderEditorDialog(
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                    }
-
-                    item(key = "editor_color") {
-                        Text(
-                            text = stringResource(R.string.picker_folder_color_label),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = VeilMutedSilver,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = VeilCardGlass,
-                            border = BorderStroke(
-                                1.dp,
-                                if (followGlobalColor) VeilIceCyan else VeilHairline,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { followGlobalColor = !followGlobalColor }
-                                .testTag("folder_color_follow_global"),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.picker_folder_color_follow_global),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = VeilSilver,
-                                    )
-                                    Text(
-                                        text = if (followGlobalColor) {
-                                            stringResource(R.string.picker_folder_color_follow_global_desc)
-                                        } else {
-                                            stringResource(R.string.picker_folder_color_custom_desc)
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (followGlobalColor) VeilIceCyan else VeilMutedSilver,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Switch(
-                                    checked = followGlobalColor,
-                                    onCheckedChange = { followGlobalColor = it },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color(0xFF06131A),
-                                        checkedTrackColor = VeilIceCyan,
-                                        uncheckedThumbColor = VeilSilver,
-                                        uncheckedTrackColor = VeilHairlineStrong,
-                                    ),
-                                    modifier = Modifier.testTag("folder_color_follow_global_switch"),
-                                )
-                            }
-                        }
-
-                        AnimatedVisibility(
-                            visible = !followGlobalColor,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
-                        ) {
-                            Column {
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                UnifiedColorScaleControl(
-                                    label = stringResource(R.string.picker_folder_color_custom_desc),
-                                    selectedArgb = iconColorArgb,
-                                    isDefaultSelected = iconColorArgb == null,
-                                    defaultLabel = stringResource(R.string.settings_color_default),
-                                    onSelectArgb = { argb ->
-                                        followGlobalColor = false
-                                        iconColorArgb = argb
-                                    },
-                                    defaultTestTag = "folder_color_default",
-                                    scaleTestTag = "folder_color_palette",
-                                    previewContent = { previewColor ->
-                                        val resolved = resolveAdaptiveColor(
-                                            baseColor = previewColor ?: previewTint,
-                                            adaptive = adaptiveContrast,
-                                        )
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(30.dp)
-                                                .clip(CircleShape)
-                                                .background(VeilCardGlass)
-                                                .border(1.dp, VeilHairlineStrong, CircleShape),
-                                        ) {
-                                            Icon(
-                                                imageVector = folderIconForKey(iconKey),
-                                                contentDescription = null,
-                                                tint = resolved,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        }
-                                    },
-                                )
                             }
                         }
                         Spacer(modifier = Modifier.height(12.dp))
@@ -3581,8 +3550,8 @@ fun FolderEditorDialog(
                                     id = existing?.id ?: "",
                                     name = name.trim(),
                                     iconKey = iconKey,
-                                    iconColorArgb = iconColorArgb,
-                                    followGlobalColor = followGlobalColor,
+                                    iconColorArgb = null,
+                                    followGlobalColor = true,
                                     iconPackPackage = iconPackPackage,
                                     iconPackDrawable = iconPackDrawable,
                                     topWidget = topWidget,

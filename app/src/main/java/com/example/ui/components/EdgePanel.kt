@@ -946,6 +946,7 @@ private fun EdgePanelAppTile(
             app = app,
             size = 36.dp,
             tint = resolvedTileTint,
+            showGlassBackdrop = false,
             packBitmap = packBitmap,
             monochrome = useMonochromeIcons,
             tintBitmap = customAppTint != null,

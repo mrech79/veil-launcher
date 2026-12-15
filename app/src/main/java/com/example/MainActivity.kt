@@ -551,6 +551,7 @@ class MainActivity : ComponentActivity() {
                 isDimOrBedtime = vmAdaptive.isBedtimeOrNightActive,
                 dimLiftFactor = if (vmAdaptive.isNightOverrideActive) 1.0f else 0f,
                 adaptiveNightContrastEnabled = vmAdaptive.adaptiveNightContrastEnabled,
+                brightnessThresholdPercent = vmAdaptive.thresholdPercent,
                 wallpaperLuminance = vmAdaptive.wallpaperLuminance,
             )
 
@@ -559,6 +560,7 @@ class MainActivity : ComponentActivity() {
                 surfaceStyle = state.preferences.surfaceStyle,
                 masterAccentColorArgb = state.preferences.masterAccentColorArgb,
                 adaptiveNightContrastEnabled = state.preferences.adaptiveNightContrastEnabled,
+                adaptiveContrastBrightnessThresholdPercent = state.preferences.adaptiveContrastBrightnessThresholdPercent,
                 externalRefreshSignal = adaptiveContrastRefreshTick,
                 adaptiveContrastOverride = adaptiveContrastOverride,
             ) {
@@ -568,7 +570,7 @@ class MainActivity : ComponentActivity() {
                 val resolvedButtonIconColor = resolveDualActionButtonIconColor(
                     dynamicWallpaperColor = state.preferences.actionButtonDynamicColor,
                     customColorArgb = state.preferences.actionButtonColorArgb,
-                    iconColorArgb = state.preferences.actionButtonIconColorArgb,
+                    iconColorArgb = state.preferences.actionButtonIconColorArgb ?: state.preferences.appIconColorArgb,
                     wallpaperTint = wallpaperTint,
                     adaptiveContrast = adaptiveContrast,
                 )
@@ -820,6 +822,7 @@ class MainActivity : ComponentActivity() {
                             onSetSurfaceStyle = viewModel::setSurfaceStyle,
                             onSetMasterAccentColorArgb = viewModel::setMasterAccentColorArgb,
                             onSetAdaptiveNightContrastEnabled = viewModel::setAdaptiveNightContrastEnabled,
+                            onSetAdaptiveContrastBrightnessThresholdPercent = viewModel::setAdaptiveContrastBrightnessThresholdPercent,
                             onSetShowNotificationDots = viewModel::setShowNotificationDots,
                             onSetNotificationPreviewPrivacy = viewModel::setNotificationPreviewPrivacy,
                             onSetShowSystemBars = viewModel::setShowSystemBars,

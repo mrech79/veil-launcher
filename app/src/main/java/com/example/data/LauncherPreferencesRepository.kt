@@ -158,6 +158,7 @@ class LauncherPreferencesRepository(
         val SURFACE_STYLE = stringPreferencesKey("surface_style")
         val MASTER_ACCENT_COLOR_ARGB = longPreferencesKey("master_accent_color_argb")
         val ADAPTIVE_NIGHT_CONTRAST_ENABLED = booleanPreferencesKey("adaptive_night_contrast_enabled")
+        val ADAPTIVE_CONTRAST_THRESHOLD_PERCENT = intPreferencesKey("adaptive_contrast_threshold_percent")
         val AUTO_OPEN_DRAWER_KEYBOARD = booleanPreferencesKey("auto_open_drawer_keyboard")
         val UNREAD_APP_KEYS_JSON = stringPreferencesKey("unread_app_keys_json")
         val UNREAD_PREVIEWS_JSON = stringPreferencesKey("unread_previews_json")
@@ -278,6 +279,8 @@ class LauncherPreferencesRepository(
             ?.takeIf { it in SurfaceStyleId.allModes }
             ?: SurfaceStyleId.AUTO_GLASS
         val adaptiveNightContrastEnabled = prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] ?: true
+        val adaptiveContrastBrightnessThresholdPercent =
+            (prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] ?: 15).coerceIn(5, 50)
 
         val alignment = ListAlignment.LEFT
 
@@ -352,6 +355,7 @@ class LauncherPreferencesRepository(
             surfaceStyle = surfaceStyle,
             masterAccentColorArgb = masterAccentColorArgb,
             adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
+            adaptiveContrastBrightnessThresholdPercent = adaptiveContrastBrightnessThresholdPercent,
             autoOpenDrawerKeyboard = prefs[Keys.AUTO_OPEN_DRAWER_KEYBOARD] ?: false,
             unreadAppKeys = unreadAppKeys,
             unreadPreviews = unreadPreviews,
@@ -549,6 +553,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.USE_FAHRENHEIT] = true
             prefs[Keys.SURFACE_STYLE] = SurfaceStyleId.AUTO_GLASS
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
+            prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 15
             prefs[Keys.WIDGET_APPEARANCE_MODE] = WidgetAppearanceMode.FOLLOW_THEME
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
@@ -622,6 +627,7 @@ class LauncherPreferencesRepository(
             surfaceStyle = current.surfaceStyle,
             masterAccentColorArgb = current.masterAccentColorArgb,
             adaptiveNightContrastEnabled = current.adaptiveNightContrastEnabled,
+            adaptiveContrastBrightnessThresholdPercent = current.adaptiveContrastBrightnessThresholdPercent,
             autoOpenDrawerKeyboard = current.autoOpenDrawerKeyboard,
             edgePanelEnabled = current.edgePanelEnabled,
             edgePanelAppKeys = current.edgePanelAppKeys,
@@ -746,6 +752,8 @@ class LauncherPreferencesRepository(
             if (parsed.masterAccentColorArgb == null) prefs.remove(Keys.MASTER_ACCENT_COLOR_ARGB)
             else prefs[Keys.MASTER_ACCENT_COLOR_ARGB] = parsed.masterAccentColorArgb
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = parsed.adaptiveNightContrastEnabled
+            prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] =
+                parsed.adaptiveContrastBrightnessThresholdPercent.coerceIn(5, 50)
             prefs[Keys.AUTO_OPEN_DRAWER_KEYBOARD] = parsed.autoOpenDrawerKeyboard
             prefs[Keys.EDGE_PANEL_ENABLED] = parsed.edgePanelEnabled
             prefs[Keys.EDGE_PANEL_APP_KEYS_JSON] = stringListAdapter.toJson(
@@ -1232,6 +1240,12 @@ class LauncherPreferencesRepository(
 
     suspend fun setAdaptiveNightContrastEnabled(enabled: Boolean) {
         context.launcherDataStore.edit { it[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = enabled }
+    }
+
+    suspend fun setAdaptiveContrastBrightnessThresholdPercent(percent: Int) {
+        context.launcherDataStore.edit {
+            it[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = percent.coerceIn(5, 50)
+        }
     }
 
     suspend fun setAutoOpenDrawerKeyboard(enabled: Boolean) {

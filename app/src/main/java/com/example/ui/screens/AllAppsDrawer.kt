@@ -217,20 +217,28 @@ fun AllAppsDrawer(
         val drawerLuma = drawerSurface.effectiveLuminance
         val isLightSurface = drawerSurface.isLightSurface
         val primaryInkColor = remember(drawerLuma, isLightSurface, adaptiveContrast) {
-            resolveAdaptiveColor(
-                baseColor = if (isLightSurface) Color(0xFF0F172A) else VeilSilver,
-                backgroundLuminance = drawerLuma,
-                adaptive = adaptiveContrast,
-                allowLightSurfaceDeepening = isLightSurface,
-            )
+            if (adaptiveContrast.isOverrideActive) {
+                Color.White
+            } else {
+                resolveAdaptiveColor(
+                    baseColor = if (isLightSurface) Color(0xFF0F172A) else VeilSilver,
+                    backgroundLuminance = drawerLuma,
+                    adaptive = adaptiveContrast,
+                    allowLightSurfaceDeepening = isLightSurface,
+                )
+            }
         }
         val mutedInkColor = remember(drawerLuma, isLightSurface, adaptiveContrast) {
-            resolveAdaptiveColor(
-                baseColor = if (isLightSurface) Color(0xFF475569) else VeilMutedSilver,
-                backgroundLuminance = drawerLuma,
-                adaptive = adaptiveContrast,
-                allowLightSurfaceDeepening = isLightSurface,
-            )
+            if (adaptiveContrast.isOverrideActive) {
+                Color(0xFFF8FAFC).copy(alpha = 0.88f)
+            } else {
+                resolveAdaptiveColor(
+                    baseColor = if (isLightSurface) Color(0xFF475569) else VeilMutedSilver,
+                    backgroundLuminance = drawerLuma,
+                    adaptive = adaptiveContrast,
+                    allowLightSurfaceDeepening = isLightSurface,
+                )
+            }
         }
         val customAppIconTint = remember(appIconColorArgb, masterAccentColor, adaptiveContrast, drawerLuma, isLightSurface) {
             (UnifiedVeilColorScale.colorFromArgb(appIconColorArgb) ?: masterAccentColor)?.let { base ->
@@ -243,29 +251,37 @@ fun AllAppsDrawer(
             }
         }
         val effectiveLabelColor = remember(labelFontColorArgb, masterAccentColor, adaptiveContrast, drawerLuma, isLightSurface) {
-            resolveAdaptiveColor(
-                baseColor = UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
-                    ?: masterAccentColor
-                    ?: if (isLightSurface) Color(0xFF0F172A) else VeilSilver,
-                backgroundLuminance = drawerLuma,
-                adaptive = adaptiveContrast,
-                allowLightSurfaceDeepening = isLightSurface,
-            )
-        }
-        val topSectionOffsetDp = sectionTopOffsetDp.coerceIn(0f, 240f)
-        val textShadow = remember(clampedOpacity) {
-            if (clampedOpacity < 0.72f) {
-                Shadow(
-                    color = Color.Black.copy(alpha = 0.68f),
-                    offset = Offset(0f, 1.5f),
-                    blurRadius = 8f,
-                )
+            if (adaptiveContrast.isOverrideActive && labelFontColorArgb == null) {
+                Color.White
             } else {
-                null
+                resolveAdaptiveColor(
+                    baseColor = UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
+                        ?: masterAccentColor
+                        ?: if (isLightSurface) Color(0xFF0F172A) else VeilSilver,
+                    backgroundLuminance = drawerLuma,
+                    adaptive = adaptiveContrast,
+                    allowLightSurfaceDeepening = isLightSurface,
+                )
+            }
+        }
+        val density = LocalDensity.current
+        val topSectionOffsetDp = sectionTopOffsetDp.coerceIn(0f, 240f)
+        val textShadow = remember(clampedOpacity, adaptiveContrast.isOverrideActive, density) {
+            when {
+                adaptiveContrast.isOverrideActive -> Shadow(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
+                    blurRadius = with(density) { 1.4.dp.toPx() },
+                )
+                clampedOpacity < 0.72f -> Shadow(
+                    color = Color.Black.copy(alpha = 0.68f),
+                    offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
+                    blurRadius = with(density) { 1.5.dp.toPx() },
+                )
+                else -> null
             }
         }
         val haptics = LocalHapticFeedback.current
-        val density = LocalDensity.current
         val swipeUpThresholdPx = with(density) { 28.dp.toPx() }
 
         val allApps = remember(appsLoadState) {
@@ -380,10 +396,10 @@ fun AllAppsDrawer(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        val searchBarColor = if (isLightSurface) {
-                            drawerSurface.containerBase.copy(alpha = 0.86f)
-                        } else {
-                            VeilCardGlass
+                        val searchBarColor = when {
+                            adaptiveContrast.isOverrideActive -> Color.White.copy(alpha = 0.22f)
+                            isLightSurface -> drawerSurface.containerBase.copy(alpha = 0.86f)
+                            else -> VeilCardGlass
                         }
                         Surface(
                             modifier = Modifier.weight(1f),
@@ -449,7 +465,11 @@ fun AllAppsDrawer(
                                 .size(48.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (isLightSurface) drawerSurface.containerBase.copy(alpha = 0.86f) else VeilCardGlass,
+                                    when {
+                                        adaptiveContrast.isOverrideActive -> Color.White.copy(alpha = 0.22f)
+                                        isLightSurface -> drawerSurface.containerBase.copy(alpha = 0.86f)
+                                        else -> VeilCardGlass
+                                    },
                                 )
                                 .testTag("drawer_close_button"),
                         ) {
@@ -680,6 +700,7 @@ private fun DrawerAppTile(
                     app = app,
                     size = tileIconSize,
                     tint = appIconTint ?: defaultIconTint,
+                    showGlassBackdrop = false,
                     packBitmap = packBitmap,
                     monochrome = useMonochromeIcons,
                     tintBitmap = appIconTint != null,
@@ -788,6 +809,7 @@ private fun DrawerAppRow(
                     app = app,
                     size = iconSizeDp,
                     tint = appIconTint ?: defaultIconTint,
+                    showGlassBackdrop = false,
                     packBitmap = packBitmap,
                     monochrome = useMonochromeIcons,
                     tintBitmap = appIconTint != null,

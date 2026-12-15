@@ -77,6 +77,8 @@ internal enum class BrightnessSettingSource {
     FLOAT,
 }
 
+internal const val MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT = 5
+internal const val MAX_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT = 50
 internal const val LOW_BRIGHTNESS_RAW_THRESHOLD = 38
 internal const val LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD = 15
 internal const val DEFAULT_MIN_LINEAR_BRIGHTNESS = 0.002f
@@ -87,7 +89,14 @@ internal const val SETTINGS_SCREEN_BRIGHTNESS_FLOAT = "screen_brightness_float"
 private const val PIXEL_SDR_UPPER_LINEAR = 0.03f
 private const val PIXEL_SDR_UPPER_SLIDER = 0.52f
 
-internal fun readDeviceLinearBrightnessRange(context: Context): Pair<Float, Float> {
+internal data class DisplayBrightnessHardwareSnapshot(
+    val minLinear: Float = DEFAULT_MIN_LINEAR_BRIGHTNESS,
+    val maxLinear: Float = DEFAULT_MAX_LINEAR_BRIGHTNESS,
+    val currentLinearBrightness: Float? = null,
+    val hasHardwareLinearRange: Boolean = false,
+)
+
+internal fun readDisplayBrightnessHardwareSnapshot(context: Context): DisplayBrightnessHardwareSnapshot {
     runCatching {
         val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
@@ -96,8 +105,18 @@ internal fun readDeviceLinearBrightnessRange(context: Context): Pair<Float, Floa
             if (info != null) {
                 val minVal = info.javaClass.getField("brightnessMinimum").getFloat(info)
                 val maxVal = info.javaClass.getField("brightnessMaximum").getFloat(info)
-                if (minVal.isFinite() && maxVal.isFinite() && minVal in 0f..0.25f && maxVal in 0.5f..1f && maxVal > minVal) {
-                    return minVal to maxVal
+                val curVal = runCatching { info.javaClass.getField("brightness").getFloat(info) }
+                    .getOrDefault(Float.NaN)
+                val validBounds = minVal.isFinite() && maxVal.isFinite() &&
+                    minVal in 0f..0.25f && maxVal in 0.5f..1f && maxVal > minVal
+                val validCur = curVal.isFinite() && curVal in 0f..1f
+                if (validBounds || validCur) {
+                    return DisplayBrightnessHardwareSnapshot(
+                        minLinear = if (validBounds) minVal else DEFAULT_MIN_LINEAR_BRIGHTNESS,
+                        maxLinear = if (validBounds) maxVal else DEFAULT_MAX_LINEAR_BRIGHTNESS,
+                        currentLinearBrightness = if (validCur) curVal else null,
+                        hasHardwareLinearRange = validBounds && minVal <= 0.01f && maxVal >= 0.9f,
+                    )
                 }
             }
         }
@@ -112,11 +131,25 @@ internal fun readDeviceLinearBrightnessRange(context: Context): Pair<Float, Floa
             val minVal = (method.invoke(powerManager, 0) as? Float) ?: Float.NaN
             val maxVal = (method.invoke(powerManager, 1) as? Float) ?: Float.NaN
             if (minVal.isFinite() && maxVal.isFinite() && minVal in 0f..0.25f && maxVal in 0.5f..1f && maxVal > minVal) {
-                return minVal to maxVal
+                return DisplayBrightnessHardwareSnapshot(
+                    minLinear = minVal,
+                    maxLinear = maxVal,
+                    currentLinearBrightness = null,
+                    hasHardwareLinearRange = minVal <= 0.01f && maxVal >= 0.9f,
+                )
             }
         }
     }
-    return DEFAULT_MIN_LINEAR_BRIGHTNESS to DEFAULT_MAX_LINEAR_BRIGHTNESS
+    val isGoogleLinearHdrOled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        Build.MANUFACTURER.equals("Google", ignoreCase = true)
+    return DisplayBrightnessHardwareSnapshot(
+        hasHardwareLinearRange = isGoogleLinearHdrOled,
+    )
+}
+
+internal fun readDeviceLinearBrightnessRange(context: Context): Pair<Float, Float> {
+    val hw = readDisplayBrightnessHardwareSnapshot(context)
+    return hw.minLinear to hw.maxLinear
 }
 
 /**
@@ -156,9 +189,14 @@ internal fun readAdaptiveContrastState(
     config: Configuration,
     preferredBrightnessSource: BrightnessSettingSource = BrightnessSettingSource.AUTO,
     adaptiveNightContrastEnabled: Boolean = true,
+    brightnessThresholdPercent: Int = LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD,
     wallpaperLuminance: Float = 0.25f,
 ): AdaptiveContrastState {
     val resolver = context.contentResolver
+    val clampedThresholdPercent = brightnessThresholdPercent.coerceIn(
+        MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT,
+        MAX_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT,
+    )
     val floatBrightness = runCatching {
         Settings.System.getFloat(resolver, SETTINGS_SCREEN_BRIGHTNESS_FLOAT, -1f)
     }.getOrDefault(-1f)
@@ -166,26 +204,45 @@ internal fun readAdaptiveContrastState(
         Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, -1)
     }.getOrDefault(-1)
 
-    val hasValidFloat = floatBrightness.isFinite() && floatBrightness in 0f..1f
+    val hwSnapshot = readDisplayBrightnessHardwareSnapshot(context)
+    val hasValidSettingsFloat = floatBrightness.isFinite() && floatBrightness in 0f..1f
+    val displayFloatBrightness = hwSnapshot.currentLinearBrightness
     val hasValidRawInt = rawBrightnessInt in 0..255
 
-    // Convert linear hardware screen_brightness_float via AOSP's perceptual gamma inverse curve
-    // so Adaptive Night Contrast and the brightness readout match Android's Display slider %.
+    // Convert linear hardware brightness (from Settings float, Display BrightnessInfo, or Pixel linear
+    // int fallback) via Android's perceptual gamma inverse curve so Veil matches the Quick Settings slider %.
     val (normalizedBrightness, isLowBrightness) = when {
-        hasValidFloat -> {
-            val (minLinear, maxLinear) = readDeviceLinearBrightnessRange(context)
+        hasValidSettingsFloat -> {
             val sliderFraction = convertLinearToGammaSliderFraction(
                 linear = floatBrightness,
-                minLinear = minLinear,
-                maxLinear = maxLinear,
+                minLinear = hwSnapshot.minLinear,
+                maxLinear = hwSnapshot.maxLinear,
             )
             val sliderPercent = (sliderFraction * 100f).roundToInt().coerceIn(0, 100)
-            sliderFraction to (sliderPercent < LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD)
+            sliderFraction to (sliderPercent < clampedThresholdPercent)
+        }
+        displayFloatBrightness != null -> {
+            val sliderFraction = convertLinearToGammaSliderFraction(
+                linear = displayFloatBrightness,
+                minLinear = hwSnapshot.minLinear,
+                maxLinear = hwSnapshot.maxLinear,
+            )
+            val sliderPercent = (sliderFraction * 100f).roundToInt().coerceIn(0, 100)
+            sliderFraction to (sliderPercent < clampedThresholdPercent)
         }
         hasValidRawInt -> {
-            val fallbackFraction = (rawBrightnessInt / 255f).coerceIn(0f, 1f)
-            val fallbackPercent = (fallbackFraction * 100f).roundToInt().coerceIn(0, 100)
-            fallbackFraction to (fallbackPercent < LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD)
+            val rawFraction = (rawBrightnessInt / 255f).coerceIn(0f, 1f)
+            val sliderFraction = if (hwSnapshot.hasHardwareLinearRange) {
+                convertLinearToGammaSliderFraction(
+                    linear = rawFraction,
+                    minLinear = hwSnapshot.minLinear,
+                    maxLinear = hwSnapshot.maxLinear,
+                )
+            } else {
+                rawFraction
+            }
+            val sliderPercent = (sliderFraction * 100f).roundToInt().coerceIn(0, 100)
+            sliderFraction to (sliderPercent < clampedThresholdPercent)
         }
         else -> 1f to false
     }
@@ -226,6 +283,7 @@ internal fun readAdaptiveContrastState(
         isDimOrBedtime = isDimOrBedtime,
         dimLiftFactor = if (overrideActive) 1.0f else 0f,
         adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
+        brightnessThresholdPercent = clampedThresholdPercent,
         wallpaperLuminance = wallpaperLuminance.coerceIn(0f, 1f),
     )
 }
@@ -236,6 +294,7 @@ fun MyApplicationTheme(
     surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
     masterAccentColorArgb: Long? = null,
     adaptiveNightContrastEnabled: Boolean = true,
+    adaptiveContrastBrightnessThresholdPercent: Int = LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD,
     externalRefreshSignal: Int = 0,
     adaptiveContrastOverride: AdaptiveContrastState? = null,
     content: @Composable () -> Unit,
@@ -435,6 +494,7 @@ fun MyApplicationTheme(
         externalRefreshSignal,
         preferredBrightnessSource,
         adaptiveNightContrastEnabled,
+        adaptiveContrastBrightnessThresholdPercent,
         configuration.uiMode,
         localWallpaperLuminance,
     ) {
@@ -443,6 +503,7 @@ fun MyApplicationTheme(
             config = configuration,
             preferredBrightnessSource = preferredBrightnessSource,
             adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
+            brightnessThresholdPercent = adaptiveContrastBrightnessThresholdPercent,
             wallpaperLuminance = localWallpaperLuminance,
         )
     }

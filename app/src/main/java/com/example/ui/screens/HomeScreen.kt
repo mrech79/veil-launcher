@@ -124,8 +124,10 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -134,6 +136,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -796,6 +799,8 @@ fun HomeScreen(
 
                 var activeDragGuideXdp by remember { mutableStateOf<Float?>(null) }
                 var activeDragGuideYdp by remember { mutableStateOf<Float?>(null) }
+                var activeGridDragState by remember { mutableStateOf<ActiveHomeGridDragState?>(null) }
+                var previousGridAligned by remember { mutableStateOf(false) }
 
                 val snapDragPosition: (String, Float, Float, Float, Float) -> Offset = remember(
                     canvasMaxWidthDp,
@@ -803,64 +808,105 @@ fun HomeScreen(
                     canvasMinYDp,
                 ) {
                     { itemId, candidateXdp, candidateYdp, itemWidthDp, itemHeightDp ->
-                        val guideToleranceDp = 6f
-                        val cCenterX = candidateXdp + itemWidthDp / 2f
-                        val cRight = candidateXdp + itemWidthDp
-                        val cCenterY = candidateYdp + itemHeightDp / 2f
-                        val cBottom = candidateYdp + itemHeightDp
-
-                        var bestDx = guideToleranceDp + 0.01f
-                        var guideX: Float? = null
-
-                        fun checkGuideX(candidateEdge: Float, targetLine: Float) {
-                            val d = abs(candidateEdge - targetLine)
-                            if (d < bestDx) {
-                                bestDx = d
-                                guideX = targetLine
+                        val isWidget = isHomeGridWidgetItem(itemId)
+                        val isFolder = isHomeGridFolderItem(itemId)
+                        if (isWidget || isFolder) {
+                            val gridSnap = snapToHomeGrid5x8(
+                                candidateXdp = candidateXdp,
+                                candidateYdp = candidateYdp,
+                                itemWidthDp = itemWidthDp,
+                                itemHeightDp = itemHeightDp,
+                                canvasMaxWidthDp = canvasMaxWidthDp,
+                                canvasMinYDp = canvasMinYDp,
+                                canvasMaxHeightDp = canvasMaxHeightDp,
+                                isWidget = isWidget,
+                            )
+                            if (gridSnap.isAligned && !previousGridAligned) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
-                        }
-
-                        var bestDy = guideToleranceDp + 0.01f
-                        var guideY: Float? = null
-
-                        fun checkGuideY(candidateEdge: Float, targetLine: Float) {
-                            val d = abs(candidateEdge - targetLine)
-                            if (d < bestDy) {
-                                bestDy = d
-                                guideY = targetLine
+                            previousGridAligned = gridSnap.isAligned
+                            activeGridDragState = ActiveHomeGridDragState(
+                                itemId = itemId,
+                                isWidget = isWidget,
+                                targetCol = gridSnap.targetCol,
+                                targetRow = gridSnap.targetRow,
+                                isAligned = gridSnap.isAligned,
+                                itemWidthDp = itemWidthDp,
+                                itemHeightDp = itemHeightDp,
+                            )
+                            activeDragGuideXdp = if (gridSnap.isAligned) {
+                                if (isWidget) gridSnap.targetCol * gridSnap.cellWidthDp
+                                else (gridSnap.targetCol + 0.5f) * gridSnap.cellWidthDp
+                            } else {
+                                null
                             }
-                        }
-
-                        // Canvas structural X/Y center and margin visual guides (no forced snapping)
-                        checkGuideX(candidateXdp, 0f)
-                        checkGuideX(cCenterX, canvasMaxWidthDp / 2f)
-                        checkGuideX(cRight, canvasMaxWidthDp)
-                        checkGuideY(candidateYdp, canvasMinYDp)
-                        checkGuideY(candidateYdp, 0f)
-                        checkGuideY(cCenterY, canvasMaxHeightDp / 2f)
-
-                        restingBoundsByItem.forEach { (otherId, rect) ->
-                            if (otherId != itemId) {
-                                val otherCenterX = (rect.left + rect.right) / 2f
-                                val otherCenterY = (rect.top + rect.bottom) / 2f
-                                checkGuideX(candidateXdp, rect.left)
-                                checkGuideX(candidateXdp, rect.right)
-                                checkGuideX(cCenterX, otherCenterX)
-                                checkGuideX(cRight, rect.left)
-                                checkGuideX(cRight, rect.right)
-
-                                checkGuideY(candidateYdp, rect.top)
-                                checkGuideY(candidateYdp, rect.bottom)
-                                checkGuideY(cCenterY, otherCenterY)
-                                checkGuideY(cBottom, rect.top)
-                                checkGuideY(cBottom, rect.bottom)
+                            activeDragGuideYdp = if (gridSnap.isAligned) {
+                                if (isWidget) canvasMinYDp + gridSnap.targetRow * gridSnap.cellHeightDp
+                                else canvasMinYDp + (gridSnap.targetRow + 0.5f) * gridSnap.cellHeightDp
+                            } else {
+                                null
                             }
-                        }
+                            Offset(gridSnap.snappedXdp, gridSnap.snappedYdp)
+                        } else {
+                            previousGridAligned = false
+                            activeGridDragState = null
+                            val guideToleranceDp = 6f
+                            val cCenterX = candidateXdp + itemWidthDp / 2f
+                            val cRight = candidateXdp + itemWidthDp
+                            val cCenterY = candidateYdp + itemHeightDp / 2f
+                            val cBottom = candidateYdp + itemHeightDp
 
-                        activeDragGuideXdp = guideX
-                        activeDragGuideYdp = guideY
-                        // Keep exact dragged coordinates so items can be placed freely anywhere
-                        Offset(candidateXdp, candidateYdp)
+                            var bestDx = guideToleranceDp + 0.01f
+                            var guideX: Float? = null
+
+                            fun checkGuideX(candidateEdge: Float, targetLine: Float) {
+                                val d = abs(candidateEdge - targetLine)
+                                if (d < bestDx) {
+                                    bestDx = d
+                                    guideX = targetLine
+                                }
+                            }
+
+                            var bestDy = guideToleranceDp + 0.01f
+                            var guideY: Float? = null
+
+                            fun checkGuideY(candidateEdge: Float, targetLine: Float) {
+                                val d = abs(candidateEdge - targetLine)
+                                if (d < bestDy) {
+                                    bestDy = d
+                                    guideY = targetLine
+                                }
+                            }
+
+                            checkGuideX(candidateXdp, 0f)
+                            checkGuideX(cCenterX, canvasMaxWidthDp / 2f)
+                            checkGuideX(cRight, canvasMaxWidthDp)
+                            checkGuideY(candidateYdp, canvasMinYDp)
+                            checkGuideY(candidateYdp, 0f)
+                            checkGuideY(cCenterY, canvasMaxHeightDp / 2f)
+
+                            restingBoundsByItem.forEach { (otherId, rect) ->
+                                if (otherId != itemId) {
+                                    val otherCenterX = (rect.left + rect.right) / 2f
+                                    val otherCenterY = (rect.top + rect.bottom) / 2f
+                                    checkGuideX(candidateXdp, rect.left)
+                                    checkGuideX(candidateXdp, rect.right)
+                                    checkGuideX(cCenterX, otherCenterX)
+                                    checkGuideX(cRight, rect.left)
+                                    checkGuideX(cRight, rect.right)
+
+                                    checkGuideY(candidateYdp, rect.top)
+                                    checkGuideY(candidateYdp, rect.bottom)
+                                    checkGuideY(cCenterY, otherCenterY)
+                                    checkGuideY(cBottom, rect.top)
+                                    checkGuideY(cBottom, rect.bottom)
+                                }
+                            }
+
+                            activeDragGuideXdp = guideX
+                            activeDragGuideYdp = guideY
+                            Offset(candidateXdp, candidateYdp)
+                        }
                     }
                 }
 
@@ -868,6 +914,8 @@ fun HomeScreen(
                     {
                         activeDragGuideXdp = null
                         activeDragGuideYdp = null
+                        activeGridDragState = null
+                        previousGridAligned = false
                     }
                 }
 
@@ -1122,6 +1170,8 @@ fun HomeScreen(
                         canvasMaxWidthDp = canvasMaxWidthDp,
                         canvasMaxHeightDp = canvasMaxHeightDp,
                         canvasMinYDp = canvasMinYDp,
+                        isGridAligned = activeGridDragState?.itemId == "music_player" &&
+                            activeGridDragState?.isAligned == true,
                         onSnapDragPosition = snapDragPosition,
                         onItemDragFinished = onItemDragFinished,
                         onReportRestingBounds = onReportRestingBounds,
@@ -1231,6 +1281,8 @@ fun HomeScreen(
                         canvasMaxWidthDp = canvasMaxWidthDp,
                         canvasMaxHeightDp = canvasMaxHeightDp,
                         canvasMinYDp = canvasMinYDp,
+                        isGridAligned = activeGridDragState?.itemId == "folder_${folderUi.folder.id}" &&
+                            activeGridDragState?.isAligned == true,
                         onSnapDragPosition = snapDragPosition,
                         onItemDragFinished = onItemDragFinished,
                         onReportRestingBounds = onReportRestingBounds,
@@ -1254,7 +1306,95 @@ fun HomeScreen(
                     )
                 }
 
-                // 7) Live Snap Alignment Guides (shown while dragging any item)
+                // 7) 5x8 Grid Matrix Overlay (shown while dragging Home folders or widgets)
+                val gridDrag = activeGridDragState
+                if (gridDrag != null) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(19f)
+                            .testTag("home_alignment_grid_overlay"),
+                    ) {
+                        val minYPx = (canvasMinYDp * density.density).coerceIn(0f, size.height * 0.6f)
+                        val maxYPx = (canvasMaxHeightDp * density.density).coerceIn(minYPx + 80f, size.height)
+                        val gridWidthPx = (canvasMaxWidthDp * density.density).coerceIn(80f, size.width)
+                        val cellW = gridWidthPx / HOME_GRID_COLUMNS.toFloat()
+                        val cellH = (maxYPx - minYPx) / HOME_GRID_ROWS.toFloat()
+
+                        val lineColor = Color.White.copy(alpha = if (gridDrag.isAligned) 0.24f else 0.16f)
+                        val dotColor = Color.White.copy(alpha = if (gridDrag.isAligned) 0.34f else 0.22f)
+                        val highlightColor = if (gridDrag.isAligned) accentColor else Color.White
+
+                        // Highlight target cell or spanned widget footprint
+                        val spanCols = if (gridDrag.isWidget) {
+                            (gridDrag.itemWidthDp * density.density / cellW).roundToInt().coerceIn(1, HOME_GRID_COLUMNS)
+                        } else {
+                            1
+                        }
+                        val spanRows = if (gridDrag.isWidget) {
+                            (gridDrag.itemHeightDp * density.density / cellH).roundToInt().coerceIn(1, HOME_GRID_ROWS)
+                        } else {
+                            1
+                        }
+                        val cellLeft = gridDrag.targetCol * cellW
+                        val cellTop = minYPx + gridDrag.targetRow * cellH
+                        val highlightW = (cellW * spanCols).coerceAtMost(gridWidthPx - cellLeft)
+                        val highlightH = (cellH * spanRows).coerceAtMost(maxYPx - cellTop)
+
+                        drawRoundRect(
+                            color = highlightColor.copy(alpha = if (gridDrag.isAligned) 0.24f else 0.08f),
+                            topLeft = Offset(cellLeft + 2.dp.toPx(), cellTop + 2.dp.toPx()),
+                            size = Size(
+                                (highlightW - 4.dp.toPx()).coerceAtLeast(8f),
+                                (highlightH - 4.dp.toPx()).coerceAtLeast(8f),
+                            ),
+                            cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                        )
+                        drawRoundRect(
+                            color = highlightColor.copy(alpha = if (gridDrag.isAligned) 0.92f else 0.42f),
+                            topLeft = Offset(cellLeft + 2.dp.toPx(), cellTop + 2.dp.toPx()),
+                            size = Size(
+                                (highlightW - 4.dp.toPx()).coerceAtLeast(8f),
+                                (highlightH - 4.dp.toPx()).coerceAtLeast(8f),
+                            ),
+                            cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                            style = Stroke(width = if (gridDrag.isAligned) 2.dp.toPx() else 1.dp.toPx()),
+                        )
+
+                        for (c in 0..HOME_GRID_COLUMNS) {
+                            val x = c * cellW
+                            drawLine(
+                                color = lineColor,
+                                start = Offset(x, minYPx),
+                                end = Offset(x, maxYPx),
+                                strokeWidth = 0.85.dp.toPx(),
+                            )
+                        }
+                        for (r in 0..HOME_GRID_ROWS) {
+                            val y = minYPx + r * cellH
+                            drawLine(
+                                color = lineColor,
+                                start = Offset(0f, y),
+                                end = Offset(gridWidthPx, y),
+                                strokeWidth = 0.85.dp.toPx(),
+                            )
+                        }
+                        val dotRadius = 2.dp.toPx()
+                        for (c in 0 until HOME_GRID_COLUMNS) {
+                            val cx = (c + 0.5f) * cellW
+                            for (r in 0 until HOME_GRID_ROWS) {
+                                val cy = minYPx + (r + 0.5f) * cellH
+                                drawCircle(
+                                    color = dotColor,
+                                    radius = dotRadius,
+                                    center = Offset(cx, cy),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 8) Live Snap Alignment Guides (shown while dragging any item)
                 if (activeDragGuideXdp != null || activeDragGuideYdp != null) {
                     val guideColor = accentColor.copy(alpha = 0.85f)
                     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
@@ -1320,7 +1460,7 @@ fun HomeScreen(
                     useMonochromeIcons = state.preferences.useMonochromeIcons,
                     dynamicWallpaperColor = state.preferences.actionButtonDynamicColor,
                     customColorArgb = state.preferences.actionButtonColorArgb,
-                    iconColorArgb = state.preferences.actionButtonIconColorArgb,
+                    iconColorArgb = state.preferences.actionButtonIconColorArgb ?: state.preferences.appIconColorArgb,
                     onTapLaunch = onTapDualButton,
                     onSwipeUpLaunch = onSwipeUpButton,
                     onSwipeLeftLaunch = onSwipeLeftButton,
@@ -1748,6 +1888,7 @@ private fun FreeformMusicPlayerItem(
     canvasMaxWidthDp: Float,
     canvasMaxHeightDp: Float,
     canvasMinYDp: Float = 0f,
+    isGridAligned: Boolean = false,
     onSnapDragPosition: (String, Float, Float, Float, Float) -> Offset,
     onItemDragFinished: () -> Unit,
     onReportRestingBounds: (String, Rect) -> Unit,
@@ -1770,6 +1911,15 @@ private fun FreeformMusicPlayerItem(
     var measuredHeightDp by remember { mutableFloatStateOf(72f) }
     val swipeOffsetX = remember { Animatable(0f) }
     val dismissThresholdPx = with(density) { 96.dp.toPx() }
+    val dragScale by animateFloatAsState(
+        targetValue = when {
+            isDragging && isGridAligned -> 1.035f
+            isDragging -> 1.015f
+            else -> 1f
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "music_player_drag_scale",
+    )
 
     val latestCommit by rememberUpdatedState(onCommitPosition)
     val latestSnap by rememberUpdatedState(onSnapDragPosition)
@@ -1811,11 +1961,13 @@ private fun FreeformMusicPlayerItem(
                 )
             }
             .graphicsLayer {
+                scaleX = dragScale
+                scaleY = dragScale
                 alpha = (1f - (abs(swipeOffsetX.value) / (dismissThresholdPx * 1.4f)))
                     .coerceIn(0.25f, 1f)
             }
             .widthIn(max = minOf(canvasMaxWidthDp, 460f).dp)
-            .zIndex(if (isDragging) 14f else 1f)
+            .zIndex(if (isDragging) 25f else 1f)
             .onSizeChanged { sz ->
                 measuredWidthDp = sz.width / density.density
                 measuredHeightDp = sz.height / density.density
@@ -2042,10 +2194,10 @@ private fun FreeformHomeAppItem(
     val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
     val clampedX = liveXdp.coerceIn(0f, maxX)
     val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
-    val rowBackdropColor = when {
-        isPressed || isDragging -> VeilHairline.copy(alpha = 0.22f)
-        unifiedContrast.isNightOverrideActive -> unifiedContrast.containerScrimColor
-        else -> Color.Transparent
+    val rowBackdropColor = if (isPressed || isDragging) {
+        VeilHairline.copy(alpha = 0.22f)
+    } else {
+        Color.Transparent
     }
 
     Box(
@@ -2402,6 +2554,7 @@ private fun FreeformHomeFolderItem(
     canvasMaxWidthDp: Float,
     canvasMaxHeightDp: Float,
     canvasMinYDp: Float = 0f,
+    isGridAligned: Boolean = false,
     onSnapDragPosition: (String, Float, Float, Float, Float) -> Offset,
     onItemDragFinished: () -> Unit,
     onReportRestingBounds: (String, Rect) -> Unit,
@@ -2422,12 +2575,9 @@ private fun FreeformHomeFolderItem(
     val itemId = "folder_${folderUi.folder.id}"
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
     val masterAccent = LocalMasterAccentColor.current
-    val rawFolderColorArgb = if (folderUi.folder.followGlobalColor) {
-        globalFolderColorArgb
-    } else {
-        folderUi.folder.iconColorArgb
-    }
+    val baseFolderColor = UnifiedVeilColorScale.colorFromArgb(globalFolderColorArgb) ?: masterAccent
     val showFolderUnread = showNotificationDots && folderUi.hasUnread
 
     val baseFolderIcon = if (showFolderLabels) 26f else 30f
@@ -2451,6 +2601,7 @@ private fun FreeformHomeFolderItem(
     var liveXdp by remember(folderUi.folder.id) { mutableFloatStateOf(resolvedDefaultX) }
     var liveYdp by remember(folderUi.folder.id) { mutableFloatStateOf(savedYdp) }
     var isDragging by remember(folderUi.folder.id) { mutableStateOf(false) }
+    val visualLiftCompensationDp = remember(folderUi.folder.id) { Animatable(0f) }
     var showHoldMenu by remember(folderUi.folder.id) { mutableStateOf(false) }
     var holdMenuFocusable by remember(folderUi.folder.id) { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
@@ -2464,6 +2615,18 @@ private fun FreeformHomeFolderItem(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "freeform_folder_scale",
     )
+    val alignedGlyphScale by animateFloatAsState(
+        targetValue = when {
+            isDragging && isGridAligned -> HOME_ALIGNED_SCALE
+            isDragging -> 1.08f
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "freeform_folder_glyph_scale",
+    )
 
     val latestToggle by rememberUpdatedState(onToggle)
     val latestCommit by rememberUpdatedState(onCommitPosition)
@@ -2473,7 +2636,17 @@ private fun FreeformHomeFolderItem(
     var folderBoundsInRoot by remember(folderUi.folder.id) { mutableStateOf(Rect.Zero) }
     val latestRowCoords by rememberUpdatedState(rowCoords)
     val folderUnifiedContrast = rememberAnimatedUnifiedAdaptiveContrast(folderBoundsInRoot)
-    val adaptiveFolderTint = folderUnifiedContrast.foregroundColor
+    val adaptiveFolderTint = when {
+        folderUnifiedContrast.isNightOverrideActive -> Color.White
+        baseFolderColor != null -> resolveAdaptiveColor(
+            baseColor = baseFolderColor,
+            backgroundLuminance = if (folderUnifiedContrast.isDarkForeground) 0.78f else 0.25f,
+            adaptive = LocalAdaptiveContrast.current,
+            allowLightSurfaceDeepening = false,
+        )
+        else -> folderUnifiedContrast.foregroundColor
+    }
+    val hasExplicitFolderColor = baseFolderColor != null || folderUnifiedContrast.isNightOverrideActive
     val adaptiveLabelColor = folderUnifiedContrast.foregroundColor
     val adaptiveSecondaryLabelColor = folderUnifiedContrast.secondaryForegroundColor
     val adaptiveTextShadow = folderUnifiedContrast.toTextShadow(density)
@@ -2502,11 +2675,14 @@ private fun FreeformHomeFolderItem(
     val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
     val clampedX = liveXdp.coerceIn(0f, maxX)
     val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
-    val folderBackdropColor = when {
-        isPressed || isDragging -> VeilHairline.copy(alpha = 0.22f)
-        folderUnifiedContrast.isNightOverrideActive -> folderUnifiedContrast.containerScrimColor
-        else -> Color.Transparent
+    val folderBackdropColor = if (isPressed || isDragging) {
+        VeilHairline.copy(alpha = 0.22f)
+    } else {
+        Color.Transparent
     }
+
+    val displayedYdp = (clampedY + if (isDragging) visualLiftCompensationDp.value else 0f)
+        .coerceIn(canvasMinYDp, maxY)
 
     Column(
         horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
@@ -2514,10 +2690,10 @@ private fun FreeformHomeFolderItem(
             .offset {
                 IntOffset(
                     x = with(density) { clampedX.dp.roundToPx() },
-                    y = with(density) { clampedY.dp.roundToPx() },
+                    y = with(density) { displayedYdp.dp.roundToPx() },
                 )
             }
-            .zIndex(if (isDragging || showHoldMenu) 14f else 2f)
+            .zIndex(if (isDragging || showHoldMenu) 25f else 2f)
             .graphicsLayer {
                 scaleX = dragScale
                 scaleY = dragScale
@@ -2611,6 +2787,9 @@ private fun FreeformHomeFolderItem(
                                     if (!change.pressed) {
                                         if (hasStartedDrag) {
                                             isDragging = false
+                                            coroutineScope.launch {
+                                                visualLiftCompensationDp.snapTo(0f)
+                                            }
                                             latestDragFinished()
                                             latestCommit(liveXdp, liveYdp)
                                         } else {
@@ -2625,6 +2804,27 @@ private fun FreeformHomeFolderItem(
                                             showHoldMenu = false
                                             holdMenuFocusable = false
                                             isDragging = true
+                                            val cMaxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+                                            val cMaxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+                                            val startLiftedY = (dragStartY - HOME_DRAG_FINGER_LIFT_DP)
+                                                .coerceIn(canvasMinYDp, cMaxY)
+                                            val actualLift = (dragStartY - startLiftedY).coerceAtLeast(0f)
+                                            coroutineScope.launch {
+                                                visualLiftCompensationDp.snapTo(actualLift)
+                                                visualLiftCompensationDp.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = tween(durationMillis = 110),
+                                                )
+                                            }
+                                            val snappedInit = latestSnap(
+                                                itemId,
+                                                dragStartX.coerceIn(0f, cMaxX),
+                                                startLiftedY,
+                                                measuredWidthDp,
+                                                measuredHeightDp,
+                                            )
+                                            liveXdp = snappedInit.x.coerceIn(0f, cMaxX)
+                                            liveYdp = snappedInit.y.coerceIn(canvasMinYDp, cMaxY)
                                         }
                                     }
                                     if (hasStartedDrag) {
@@ -2632,7 +2832,7 @@ private fun FreeformHomeFolderItem(
                                         val cMaxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
                                         val rawX = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
                                             .coerceIn(0f, cMaxX)
-                                        val rawY = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
+                                        val rawY = (dragStartY - HOME_DRAG_FINGER_LIFT_DP + (currentRootPos.y - dragStartRootPos.y) / density.density)
                                             .coerceIn(canvasMinYDp, cMaxY)
                                         val snapped = latestSnap(itemId, rawX, rawY, measuredWidthDp, measuredHeightDp)
                                         liveXdp = snapped.x.coerceIn(0f, cMaxX)
@@ -2650,11 +2850,11 @@ private fun FreeformHomeFolderItem(
                         folderUi = folderUi,
                         packBitmap = packBitmap,
                         resolvedIconTint = adaptiveFolderTint,
-                        hasExplicitColor = true,
+                        hasExplicitColor = hasExplicitFolderColor,
                         folderIconSize = folderIconSize,
                         showFolderUnread = showFolderUnread,
-                        contrastHaloColor = null,
-                        contrastHaloRadius = 0.dp,
+                        tightShadow = folderUnifiedContrast.isNightOverrideActive,
+                        glyphScale = alignedGlyphScale,
                         onIconPositioned = onIconPositioned,
                     )
 
@@ -2743,11 +2943,11 @@ private fun FreeformHomeFolderItem(
                         folderUi = folderUi,
                         packBitmap = packBitmap,
                         resolvedIconTint = adaptiveFolderTint,
-                        hasExplicitColor = true,
+                        hasExplicitColor = hasExplicitFolderColor,
                         folderIconSize = folderIconSize,
                         showFolderUnread = showFolderUnread,
-                        contrastHaloColor = null,
-                        contrastHaloRadius = 0.dp,
+                        tightShadow = folderUnifiedContrast.isNightOverrideActive,
+                        glyphScale = alignedGlyphScale,
                         onIconPositioned = onIconPositioned,
                     )
                 }
@@ -2772,17 +2972,6 @@ private fun FreeformHomeFolderItem(
                         onClick = onRequestEditFolderApps,
                     ),
                 )
-                if (folderUi.apps.size > 1) {
-                    add(
-                        FloatingMenuAction(
-                            id = "reorder_apps",
-                            label = stringResource(R.string.folder_action_reorder_apps),
-                            icon = Icons.Rounded.DragHandle,
-                            testTag = "folder_menu_reorder_apps_${folderUi.folder.id}",
-                            onClick = onRequestReorderFolderApps,
-                        ),
-                    )
-                }
                 if (folderUi.apps.isNotEmpty() && folderUi.hasUnread) {
                     add(
                         FloatingMenuAction(
@@ -2882,8 +3071,8 @@ private fun FolderGlyphBox(
     hasExplicitColor: Boolean,
     folderIconSize: Dp,
     showFolderUnread: Boolean,
-    contrastHaloColor: Color? = null,
-    contrastHaloRadius: Dp = 0.dp,
+    tightShadow: Boolean = false,
+    glyphScale: Float = 1f,
     onIconPositioned: (Offset) -> Unit = {},
 ) {
     val effectiveGlyphColor = if (showFolderUnread) UnreadFolderOrange else resolvedIconTint
@@ -2894,9 +3083,17 @@ private fun FolderGlyphBox(
             else -> null
         }
     }
+    val tightShadowColor = Color.Black.copy(alpha = 0.72f)
+    val tightShadowFilter = remember(tightShadow) {
+        if (tightShadow) monochromeTintColorFilter(tightShadowColor) else null
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = glyphScale
+                scaleY = glyphScale
+            }
             .onGloballyPositioned { coords ->
                 onIconPositioned(coords.boundsInRoot().center)
             },
@@ -2915,6 +3112,17 @@ private fun FolderGlyphBox(
             contentAlignment = Alignment.Center,
         ) {
             if (packBitmap != null) {
+                if (tightShadowFilter != null) {
+                    Image(
+                        bitmap = packBitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        colorFilter = tightShadowFilter,
+                        modifier = Modifier
+                            .offset(y = 0.8.dp)
+                            .size(folderIconSize),
+                    )
+                }
                 Image(
                     bitmap = packBitmap,
                     contentDescription = stringResource(R.string.cd_folder_icon),
@@ -2923,8 +3131,19 @@ private fun FolderGlyphBox(
                     modifier = Modifier.size(folderIconSize),
                 )
             } else {
+                val vector = folderIconForKey(folderUi.folder.iconKey)
+                if (tightShadow) {
+                    Icon(
+                        imageVector = vector,
+                        contentDescription = null,
+                        tint = tightShadowColor,
+                        modifier = Modifier
+                            .offset(y = 0.8.dp)
+                            .size(folderIconSize),
+                    )
+                }
                 Icon(
-                    imageVector = folderIconForKey(folderUi.folder.iconKey),
+                    imageVector = vector,
                     contentDescription = stringResource(R.string.cd_folder_icon),
                     tint = effectiveGlyphColor,
                     modifier = Modifier.size(folderIconSize),
@@ -3109,41 +3328,69 @@ private fun PinnedOpenFolderOverlay(
     }
     val popupLuma = popupSurface.effectiveLuminance
     val popupIsLight = popupSurface.isLightSurface
-    val defaultPopupInk = remember(popupLuma, popupIsLight, adaptiveContrast) {
-        resolveAdaptiveColor(
-            baseColor = if (popupIsLight) Color(0xFF0F172A) else VeilSilver,
-            backgroundLuminance = popupLuma,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = popupIsLight,
-        )
+    val density = LocalDensity.current
+    val popupTextShadow: Shadow? = remember(adaptiveContrast.isOverrideActive, density) {
+        if (adaptiveContrast.isOverrideActive) {
+            Shadow(
+                color = Color.Black.copy(alpha = 0.85f),
+                offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
+                blurRadius = with(density) { 1.4.dp.toPx() },
+            )
+        } else {
+            null
+        }
     }
-    val customAppIconTint = remember(state.preferences.appIconColorArgb, masterAccent, adaptiveContrast, popupLuma, popupIsLight) {
-        (UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb) ?: masterAccent)?.let { base ->
+    val defaultPopupInk = remember(popupLuma, popupIsLight, adaptiveContrast) {
+        if (adaptiveContrast.isOverrideActive) {
+            Color.White
+        } else {
             resolveAdaptiveColor(
-                baseColor = base,
+                baseColor = if (popupIsLight) Color(0xFF0F172A) else VeilSilver,
                 backgroundLuminance = popupLuma,
                 adaptive = adaptiveContrast,
                 allowLightSurfaceDeepening = popupIsLight,
             )
         }
     }
+    val customAppIconTint = remember(state.preferences.appIconColorArgb, masterAccent, adaptiveContrast, popupLuma, popupIsLight) {
+        if (adaptiveContrast.isOverrideActive && state.preferences.appIconColorArgb == null) {
+            Color.White
+        } else {
+            (UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb) ?: masterAccent)?.let { base ->
+                resolveAdaptiveColor(
+                    baseColor = base,
+                    backgroundLuminance = popupLuma,
+                    adaptive = adaptiveContrast,
+                    allowLightSurfaceDeepening = popupIsLight,
+                )
+            }
+        }
+    }
     val effectiveLabelColor = remember(state.preferences.labelFontColorArgb, masterAccent, adaptiveContrast, popupLuma, popupIsLight) {
-        resolveAdaptiveColor(
-            baseColor = UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb)
-                ?: masterAccent
-                ?: if (popupIsLight) Color(0xFF0F172A) else VeilSilver,
-            backgroundLuminance = popupLuma,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = popupIsLight,
-        )
+        if (adaptiveContrast.isOverrideActive && state.preferences.labelFontColorArgb == null) {
+            Color.White
+        } else {
+            resolveAdaptiveColor(
+                baseColor = UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb)
+                    ?: masterAccent
+                    ?: if (popupIsLight) Color(0xFF0F172A) else VeilSilver,
+                backgroundLuminance = popupLuma,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = popupIsLight,
+            )
+        }
     }
     val mutedLabelColor = remember(popupLuma, popupIsLight, adaptiveContrast, effectiveLabelColor) {
-        resolveAdaptiveColor(
-            baseColor = if (popupIsLight) Color(0xFF475569) else effectiveLabelColor.copy(alpha = 0.78f),
-            backgroundLuminance = popupLuma,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = popupIsLight,
-        )
+        if (adaptiveContrast.isOverrideActive) {
+            Color(0xFFF8FAFC).copy(alpha = 0.88f)
+        } else {
+            resolveAdaptiveColor(
+                baseColor = if (popupIsLight) Color(0xFF475569) else effectiveLabelColor.copy(alpha = 0.78f),
+                backgroundLuminance = popupLuma,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = popupIsLight,
+            )
+        }
     }
     val isRightAligned = false
     val isReordering = state.reorderingFolderId == folderUi.folder.id
@@ -3160,21 +3407,19 @@ private fun PinnedOpenFolderOverlay(
     }
 
     val haptics = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val rawFolderColorArgb = if (folderUi.folder.followGlobalColor) {
-        state.preferences.globalFolderColorArgb
+    val resolvedFolderBaseColor = UnifiedVeilColorScale.colorFromArgb(state.preferences.globalFolderColorArgb)
+        ?: masterAccent
+    val hasExplicitFolderColor = resolvedFolderBaseColor != null || adaptiveContrast.isOverrideActive
+    val resolvedFolderTint = if (adaptiveContrast.isOverrideActive) {
+        Color.White
     } else {
-        folderUi.folder.iconColorArgb
+        resolveAdaptiveColor(
+            baseColor = resolvedFolderBaseColor ?: accentColor,
+            backgroundLuminance = popupLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = popupIsLight,
+        )
     }
-    val resolvedFolderBaseColor = UnifiedVeilColorScale.colorFromArgb(rawFolderColorArgb)
-        ?: if (folderUi.folder.followGlobalColor) masterAccent else null
-    val hasExplicitFolderColor = resolvedFolderBaseColor != null
-    val resolvedFolderTint = resolveAdaptiveColor(
-        baseColor = resolvedFolderBaseColor ?: accentColor,
-        backgroundLuminance = popupLuma,
-        adaptive = adaptiveContrast,
-        allowLightSurfaceDeepening = popupIsLight,
-    )
     val folderWidgetKey = "folder_${folderUi.folder.id}"
     val showFolderUnread = state.preferences.showNotificationDots && folderUi.hasUnread
     val iconScale = state.preferences.menuIconScale
@@ -3308,6 +3553,7 @@ private fun PinnedOpenFolderOverlay(
                                 } else {
                                     MaterialTheme.typography.titleMedium.fontWeight
                                 },
+                                shadow = popupTextShadow,
                             ),
                             color = effectiveLabelColor,
                             maxLines = 1,
@@ -3400,7 +3646,7 @@ private fun PinnedOpenFolderOverlay(
                     if (folderUi.apps.isEmpty()) {
                         Text(
                             text = stringResource(R.string.empty_folder_hint),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(shadow = popupTextShadow),
                             color = mutedLabelColor,
                             modifier = Modifier.padding(vertical = 12.dp),
                         )
@@ -3742,9 +3988,10 @@ private fun PinnedOpenFolderOverlay(
                                                         app = app,
                                                         size = tileIconSize,
                                                         tint = customAppIconTint ?: defaultPopupInk,
+                                                        showGlassBackdrop = false,
                                                         packBitmap = state.appPackIcons[app.componentKey],
-                                                        monochrome = false,
-                                                        tintBitmap = customAppIconTint != null,
+                                                        monochrome = state.preferences.useMonochromeIcons,
+                                                        tintBitmap = state.preferences.appIconColorArgb != null,
                                                     )
                                                     if (appHasUnread && !isReordering) {
                                                         val appUnreadCount = folderUi.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
@@ -3767,6 +4014,7 @@ private fun PinnedOpenFolderOverlay(
                                                         style = MaterialTheme.typography.labelMedium.copy(
                                                             fontSize = 12.sp,
                                                             fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Medium,
+                                                            shadow = popupTextShadow,
                                                         ),
                                                         color = effectiveLabelColor,
                                                         maxLines = 1,
@@ -3990,14 +4238,14 @@ private fun PinnedOpenFolderOverlay(
                                                         }
                                                     },
                                                 ) {
-                                                    // Color icons always rendered inside open folders unless global tint selected
                                                     MonochromeAppIcon(
                                                         app = app,
                                                         size = folderAppIconSize,
                                                         tint = customAppIconTint ?: defaultPopupInk,
+                                                        showGlassBackdrop = false,
                                                         packBitmap = state.appPackIcons[app.componentKey],
-                                                        monochrome = false,
-                                                        tintBitmap = customAppIconTint != null,
+                                                        monochrome = state.preferences.useMonochromeIcons,
+                                                        tintBitmap = state.preferences.appIconColorArgb != null,
                                                     )
                                                     if (appHasUnread && !isReordering) {
                                                         val appUnreadCount = folderUi.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
@@ -4020,6 +4268,7 @@ private fun PinnedOpenFolderOverlay(
                                                             text = app.label,
                                                             style = MaterialTheme.typography.bodyLarge.copy(
                                                                 fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Normal,
+                                                                shadow = popupTextShadow,
                                                             ),
                                                             color = effectiveLabelColor,
                                                             maxLines = 1,
@@ -4038,7 +4287,7 @@ private fun PinnedOpenFolderOverlay(
                                                     if (!previewText.isNullOrBlank() && !isReordering) {
                                                         Text(
                                                             text = previewText,
-                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            style = MaterialTheme.typography.bodyMedium.copy(shadow = popupTextShadow),
                                                             color = mutedLabelColor,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis,
@@ -4084,6 +4333,7 @@ private fun PinnedOpenFolderOverlay(
                                                             text = app.label,
                                                             style = MaterialTheme.typography.bodyLarge.copy(
                                                                 fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Normal,
+                                                                shadow = popupTextShadow,
                                                             ),
                                                             color = effectiveLabelColor,
                                                             maxLines = 1,
@@ -4095,7 +4345,7 @@ private fun PinnedOpenFolderOverlay(
                                                     if (!previewText.isNullOrBlank() && !isReordering) {
                                                         Text(
                                                             text = previewText,
-                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            style = MaterialTheme.typography.bodyMedium.copy(shadow = popupTextShadow),
                                                             color = mutedLabelColor,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis,
@@ -4118,9 +4368,10 @@ private fun PinnedOpenFolderOverlay(
                                                         app = app,
                                                         size = folderAppIconSize,
                                                         tint = customAppIconTint ?: defaultPopupInk,
+                                                        showGlassBackdrop = false,
                                                         packBitmap = state.appPackIcons[app.componentKey],
-                                                        monochrome = false,
-                                                        tintBitmap = customAppIconTint != null,
+                                                        monochrome = state.preferences.useMonochromeIcons,
+                                                        tintBitmap = state.preferences.appIconColorArgb != null,
                                                     )
                                                     if (appHasUnread && !isReordering) {
                                                         val appUnreadCount = folderUi.unreadCountsByBadgeKey[app.badgeKey()] ?: 1

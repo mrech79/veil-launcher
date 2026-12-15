@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -73,18 +74,20 @@ fun MonochromeAppIcon(
     size: Dp,
     modifier: Modifier = Modifier,
     tint: Color = VeilSilver,
-    showGlassBackdrop: Boolean = true,
+    showGlassBackdrop: Boolean = false,
     packBitmap: ImageBitmap? = null,
     monochrome: Boolean = true,
     tintBitmap: Boolean = false,
     contrastHaloColor: Color? = null,
     contrastHaloRadius: Dp = 0.dp,
+    tightContrastShadow: Boolean? = null,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
     val surfaceStyle = LocalSurfaceStyle.current
     val isLightWallpaper = LocalIsLightWallpaper.current
     val effectiveBitmap = packBitmap ?: app?.iconBitmap
     val useGlass = showGlassBackdrop && packBitmap == null
+    val showTightShadow = tightContrastShadow ?: adaptiveContrast.isOverrideActive
     val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast) {
         resolveSurfacePalette(
             surfaceStyle = surfaceStyle,
@@ -158,30 +161,14 @@ fun MonochromeAppIcon(
         else -> surfacePalette.borderColor
     }
 
+    val finalEffectiveTint = if (adaptiveContrast.isOverrideActive && !useGlass && tint == VeilSilver) {
+        Color.White
+    } else {
+        effectiveTint
+    }
+
     Box(
-        modifier = modifier
-            .size(size)
-            .drawBehind {
-                val halo = contrastHaloColor
-                val haloPx = contrastHaloRadius.toPx()
-                if (halo != null && halo.alpha > 0.01f && haloPx > 0.5f) {
-                    val center = Offset(this.size.width / 2f, this.size.height / 2f)
-                    val radius = (this.size.maxDimension * 0.5f) + (haloPx * 2.2f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                halo,
-                                halo.copy(alpha = halo.alpha * 0.45f),
-                                Color.Transparent,
-                            ),
-                            center = center,
-                            radius = radius,
-                        ),
-                        radius = radius,
-                        center = center,
-                    )
-                }
-            },
+        modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
         val containerShape = RoundedCornerShape(size * 0.28f)
@@ -202,6 +189,21 @@ fun MonochromeAppIcon(
             contentAlignment = Alignment.Center,
         ) {
             if (effectiveBitmap != null) {
+                if (showTightShadow) {
+                    Image(
+                        bitmap = effectiveBitmap,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .offset(y = 0.9.dp)
+                            .clip(RoundedCornerShape(size * 0.18f)),
+                        contentScale = ContentScale.Fit,
+                        colorFilter = ColorFilter.tint(
+                            color = Color.Black.copy(alpha = 0.72f),
+                            blendMode = BlendMode.SrcIn,
+                        ),
+                    )
+                }
                 Image(
                     bitmap = effectiveBitmap,
                     contentDescription = app?.label,
@@ -212,10 +214,20 @@ fun MonochromeAppIcon(
                     colorFilter = activeFilter,
                 )
             } else {
+                if (showTightShadow) {
+                    Icon(
+                        imageVector = Icons.Outlined.Apps,
+                        contentDescription = null,
+                        tint = Color.Black.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .size(size * 0.62f)
+                            .offset(y = 0.9.dp),
+                    )
+                }
                 Icon(
                     imageVector = Icons.Outlined.Apps,
                     contentDescription = app?.label,
-                    tint = effectiveTint,
+                    tint = finalEffectiveTint,
                     modifier = Modifier.size(size * 0.62f),
                 )
             }

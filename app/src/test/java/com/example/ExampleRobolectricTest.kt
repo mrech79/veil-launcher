@@ -38,23 +38,29 @@ import com.example.service.VeilNotificationListener
 import com.example.service.VeilWallpaperService
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveDualActionButtonIconColor
+import com.example.ui.screens.HOME_ALIGNED_SCALE
+import com.example.ui.screens.HOME_DRAG_FINGER_LIFT_DP
+import com.example.ui.screens.HOME_GRID_COLUMNS
+import com.example.ui.screens.HOME_GRID_ROWS
+import com.example.ui.screens.isHomeGridFolderItem
+import com.example.ui.screens.isHomeGridWidgetItem
+import com.example.ui.screens.snapToHomeGrid5x8
 import com.example.ui.theme.AdaptiveCharcoal
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.AdaptiveDayCharcoal
-import com.example.ui.theme.AdaptiveDayLightGlassPill
-import com.example.ui.theme.AdaptiveNightScrim
 import com.example.ui.theme.AdaptiveNightSoftWhite
-import com.example.ui.theme.AdaptiveOffWhiteLowDim
 import com.example.ui.theme.AdaptiveOffWhiteNormal
 import com.example.ui.theme.NORMAL_LUMINANCE_THRESHOLD
 import com.example.ui.theme.OVERRIDE_LUMINANCE_THRESHOLD
 import com.example.ui.theme.VeilIceCyan
+import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.WallpaperLuminanceSampler
 import com.example.ui.theme.convertLinearToGammaSliderFraction
 import com.example.ui.theme.readAdaptiveContrastState
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveAdaptiveContrastColor
 import com.example.ui.theme.resolveAdaptiveElementAppearance
+import com.example.ui.theme.resolveSurfacePalette
 import com.example.ui.theme.resolveUnifiedAdaptiveContrast
 import com.example.wallpaper.SeasonalWallpaperEngine
 import com.example.wallpaper.WallpaperMediaManager
@@ -145,12 +151,14 @@ class ExampleRobolectricTest {
     assertEquals(OVERRIDE_LUMINANCE_THRESHOLD, lowBrightnessState.luminanceThreshold, 0.001f)
 
     val midLightLowBright = resolveAdaptiveElementAppearance(0.65f, lowBrightnessState)
-    assertEquals(AdaptiveOffWhiteLowDim, midLightLowBright.foregroundColor)
-    assertEquals(2.0f, midLightLowBright.haloRadiusDp, 0.01f)
-    assertEquals(0.45f, midLightLowBright.haloColor.alpha, 0.02f)
+    assertEquals(Color.White, midLightLowBright.foregroundColor)
+    assertEquals(1.4f, midLightLowBright.haloRadiusDp, 0.01f)
+    assertEquals(0.85f, midLightLowBright.haloColor.alpha, 0.02f)
 
     val veryBrightLowBright = resolveAdaptiveElementAppearance(0.85f, lowBrightnessState)
-    assertEquals(AdaptiveCharcoal, veryBrightLowBright.foregroundColor)
+    assertEquals(Color.White, veryBrightLowBright.foregroundColor)
+    assertEquals(1.4f, veryBrightLowBright.haloRadiusDp, 0.01f)
+    assertEquals(0.85f, veryBrightLowBright.haloColor.alpha, 0.02f)
 
     // Perceptual screen_brightness_float curve: 0.005f (~10% slider) triggers, 0.01f (~16% slider) stays normal
     Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 25)
@@ -167,7 +175,7 @@ class ExampleRobolectricTest {
     assertFalse(floatNormalState.isOverrideActive)
     assertTrue(floatNormalState.brightnessPercent >= 15)
 
-    // Bedtime / Grayscale daltonizer override at normal brightness -> HSL lightness shift into 78%..90%
+    // Bedtime / Grayscale daltonizer override at normal brightness -> crisp white glyph + tight shadow & HSL lift
     Settings.System.putFloat(context.contentResolver, "screen_brightness_float", -1f)
     Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 200)
     Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 1)
@@ -176,7 +184,7 @@ class ExampleRobolectricTest {
     assertTrue(grayscaleState.isDimOrBedtime)
     assertTrue(grayscaleState.isOverrideActive)
     assertEquals(OVERRIDE_LUMINANCE_THRESHOLD, grayscaleState.luminanceThreshold, 0.001f)
-    assertEquals(AdaptiveOffWhiteLowDim, resolveAdaptiveElementAppearance(0.60f, grayscaleState).foregroundColor)
+    assertEquals(Color.White, resolveAdaptiveElementAppearance(0.60f, grayscaleState).foregroundColor)
     val shiftedNeutral = resolveAdaptiveContrastColor(Color(0xFF202020), grayscaleState)
     val shiftedHsl = FloatArray(3)
     ColorUtils.colorToHSL(shiftedNeutral.toArgb(), shiftedHsl)
@@ -360,8 +368,8 @@ class ExampleRobolectricTest {
     val neutralHsl = FloatArray(3)
     ColorUtils.colorToHSL(bedtimeShifted.foregroundColor.toArgb(), neutralHsl)
     assertTrue(neutralHsl[2] in 0.78f..0.90f)
-    assertEquals(0.45f, bedtimeShifted.haloColor.alpha, 0.02f)
-    assertEquals(2.0f, bedtimeShifted.haloRadiusDp, 0.01f)
+    assertEquals(0.85f, bedtimeShifted.haloColor.alpha, 0.02f)
+    assertEquals(1.4f, bedtimeShifted.haloRadiusDp, 0.01f)
 
     // Saturated dark blue preserves Hue (~210-245 deg) and lifts Lightness to pastel 78%..90%
     val darkBlue = Color(0xFF0D2B6B)
@@ -908,7 +916,7 @@ class ExampleRobolectricTest {
     val lightDayState = readAdaptiveContrastState(context, config, wallpaperLuminance = 0.72f)
     val lightDayUi = resolveUnifiedAdaptiveContrast(lightDayState)
     assertEquals(AdaptiveDayCharcoal, lightDayUi.foregroundColor)
-    assertEquals(AdaptiveDayLightGlassPill, lightDayUi.containerScrimColor)
+    assertEquals(Color.Transparent, lightDayUi.containerScrimColor)
     assertFalse(lightDayUi.isNightOverrideActive)
 
     val darkDayState = readAdaptiveContrastState(context, config, wallpaperLuminance = 0.25f)
@@ -917,14 +925,16 @@ class ExampleRobolectricTest {
     assertEquals(Color.Transparent, darkDayUi.containerScrimColor)
     assertFalse(darkDayUi.isNightOverrideActive)
 
-    // Bedtime daltonizer enabled alone (even with default daltonizer value) activates soft white + dark scrim
+    // Bedtime daltonizer enabled alone (even with default daltonizer value) activates crisp white + tight dark shadow with transparent backdrop
     Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 1)
     val bedtimeState = readAdaptiveContrastState(context, config, wallpaperLuminance = 0.72f)
     assertTrue(bedtimeState.isDimOrBedtime)
     assertTrue(bedtimeState.isOverrideActive)
     val bedtimeUi = resolveUnifiedAdaptiveContrast(bedtimeState)
-    assertEquals(AdaptiveNightSoftWhite, bedtimeUi.foregroundColor)
-    assertEquals(AdaptiveNightScrim, bedtimeUi.containerScrimColor)
+    assertEquals(Color.White, bedtimeUi.foregroundColor)
+    assertEquals(Color.Transparent, bedtimeUi.containerScrimColor)
+    assertEquals(0.85f, bedtimeUi.textShadowColor.alpha, 0.02f)
+    assertEquals(1.4f, bedtimeUi.textShadowBlurDp, 0.01f)
     assertTrue(bedtimeUi.isNightOverrideActive)
 
     // Reverts cleanly when Bedtime turns off and brightness >= 15%
@@ -1013,5 +1023,180 @@ class ExampleRobolectricTest {
     assertTrue(lowSliderState.isLowBrightness)
     assertTrue(lowSliderState.isOverrideActive)
     assertTrue(lowSliderState.brightnessPercent < 15)
+  }
+
+  @Test
+  fun `custom adaptive brightness threshold slider clamps 5 to 50 percent and bedtime overrides regardless of threshold`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+    val config = Configuration(context.resources.configuration).apply {
+      uiMode = Configuration.UI_MODE_NIGHT_NO
+    }
+
+    repo.setAdaptiveContrastBrightnessThresholdPercent(2)
+    assertEquals(5, repo.preferencesFlow.first().adaptiveContrastBrightnessThresholdPercent)
+
+    repo.setAdaptiveContrastBrightnessThresholdPercent(80)
+    assertEquals(50, repo.preferencesFlow.first().adaptiveContrastBrightnessThresholdPercent)
+
+    repo.setAdaptiveContrastBrightnessThresholdPercent(40)
+    assertEquals(40, repo.preferencesFlow.first().adaptiveContrastBrightnessThresholdPercent)
+
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
+    Settings.Secure.putInt(context.contentResolver, "night_display_activated", 0)
+    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 0)
+    Settings.Secure.putInt(context.contentResolver, "bedtime_mode", 0)
+    Settings.Global.putInt(context.contentResolver, "bedtime_mode", 0)
+
+    // 0.02f linear = 35% slider -> triggers when threshold is 40%
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.02f)
+    val belowFortyState = readAdaptiveContrastState(context, config, brightnessThresholdPercent = 40)
+    assertEquals(35, belowFortyState.brightnessPercent)
+    assertTrue(belowFortyState.isLowBrightness)
+    assertTrue(belowFortyState.isOverrideActive)
+
+    // 0.03f linear = 52% slider -> stays normal when threshold is 40%
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.03f)
+    val aboveFortyState = readAdaptiveContrastState(context, config, brightnessThresholdPercent = 40)
+    assertEquals(52, aboveFortyState.brightnessPercent)
+    assertFalse(aboveFortyState.isLowBrightness)
+    assertFalse(aboveFortyState.isOverrideActive)
+
+    // 0.01f linear = 16% slider does NOT trigger low brightness at 5% threshold,
+    // yet Extra Dim still forces override active regardless of threshold.
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.01f)
+    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 1)
+    val extraDimAtHighBright = readAdaptiveContrastState(context, config, brightnessThresholdPercent = 5)
+    assertFalse(extraDimAtHighBright.isLowBrightness)
+    assertTrue(extraDimAtHighBright.isDimOrBedtime)
+    assertTrue(extraDimAtHighBright.isOverrideActive)
+
+    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 0)
+  }
+
+  @Test
+  fun `surface palette switches containers to light transparent frosted glass during adaptive night contrast`() {
+    val normalPalette = resolveSurfacePalette(
+      surfaceStyle = SurfaceStyleId.DARK_TRANSLUCENT,
+      isLightWallpaper = false,
+      adaptive = AdaptiveContrastState(),
+    )
+    assertEquals(VeilPopupBase, normalPalette.containerBase)
+    assertFalse(normalPalette.isLightSurface)
+
+    val overridePalette = resolveSurfacePalette(
+      surfaceStyle = SurfaceStyleId.DARK_TRANSLUCENT,
+      isLightWallpaper = false,
+      adaptive = AdaptiveContrastState(isLowBrightness = true, adaptiveNightContrastEnabled = true),
+    )
+    assertEquals(Color.White, overridePalette.containerBase)
+    assertEquals(Color.White.copy(alpha = 0.22f), overridePalette.cardColor)
+    assertEquals(Color.White.copy(alpha = 0.32f), overridePalette.borderColor)
+    assertFalse(overridePalette.isLightSurface)
+  }
+
+  @Test
+  fun `home grid 5x8 snaps folders by center and widgets by top left with 150 percent scale and 52dp lift`() {
+    assertEquals(5, HOME_GRID_COLUMNS)
+    assertEquals(8, HOME_GRID_ROWS)
+    assertEquals(1.5f, HOME_ALIGNED_SCALE, 0.001f)
+    assertEquals(52f, HOME_DRAG_FINGER_LIFT_DP, 0.001f)
+
+    assertTrue(isHomeGridFolderItem("folder_home"))
+    assertFalse(isHomeGridFolderItem("music_player"))
+    assertTrue(isHomeGridWidgetItem("builtin_header"))
+    assertTrue(isHomeGridWidgetItem("header_clock"))
+    assertTrue(isHomeGridWidgetItem("music_player"))
+    assertFalse(isHomeGridWidgetItem("folder_home"))
+
+    // 400dp wide, 80dp..880dp tall => cellWidth=80dp, cellHeight=100dp
+    // Folder width=72dp, height=72dp centered in col 2 (center x = 200 -> left = 164), row 3 (y = 80 + 350 - 36 = 394)
+    val snappedFolder = snapToHomeGrid5x8(
+      candidateXdp = 169f,
+      candidateYdp = 399f,
+      itemWidthDp = 72f,
+      itemHeightDp = 72f,
+      canvasMaxWidthDp = 400f,
+      canvasMinYDp = 80f,
+      canvasMaxHeightDp = 880f,
+      isWidget = false,
+    )
+    assertTrue(snappedFolder.isAligned)
+    assertEquals(2, snappedFolder.targetCol)
+    assertEquals(3, snappedFolder.targetRow)
+    assertEquals(164f, snappedFolder.snappedXdp, 0.01f)
+    assertEquals(394f, snappedFolder.snappedYdp, 0.01f)
+
+    // Mid-way between cells should NOT be aligned
+    val unalignedFolder = snapToHomeGrid5x8(
+      candidateXdp = 128f,
+      candidateYdp = 345f,
+      itemWidthDp = 72f,
+      itemHeightDp = 72f,
+      canvasMaxWidthDp = 400f,
+      canvasMinYDp = 80f,
+      canvasMaxHeightDp = 880f,
+      isWidget = false,
+    )
+    assertFalse(unalignedFolder.isAligned)
+    assertEquals(128f, unalignedFolder.snappedXdp, 0.01f)
+    assertEquals(345f, unalignedFolder.snappedYdp, 0.01f)
+
+    // Widget snaps top-left to col 1 (80dp), row 2 (80 + 200 = 280dp)
+    val snappedWidget = snapToHomeGrid5x8(
+      candidateXdp = 85f,
+      candidateYdp = 286f,
+      itemWidthDp = 240f,
+      itemHeightDp = 110f,
+      canvasMaxWidthDp = 400f,
+      canvasMinYDp = 80f,
+      canvasMaxHeightDp = 880f,
+      isWidget = true,
+    )
+    assertTrue(snappedWidget.isAligned)
+    assertEquals(1, snappedWidget.targetCol)
+    assertEquals(2, snappedWidget.targetRow)
+    assertEquals(80f, snappedWidget.snappedXdp, 0.01f)
+    assertEquals(280f, snappedWidget.snappedYdp, 0.01f)
+  }
+
+  @Test
+  fun `seasonal wallpaper engine caches baked fog sprites across frames and clears cache on release`() {
+    val engine = SeasonalWallpaperEngine()
+    val outBitmap = Bitmap.createBitmap(240, 480, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(outBitmap)
+    val config = SeasonalWallpaperConfig(
+      fitMode = WallpaperFitMode.COVER,
+      slot1 = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.FOG),
+      slot2 = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
+      loopDurationSec = 10,
+    )
+    engine.configure(config, 240, 480)
+    assertEquals(0, engine.fogSpriteCacheSize())
+
+    engine.renderFrame(canvas, backgroundBitmap = null, dtSec = 0.016f, elapsedSec = 0.5f)
+    val cachedCount = engine.fogSpriteCacheSize()
+    assertTrue(cachedCount in 1..2)
+
+    engine.renderFrame(canvas, backgroundBitmap = null, dtSec = 0.016f, elapsedSec = 1.0f)
+    engine.renderFrame(canvas, backgroundBitmap = null, dtSec = 0.016f, elapsedSec = 1.5f)
+    assertEquals(cachedCount, engine.fogSpriteCacheSize())
+
+    engine.release()
+    assertEquals(0, engine.fogSpriteCacheSize())
+    outBitmap.recycle()
+  }
+
+  @Test
+  fun `global folder color preference persists independently from app icon tint`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    repo.setMasterAccentColorArgb(0xFF1E88E5L)
+    repo.setGlobalFolderColorArgb(0xFF8E24AAL)
+
+    val loaded = repo.preferencesFlow.first()
+    assertEquals(0xFF8E24AAL, loaded.globalFolderColorArgb)
+    assertEquals(0xFF1E88E5L, loaded.appIconColorArgb)
   }
 }

@@ -176,6 +176,7 @@ class VeilWallpaperService : WallpaperService() {
             stopLiveSeasonalLoop()
             releaseMediaPlayer()
             recycleBitmaps()
+            seasonalEngine.release()
             unregisterReceivers()
             val thread = renderThread
             renderHandler = null
@@ -253,32 +254,39 @@ class VeilWallpaperService : WallpaperService() {
             val key = "$slotTag|${next.kind}|${next.mediaPath}|${next.fitMode}|${next.updatedAtMs}|${next.seasonalConfig}"
             if (!forceReload && key == activeSpecKey) return
 
+            val previous = activeSpec
             activeSpecKey = key
             activeSpec = next
-            applyActiveSpecToSurface(next)
+            applyActiveSpecToSurface(next, previous)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                 runCatching { notifyColorsChanged() }
             }
         }
 
-        private fun applyActiveSpecToSurface(spec: WallpaperSlotSpec) {
-            stopLiveSeasonalLoop()
-            releaseMediaPlayer()
-            synchronized(renderLock) {
-                recycleBitmaps()
-            }
-
+        private fun applyActiveSpecToSurface(spec: WallpaperSlotSpec, previous: WallpaperSlotSpec?) {
             val videoFile = spec.mediaPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
-            val canPlayVideoFile = videoFile != null &&
-                (spec.kind == WallpaperKind.VIDEO || spec.kind == WallpaperKind.SEASONAL_VIDEO)
+            val useDirectSeasonalEngine = spec.kind == WallpaperKind.SEASONAL_VIDEO && spec.seasonalConfig != null
 
-            if (canPlayVideoFile && videoFile != null) {
+            if (!useDirectSeasonalEngine &&
+                videoFile != null &&
+                (spec.kind == WallpaperKind.VIDEO || spec.kind == WallpaperKind.SEASONAL_VIDEO)
+            ) {
+                stopLiveSeasonalLoop()
+                releaseMediaPlayer()
+                synchronized(renderLock) {
+                    recycleBitmaps()
+                }
                 if (startVideoPlayback(videoFile.absolutePath, spec.fitMode)) {
                     return
                 }
             }
 
             if (spec.kind == WallpaperKind.PHOTO && spec.mediaPath != null) {
+                stopLiveSeasonalLoop()
+                releaseMediaPlayer()
+                synchronized(renderLock) {
+                    recycleBitmaps()
+                }
                 staticBitmap = WallpaperMediaManager.decodeScaledBitmapFromFile(
                     spec.mediaPath,
                     max(surfaceWidth, surfaceHeight),
@@ -287,8 +295,29 @@ class VeilWallpaperService : WallpaperService() {
                 return
             }
 
-            val seasonal = spec.seasonalConfig ?: SeasonalWallpaperConfig()
+            val seasonal = spec.seasonalConfig ?: SeasonalWallpaperConfig(fitMode = spec.fitMode)
+            val prevSeasonal = previous?.seasonalConfig
+            val sameSeasonalStream = previous?.kind == WallpaperKind.SEASONAL_VIDEO &&
+                prevSeasonal != null &&
+                prevSeasonal == seasonal &&
+                mediaPlayer == null
+
+            if (sameSeasonalStream) {
+                synchronized(renderLock) {
+                    seasonalEngine.configure(seasonal, surfaceWidth, surfaceHeight)
+                }
+                if (visible && !liveSeasonalRunning) {
+                    startLiveSeasonalLoop()
+                } else if (!visible) {
+                    drawLiveSeasonalFrame(0L)
+                }
+                return
+            }
+
+            stopLiveSeasonalLoop()
+            releaseMediaPlayer()
             synchronized(renderLock) {
+                recycleBitmaps()
                 seasonalBgBitmap = seasonal.backgroundPhotoPath?.let { path ->
                     WallpaperMediaManager.decodeScaledBitmapFromFile(path, max(surfaceWidth, surfaceHeight))
                 }
@@ -456,7 +485,8 @@ class VeilWallpaperService : WallpaperService() {
         }
 
         private fun WallpaperSlotSpec.isRealTimeSeasonal(): Boolean =
-            kind == WallpaperKind.SEASONAL_VIDEO && (mediaPath.isNullOrBlank() || mediaPlayer == null)
+            kind == WallpaperKind.SEASONAL_VIDEO &&
+                (seasonalConfig != null || mediaPath.isNullOrBlank() || mediaPlayer == null)
     }
 
     internal companion object {

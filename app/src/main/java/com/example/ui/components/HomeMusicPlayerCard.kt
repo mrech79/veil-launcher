@@ -40,10 +40,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -145,21 +148,41 @@ fun HomeMusicPlayerCard(
     val rawPrimaryBase = if (!hasArtwork && surfacePalette.isLightSurface && !adaptiveContrast.isOverrideActive) {
         Color(0xFF121620)
     } else {
-        if (hasArtwork) Color.White else VeilSilver
+        if (hasArtwork || adaptiveContrast.isOverrideActive) Color.White else VeilSilver
     }
-    val primaryTextColor = resolveAdaptiveColor(
-        baseColor = rawPrimaryBase,
-        backgroundLuminance = cardSurfaceLuma,
-        adaptive = adaptiveContrast,
-        allowLightSurfaceDeepening = !hasArtwork && surfacePalette.isLightSurface,
-    )
+    val primaryTextColor = if (!hasArtwork && adaptiveContrast.isOverrideActive) {
+        Color.White
+    } else {
+        resolveAdaptiveColor(
+            baseColor = rawPrimaryBase,
+            backgroundLuminance = cardSurfaceLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = !hasArtwork && surfacePalette.isLightSurface,
+        )
+    }
     val resolvedAccentTint = resolveAdaptiveColor(
         baseColor = accentColor,
         backgroundLuminance = cardSurfaceLuma,
         adaptive = adaptiveContrast,
         allowLightSurfaceDeepening = !hasArtwork && surfacePalette.isLightSurface,
     )
-    val secondaryTextColor = if (hasArtwork) primaryTextColor.copy(alpha = 0.80f) else resolvedAccentTint
+    val secondaryTextColor = when {
+        hasArtwork -> primaryTextColor.copy(alpha = 0.80f)
+        adaptiveContrast.isOverrideActive -> Color(0xFFF8FAFC).copy(alpha = 0.88f)
+        else -> resolvedAccentTint
+    }
+    val density = LocalDensity.current
+    val nightTextShadow = remember(hasArtwork, adaptiveContrast.isOverrideActive, density) {
+        if (!hasArtwork && adaptiveContrast.isOverrideActive) {
+            Shadow(
+                color = Color.Black.copy(alpha = 0.85f),
+                offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
+                blurRadius = with(density) { 1.4.dp.toPx() },
+            )
+        } else {
+            null
+        }
+    }
     val controlTint = primaryTextColor.copy(alpha = 0.90f)
     val cdSeekSlider = stringResource(R.string.cd_music_seek_slider)
 
@@ -215,6 +238,7 @@ fun HomeMusicPlayerCard(
                                 app = musicApp,
                                 size = 34.dp,
                                 tint = primaryTextColor,
+                                showGlassBackdrop = false,
                             )
                         } else {
                             Box(
@@ -238,14 +262,17 @@ fun HomeMusicPlayerCard(
                         Column {
                             Text(
                                 text = titleText,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    shadow = nightTextShadow,
+                                ),
                                 color = primaryTextColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = subtitleText,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(shadow = nightTextShadow),
                                 color = secondaryTextColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -366,13 +393,13 @@ fun HomeMusicPlayerCard(
                     ) {
                         Text(
                             text = formatMediaDuration(displayPositionMs),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = primaryTextColor.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.labelSmall.copy(shadow = nightTextShadow),
+                            color = primaryTextColor.copy(alpha = 0.82f),
                         )
                         Text(
                             text = formatMediaDuration(playback.durationMs),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = primaryTextColor.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.labelSmall.copy(shadow = nightTextShadow),
+                            color = primaryTextColor.copy(alpha = 0.82f),
                         )
                     }
                 }
