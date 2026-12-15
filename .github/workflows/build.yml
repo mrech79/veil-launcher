@@ -1,4 +1,4 @@
-name: Build Signed Veil Launcher AAB
+name: Build & Deploy Veil Launcher to Play Internal Testing
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-and-deploy:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -24,6 +24,11 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Auto-Increment Version Code
+        run: |
+          GRADLE_FILE=$(find app -maxdepth 1 -name "build.gradle*")
+          sed -i -E "s/(versionCode[[:space:]]*=*[[:space:]]*)[0-9]+/\1$((GITHUB_RUN_NUMBER + 100))/" "$GRADLE_FILE"
+
       - name: Build Signed Release AAB
         run: |
           ./gradlew bundleRelease \
@@ -32,8 +37,11 @@ jobs:
             -Pandroid.injected.signing.key.alias="${{ secrets.KEY_ALIAS }}" \
             -Pandroid.injected.signing.key.password="${{ secrets.KEY_PASSWORD }}"
 
-      - name: Upload Signed AAB Artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload to Google Play Internal Testing
+        uses: r0adkll/upload-google-play@v1
         with:
-          name: veil-launcher-signed-aab
-          path: app/build/outputs/bundle/release/*.aab
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.aistudio.veil_launcher.krmxvp
+          releaseFiles: app/build/outputs/bundle/release/*.aab
+          tracks: internal
+          status: completed
