@@ -3,8 +3,10 @@ package com.example.ui.components
 import android.content.Intent
 import android.provider.AlarmClock
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -140,6 +142,7 @@ import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PacificoFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.RubikFontFamily
+import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
@@ -148,6 +151,7 @@ import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.rememberWallpaperRegionContrast
+import com.example.ui.theme.resolveAdaptiveColor
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -609,11 +613,22 @@ fun BuiltInHeaderCard(
                         val explicitWeatherColor = remember(labelFontColorArgb, masterAccent) {
                             UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb) ?: masterAccent
                         }
+                        val weatherAdaptiveContrast = LocalAdaptiveContrast.current
+                        val weatherIsLightWallpaper = LocalIsLightWallpaper.current
                         val weatherAppearance = rememberWallpaperRegionContrast(
                             weatherBoundsInRoot,
                             explicitColor = explicitWeatherColor,
                         )
-                        val matchedWeatherColor = weatherAppearance.foregroundColor
+                        val matchedWeatherColor by animateColorAsState(
+                            targetValue = resolveAdaptiveColor(
+                                baseColor = explicitWeatherColor ?: weatherAppearance.foregroundColor,
+                                backgroundLuminance = if (weatherIsLightWallpaper) 0.78f else 0.25f,
+                                adaptive = weatherAdaptiveContrast,
+                                allowLightSurfaceDeepening = false,
+                            ),
+                            animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+                            label = "header_weather_adaptive_color",
+                        )
                         val weatherTextShadow = weatherAppearance.toTextShadow(density)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1167,11 +1182,21 @@ fun StyledClockContent(
         useAdaptiveOverWallpaper -> wallpaperClockAppearance.toTextShadow(density)
         else -> textShadow
     }
-    val matchedOpenColor = if (useAdaptiveOverWallpaper) {
-        wallpaperClockAppearance.foregroundColor
+    val rawMatchedOpenColor = if (useAdaptiveOverWallpaper) {
+        explicitClockLabelColor ?: wallpaperClockAppearance.foregroundColor
     } else {
         palette.openTextForeground
     }
+    val matchedOpenColor by animateColorAsState(
+        targetValue = resolveAdaptiveColor(
+            baseColor = rawMatchedOpenColor,
+            backgroundLuminance = if (isLightWallpaper) 0.78f else 0.25f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
+        ),
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "styled_clock_adaptive_color",
+    )
 
     Column(
         horizontalAlignment = horizontalAlign,
@@ -1552,6 +1577,18 @@ internal fun ClockStatusRow(
     foregroundColor: Color = VeilSilver,
     modifier: Modifier = Modifier,
 ) {
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val resolvedForegroundColor by animateColorAsState(
+        targetValue = resolveAdaptiveColor(
+            baseColor = foregroundColor,
+            backgroundLuminance = if (isLightWallpaper) 0.78f else 0.25f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
+        ),
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "clock_status_row_adaptive_color",
+    )
     val effectiveScale = scale * fontSizeScale
     val metaStyle = MaterialTheme.typography.labelMedium.copy(
         fontFamily = fontFamily,
@@ -1577,14 +1614,14 @@ internal fun ClockStatusRow(
             Text(
                 text = timeText,
                 style = metaStyle,
-                color = foregroundColor,
+                color = resolvedForegroundColor,
                 modifier = Modifier.align(Alignment.CenterVertically),
             )
             if (!hideDots) {
                 Text(
                     text = "·",
                     style = metaStyle,
-                    color = foregroundColor.copy(alpha = (foregroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
+                    color = resolvedForegroundColor.copy(alpha = (resolvedForegroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
@@ -1593,7 +1630,7 @@ internal fun ClockStatusRow(
         Text(
             text = shortDateText,
             style = metaStyle,
-            color = foregroundColor,
+            color = resolvedForegroundColor,
             modifier = Modifier
                 .align(Alignment.CenterVertically)
                 .testTag("header_date_text"),
@@ -1604,7 +1641,7 @@ internal fun ClockStatusRow(
                 Text(
                     text = "·",
                     style = metaStyle,
-                    color = foregroundColor.copy(alpha = (foregroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
+                    color = resolvedForegroundColor.copy(alpha = (resolvedForegroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
@@ -1617,14 +1654,14 @@ internal fun ClockStatusRow(
                 Icon(
                     imageVector = Icons.Outlined.Alarm,
                     contentDescription = stringResource(R.string.cd_active_alarm),
-                    tint = foregroundColor,
+                    tint = resolvedForegroundColor,
                     modifier = Modifier.size((13.5f * effectiveScale).dp),
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
                     text = nextAlarmText,
                     style = metaStyle,
-                    color = foregroundColor,
+                    color = resolvedForegroundColor,
                 )
             }
         }
@@ -1634,7 +1671,7 @@ internal fun ClockStatusRow(
                 Text(
                     text = "·",
                     style = metaStyle,
-                    color = foregroundColor.copy(alpha = (foregroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
+                    color = resolvedForegroundColor.copy(alpha = (resolvedForegroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
@@ -1655,14 +1692,14 @@ internal fun ClockStatusRow(
                     } else {
                         stringResource(R.string.cd_battery_level)
                     },
-                    tint = foregroundColor,
+                    tint = resolvedForegroundColor,
                     modifier = Modifier.size((13.5f * effectiveScale).dp),
                 )
                 Spacer(modifier = Modifier.width(2.dp))
                 Text(
                     text = "$batteryPercent%",
                     style = metaStyle,
-                    color = foregroundColor,
+                    color = resolvedForegroundColor,
                 )
             }
         }

@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,7 +64,9 @@ import com.example.model.SurfaceStyleId
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherState
 import com.example.model.WidgetAppearanceMode
+import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilSilver
@@ -114,6 +118,7 @@ fun resolveClockPalette(
         WidgetAppearanceMode.CUSTOM_TINT
     }
 
+    val hasExplicitOpenColor = labelFontColorArgb != null || masterAccentColorArgb != null
     val openBaseColor = if (widgetAppearanceMode == null && clockDarkTranslucent) {
         Color(0x9607111C)
     } else {
@@ -126,7 +131,7 @@ fun resolveClockPalette(
         baseColor = openBaseColor,
         backgroundLuminance = openBgLuma,
         adaptive = adaptiveContrast,
-        allowLightSurfaceDeepening = isLightWallpaper,
+        allowLightSurfaceDeepening = isLightWallpaper && !hasExplicitOpenColor,
     )
 
     if (effectiveMode == WidgetAppearanceMode.FOLLOW_THEME) {
@@ -565,6 +570,29 @@ fun ForecastCardClockWidget(
     onOpenWeatherApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val cardBgLuma = palette.cardBackground.luminance()
+    val dialBgLuma = palette.dialFace.luminance()
+    val resolvedCardForeground by animateColorAsState(
+        targetValue = resolveAdaptiveColor(
+            baseColor = palette.cardForeground,
+            backgroundLuminance = cardBgLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = palette.isLightCard,
+        ),
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "forecast_card_fg",
+    )
+    val resolvedDialForeground by animateColorAsState(
+        targetValue = resolveAdaptiveColor(
+            baseColor = palette.dialTickAndHands,
+            backgroundLuminance = dialBgLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = !palette.isLightCard && !adaptiveContrast.isOverrideActive,
+        ),
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "forecast_dial_fg",
+    )
     val safeScale = scale.coerceIn(0.60f, 1.25f)
     val cornerRadius = (28f * safeScale).dp
     val cardShape = RoundedCornerShape(cornerRadius)
@@ -693,7 +721,7 @@ fun ForecastCardClockWidget(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = ((if (compactCard) 12.5f else 23f) * scale.coerceIn(0.55f, 1.3f)).sp,
                                 ),
-                                color = palette.dialTickAndHands,
+                                color = resolvedDialForeground,
                                 maxLines = 1,
                             )
                         }
@@ -713,7 +741,7 @@ fun ForecastCardClockWidget(
                             fontWeight = FontWeight.Normal,
                             fontSize = ((if (compactCard) 8.5f else 13f) * scale.coerceIn(0.6f, 1.3f)).sp,
                         ),
-                        color = palette.cardForeground.copy(alpha = 0.90f),
+                        color = resolvedCardForeground.copy(alpha = 0.90f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -724,7 +752,7 @@ fun ForecastCardClockWidget(
                             fontWeight = FontWeight.Medium,
                             fontSize = ((if (compactCard) 11.5f else 20f) * scale.coerceIn(0.6f, 1.3f)).sp,
                         ),
-                        color = palette.cardForeground,
+                        color = resolvedCardForeground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -734,7 +762,7 @@ fun ForecastCardClockWidget(
                         modifier = Modifier
                             .fillMaxWidth(0.92f)
                             .height(1.dp)
-                            .background(palette.dividerColor),
+                            .background(resolvedCardForeground.copy(alpha = 0.24f)),
                     )
                     Spacer(modifier = Modifier.height(if (compactCard) 4.dp else 8.dp))
 
@@ -757,7 +785,7 @@ fun ForecastCardClockWidget(
                                     Icon(
                                         imageVector = Icons.Rounded.LocationOn,
                                         contentDescription = stringResource(R.string.cd_weather_icon),
-                                        tint = palette.cardForeground,
+                                        tint = resolvedCardForeground,
                                         modifier = Modifier.size((14f * scale).dp),
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -767,7 +795,7 @@ fun ForecastCardClockWidget(
                                             fontFamily = secondaryFont,
                                             fontSize = ((if (compactCard) 8f else 11.5f) * scale.coerceIn(0.65f, 1.3f)).sp,
                                         ),
-                                        color = palette.cardForeground,
+                                        color = resolvedCardForeground,
                                         maxLines = 1,
                                     )
                                 }
@@ -802,7 +830,7 @@ fun ForecastCardClockWidget(
                                         weatherCode = weatherState.weatherCode,
                                         tempText = nowTemp,
                                         labelText = stringResource(R.string.weather_now),
-                                        foreground = palette.cardForeground,
+                                        foreground = resolvedCardForeground,
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
@@ -811,7 +839,7 @@ fun ForecastCardClockWidget(
                                         weatherCode = day1?.weatherCode ?: weatherState.weatherCode,
                                         tempText = day1Temp,
                                         labelText = day1Label,
-                                        foreground = palette.cardForeground,
+                                        foreground = resolvedCardForeground,
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
@@ -820,7 +848,7 @@ fun ForecastCardClockWidget(
                                         weatherCode = day2?.weatherCode ?: day1?.weatherCode ?: weatherState.weatherCode,
                                         tempText = day2Temp,
                                         labelText = day2Label,
-                                        foreground = palette.cardForeground,
+                                        foreground = resolvedCardForeground,
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
@@ -841,7 +869,7 @@ fun ForecastCardClockWidget(
                                         fontFamily = secondaryFont,
                                         fontSize = ((if (compactCard) 8f else 11f) * scale.coerceIn(0.65f, 1.3f)).sp,
                                     ),
-                                    color = palette.cardForeground.copy(alpha = 0.85f),
+                                    color = resolvedCardForeground.copy(alpha = 0.85f),
                                     modifier = Modifier
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
@@ -866,7 +894,7 @@ fun ForecastCardClockWidget(
                                     fontFamily = secondaryFont,
                                     fontSize = ((if (compactCard) 8.5f else 12f) * scale.coerceIn(0.65f, 1.3f)).sp,
                                 ),
-                                color = palette.cardForeground.copy(alpha = 0.92f),
+                                color = resolvedCardForeground.copy(alpha = 0.92f),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

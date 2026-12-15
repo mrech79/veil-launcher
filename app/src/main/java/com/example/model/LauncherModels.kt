@@ -471,6 +471,15 @@ data class CustomAppIconOverride(
     val drawableName: String,
 )
 
+object HomeDoubleTapAction {
+    const val LOCK_SCREEN = "lock_screen"
+    const val APP_DRAWER = "app_drawer"
+    const val QUICK_SETTINGS = "quick_settings"
+    const val NONE = "none"
+
+    val allModes = listOf(LOCK_SCREEN, APP_DRAWER, QUICK_SETTINGS, NONE)
+}
+
 @Immutable
 data class LauncherPreferences(
     val favoriteAppKeys: List<String> = emptyList(),
@@ -550,6 +559,7 @@ data class LauncherPreferences(
     val edgePanelShowOverApps: Boolean = true,
     val homeWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val lockWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
+    val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
     val hasInitializedDefaults: Boolean = false,
 )
 
@@ -630,6 +640,7 @@ data class LauncherBackupSnapshot(
     val edgePanelShowOverApps: Boolean = true,
     val homeWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val lockWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
+    val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
 )
 
 @Immutable

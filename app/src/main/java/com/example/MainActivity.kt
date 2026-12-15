@@ -3,7 +3,9 @@ package com.example
 import android.Manifest
 import android.app.Activity
 import android.app.WallpaperManager
+import android.app.admin.DevicePolicyManager
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -69,10 +71,12 @@ import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
 import com.example.model.EdgePanelDefaults
+import com.example.model.HomeDoubleTapAction
 import com.example.model.LauncherPreferences
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WidgetSlotConfig
 import com.example.service.EdgePanelOverlayService
+import com.example.service.VeilDeviceAdminReceiver
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ClockSettingsDialog
 import com.example.ui.components.QuickControlsDropdown
@@ -326,6 +330,23 @@ class MainActivity : ComponentActivity() {
             startActivity(chooserIntent)
         }.onFailure {
             runCatching { startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+        }
+    }
+
+    private fun lockScreenOrRequestAdmin() {
+        val dpm = getSystemService(DevicePolicyManager::class.java) ?: return
+        val adminComponent = ComponentName(this, VeilDeviceAdminReceiver::class.java)
+        if (dpm.isAdminActive(adminComponent)) {
+            runCatching { dpm.lockNow() }
+        } else {
+            val activateIntent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
+                putExtra(
+                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    getString(R.string.device_admin_lock_explanation),
+                )
+            }
+            runCatching { startActivity(activateIntent) }
         }
     }
 
@@ -590,6 +611,14 @@ class MainActivity : ComponentActivity() {
                             onCollapseAllFolders = viewModel::collapseAllFolders,
                             onOpenDrawer = viewModel::openDrawer,
                             onSwipeDown = viewModel::onHomeSwipeDown,
+                            onDoubleTapEmptySpace = {
+                                when (state.preferences.homeDoubleTapAction) {
+                                    HomeDoubleTapAction.LOCK_SCREEN -> lockScreenOrRequestAdmin()
+                                    HomeDoubleTapAction.APP_DRAWER -> viewModel.openDrawer()
+                                    HomeDoubleTapAction.QUICK_SETTINGS -> viewModel.openQuickSettingsPanel()
+                                    HomeDoubleTapAction.NONE -> Unit
+                                }
+                            },
                             onOpenSettings = viewModel::openSettings,
                             onOpenClockSettings = viewModel::openClockSettings,
                             onOpenAddWidgetAtPosition = { x, y ->
@@ -773,7 +802,6 @@ class MainActivity : ComponentActivity() {
                             onSetShowBuiltInWeather = viewModel::setShowBuiltInWeather,
                             onSetUseFahrenheit = viewModel::setUseFahrenheit,
                             onSetShowMusicPlayerOnHome = viewModel::setShowMusicPlayerOnHome,
-                            onSetMusicAppKey = viewModel::setMusicAppKey,
                             onSetShowFolderLabels = viewModel::setShowFolderLabels,
                             onSetFolderPopupLayout = viewModel::setFolderPopupLayout,
                             onSetFolderPopupShowLabels = viewModel::setFolderPopupShowLabels,
@@ -819,13 +847,12 @@ class MainActivity : ComponentActivity() {
                                     pendingOverlayPermissionReturn = false
                                 }
                             },
-                            onSetEdgePanelAutoHideIdle = viewModel::setEdgePanelAutoHideIdle,
                             onSetEdgePanelHandleWidthDp = viewModel::setEdgePanelHandleWidthDp,
                             onSetEdgePanelHandleHeightFraction = viewModel::setEdgePanelHandleHeightFraction,
                             onSetEdgePanelHandleOffsetYFraction = viewModel::setEdgePanelHandleOffsetYFraction,
                             onSetEdgePanelHandleOpacity = viewModel::setEdgePanelHandleOpacity,
                             onSetEdgePanelApps = viewModel::setEdgePanelApps,
-                            onOpenWallpaperStyle = viewModel::openWallpaperStyle,
+                            onSetHomeDoubleTapAction = viewModel::setHomeDoubleTapAction,
                             onExportBackup = {
                                 exportBackupLauncher.launch("veil-launcher-backup.json")
                             },

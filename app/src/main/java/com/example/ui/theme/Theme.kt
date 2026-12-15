@@ -77,6 +77,7 @@ internal enum class BrightnessSettingSource {
 
 internal const val LOW_BRIGHTNESS_RAW_THRESHOLD = 38
 internal const val LOW_BRIGHTNESS_FLOAT_THRESHOLD = 0.15f
+internal const val SETTINGS_SCREEN_BRIGHTNESS_FLOAT = "screen_brightness_float"
 
 internal fun readAdaptiveContrastState(
     context: Context,
@@ -86,29 +87,24 @@ internal fun readAdaptiveContrastState(
 ): AdaptiveContrastState {
     val resolver = context.contentResolver
     val floatBrightness = runCatching {
-        Settings.System.getFloat(resolver, "screen_brightness_float", -1f)
+        Settings.System.getFloat(resolver, SETTINGS_SCREEN_BRIGHTNESS_FLOAT, -1f)
     }.getOrDefault(-1f)
     val rawBrightnessInt = runCatching {
         Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, -1)
     }.getOrDefault(-1)
 
-    val hasValidFloat = floatBrightness in 0f..1f
+    val hasValidFloat = floatBrightness.isFinite() && floatBrightness in 0f..1f
     val hasValidRawInt = rawBrightnessInt in 0..255
-    val floatMatchesRaw = hasValidFloat &&
-        (!hasValidRawInt || abs(floatBrightness * 255f - rawBrightnessInt.toFloat()) <= 1.5f)
 
+    // On Pixel / modern Android OLED panels, screen_brightness_float (0.0f..1.0f) is the
+    // authoritative brightness curve; legacy integer screen_brightness can lag or disagree
+    // nonlinearly, so always prefer screen_brightness_float whenever valid.
     val (normalizedBrightness, isLowBrightness) = when {
-        floatMatchesRaw -> {
-            floatBrightness to (floatBrightness < LOW_BRIGHTNESS_FLOAT_THRESHOLD)
-        }
-        preferredBrightnessSource == BrightnessSettingSource.FLOAT && hasValidFloat -> {
+        hasValidFloat -> {
             floatBrightness to (floatBrightness < LOW_BRIGHTNESS_FLOAT_THRESHOLD)
         }
         hasValidRawInt -> {
             (rawBrightnessInt / 255f).coerceIn(0f, 1f) to (rawBrightnessInt < LOW_BRIGHTNESS_RAW_THRESHOLD)
-        }
-        hasValidFloat -> {
-            floatBrightness to (floatBrightness < LOW_BRIGHTNESS_FLOAT_THRESHOLD)
         }
         else -> 1f to false
     }
@@ -139,21 +135,10 @@ internal fun readAdaptiveContrastState(
             Settings.Global.getInt(resolver, "bedtime_mode", 0) == 1
     }.getOrDefault(false)
 
-    val wallpaperDimmed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        runCatching {
-            val wm = WallpaperManager.getInstance(context)
-            val method = WallpaperManager::class.java.getMethod("getWallpaperDimAmount")
-            ((method.invoke(wm) as? Float) ?: 0f) >= 0.15f
-        }.getOrDefault(false)
-    } else {
-        false
-    }
-
     val isDimOrBedtime = grayscaleMode ||
         nightDisplayActivated ||
         extraDimActivated ||
-        bedtimeSettingActive ||
-        wallpaperDimmed
+        bedtimeSettingActive
     val overrideActive = adaptiveNightContrastEnabled && (isLowBrightness || isDimOrBedtime)
 
     return AdaptiveContrastState(
@@ -231,7 +216,7 @@ fun MyApplicationTheme(
             Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS)
         }.getOrNull()
         val floatBrightnessUri = runCatching {
-            Settings.System.getUriFor("screen_brightness_float")
+            Settings.System.getUriFor(SETTINGS_SCREEN_BRIGHTNESS_FLOAT)
         }.getOrNull()
         val observer = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
@@ -240,16 +225,17 @@ fun MyApplicationTheme(
 
             override fun onChange(selfChange: Boolean, uri: Uri?) {
                 when (uri) {
-                    rawBrightnessUri -> preferredBrightnessSource = BrightnessSettingSource.RAW_INT
                     floatBrightnessUri -> preferredBrightnessSource = BrightnessSettingSource.FLOAT
+                    rawBrightnessUri -> preferredBrightnessSource = BrightnessSettingSource.AUTO
                 }
                 brightnessTick++
             }
         }
         val resolver = context.contentResolver
         listOfNotNull(
-            rawBrightnessUri,
             floatBrightnessUri,
+            rawBrightnessUri,
+            runCatching { Settings.System.getUriFor("screen_auto_brightness_adj") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("accessibility_display_daltonizer_enabled") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("accessibility_display_daltonizer") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("night_display_activated") }.getOrNull(),
@@ -258,6 +244,7 @@ fun MyApplicationTheme(
             runCatching { Settings.Secure.getUriFor("wind_down_activated") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("grayscale_mode") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("bedtime_grayscale_enabled") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("ui_night_mode") }.getOrNull(),
             runCatching { Settings.Global.getUriFor("bedtime_mode") }.getOrNull(),
         ).forEach { uri ->
             runCatching {
@@ -276,6 +263,20 @@ fun MyApplicationTheme(
                 context,
                 wallpaperChangedReceiver,
                 IntentFilter(Intent.ACTION_WALLPAPER_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+
+        val configChangedReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                brightnessTick++
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                configChangedReceiver,
+                IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED),
                 ContextCompat.RECEIVER_EXPORTED,
             )
         }
@@ -308,6 +309,7 @@ fun MyApplicationTheme(
         onDispose {
             runCatching { resolver.unregisterContentObserver(observer) }
             runCatching { context.unregisterReceiver(wallpaperChangedReceiver) }
+            runCatching { context.unregisterReceiver(configChangedReceiver) }
             runCatching { displayManager?.unregisterDisplayListener(displayListener) }
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
         }
@@ -363,6 +365,7 @@ fun MyApplicationTheme(
             baseColor = customMasterAccent,
             backgroundLuminance = if (isLightWallpaper) 0.78f else 0.18f,
             adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
         )
         else -> VeilIceCyan
     }

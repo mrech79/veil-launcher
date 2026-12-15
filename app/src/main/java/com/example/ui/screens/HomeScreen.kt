@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -167,6 +168,7 @@ import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.FolderNotificationItem
 import com.example.model.FolderPopupLayout
+import com.example.model.HomeDoubleTapAction
 import com.example.model.HomeFolderUi
 import com.example.model.LauncherUiState
 import com.example.model.NotificationPreviewPrivacy
@@ -226,6 +228,7 @@ fun HomeScreen(
     onCollapseAllFolders: () -> Unit,
     onOpenDrawer: () -> Unit,
     onSwipeDown: () -> Unit,
+    onDoubleTapEmptySpace: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenClockSettings: () -> Unit,
     onOpenAddWidgetAtPosition: (Float, Float) -> Unit,
@@ -455,29 +458,30 @@ fun HomeScreen(
             }
         } else if (visibleFolder != null) {
             isClosingFolder = true
+            val pixelCloseEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
             coroutineScope {
                 launch {
                     folderOverlayScale.animateTo(
-                        targetValue = 0.92f,
-                        animationSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing),
+                        targetValue = 0.88f,
+                        animationSpec = tween(durationMillis = 220, easing = pixelCloseEasing),
                     )
                 }
                 launch {
                     folderOverlayAlpha.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing),
+                        animationSpec = tween(durationMillis = 190, easing = pixelCloseEasing),
                     )
                 }
                 launch {
                     folderScrimAlpha.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing),
+                        animationSpec = tween(durationMillis = 200, easing = pixelCloseEasing),
                     )
                 }
                 launch {
                     folderBgBlurDp.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing),
+                        animationSpec = tween(durationMillis = 200, easing = pixelCloseEasing),
                     )
                 }
             }
@@ -489,6 +493,9 @@ fun HomeScreen(
     BackHandler(enabled = emptySpaceMenuExpanded) {
         emptySpaceMenuExpanded = false
     }
+
+    val latestOnDoubleTapEmptySpace by rememberUpdatedState(onDoubleTapEmptySpace)
+    val isDoubleTapEnabled = state.preferences.homeDoubleTapAction != HomeDoubleTapAction.NONE
 
     CompositionLocalProvider(LocalScreenBoundsSize provides homeScreenSizePx) {
         Box(
@@ -502,7 +509,14 @@ fun HomeScreen(
                 state.reorderingFolderId,
                 hasExpandedFolder,
                 state.isEdgePanelOpen,
+                state.isDrawerOpen,
+                state.isSettingsOpen,
+                state.isClockSettingsOpen,
+                state.isWallpaperStyleOpen,
+                state.isSeasonalStudioOpen,
+                state.shadeStage,
                 emptySpaceMenuExpanded,
+                isDoubleTapEnabled,
                 sideExclusionPx,
                 bottomExclusionPx,
             ) {
@@ -511,6 +525,26 @@ fun HomeScreen(
                     state.isEdgePanelOpen
                 ) {
                     return@pointerInput
+                }
+                fun isEmptyWorkspaceTouch(offset: Offset): Pair<Boolean, Offset> {
+                    val inEdgeZone = offset.x < sideExclusionPx ||
+                        offset.x > (size.width - sideExclusionPx) ||
+                        offset.y > (size.height - bottomExclusionPx)
+                    val rootPos = latestHomeCoords?.localToRoot(offset) ?: offset
+                    if (inEdgeZone) return false to rootPos
+                    if (latestDualButtonBounds != Rect.Zero && latestDualButtonBounds.contains(rootPos)) {
+                        return false to rootPos
+                    }
+                    if (latestEdgeHandleBounds != Rect.Zero && latestEdgeHandleBounds.contains(rootPos)) {
+                        return false to rootPos
+                    }
+                    val cBounds = latestCanvasBounds
+                    val canvasXdp = (rootPos.x - cBounds.left) / density.density
+                    val canvasYdp = (rootPos.y - cBounds.top) / density.density
+                    val hitItem = restingBoundsByItem.values.any { rect ->
+                        canvasXdp in rect.left..rect.right && canvasYdp in rect.top..rect.bottom
+                    }
+                    return !hitItem to rootPos
                 }
                 detectTapGestures(
                     onTap = {
@@ -521,30 +555,39 @@ fun HomeScreen(
                             onExitWidgetEditMode()
                         }
                     },
+                    onDoubleTap = if (isDoubleTapEnabled) {
+                        { offset ->
+                            edgeHandleActivityTick++
+                            val blockedByOverlay = emptySpaceMenuExpanded ||
+                                state.editingWidgetKey != null ||
+                                state.isDrawerOpen ||
+                                state.isSettingsOpen ||
+                                state.isClockSettingsOpen ||
+                                state.isWallpaperStyleOpen ||
+                                state.isSeasonalStudioOpen ||
+                                state.shadeStage > 0
+                            if (!blockedByOverlay) {
+                                val (isEmpty, _) = isEmptyWorkspaceTouch(offset)
+                                if (isEmpty) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestOnDoubleTapEmptySpace()
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     onLongPress = { offset ->
                         edgeHandleActivityTick++
-                        val inEdgeZone = offset.x < sideExclusionPx ||
-                            offset.x > (size.width - sideExclusionPx) ||
-                            offset.y > (size.height - bottomExclusionPx)
-                        if (inEdgeZone) return@detectTapGestures
                         if (state.editingWidgetKey != null) {
-                            onExitWidgetEditMode()
+                            val inEdgeZone = offset.x < sideExclusionPx ||
+                                offset.x > (size.width - sideExclusionPx) ||
+                                offset.y > (size.height - bottomExclusionPx)
+                            if (!inEdgeZone) onExitWidgetEditMode()
                             return@detectTapGestures
                         }
-                        val rootPos = latestHomeCoords?.localToRoot(offset) ?: offset
-                        if (latestDualButtonBounds != Rect.Zero && latestDualButtonBounds.contains(rootPos)) {
-                            return@detectTapGestures
-                        }
-                        if (latestEdgeHandleBounds != Rect.Zero && latestEdgeHandleBounds.contains(rootPos)) {
-                            return@detectTapGestures
-                        }
-                        val cBounds = latestCanvasBounds
-                        val canvasXdp = (rootPos.x - cBounds.left) / density.density
-                        val canvasYdp = (rootPos.y - cBounds.top) / density.density
-                        val hitItem = restingBoundsByItem.values.any { rect ->
-                            canvasXdp in rect.left..rect.right && canvasYdp in rect.top..rect.bottom
-                        }
-                        if (!hitItem) {
+                        val (isEmpty, rootPos) = isEmptyWorkspaceTouch(offset)
+                        if (isEmpty) {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             emptySpaceMenuTouchRootPx = rootPos
                             emptySpaceMenuExpanded = true
@@ -1272,6 +1315,8 @@ fun HomeScreen(
                     swipeDownApp = state.swipeDownButtonApp,
                     swipeRightApp = state.swipeRightButtonApp,
                     iconKey = state.preferences.dualButtonIconKey,
+                    appPackIcons = state.appPackIcons,
+                    useMonochromeIcons = state.preferences.useMonochromeIcons,
                     dynamicWallpaperColor = state.preferences.actionButtonDynamicColor,
                     customColorArgb = state.preferences.actionButtonColorArgb,
                     iconColorArgb = state.preferences.actionButtonIconColorArgb,

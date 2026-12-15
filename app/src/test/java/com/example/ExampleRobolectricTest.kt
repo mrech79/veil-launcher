@@ -812,4 +812,68 @@ class ExampleRobolectricTest {
       VeilWallpaperService.resolveSlotSpecForLockState(dual, isPreview = true, isLockScreenShowing = true),
     )
   }
+
+  @Test
+  fun `live wallpaper choreographer frame delta matches 120Hz cadence and clamps resume spikes to 0_05s`() {
+    assertEquals(0f, VeilWallpaperService.computeFrameDeltaSec(0L, 1_000_000_000L), 0.0001f)
+    assertEquals(
+      1f / 120f,
+      VeilWallpaperService.computeFrameDeltaSec(1_000_000_000L, 1_008_333_333L),
+      0.0002f,
+    )
+    assertEquals(
+      0.05f,
+      VeilWallpaperService.computeFrameDeltaSec(1_000_000_000L, 1_500_000_000L),
+      0.0001f,
+    )
+  }
+
+  @Test
+  fun `pixel oled screen_brightness_float takes priority over stale int brightness and reverts user base colors at 100 percent`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val config = Configuration(context.resources.configuration).apply {
+      uiMode = Configuration.UI_MODE_NIGHT_NO
+    }
+
+    Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
+    Settings.Secure.putInt(context.contentResolver, "night_display_activated", 0)
+    Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 0)
+    Settings.Secure.putInt(context.contentResolver, "bedtime_mode", 0)
+    Settings.Global.putInt(context.contentResolver, "bedtime_mode", 0)
+
+    // Simulate Pixel OLED low float (< 0.15f)
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 12)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.08f)
+    val dimState = readAdaptiveContrastState(context, config)
+    assertTrue(dimState.isLowBrightness)
+    assertTrue(dimState.isOverrideActive)
+
+    val userNavy = Color(0xFF0D2B6B)
+    val shiftedDim = resolveAdaptiveElementAppearance(
+      backgroundLuminance = 0.12f,
+      adaptive = dimState,
+      explicitColor = userNavy,
+    ).foregroundColor
+    val shiftedDimHsl = FloatArray(3)
+    ColorUtils.colorToHSL(shiftedDim.toArgb(), shiftedDimHsl)
+    assertTrue(shiftedDimHsl[2] in 0.78f..0.90f)
+
+    // Simulate Pixel OLED returning to 100% (1.0f) while legacy integer SCREEN_BRIGHTNESS lags low
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 12)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 1.0f)
+    val fullOledState = readAdaptiveContrastState(context, config)
+    assertFalse(fullOledState.isLowBrightness)
+    assertFalse(fullOledState.isOverrideActive)
+    assertEquals(1.0f, fullOledState.brightnessFraction, 0.001f)
+
+    // Must reliably revert to exact user-selected base colors on both dark and bright wallpapers
+    assertEquals(
+      userNavy,
+      resolveAdaptiveElementAppearance(0.12f, fullOledState, explicitColor = userNavy).foregroundColor,
+    )
+    assertEquals(
+      Color.White,
+      resolveAdaptiveElementAppearance(0.85f, fullOledState, explicitColor = Color.White).foregroundColor,
+    )
+  }
 }

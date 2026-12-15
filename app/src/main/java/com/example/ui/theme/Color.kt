@@ -173,6 +173,7 @@ fun resolveAdaptiveColor(
     backgroundLuminance: Float = 0.30f,
     adaptive: AdaptiveContrastState = AdaptiveContrastState(),
     allowLightSurfaceDeepening: Boolean = true,
+    rescueDarkOnDarkSurface: Boolean = false,
 ): Color {
     if (baseColor.alpha <= 0.001f) return baseColor
     val opaqueArgb = baseColor.copy(alpha = 1f).toArgb()
@@ -187,8 +188,10 @@ fun resolveAdaptiveColor(
         ColorUtils.calculateContrast(opaqueArgb, approxBgArgb)
     }.getOrDefault(4.5)
 
-    // Case 1: Night / Low-brightness (<15%) / Bedtime Mode OR very dark background where element vanishes
-    val isDarkTrigger = isNightOrBedtime || (bgLuma < 0.22f && hsl[2] < 0.45f && contrastRatio < 2.6)
+    // Case 1: Low-brightness (<15% OLED float) or Bedtime/Night Mode active
+    // (plus opt-in dark-surface rescue for icons inside solid dark glass pills).
+    val isDarkTrigger = isNightOrBedtime ||
+        (rescueDarkOnDarkSurface && bgLuma < 0.22f && hsl[2] < 0.45f && contrastRatio < 2.6)
     if (isDarkTrigger) {
         if (hsl[2] >= 0.78f) {
             return baseColor
@@ -247,6 +250,8 @@ fun resolveAdaptiveElementAppearance(
             baseColor = explicitColor,
             backgroundLuminance = bgLuma,
             adaptive = adaptive,
+            allowLightSurfaceDeepening = false,
+            rescueDarkOnDarkSurface = false,
         )
         val isDarkFg = resolvedColor.luminance() < 0.35f
         val overrideActive = adaptive.isOverrideActive

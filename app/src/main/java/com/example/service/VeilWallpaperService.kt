@@ -16,8 +16,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
-import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
+import android.view.Choreographer
 import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
 import com.example.data.WallpaperConfigStore
@@ -65,18 +65,15 @@ class VeilWallpaperService : WallpaperService() {
         private var seasonalBgBitmap: Bitmap? = null
 
         @Volatile private var liveSeasonalRunning = false
-        private var lastFrameMs = 0L
-        private var startFrameMs = 0L
+        private var lastFrameNanos = 0L
+        private var elapsedSec = 0f
 
-        private val renderRunnable = object : Runnable {
-            override fun run() {
+        private val frameCallback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
                 if (!liveSeasonalRunning || !visible) return
-                val frameStartMs = SystemClock.elapsedRealtime()
-                drawLiveSeasonalFrame(frameStartMs)
+                drawLiveSeasonalFrame(frameTimeNanos)
                 if (liveSeasonalRunning && visible) {
-                    val drawCostMs = (SystemClock.elapsedRealtime() - frameStartMs).coerceAtLeast(0L)
-                    val delayMs = (TARGET_FRAME_INTERVAL_MS - drawCostMs).coerceIn(1L, TARGET_FRAME_INTERVAL_MS)
-                    renderHandler?.postDelayed(this, delayMs)
+                    Choreographer.getInstance().postFrameCallback(this)
                 }
             }
         }
@@ -135,7 +132,7 @@ class VeilWallpaperService : WallpaperService() {
             }
             if (mediaPlayer == null) {
                 if (liveSeasonalRunning && visible) {
-                    renderHandler?.post { drawLiveSeasonalFrame(SystemClock.elapsedRealtime()) }
+                    renderHandler?.post { drawLiveSeasonalFrame(System.nanoTime()) }
                 } else {
                     drawStaticCurrentSurface()
                 }
@@ -180,10 +177,10 @@ class VeilWallpaperService : WallpaperService() {
             releaseMediaPlayer()
             recycleBitmaps()
             unregisterReceivers()
-            renderHandler?.removeCallbacksAndMessages(null)
+            val thread = renderThread
             renderHandler = null
-            runCatching { renderThread?.quitSafely() }
             renderThread = null
+            runCatching { thread?.quitSafely() }
         }
 
         override fun onComputeColors(): WallpaperColors? {
@@ -296,11 +293,13 @@ class VeilWallpaperService : WallpaperService() {
                     WallpaperMediaManager.decodeScaledBitmapFromFile(path, max(surfaceWidth, surfaceHeight))
                 }
                 seasonalEngine.resetSimulation(seasonal, surfaceWidth, surfaceHeight)
+                lastFrameNanos = 0L
+                elapsedSec = 0f
             }
             if (visible) {
                 startLiveSeasonalLoop()
             } else {
-                drawLiveSeasonalFrame(SystemClock.elapsedRealtime())
+                drawLiveSeasonalFrame(0L)
             }
         }
 
@@ -330,6 +329,8 @@ class VeilWallpaperService : WallpaperService() {
                                 WallpaperMediaManager.decodeScaledBitmapFromFile(p, max(surfaceWidth, surfaceHeight))
                             }
                             seasonalEngine.resetSimulation(fallbackSeasonal, surfaceWidth, surfaceHeight)
+                            lastFrameNanos = 0L
+                            elapsedSec = 0f
                         }
                         if (visible) startLiveSeasonalLoop()
                     }
@@ -350,18 +351,28 @@ class VeilWallpaperService : WallpaperService() {
         private fun startLiveSeasonalLoop() {
             if (liveSeasonalRunning) return
             liveSeasonalRunning = true
-            lastFrameMs = 0L
-            if (startFrameMs == 0L) startFrameMs = SystemClock.elapsedRealtime()
-            renderHandler?.removeCallbacks(renderRunnable)
-            renderHandler?.post(renderRunnable)
+            renderHandler?.post {
+                if (!liveSeasonalRunning || !visible) return@post
+                synchronized(renderLock) {
+                    lastFrameNanos = 0L
+                }
+                val choreographer = Choreographer.getInstance()
+                choreographer.removeFrameCallback(frameCallback)
+                choreographer.postFrameCallback(frameCallback)
+            }
         }
 
         private fun stopLiveSeasonalLoop() {
             liveSeasonalRunning = false
-            renderHandler?.removeCallbacks(renderRunnable)
+            renderHandler?.post {
+                synchronized(renderLock) {
+                    lastFrameNanos = 0L
+                }
+                runCatching { Choreographer.getInstance().removeFrameCallback(frameCallback) }
+            }
         }
 
-        private fun drawLiveSeasonalFrame(frameTimeMs: Long = SystemClock.elapsedRealtime()) {
+        private fun drawLiveSeasonalFrame(frameTimeNanos: Long = System.nanoTime()) {
             val holder = surfaceHolder
             if (!holder.surface.isValid) return
 
@@ -376,14 +387,14 @@ class VeilWallpaperService : WallpaperService() {
             if (canvas != null) {
                 try {
                     synchronized(renderLock) {
-                        val dtSec = if (lastFrameMs > 0L) {
-                            ((frameTimeMs - lastFrameMs) / 1000f).coerceIn(0f, 0.05f)
-                        } else {
-                            0f
+                        val dtSec = computeFrameDeltaSec(
+                            previousFrameNanos = lastFrameNanos,
+                            frameTimeNanos = frameTimeNanos,
+                        )
+                        if (frameTimeNanos > 0L) {
+                            lastFrameNanos = frameTimeNanos
                         }
-                        lastFrameMs = frameTimeMs
-                        if (startFrameMs == 0L) startFrameMs = frameTimeMs
-                        val elapsedSec = (frameTimeMs - startFrameMs) / 1000f
+                        elapsedSec += dtSec
 
                         seasonalEngine.renderFrame(
                             canvas = canvas,
@@ -401,7 +412,13 @@ class VeilWallpaperService : WallpaperService() {
         private fun drawStaticCurrentSurface() {
             val holder = surfaceHolder
             if (!holder.surface.isValid) return
-            val canvas = runCatching { holder.lockCanvas() }.getOrNull() ?: return
+            val canvas: Canvas = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    holder.lockHardwareCanvas()
+                } else {
+                    holder.lockCanvas()
+                }
+            }.getOrNull() ?: return
             try {
                 canvas.drawColor(Color.rgb(0x05, 0x07, 0x0c))
                 val bmp = staticBitmap
@@ -443,7 +460,16 @@ class VeilWallpaperService : WallpaperService() {
     }
 
     internal companion object {
-        private const val TARGET_FRAME_INTERVAL_MS = 16L
+        internal const val MAX_FRAME_DT_SEC = 0.05f
+
+        fun computeFrameDeltaSec(
+            previousFrameNanos: Long,
+            frameTimeNanos: Long,
+        ): Float {
+            if (previousFrameNanos <= 0L || frameTimeNanos <= 0L) return 0f
+            return ((frameTimeNanos - previousFrameNanos) / 1_000_000_000f)
+                .coerceIn(0f, MAX_FRAME_DT_SEC)
+        }
 
         fun resolveSlotSpecForLockState(
             config: DualWallpaperConfig,

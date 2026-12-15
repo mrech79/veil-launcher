@@ -7,10 +7,14 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,6 +22,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +32,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,7 +41,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -109,6 +118,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -141,6 +151,7 @@ import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
 import com.example.model.FolderPopupDefaults
 import com.example.model.FolderPopupLayout
+import com.example.model.HomeDoubleTapAction
 import com.example.model.IconPackInfo
 import com.example.model.LauncherUiState
 import com.example.model.NotificationPreviewPrivacy
@@ -172,7 +183,6 @@ private sealed interface SettingsSubDialog {
     data object PickSwipeLeftButton : SettingsSubDialog
     data object PickSwipeDownButton : SettingsSubDialog
     data object PickSwipeRightButton : SettingsSubDialog
-    data object PickMusicApp : SettingsSubDialog
     data object PickIconStyle : SettingsSubDialog
     data object PickEdgePanelApps : SettingsSubDialog
 }
@@ -206,7 +216,6 @@ fun SettingsBottomSheet(
     onSetShowBuiltInWeather: (Boolean) -> Unit,
     onSetUseFahrenheit: (Boolean) -> Unit,
     onSetShowMusicPlayerOnHome: (Boolean) -> Unit,
-    onSetMusicAppKey: (String?) -> Unit,
     onSetShowFolderLabels: (Boolean) -> Unit,
     onSetFolderPopupLayout: (String) -> Unit = {},
     onSetFolderPopupShowLabels: (Boolean) -> Unit = {},
@@ -236,19 +245,16 @@ fun SettingsBottomSheet(
     onSetActionButtonColorArgb: (Long?) -> Unit = {},
     onSetActionButtonIconColorArgb: (Long?) -> Unit = {},
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
-    onSetEdgePanelAutoHideIdle: (Boolean) -> Unit = {},
     onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
     onSetEdgePanelHandleHeightFraction: (Float) -> Unit = {},
     onSetEdgePanelHandleOffsetYFraction: (Float) -> Unit = {},
     onSetEdgePanelHandleOpacity: (Float) -> Unit = {},
     onSetEdgePanelApps: (List<String>) -> Unit = {},
-    onOpenWallpaperStyle: () -> Unit = {},
+    onSetHomeDoubleTapAction: (String) -> Unit = {},
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
 ) {
-    if (!state.isSettingsOpen) return
-
-    BackHandler {
+    BackHandler(enabled = state.isSettingsOpen) {
         onDismiss()
     }
 
@@ -256,10 +262,18 @@ fun SettingsBottomSheet(
     val density = LocalDensity.current
     val accentColor = LocalVeilAccent.current
     val swipeUpThresholdPx = with(density) { 48.dp.toPx() }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val handleDismissThresholdPx = with(density) { 44.dp.toPx() }
+    val pixelCloseEasing = remember { CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f) }
     var subDialog by remember { mutableStateOf<SettingsSubDialog?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var expandedGroups by remember { mutableStateOf(emptySet<String>()) }
+
+    LaunchedEffect(state.isSettingsOpen) {
+        if (!state.isSettingsOpen) {
+            subDialog = null
+            searchQuery = ""
+        }
+    }
 
     val toggleGroup: (String) -> Unit = { groupId ->
         expandedGroups = if (groupId in expandedGroups) {
@@ -331,16 +345,15 @@ fun SettingsBottomSheet(
     val drawerShowAppNamesTitle = stringResource(R.string.settings_drawer_show_app_names)
     val folderPopupOpacityTitle = stringResource(R.string.settings_folder_popup_opacity)
     val showMediaTitle = stringResource(R.string.settings_show_active_media)
-    val idleFallbackTitle = stringResource(R.string.settings_idle_fallback_player)
+    val homeDoubleTapTitle = stringResource(R.string.settings_home_double_tap_title)
     val edgePanelTitle = stringResource(R.string.settings_edge_panel_title)
     val edgePanelWidthTitle = stringResource(R.string.settings_edge_panel_width)
     val edgePanelLengthTitle = stringResource(R.string.settings_edge_panel_length)
     val edgePanelPositionTitle = stringResource(R.string.settings_edge_panel_position)
     val edgePanelOpacityTitle = stringResource(R.string.settings_edge_panel_opacity)
-    val edgePanelAutoFadeTitle = stringResource(R.string.settings_edge_panel_auto_fade)
     val edgePanelAppsTitle = stringResource(R.string.settings_edge_panel_apps)
 
-    val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "media", "music", "edge", "panel", "popup", "tile", "drawer")
+    val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "media", "music", "edge", "panel", "popup", "tile", "drawer", "gesture", "gestures", "double tap")
     val folderLabelsMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, folderLabelsTitle, "folder", "labels", "names")
     val folderPopupLayoutMatch = homeFoldersHeaderMatch || matchesFilter(
         trimmedQuery,
@@ -392,7 +405,21 @@ fun SettingsBottomSheet(
         "all apps",
     )
     val showMediaMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, showMediaTitle, "media", "music", "player", "spotify", "audio")
-    val idleFallbackMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, idleFallbackTitle, "music", "media", "fallback", "idle", "player")
+    val homeDoubleTapMatch = homeFoldersHeaderMatch || matchesFilter(
+        trimmedQuery,
+        homeDoubleTapTitle,
+        "double tap",
+        "double-tap",
+        "gesture",
+        "gestures",
+        "lock",
+        "lock screen",
+        "sleep",
+        "screen off",
+        "app drawer",
+        "quick settings",
+        "home",
+    )
     val edgePanelMatch = homeFoldersHeaderMatch || matchesFilter(
         trimmedQuery,
         edgePanelTitle,
@@ -400,7 +427,6 @@ fun SettingsBottomSheet(
         edgePanelLengthTitle,
         edgePanelPositionTitle,
         edgePanelOpacityTitle,
-        edgePanelAutoFadeTitle,
         edgePanelAppsTitle,
         "edge",
         "panel",
@@ -408,7 +434,6 @@ fun SettingsBottomSheet(
         "bar",
         "sidebar",
         "opacity",
-        "fade",
         "thickness",
         "width",
         "length",
@@ -423,12 +448,11 @@ fun SettingsBottomSheet(
         drawerShowAppNamesMatch ||
         folderPopupOpacityMatch ||
         showMediaMatch ||
-        idleFallbackMatch ||
+        homeDoubleTapMatch ||
         edgePanelMatch
 
     // Group 3 labels
     val iconsThemeGroupTitle = stringResource(R.string.settings_group_icons_theme)
-    val wallpaperStyleTitle = stringResource(R.string.settings_wallpaper_style_title)
     val iconPackTitle = stringResource(R.string.settings_icon_style)
     val monochromeTitle = stringResource(R.string.settings_use_monochrome_icons)
     val iconSizeTitle = stringResource(R.string.settings_menu_icon_size)
@@ -451,18 +475,6 @@ fun SettingsBottomSheet(
         "glass",
         "night",
         "contrast",
-    )
-    val wallpaperStyleMatch = iconsThemeHeaderMatch || matchesFilter(
-        trimmedQuery,
-        wallpaperStyleTitle,
-        "wallpaper",
-        "style",
-        "photo",
-        "video",
-        "lock",
-        "home",
-        "seasonal",
-        "studio",
     )
     val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw")
     val monochromeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, monochromeTitle, "monochrome", "tint", "grayscale", "icon")
@@ -491,7 +503,6 @@ fun SettingsBottomSheet(
         "contrast",
     )
     val showGroupIconsTheme = !isSearching ||
-        wallpaperStyleMatch ||
         iconPackMatch ||
         monochromeMatch ||
         iconSizeMatch ||
@@ -584,23 +595,99 @@ fun SettingsBottomSheet(
         else -> stringResource(R.string.settings_privacy_full)
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = VeilDarkGlassDeep,
-        contentColor = VeilSilver,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        modifier = Modifier.testTag("settings_bottom_sheet"),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .nestedScroll(swipeUpAtBottomConnection)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp),
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = state.isSettingsOpen,
+            enter = fadeIn(animationSpec = tween(durationMillis = 180)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 190, easing = pixelCloseEasing)),
+            modifier = Modifier.fillMaxSize(),
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.52f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = state.isSettingsOpen,
+            enter = slideInVertically(
+                initialOffsetY = { it / 8 },
+                animationSpec = tween(durationMillis = 220, easing = pixelCloseEasing),
+            ) + fadeIn(animationSpec = tween(durationMillis = 180)),
+            exit = scaleOut(
+                targetScale = 0.90f,
+                transformOrigin = TransformOrigin(0.5f, 0.55f),
+                animationSpec = tween(durationMillis = 220, easing = pixelCloseEasing),
+            ) + fadeOut(
+                animationSpec = tween(durationMillis = 190, easing = pixelCloseEasing),
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .widthIn(max = 600.dp)
+                .statusBarsPadding()
+                .padding(top = 24.dp),
+        ) {
+            Surface(
+                color = VeilDarkGlassDeep,
+                contentColor = VeilSilver,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                border = BorderStroke(1.dp, VeilHairline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .testTag("settings_bottom_sheet"),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(handleDismissThresholdPx) {
+                                var dragY = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { dragY = 0f },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        dragY += dragAmount
+                                        if (dragY >= handleDismissThresholdPx) {
+                                            dragY = 0f
+                                            onDismiss()
+                                        }
+                                    },
+                                    onDragEnd = { dragY = 0f },
+                                    onDragCancel = { dragY = 0f },
+                                )
+                            }
+                            .padding(top = 12.dp, bottom = 8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 36.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(VeilMutedSilver.copy(alpha = 0.45f)),
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .nestedScroll(swipeUpAtBottomConnection)
+                            .verticalScroll(rememberScrollState())
+                            .navigationBarsPadding()
+                            .imePadding()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 16.dp),
+                    ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
@@ -901,11 +988,8 @@ fun SettingsBottomSheet(
                             )
                         }
 
-                        if (!isSearching || showMediaMatch || idleFallbackMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
-                        }
-
                         if (!isSearching || showMediaMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
                             SettingsSwitchRow(
                                 title = showMediaTitle,
                                 subtitle = stringResource(R.string.settings_show_active_media_desc),
@@ -915,25 +999,53 @@ fun SettingsBottomSheet(
                             )
                         }
 
-                        if (!isSearching || idleFallbackMatch) {
-                            val fallbackApp = remember(allApps, state.preferences.musicAppKey) {
-                                state.preferences.musicAppKey?.let { key ->
-                                    allApps.firstOrNull { it.componentKey == key }
+                        if (!isSearching || homeDoubleTapMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = homeDoubleTapTitle,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = VeilSilver,
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_home_double_tap_desc),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = VeilMutedSilver,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                val doubleTapOptions = listOf(
+                                    HomeDoubleTapAction.LOCK_SCREEN to stringResource(R.string.settings_double_tap_lock_screen),
+                                    HomeDoubleTapAction.APP_DRAWER to stringResource(R.string.settings_double_tap_app_drawer),
+                                    HomeDoubleTapAction.QUICK_SETTINGS to stringResource(R.string.settings_double_tap_quick_settings),
+                                    HomeDoubleTapAction.NONE to stringResource(R.string.settings_double_tap_none),
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    items(doubleTapOptions, key = { it.first }) { (actionId, label) ->
+                                        val selected = state.preferences.homeDoubleTapAction == actionId
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { onSetHomeDoubleTapAction(actionId) },
+                                            label = { Text(label, maxLines = 1) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = Color.Transparent,
+                                                labelColor = VeilMutedSilver,
+                                                selectedContainerColor = accentColor.copy(alpha = 0.20f),
+                                                selectedLabelColor = accentColor,
+                                            ),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("setting_home_double_tap_$actionId"),
+                                        )
+                                    }
                                 }
                             }
-                            SettingsActionRow(
-                                title = idleFallbackTitle,
-                                subtitle = when {
-                                    fallbackApp != null -> fallbackApp.label
-                                    state.musicApp != null -> "${state.musicApp.label} · Auto"
-                                    else -> stringResource(R.string.settings_music_app_auto_detect)
-                                },
-                                leadingApp = fallbackApp ?: state.musicApp,
-                                packBitmap = (fallbackApp ?: state.musicApp)?.let { state.appPackIcons[it.componentKey] },
-                                useMonochromeIcons = state.preferences.useMonochromeIcons,
-                                onClick = { subDialog = SettingsSubDialog.PickMusicApp },
-                                testTag = "setting_music_app",
-                            )
                         }
 
                         if (!isSearching || edgePanelMatch) {
@@ -984,13 +1096,6 @@ fun SettingsBottomSheet(
                                     onValueChange = onSetEdgePanelHandleOpacity,
                                     testTag = "setting_edge_panel_opacity_slider",
                                 )
-                                SettingsSwitchRow(
-                                    title = edgePanelAutoFadeTitle,
-                                    subtitle = stringResource(R.string.settings_edge_panel_auto_fade_desc),
-                                    checked = state.preferences.edgePanelAutoHideIdle,
-                                    onCheckedChange = onSetEdgePanelAutoHideIdle,
-                                    testTag = "setting_edge_panel_auto_fade",
-                                )
                                 SettingsActionRow(
                                     title = edgePanelAppsTitle,
                                     subtitle = stringResource(
@@ -1017,15 +1122,6 @@ fun SettingsBottomSheet(
                         onToggle = { toggleGroup(SettingsGroupId.ICONS_THEME) },
                         testTag = "settings_card_icons_theme",
                     ) {
-                        if (!isSearching || wallpaperStyleMatch) {
-                            SettingsActionRow(
-                                title = wallpaperStyleTitle,
-                                subtitle = stringResource(R.string.settings_wallpaper_style_desc),
-                                onClick = onOpenWallpaperStyle,
-                                testTag = "setting_wallpaper_style",
-                            )
-                        }
-
                         if (!isSearching || iconPackMatch) {
                             SettingsActionRow(
                                 title = iconPackTitle,
@@ -1853,10 +1949,13 @@ fun SettingsBottomSheet(
                     tint = VeilMutedSilver,
                 )
             }
+                    }
+                }
+            }
         }
     }
 
-    when (val current = subDialog) {
+    if (state.isSettingsOpen) when (val current = subDialog) {
         SettingsSubDialog.PickEdgePanelApps -> {
             MultiAppPickerDialog(
                 title = stringResource(R.string.picker_edge_panel_title),
@@ -1938,20 +2037,6 @@ fun SettingsBottomSheet(
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
                     onSetButtonSwipeRightApp(key)
-                    subDialog = null
-                },
-            )
-        }
-        SettingsSubDialog.PickMusicApp -> {
-            SingleAppPickerDialog(
-                title = stringResource(R.string.picker_music_app_title),
-                allApps = allApps,
-                selectedKey = state.preferences.musicAppKey,
-                useMonochromeIcons = state.preferences.useMonochromeIcons,
-                appPackIcons = state.appPackIcons,
-                onDismiss = { subDialog = null },
-                onSelect = { key ->
-                    onSetMusicAppKey(key)
                     subDialog = null
                 },
             )

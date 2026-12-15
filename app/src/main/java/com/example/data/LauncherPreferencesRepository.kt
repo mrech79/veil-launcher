@@ -172,6 +172,7 @@ class LauncherPreferencesRepository(
         val EDGE_PANEL_SHOW_OVER_APPS = booleanPreferencesKey("edge_panel_show_over_apps")
         val HOME_WALLPAPER_SPEC_JSON = stringPreferencesKey("home_wallpaper_spec_json")
         val LOCK_WALLPAPER_SPEC_JSON = stringPreferencesKey("lock_wallpaper_spec_json")
+        val HOME_DOUBLE_TAP_ACTION = stringPreferencesKey("home_double_tap_action")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -377,6 +378,9 @@ class LauncherPreferencesRepository(
             lockWallpaperSpec = prefs[Keys.LOCK_WALLPAPER_SPEC_JSON]?.let { json ->
                 runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
             } ?: WallpaperSlotSpec(),
+            homeDoubleTapAction = prefs[Keys.HOME_DOUBLE_TAP_ACTION]
+                ?.takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
+                ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN,
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -629,6 +633,7 @@ class LauncherPreferencesRepository(
             edgePanelShowOverApps = true,
             homeWallpaperSpec = current.homeWallpaperSpec,
             lockWallpaperSpec = current.lockWallpaperSpec,
+            homeDoubleTapAction = current.homeDoubleTapAction,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -763,6 +768,9 @@ class LauncherPreferencesRepository(
             prefs[Keys.EDGE_PANEL_SHOW_OVER_APPS] = true
             prefs[Keys.HOME_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(parsed.homeWallpaperSpec)
             prefs[Keys.LOCK_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(parsed.lockWallpaperSpec)
+            prefs[Keys.HOME_DOUBLE_TAP_ACTION] = parsed.homeDoubleTapAction
+                .takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
+                ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -1808,5 +1816,11 @@ class LauncherPreferencesRepository(
             lock = resolvedLock,
             notifyService = true,
         )
+    }
+
+    suspend fun setHomeDoubleTapAction(action: String) {
+        val normalized = action.takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
+            ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN
+        context.launcherDataStore.edit { it[Keys.HOME_DOUBLE_TAP_ACTION] = normalized }
     }
 }

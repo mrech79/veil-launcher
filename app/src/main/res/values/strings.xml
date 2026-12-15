@@ -510,4 +510,14 @@
     <string name="cd_music_forward_15">Fast forward 15 seconds</string>
     <string name="cd_music_seek_slider">Playback progress</string>
     <string name="shade_enable_notifications_hint">Enable Notification Access for live alerts &amp; media</string>
+
+    <string name="settings_home_double_tap_title">Double-tap Home Screen</string>
+    <string name="settings_home_double_tap_desc">Action when double-tapping empty space on the Home Screen</string>
+    <string name="settings_double_tap_lock_screen">Lock Screen</string>
+    <string name="settings_double_tap_app_drawer">App Drawer</string>
+    <string name="settings_double_tap_quick_settings">Quick Settings</string>
+    <string name="settings_double_tap_none">None</string>
+    <string name="device_admin_lock_label">Veil Screen Lock</string>
+    <string name="device_admin_lock_description">Allows double-tapping empty space on the Home Screen to lock your device.</string>
+    <string name="device_admin_lock_explanation">Grant Screen Lock permission so double-tapping empty space on your Home Screen can immediately lock your device.</string>
 </resources>

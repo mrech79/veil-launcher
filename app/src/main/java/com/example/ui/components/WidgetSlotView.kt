@@ -4,8 +4,10 @@ import android.appwidget.AppWidgetHostView
 import android.content.Context
 import android.view.MotionEvent
 import android.widget.FrameLayout
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -103,6 +105,7 @@ import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherState
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
+import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
@@ -1104,7 +1107,12 @@ private fun SystemAppWidgetContainer(
                 Text(
                     text = stringResource(R.string.widget_unavailable_placeholder),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = VeilMutedSilver,
+                    color = resolveAdaptiveColor(
+                        baseColor = VeilMutedSilver,
+                        backgroundLuminance = surfacePalette.effectiveLuminance,
+                        adaptive = adaptiveContrast,
+                        allowLightSurfaceDeepening = false,
+                    ),
                 )
             } else {
                 AndroidView(
@@ -1243,16 +1251,21 @@ private fun BuiltInMinimalWidgetCard(
             else -> widgetAppearance.toTextShadow(density)
         }
     }
-    val effectiveOpenColor = when {
-        compact -> resolveAdaptiveColor(
-            baseColor = VeilSilver,
-            backgroundLuminance = 0.08f,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = false,
-        )
-        useAdaptiveOverWallpaper -> widgetAppearance.foregroundColor
+    val rawEffectiveOpenColor = when {
+        compact -> VeilSilver
+        useAdaptiveOverWallpaper -> explicitLabelColor ?: widgetAppearance.foregroundColor
         else -> clockPalette.openTextForeground
     }
+    val effectiveOpenColor by animateColorAsState(
+        targetValue = resolveAdaptiveColor(
+            baseColor = rawEffectiveOpenColor,
+            backgroundLuminance = if (compact) 0.08f else if (isLightWallpaper) 0.78f else 0.25f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
+        ),
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "builtin_widget_open_color",
+    )
     val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
         clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD
 
@@ -1429,7 +1442,18 @@ private fun BatteryInlineBadge(
     foregroundColor: Color = VeilMutedSilver,
     textShadow: Shadow?,
 ) {
-    val tint = if (isCharging) VeilIceCyan else foregroundColor
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val tint by animateColorAsState(
+        targetValue = resolveAdaptiveColor(
+            baseColor = if (isCharging) VeilIceCyan else foregroundColor,
+            backgroundLuminance = if (isLightWallpaper) 0.78f else 0.25f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
+        ),
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "battery_inline_adaptive_tint",
+    )
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             imageVector = if (isCharging) {
@@ -1471,6 +1495,29 @@ private fun WeatherInlineSummaryRow(
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
 ) {
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val bgLuminance = if (isLightWallpaper) 0.78f else 0.25f
+    val resolvedForeground by animateColorAsState(
+        targetValue = resolveAdaptiveColor(
+            baseColor = foregroundColor,
+            backgroundLuminance = bgLuminance,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
+        ),
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "weather_inline_adaptive_fg",
+    )
+    val resolvedPermissionTint by animateColorAsState(
+        targetValue = resolveAdaptiveColor(
+            baseColor = VeilIceCyan,
+            backgroundLuminance = bgLuminance,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
+        ),
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "weather_inline_permission_tint",
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = when (clockTextAlignment) {
@@ -1502,7 +1549,7 @@ private fun WeatherInlineSummaryRow(
                 Icon(
                     imageVector = widgetWeatherIconForCode(weatherState.weatherCode),
                     contentDescription = stringResource(R.string.cd_weather_icon),
-                    tint = foregroundColor,
+                    tint = resolvedForeground,
                     modifier = Modifier.size((15f * scale).dp),
                 )
                 Spacer(modifier = Modifier.width(5.dp))
@@ -1515,7 +1562,7 @@ private fun WeatherInlineSummaryRow(
                         letterSpacing = 0.2.sp,
                         shadow = textShadow,
                     ),
-                    color = foregroundColor,
+                    color = resolvedForeground,
                 )
             }
             WeatherState.Loading -> {
@@ -1526,14 +1573,14 @@ private fun WeatherInlineSummaryRow(
                         fontWeight = FontWeight.Medium,
                         shadow = textShadow,
                     ),
-                    color = foregroundColor.copy(alpha = 0.78f),
+                    color = resolvedForeground.copy(alpha = 0.78f),
                 )
             }
             WeatherState.NeedsPermission -> {
                 Icon(
                     imageVector = Icons.Rounded.LocationOn,
                     contentDescription = stringResource(R.string.cd_weather_icon),
-                    tint = VeilIceCyan,
+                    tint = resolvedPermissionTint,
                     modifier = Modifier.size((14f * scale).dp),
                 )
                 Spacer(modifier = Modifier.width(3.dp))
@@ -1546,7 +1593,7 @@ private fun WeatherInlineSummaryRow(
                         letterSpacing = 0.2.sp,
                         shadow = textShadow,
                     ),
-                    color = VeilIceCyan,
+                    color = resolvedPermissionTint,
                 )
             }
             WeatherState.Unavailable -> {
@@ -1557,7 +1604,7 @@ private fun WeatherInlineSummaryRow(
                         fontWeight = FontWeight.Medium,
                         shadow = textShadow,
                     ),
-                    color = foregroundColor.copy(alpha = 0.78f),
+                    color = resolvedForeground.copy(alpha = 0.78f),
                 )
             }
         }

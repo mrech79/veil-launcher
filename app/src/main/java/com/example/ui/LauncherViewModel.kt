@@ -857,6 +857,18 @@ class LauncherViewModel(
         }
     }
 
+    fun openQuickSettingsPanel() {
+        if (tryExpandSystemStatusBar(expandSettings = true)) {
+            interactionStateFlow.update {
+                it.copy(isEdgePanelOpen = false, editingWidgetKey = null)
+            }
+        } else {
+            interactionStateFlow.update {
+                it.copy(shadeStage = 2, isEdgePanelOpen = false, editingWidgetKey = null)
+            }
+        }
+    }
+
     fun collapseShadeStep() {
         interactionStateFlow.update {
             when (it.shadeStage) {
@@ -2130,6 +2142,10 @@ class LauncherViewModel(
 
     fun setEdgePanelApps(keys: List<String>) {
         viewModelScope.launch { prefsRepository.setEdgePanelAppKeys(keys) }
+    }
+
+    fun setHomeDoubleTapAction(action: String) {
+        viewModelScope.launch { prefsRepository.setHomeDoubleTapAction(action) }
     }
 
     fun addEdgePanelApp(componentKey: String) {

@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -148,6 +149,7 @@ fun resolveDualActionButtonIconColor(
         backgroundLuminance = backgroundLuminance,
         adaptive = adaptiveContrast,
         allowLightSurfaceDeepening = backgroundLuminance >= 0.48f,
+        rescueDarkOnDarkSurface = true,
     )
 }
 
@@ -159,6 +161,8 @@ fun DualActionButton(
     swipeDownApp: AppItem?,
     swipeRightApp: AppItem?,
     iconKey: String,
+    appPackIcons: Map<String, ImageBitmap> = emptyMap(),
+    useMonochromeIcons: Boolean = true,
     dynamicWallpaperColor: Boolean = false,
     customColorArgb: Long? = null,
     iconColorArgb: Long? = null,
@@ -272,14 +276,6 @@ fun DualActionButton(
         ActionButtonDirection.DOWN -> swipeDownApp
         ActionButtonDirection.RIGHT -> swipeRightApp
         ActionButtonDirection.NONE -> primaryApp
-    }
-
-    val fallbackDirectionIcon: ImageVector = when (armedDirection) {
-        ActionButtonDirection.UP -> Icons.Rounded.KeyboardArrowUp
-        ActionButtonDirection.LEFT -> Icons.Rounded.KeyboardArrowLeft
-        ActionButtonDirection.DOWN -> Icons.Rounded.KeyboardArrowDown
-        ActionButtonDirection.RIGHT -> Icons.Rounded.KeyboardArrowRight
-        ActionButtonDirection.NONE -> Icons.Outlined.TouchApp
     }
 
     val centerState: ActionButtonCenterState = when {
@@ -564,16 +560,33 @@ fun DualActionButton(
                         }
 
                         is ActionButtonCenterState.SwipeArmed -> {
-                            if (armedApp != null) {
+                            val slotApp = when (state.direction) {
+                                ActionButtonDirection.UP -> swipeUpApp
+                                ActionButtonDirection.LEFT -> swipeLeftApp
+                                ActionButtonDirection.DOWN -> swipeDownApp
+                                ActionButtonDirection.RIGHT -> swipeRightApp
+                                ActionButtonDirection.NONE -> primaryApp
+                            }
+                            if (slotApp != null) {
                                 MonochromeAppIcon(
-                                    app = armedApp,
+                                    app = slotApp,
                                     size = 32.dp,
                                     tint = activeDirectionColor,
                                     showGlassBackdrop = false,
+                                    packBitmap = appPackIcons[slotApp.componentKey],
+                                    monochrome = useMonochromeIcons,
+                                    tintBitmap = UnifiedVeilColorScale.colorFromArgb(iconColorArgb) != null,
                                 )
                             } else {
+                                val directionIcon = when (state.direction) {
+                                    ActionButtonDirection.UP -> Icons.Rounded.KeyboardArrowUp
+                                    ActionButtonDirection.LEFT -> Icons.Rounded.KeyboardArrowLeft
+                                    ActionButtonDirection.DOWN -> Icons.Rounded.KeyboardArrowDown
+                                    ActionButtonDirection.RIGHT -> Icons.Rounded.KeyboardArrowRight
+                                    ActionButtonDirection.NONE -> Icons.Outlined.TouchApp
+                                }
                                 Icon(
-                                    imageVector = fallbackDirectionIcon,
+                                    imageVector = directionIcon,
                                     contentDescription = buttonDescription,
                                     tint = activeDirectionColor,
                                     modifier = Modifier.size(26.dp),
@@ -596,6 +609,8 @@ fun DualActionButton(
                                     size = 32.dp,
                                     tint = idleIconTint,
                                     showGlassBackdrop = false,
+                                    packBitmap = appPackIcons[primaryApp.componentKey],
+                                    monochrome = useMonochromeIcons,
                                     tintBitmap = UnifiedVeilColorScale.colorFromArgb(iconColorArgb) != null,
                                 )
                             } else {
