@@ -60,10 +60,12 @@ import com.example.model.AppItem
 import com.example.model.FolderIconColorOverride
 import com.example.model.FolderIconKey
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.VeilHairline
+import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilSilver
-import com.example.ui.theme.resolveAdaptiveContrastColor
+import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveSurfacePalette
 
 @Composable
 fun MonochromeAppIcon(
@@ -79,20 +81,52 @@ fun MonochromeAppIcon(
     contrastHaloRadius: Dp = 0.dp,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val effectiveTint = if (contrastHaloColor != null) {
-        tint
-    } else {
-        resolveAdaptiveContrastColor(tint, adaptiveContrast)
+    val surfaceStyle = LocalSurfaceStyle.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val effectiveBitmap = packBitmap ?: app?.iconBitmap
+    val useGlass = showGlassBackdrop && packBitmap == null
+    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast) {
+        resolveSurfacePalette(
+            surfaceStyle = surfaceStyle,
+            isLightWallpaper = isLightWallpaper,
+            adaptive = adaptiveContrast,
+            opacityOverride = 0.22f,
+        )
     }
 
-    val grayscaleFilter = remember {
+    val effectiveTint = if (contrastHaloColor != null) {
+        // Per-region contrast already evaluated against exact wallpaper patch; run final Bedtime/night floor guard
+        resolveAdaptiveColor(
+            baseColor = tint,
+            backgroundLuminance = if (tint.luminance() >= 0.5f) 0.18f else 0.78f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
+        )
+    } else {
+        val bgLuma = if (useGlass) {
+            surfacePalette.effectiveLuminance
+        } else if (isLightWallpaper) {
+            0.78f
+        } else {
+            0.18f
+        }
+        resolveAdaptiveColor(
+            baseColor = tint,
+            backgroundLuminance = bgLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = isLightWallpaper || (useGlass && surfacePalette.isLightSurface),
+        )
+    }
+
+    val grayscaleFilter = remember(adaptiveContrast.isOverrideActive) {
         val saturationMatrix = ColorMatrix().apply { setToSaturation(0f) }
-        // Slight contrast lift so monochrome icons stay crisp over dark/translucent surfaces
+        val liftBias = if (adaptiveContrast.isOverrideActive) 22f else 10f
+        val contrastScale = if (adaptiveContrast.isOverrideActive) 1.18f else 1.12f
         val contrastMatrix = ColorMatrix(
             floatArrayOf(
-                1.12f, 0f, 0f, 0f, 10f,
-                0f, 1.12f, 0f, 0f, 10f,
-                0f, 0f, 1.12f, 0f, 10f,
+                contrastScale, 0f, 0f, 0f, liftBias,
+                0f, contrastScale, 0f, 0f, liftBias,
+                0f, 0f, contrastScale, 0f, liftBias,
                 0f, 0f, 0f, 1f, 0f,
             ),
         )
@@ -108,23 +142,20 @@ fun MonochromeAppIcon(
         }
     }
 
-    val effectiveBitmap = packBitmap ?: app?.iconBitmap
-    val useGlass = showGlassBackdrop && packBitmap == null
     val activeFilter = when {
         tintedBitmapFilter != null -> tintedBitmapFilter
         monochrome && packBitmap == null -> grayscaleFilter
         else -> null
     }
     val isDarkTint = effectiveTint.luminance() < 0.35f
-    val glassFillColor = if (contrastHaloColor != null && isDarkTint) {
-        Color.White.copy(alpha = 0.16f)
-    } else {
-        Color.White.copy(alpha = 0.09f)
+    val glassFillColor = when {
+        contrastHaloColor != null && isDarkTint -> Color.White.copy(alpha = 0.18f)
+        surfacePalette.isLightSurface && !adaptiveContrast.isOverrideActive -> Color.White.copy(alpha = 0.24f)
+        else -> surfacePalette.cardColor.copy(alpha = 0.38f)
     }
-    val glassBorderColor = if (contrastHaloColor != null && isDarkTint) {
-        Color.Black.copy(alpha = 0.20f)
-    } else {
-        VeilHairline
+    val glassBorderColor = when {
+        contrastHaloColor != null && isDarkTint -> Color.Black.copy(alpha = 0.22f)
+        else -> surfacePalette.borderColor
     }
 
     Box(

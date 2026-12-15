@@ -533,6 +533,9 @@ class MainActivity : ComponentActivity() {
 
             MyApplicationTheme(
                 dynamicWallpaperAccent = state.preferences.dynamicWallpaperAccent,
+                surfaceStyle = state.preferences.surfaceStyle,
+                masterAccentColorArgb = state.preferences.masterAccentColorArgb,
+                adaptiveNightContrastEnabled = state.preferences.adaptiveNightContrastEnabled,
                 externalRefreshSignal = adaptiveContrastRefreshTick,
             ) {
                 val isLightWallpaper = LocalIsLightWallpaper.current
@@ -783,6 +786,9 @@ class MainActivity : ComponentActivity() {
                             onSetAppIconColorArgb = viewModel::setAppIconColorArgb,
                             onSetLabelFontColorArgb = viewModel::setLabelFontColorArgb,
                             onSetDynamicWallpaperAccent = viewModel::setDynamicWallpaperAccent,
+                            onSetSurfaceStyle = viewModel::setSurfaceStyle,
+                            onSetMasterAccentColorArgb = viewModel::setMasterAccentColorArgb,
+                            onSetAdaptiveNightContrastEnabled = viewModel::setAdaptiveNightContrastEnabled,
                             onSetShowNotificationDots = viewModel::setShowNotificationDots,
                             onSetNotificationPreviewPrivacy = viewModel::setNotificationPreviewPrivacy,
                             onSetShowSystemBars = viewModel::setShowSystemBars,
@@ -1120,7 +1126,12 @@ class MainActivity : ComponentActivity() {
                                 otherFolderAppKeys = otherFolderAppKeys,
                                 installedIconPacks = state.installedIconPacks,
                                 defaultIconPackPackage = state.preferences.iconPackPackage,
-                                globalFolderColorArgb = state.preferences.globalFolderColorArgb,
+                                globalFolderColorArgb = state.preferences.globalFolderColorArgb
+                                    ?: if (!state.preferences.dynamicWallpaperAccent) {
+                                        state.preferences.masterAccentColorArgb
+                                    } else {
+                                        null
+                                    },
                                 useMonochromeIcons = state.preferences.useMonochromeIcons,
                                 appPackIcons = state.appPackIcons,
                                 loadPackDrawableNames = viewModel::loadPackDrawableNames,
@@ -1168,6 +1179,7 @@ class MainActivity : ComponentActivity() {
                                 showBattery = state.preferences.showClockBattery,
                                 showWeather = state.preferences.showBuiltInWeather,
                                 darkTranslucent = state.preferences.clockDarkTranslucent,
+                                widgetAppearanceMode = state.preferences.widgetAppearanceMode,
                                 cardColorArgb = state.preferences.clockWidgetColorArgb,
                                 labelFontColorArgb = state.preferences.labelFontColorArgb,
                                 primaryFontFamily = state.preferences.clockPrimaryFontFamily,
@@ -1207,6 +1219,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onSetShowWeather = viewModel::setShowBuiltInWeather,
                                 onSetDarkTranslucent = viewModel::setClockDarkTranslucent,
+                                onSetWidgetAppearanceMode = viewModel::setWidgetAppearanceMode,
                                 onSetCardColorArgb = viewModel::setClockWidgetColorArgb,
                                 onSetFontFamilies = viewModel::setClockFontFamilies,
                                 onSetTextAlignment = viewModel::setClockTextAlignment,

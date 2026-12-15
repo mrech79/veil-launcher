@@ -58,12 +58,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.ClockWidgetDefaults
+import com.example.model.SurfaceStyleId
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherState
+import com.example.model.WidgetAppearanceMode
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.VeilHairlineStrong
+import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilSilver
-import com.example.ui.theme.resolveAdaptiveContrastColor
+import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveSurfacePalette
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -95,21 +99,111 @@ data class ResolvedClockPalette(
 )
 
 fun resolveClockPalette(
-    clockDarkTranslucent: Boolean,
-    clockWidgetColorArgb: Long?,
-    labelFontColorArgb: Long?,
-    adaptiveContrast: AdaptiveContrastState,
+    clockDarkTranslucent: Boolean = false,
+    clockWidgetColorArgb: Long? = null,
+    labelFontColorArgb: Long? = null,
+    adaptiveContrast: AdaptiveContrastState = AdaptiveContrastState(),
+    widgetAppearanceMode: String? = null,
+    surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
+    masterAccentColorArgb: Long? = null,
+    isLightWallpaper: Boolean = false,
 ): ResolvedClockPalette {
-    val openBaseColor = if (clockDarkTranslucent) {
+    val effectiveMode = widgetAppearanceMode ?: if (clockDarkTranslucent) {
+        WidgetAppearanceMode.TRANSLUCENT_GLASS
+    } else {
+        WidgetAppearanceMode.CUSTOM_TINT
+    }
+
+    val openBaseColor = if (widgetAppearanceMode == null && clockDarkTranslucent) {
         Color(0x9607111C)
     } else {
-        UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb) ?: VeilSilver
+        UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
+            ?: UnifiedVeilColorScale.colorFromArgb(masterAccentColorArgb)
+            ?: VeilSilver
     }
-    val openTextForeground = resolveAdaptiveContrastColor(openBaseColor, adaptiveContrast)
+    val openBgLuma = if (isLightWallpaper) 0.78f else 0.18f
+    val openTextForeground = resolveAdaptiveColor(
+        baseColor = openBaseColor,
+        backgroundLuminance = openBgLuma,
+        adaptive = adaptiveContrast,
+        allowLightSurfaceDeepening = isLightWallpaper,
+    )
 
-    if (clockDarkTranslucent) {
+    if (effectiveMode == WidgetAppearanceMode.FOLLOW_THEME) {
+        val surface = resolveSurfacePalette(
+            surfaceStyle = surfaceStyle,
+            isLightWallpaper = isLightWallpaper,
+            adaptive = adaptiveContrast,
+            opacityOverride = if (surfaceStyle == SurfaceStyleId.CLEAR) 0.18f else 0.72f,
+        )
+        val masterTint = UnifiedVeilColorScale.colorFromArgb(masterAccentColorArgb)
+        val isLightCard = surface.isLightSurface && !adaptiveContrast.isOverrideActive
+        val cardBg = if (masterTint != null && surfaceStyle != SurfaceStyleId.CLEAR) {
+            lerp(surface.cardColor, masterTint.copy(alpha = surface.cardColor.alpha), 0.18f)
+        } else {
+            surface.cardColor
+        }
+        val fgBase = if (isLightCard) Color(0xFF12151C) else Color.White
+        val fg = resolveAdaptiveColor(
+            baseColor = fgBase,
+            backgroundLuminance = surface.effectiveLuminance,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = isLightCard,
+        )
+        val dialFace = if (isLightCard || adaptiveContrast.isOverrideActive) {
+            Color(0xCC0D131D)
+        } else {
+            Color(0xFFF6F6F6)
+        }
+        val dialIsLightFace = !isLightCard && !adaptiveContrast.isOverrideActive
+        val rawHands = if (dialIsLightFace) Color(0xFF15171C) else Color.White.copy(alpha = 0.94f)
+        val dialTickAndHands = resolveAdaptiveColor(
+            baseColor = rawHands,
+            backgroundLuminance = if (dialIsLightFace) 0.92f else 0.06f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = dialIsLightFace,
+        )
+        val secondAccent = resolveAdaptiveColor(
+            baseColor = masterTint ?: if (isLightCard) VeilIceCyan else Color(0xFFFF5252),
+            backgroundLuminance = if (dialIsLightFace) 0.92f else 0.06f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = dialIsLightFace,
+        )
+        return ResolvedClockPalette(
+            cardBackground = cardBg,
+            cardHighlightTop = lerp(cardBg, Color.White, if (isLightCard) 0.24f else 0.14f),
+            cardHighlightRim = if (isLightCard) Color.White.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.42f),
+            cardShadowBottom = if (isLightCard) Color.Black.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.72f),
+            cardBorder = surface.borderColor,
+            openTextForeground = openTextForeground,
+            cardForeground = fg,
+            dialFace = dialFace,
+            dialInnerRing = if (dialIsLightFace) Color(0xFF8E939D) else Color.White.copy(alpha = 0.28f),
+            dialBezelLight = lerp(cardBg.copy(alpha = 1f), Color.White, if (isLightCard) 0.85f else 0.48f),
+            dialBezelMid = if (isLightCard) Color(0xFFDCE3ED) else Color(0xCC243040),
+            dialBezelDark = if (isLightCard) Color(0xFF6B778A) else Color(0xF505080D),
+            dialTickAndHands = dialTickAndHands,
+            secondHandAccent = secondAccent,
+            dividerColor = fg.copy(alpha = 0.24f),
+            isLightCard = isLightCard,
+            isDarkTranslucent = !isLightCard,
+        )
+    }
+
+    if (effectiveMode == WidgetAppearanceMode.TRANSLUCENT_GLASS) {
         val cardBg = Color(0x9207111C)
-        val fg = resolveAdaptiveContrastColor(VeilSilver, adaptiveContrast)
+        val fg = resolveAdaptiveColor(
+            baseColor = VeilSilver,
+            backgroundLuminance = 0.06f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
+        )
+        val dialTickAndHands = resolveAdaptiveColor(
+            baseColor = Color.White.copy(alpha = 0.94f),
+            backgroundLuminance = 0.06f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
+        )
         return ResolvedClockPalette(
             cardBackground = cardBg,
             cardHighlightTop = Color(0xA8162436),
@@ -123,7 +217,7 @@ fun resolveClockPalette(
             dialBezelLight = Color(0xD876879D),
             dialBezelMid = Color(0xCC243040),
             dialBezelDark = Color(0xF505080D),
-            dialTickAndHands = Color.White.copy(alpha = 0.94f),
+            dialTickAndHands = dialTickAndHands,
             secondHandAccent = Color(0xFFFF5252),
             dividerColor = fg.copy(alpha = 0.24f),
             isLightCard = false,
@@ -133,28 +227,52 @@ fun resolveClockPalette(
 
     val cardBg = UnifiedVeilColorScale.colorFromArgb(clockWidgetColorArgb)
         ?: Color(ClockWidgetDefaults.DEFAULT_CARD_COLOR_ARGB.toInt())
-    val isLightCard = cardBg.luminance() >= 0.42f
-    val cardFg = if (isLightCard) {
-        Color(0xFF12151C)
+    val cardLuma = cardBg.luminance()
+    val isLightCard = cardLuma >= 0.42f && !adaptiveContrast.isOverrideActive
+    val effectiveCardBg = if (cardLuma >= 0.42f && adaptiveContrast.isOverrideActive) {
+        lerp(cardBg, Color(0xFF0E131D), 0.78f)
     } else {
-        resolveAdaptiveContrastColor(Color.White, adaptiveContrast)
+        cardBg
+    }
+    val effectiveCardLuma = effectiveCardBg.luminance()
+    val rawCardFg = if (isLightCard) Color(0xFF12151C) else Color.White
+    val cardFg = resolveAdaptiveColor(
+        baseColor = rawCardFg,
+        backgroundLuminance = effectiveCardLuma,
+        adaptive = adaptiveContrast,
+        allowLightSurfaceDeepening = isLightCard,
+    )
+
+    val dialFace = if (isLightCard || adaptiveContrast.isOverrideActive) Color(0xFF151922) else Color(0xFFF6F6F6)
+    val rawDialHands = if (isLightCard || adaptiveContrast.isOverrideActive) Color.White else Color(0xFF15171C)
+    val dialFaceIsLight = !isLightCard && !adaptiveContrast.isOverrideActive
+    val dialTickAndHands = resolveAdaptiveColor(
+        baseColor = rawDialHands,
+        backgroundLuminance = if (dialFaceIsLight) 0.92f else 0.06f,
+        adaptive = adaptiveContrast,
+        allowLightSurfaceDeepening = dialFaceIsLight,
+    )
+    val dialInnerRing = if (isLightCard || adaptiveContrast.isOverrideActive) {
+        Color.White.copy(alpha = 0.34f)
+    } else {
+        Color(0xFF8E939D)
+    }
+    val secondHandAccent = if (isLightCard || adaptiveContrast.isOverrideActive) {
+        Color(0xFFFF5252)
+    } else {
+        Color(0xFFD32F2F)
     }
 
-    val dialFace = if (isLightCard) Color(0xFF151922) else Color(0xFFF6F6F6)
-    val dialTickAndHands = if (isLightCard) Color.White else Color(0xFF15171C)
-    val dialInnerRing = if (isLightCard) Color.White.copy(alpha = 0.34f) else Color(0xFF8E939D)
-    val secondHandAccent = if (isLightCard) Color(0xFFFF5252) else Color(0xFFD32F2F)
-
-    val bezelLight = lerp(cardBg, Color.White, if (isLightCard) 0.90f else 0.62f)
+    val bezelLight = lerp(effectiveCardBg, Color.White, if (isLightCard) 0.90f else 0.62f)
     val bezelMid = if (isLightCard) {
-        lerp(cardBg, Color.Black, 0.14f)
+        lerp(effectiveCardBg, Color.Black, 0.14f)
     } else {
-        lerp(cardBg, Color.White, 0.08f)
+        lerp(effectiveCardBg, Color.White, 0.08f)
     }
-    val bezelDark = lerp(cardBg, Color.Black, if (isLightCard) 0.56f else 0.76f)
-    val cardHighlightTop = lerp(cardBg, Color.White, if (isLightCard) 0.28f else 0.14f)
-    val cardHighlightRim = lerp(cardBg, Color.White, if (isLightCard) 0.90f else 0.56f)
-    val cardShadowBottom = lerp(cardBg, Color.Black, if (isLightCard) 0.48f else 0.72f)
+    val bezelDark = lerp(effectiveCardBg, Color.Black, if (isLightCard) 0.56f else 0.76f)
+    val cardHighlightTop = lerp(effectiveCardBg, Color.White, if (isLightCard) 0.28f else 0.14f)
+    val cardHighlightRim = lerp(effectiveCardBg, Color.White, if (isLightCard) 0.90f else 0.56f)
+    val cardShadowBottom = lerp(effectiveCardBg, Color.Black, if (isLightCard) 0.48f else 0.72f)
     val borderColor = if (isLightCard) {
         Color.Black.copy(alpha = 0.18f)
     } else {
@@ -162,7 +280,7 @@ fun resolveClockPalette(
     }
 
     return ResolvedClockPalette(
-        cardBackground = cardBg,
+        cardBackground = effectiveCardBg,
         cardHighlightTop = cardHighlightTop,
         cardHighlightRim = cardHighlightRim,
         cardShadowBottom = cardShadowBottom,

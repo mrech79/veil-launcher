@@ -191,7 +191,7 @@ fun SeasonalWallpaperStudioDialog(
                 .background(Color(0xFF07090E))
                 .testTag("seasonal_studio_dialog"),
         ) {
-            val dockScrollMaxHeight = (maxHeight * 0.34f).coerceIn(150.dp, 280.dp)
+            val dockMaxHeight = (maxHeight - 84.dp).coerceAtLeast(240.dp)
             // Full-bleed locked-camera wallpaper canvas
             SeasonalLiveCanvas(
                 config = config,
@@ -316,8 +316,9 @@ fun SeasonalWallpaperStudioDialog(
                         .zIndex(10f)
                         .navigationBarsPadding()
                         .imePadding()
-                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp)
+                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 14.dp)
                         .widthIn(max = 580.dp)
+                        .heightIn(max = dockMaxHeight)
                         .fillMaxWidth(),
                 ) {
                     Column(
@@ -431,7 +432,7 @@ fun SeasonalWallpaperStudioDialog(
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                     modifier = Modifier
-                                        .heightIn(max = dockScrollMaxHeight)
+                                        .weight(1f, fill = false)
                                         .verticalScroll(rememberScrollState()),
                                 ) {
 

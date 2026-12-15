@@ -187,7 +187,10 @@ import com.example.ui.components.WidgetSlotView
 import com.example.ui.components.folderIconForKey
 import com.example.ui.components.monochromeTintColorFilter
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalScreenBoundsSize
+import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalWallpaperLuminanceSampler
 import com.example.ui.theme.UnreadFolderOrange
@@ -201,7 +204,8 @@ import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilPopupBorder
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.rememberWallpaperRegionContrast
-import com.example.ui.theme.resolveAdaptiveContrastColor
+import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveSurfacePalette
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -360,21 +364,21 @@ fun HomeScreen(
 
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val rawAppIconColor = remember(state.preferences.appIconColorArgb) {
-        UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb)
+    val masterAccent = LocalMasterAccentColor.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val homeFallbackLuma = if (isLightWallpaper) 0.78f else 0.18f
+    val rawAppIconColor = remember(state.preferences.appIconColorArgb, masterAccent) {
+        UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb) ?: masterAccent
     }
-    val rawLabelFontColor = remember(state.preferences.labelFontColorArgb) {
-        UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb)
+    val rawLabelFontColor = remember(state.preferences.labelFontColorArgb, masterAccent) {
+        UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb) ?: masterAccent
     }
-    val customAppIconTint = remember(rawAppIconColor, adaptiveContrast) {
-        rawAppIconColor?.let {
-            resolveAdaptiveContrastColor(it, adaptiveContrast)
-        }
-    }
-    val effectiveLabelColor = remember(rawLabelFontColor, adaptiveContrast) {
-        resolveAdaptiveContrastColor(
-            rawLabelFontColor ?: VeilSilver,
-            adaptiveContrast,
+    val effectiveLabelColor = remember(rawLabelFontColor, adaptiveContrast, homeFallbackLuma, isLightWallpaper) {
+        resolveAdaptiveColor(
+            baseColor = rawLabelFontColor ?: VeilSilver,
+            backgroundLuminance = homeFallbackLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = isLightWallpaper,
         )
     }
     val mutedLabelColor = remember(effectiveLabelColor) {
@@ -930,6 +934,7 @@ fun HomeScreen(
                     clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
                     clockTextAlignment = state.preferences.clockTextAlignment,
                     clockDarkTranslucent = state.preferences.clockDarkTranslucent,
+                    widgetAppearanceMode = state.preferences.widgetAppearanceMode,
                     clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
                     labelFontColorArgb = state.preferences.labelFontColorArgb,
                     showClockAlarm = state.preferences.showClockAlarm,
@@ -985,6 +990,7 @@ fun HomeScreen(
                         clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
                         clockTextAlignment = state.preferences.clockTextAlignment,
                         clockDarkTranslucent = state.preferences.clockDarkTranslucent,
+                        widgetAppearanceMode = state.preferences.widgetAppearanceMode,
                         clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
                         labelFontColorArgb = state.preferences.labelFontColorArgb,
                         showClockAlarm = state.preferences.showClockAlarm,
@@ -2371,17 +2377,12 @@ private fun FreeformHomeFolderItem(
     val itemId = "folder_${folderUi.folder.id}"
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val adaptiveContrast = LocalAdaptiveContrast.current
+    val masterAccent = LocalMasterAccentColor.current
     val rawFolderColorArgb = if (folderUi.folder.followGlobalColor) {
         globalFolderColorArgb
     } else {
         folderUi.folder.iconColorArgb
     }
-    val hasExplicitFolderColor = rawFolderColorArgb != null
-    val effectiveIconTint = resolveAdaptiveContrastColor(
-        UnifiedVeilColorScale.colorFromArgb(rawFolderColorArgb) ?: LocalVeilAccent.current,
-        adaptiveContrast,
-    )
     val showFolderUnread = showNotificationDots && folderUi.hasUnread
 
     val baseFolderIcon = if (showFolderLabels) 26f else 30f
@@ -2426,8 +2427,9 @@ private fun FreeformHomeFolderItem(
     var rowCoords by remember(folderUi.folder.id) { mutableStateOf<LayoutCoordinates?>(null) }
     var folderBoundsInRoot by remember(folderUi.folder.id) { mutableStateOf(Rect.Zero) }
     val latestRowCoords by rememberUpdatedState(rowCoords)
-    val rawExplicitFolderColor = remember(rawFolderColorArgb) {
+    val rawExplicitFolderColor = remember(rawFolderColorArgb, folderUi.folder.followGlobalColor, masterAccent) {
         UnifiedVeilColorScale.colorFromArgb(rawFolderColorArgb)
+            ?: if (folderUi.folder.followGlobalColor) masterAccent else null
     }
     val folderIconAppearance = rememberWallpaperRegionContrast(
         folderBoundsInRoot,
@@ -3076,26 +3078,61 @@ private fun PinnedOpenFolderOverlay(
 ) {
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val customAppIconTint = remember(state.preferences.appIconColorArgb, adaptiveContrast) {
-        UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb)?.let {
-            resolveAdaptiveContrastColor(it, adaptiveContrast)
-        }
-    }
-    val effectiveLabelColor = remember(state.preferences.labelFontColorArgb, adaptiveContrast) {
-        resolveAdaptiveContrastColor(
-            UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb) ?: VeilSilver,
-            adaptiveContrast,
+    val surfaceStyle = LocalSurfaceStyle.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val masterAccent = LocalMasterAccentColor.current
+    val cardOpacity = state.preferences.folderPopupOpacity
+    val popupSurface = remember(surfaceStyle, isLightWallpaper, adaptiveContrast, cardOpacity) {
+        resolveSurfacePalette(
+            surfaceStyle = surfaceStyle,
+            isLightWallpaper = isLightWallpaper,
+            adaptive = adaptiveContrast,
+            opacityOverride = cardOpacity.coerceIn(0f, 1f),
         )
     }
-    val mutedLabelColor = remember(effectiveLabelColor) {
-        effectiveLabelColor.copy(alpha = 0.78f)
+    val popupLuma = popupSurface.effectiveLuminance
+    val popupIsLight = popupSurface.isLightSurface
+    val defaultPopupInk = remember(popupLuma, popupIsLight, adaptiveContrast) {
+        resolveAdaptiveColor(
+            baseColor = if (popupIsLight) Color(0xFF0F172A) else VeilSilver,
+            backgroundLuminance = popupLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = popupIsLight,
+        )
+    }
+    val customAppIconTint = remember(state.preferences.appIconColorArgb, masterAccent, adaptiveContrast, popupLuma, popupIsLight) {
+        (UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb) ?: masterAccent)?.let { base ->
+            resolveAdaptiveColor(
+                baseColor = base,
+                backgroundLuminance = popupLuma,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = popupIsLight,
+            )
+        }
+    }
+    val effectiveLabelColor = remember(state.preferences.labelFontColorArgb, masterAccent, adaptiveContrast, popupLuma, popupIsLight) {
+        resolveAdaptiveColor(
+            baseColor = UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb)
+                ?: masterAccent
+                ?: if (popupIsLight) Color(0xFF0F172A) else VeilSilver,
+            backgroundLuminance = popupLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = popupIsLight,
+        )
+    }
+    val mutedLabelColor = remember(popupLuma, popupIsLight, adaptiveContrast, effectiveLabelColor) {
+        resolveAdaptiveColor(
+            baseColor = if (popupIsLight) Color(0xFF475569) else effectiveLabelColor.copy(alpha = 0.78f),
+            backgroundLuminance = popupLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = popupIsLight,
+        )
     }
     val isRightAligned = false
     val isReordering = state.reorderingFolderId == folderUi.folder.id
     val isTileLayout = state.preferences.folderPopupLayout == FolderPopupLayout.TILE
     val tileColumns = 4
     val showTileLabels = state.preferences.folderPopupShowLabels
-    val cardOpacity = state.preferences.folderPopupOpacity
 
     BackHandler(enabled = !isClosing && state.editingWidgetKey == null) {
         if (isReordering) {
@@ -3112,10 +3149,14 @@ private fun PinnedOpenFolderOverlay(
     } else {
         folderUi.folder.iconColorArgb
     }
-    val hasExplicitFolderColor = rawFolderColorArgb != null
-    val resolvedFolderTint = resolveAdaptiveContrastColor(
-        UnifiedVeilColorScale.colorFromArgb(rawFolderColorArgb) ?: accentColor,
-        adaptiveContrast,
+    val resolvedFolderBaseColor = UnifiedVeilColorScale.colorFromArgb(rawFolderColorArgb)
+        ?: if (folderUi.folder.followGlobalColor) masterAccent else null
+    val hasExplicitFolderColor = resolvedFolderBaseColor != null
+    val resolvedFolderTint = resolveAdaptiveColor(
+        baseColor = resolvedFolderBaseColor ?: accentColor,
+        backgroundLuminance = popupLuma,
+        adaptive = adaptiveContrast,
+        allowLightSurfaceDeepening = popupIsLight,
     )
     val folderWidgetKey = "folder_${folderUi.folder.id}"
     val showFolderUnread = state.preferences.showNotificationDots && folderUi.hasUnread
@@ -3194,12 +3235,9 @@ private fun PinnedOpenFolderOverlay(
                     )
                     .testTag("open_folder_card_${folderUi.folder.id}"),
                 shape = RoundedCornerShape(24.dp),
-                color = VeilPopupBase.copy(alpha = cardOpacity.coerceIn(0f, 1f)),
+                color = popupSurface.cardColor,
                 border = if (cardOpacity > 0.02f) {
-                    BorderStroke(
-                        1.dp,
-                        VeilPopupBorder.copy(alpha = (VeilPopupBorder.alpha * cardOpacity).coerceIn(0f, 1f)),
-                    )
+                    BorderStroke(1.dp, popupSurface.borderColor)
                 } else {
                     null
                 },
@@ -3286,7 +3324,7 @@ private fun PinnedOpenFolderOverlay(
                                 Icon(
                                     imageVector = if (isReordering) Icons.Rounded.Check else Icons.Rounded.DragHandle,
                                     contentDescription = stringResource(R.string.cd_folder_reorder_toggle),
-                                    tint = if (isReordering) accentColor else VeilMutedSilver,
+                                    tint = if (isReordering) accentColor else mutedLabelColor,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -3310,6 +3348,7 @@ private fun PinnedOpenFolderOverlay(
                             clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
                             clockTextAlignment = state.preferences.clockTextAlignment,
                             clockDarkTranslucent = state.preferences.clockDarkTranslucent,
+                            widgetAppearanceMode = state.preferences.widgetAppearanceMode,
                             clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
                             labelFontColorArgb = state.preferences.labelFontColorArgb,
                             showClockAlarm = state.preferences.showClockAlarm,
@@ -3345,7 +3384,7 @@ private fun PinnedOpenFolderOverlay(
                         Text(
                             text = stringResource(R.string.empty_folder_hint),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = VeilMutedSilver,
+                            color = mutedLabelColor,
                             modifier = Modifier.padding(vertical = 12.dp),
                         )
                     } else {
@@ -3685,7 +3724,7 @@ private fun PinnedOpenFolderOverlay(
                                                     MonochromeAppIcon(
                                                         app = app,
                                                         size = tileIconSize,
-                                                        tint = customAppIconTint ?: VeilSilver,
+                                                        tint = customAppIconTint ?: defaultPopupInk,
                                                         packBitmap = state.appPackIcons[app.componentKey],
                                                         monochrome = false,
                                                         tintBitmap = customAppIconTint != null,
@@ -3938,7 +3977,7 @@ private fun PinnedOpenFolderOverlay(
                                                     MonochromeAppIcon(
                                                         app = app,
                                                         size = folderAppIconSize,
-                                                        tint = customAppIconTint ?: VeilSilver,
+                                                        tint = customAppIconTint ?: defaultPopupInk,
                                                         packBitmap = state.appPackIcons[app.componentKey],
                                                         monochrome = false,
                                                         tintBitmap = customAppIconTint != null,
@@ -4061,7 +4100,7 @@ private fun PinnedOpenFolderOverlay(
                                                     MonochromeAppIcon(
                                                         app = app,
                                                         size = folderAppIconSize,
-                                                        tint = customAppIconTint ?: VeilSilver,
+                                                        tint = customAppIconTint ?: defaultPopupInk,
                                                         packBitmap = state.appPackIcons[app.componentKey],
                                                         monochrome = false,
                                                         tintBitmap = customAppIconTint != null,

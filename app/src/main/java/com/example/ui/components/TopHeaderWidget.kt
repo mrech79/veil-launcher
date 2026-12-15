@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.content.Intent
 import android.provider.AlarmClock
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -84,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -124,11 +126,15 @@ import com.example.model.ClockWidgetDefaults
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherState
+import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
 import com.example.ui.screens.UnifiedColorScaleControl
 import com.example.ui.theme.CaveatFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalMasterAccentColor
+import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PacificoFontFamily
@@ -258,6 +264,7 @@ fun BuiltInHeaderCard(
     clockSecondaryFontFamily: String,
     clockTextAlignment: String,
     clockDarkTranslucent: Boolean = false,
+    widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean,
@@ -310,6 +317,10 @@ fun BuiltInHeaderCard(
 
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val surfaceStyle = LocalSurfaceStyle.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val masterAccent = LocalMasterAccentColor.current
+    val masterAccentArgb = masterAccent?.toArgb()?.toLong()?.and(0xFFFFFFFFL)
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -322,18 +333,30 @@ fun BuiltInHeaderCard(
     }
     val clockPalette = remember(
         clockDarkTranslucent,
+        widgetAppearanceMode,
         clockWidgetColorArgb,
         labelFontColorArgb,
         adaptiveContrast,
+        surfaceStyle,
+        masterAccentArgb,
+        isLightWallpaper,
     ) {
         resolveClockPalette(
             clockDarkTranslucent = clockDarkTranslucent,
             clockWidgetColorArgb = clockWidgetColorArgb,
             labelFontColorArgb = labelFontColorArgb,
             adaptiveContrast = adaptiveContrast,
+            widgetAppearanceMode = widgetAppearanceMode,
+            surfaceStyle = surfaceStyle,
+            masterAccentColorArgb = masterAccentArgb,
+            isLightWallpaper = isLightWallpaper,
         )
     }
-    val effectiveTextShadow = if (clockDarkTranslucent) null else textShadow
+    val effectiveTextShadow = if (widgetAppearanceMode == WidgetAppearanceMode.TRANSLUCENT_GLASS || clockDarkTranslucent) {
+        null
+    } else {
+        textShadow
+    }
 
     var liveTopOffsetDp by remember {
         mutableFloatStateOf(topOffsetDp.coerceIn(canvasMinYDp, (canvasMaxHeightDp - 48f).coerceAtLeast(24f)))
@@ -555,6 +578,7 @@ fun BuiltInHeaderCard(
                             clockSecondaryFontFamily = clockSecondaryFontFamily,
                             clockTextAlignment = clockTextAlignment,
                             clockDarkTranslucent = clockDarkTranslucent,
+                            widgetAppearanceMode = widgetAppearanceMode,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = labelFontColorArgb,
                             weatherState = weatherState,
@@ -582,23 +606,15 @@ fun BuiltInHeaderCard(
                         val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
                         val weatherScale = clampedScale * 1.0f
                         var weatherBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-                        val explicitWeatherColor = remember(labelFontColorArgb) {
-                            UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
+                        val explicitWeatherColor = remember(labelFontColorArgb, masterAccent) {
+                            UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb) ?: masterAccent
                         }
                         val weatherAppearance = rememberWallpaperRegionContrast(
                             weatherBoundsInRoot,
                             explicitColor = explicitWeatherColor,
                         )
-                        val matchedWeatherColor = if (clockDarkTranslucent) {
-                            clockPalette.openTextForeground
-                        } else {
-                            weatherAppearance.foregroundColor
-                        }
-                        val weatherTextShadow = if (clockDarkTranslucent) {
-                            null
-                        } else {
-                            weatherAppearance.toTextShadow(density)
-                        }
+                        val matchedWeatherColor = weatherAppearance.foregroundColor
+                        val weatherTextShadow = weatherAppearance.toTextShadow(density)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = when (clockTextAlignment) {
@@ -716,6 +732,7 @@ fun BuiltInHeaderCard(
                             clockSecondaryFontFamily = clockSecondaryFontFamily,
                             clockTextAlignment = clockTextAlignment,
                             clockDarkTranslucent = clockDarkTranslucent,
+                            widgetAppearanceMode = widgetAppearanceMode,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = labelFontColorArgb,
                             showClockAlarm = showClockAlarm,
@@ -1083,6 +1100,7 @@ fun StyledClockContent(
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
     clockDarkTranslucent: Boolean = false,
+    widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     weatherState: WeatherState = WeatherState.Unavailable,
@@ -1111,30 +1129,41 @@ fun StyledClockContent(
     val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
     val density = LocalDensity.current
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val surfaceStyle = LocalSurfaceStyle.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val masterAccent = LocalMasterAccentColor.current
+    val masterAccentArgb = masterAccent?.toArgb()?.toLong()?.and(0xFFFFFFFFL)
     val palette = remember(
         clockDarkTranslucent,
+        widgetAppearanceMode,
         clockWidgetColorArgb,
         labelFontColorArgb,
         adaptiveContrast,
+        surfaceStyle,
+        masterAccentArgb,
+        isLightWallpaper,
     ) {
         resolveClockPalette(
             clockDarkTranslucent = clockDarkTranslucent,
             clockWidgetColorArgb = clockWidgetColorArgb,
             labelFontColorArgb = labelFontColorArgb,
             adaptiveContrast = adaptiveContrast,
+            widgetAppearanceMode = widgetAppearanceMode,
+            surfaceStyle = surfaceStyle,
+            masterAccentColorArgb = masterAccentArgb,
+            isLightWallpaper = isLightWallpaper,
         )
     }
     var clockBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    val explicitClockLabelColor = remember(labelFontColorArgb) {
-        UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
+    val explicitClockLabelColor = remember(labelFontColorArgb, masterAccent) {
+        UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb) ?: masterAccent
     }
     val wallpaperClockAppearance = rememberWallpaperRegionContrast(
         clockBoundsInRoot,
         explicitColor = explicitClockLabelColor,
     )
-    val useAdaptiveOverWallpaper = isOverWallpaper && !clockDarkTranslucent
+    val useAdaptiveOverWallpaper = isOverWallpaper
     val effectiveShadow = when {
-        clockDarkTranslucent -> null
         useAdaptiveOverWallpaper -> wallpaperClockAppearance.toTextShadow(density)
         else -> textShadow
     }
@@ -1713,6 +1742,7 @@ fun ClockSettingsDialog(
     showBattery: Boolean,
     showWeather: Boolean,
     darkTranslucent: Boolean,
+    widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     cardColorArgb: Long?,
     labelFontColorArgb: Long?,
     primaryFontFamily: String,
@@ -1734,6 +1764,9 @@ fun ClockSettingsDialog(
     onSetShowBattery: (Boolean) -> Unit,
     onSetShowWeather: (Boolean) -> Unit,
     onSetDarkTranslucent: (Boolean) -> Unit,
+    onSetWidgetAppearanceMode: (String) -> Unit = { mode ->
+        onSetDarkTranslucent(mode == WidgetAppearanceMode.TRANSLUCENT_GLASS)
+    },
     onSetCardColorArgb: (Long?) -> Unit,
     onSetFontFamilies: (primaryFont: String, secondaryFont: String) -> Unit,
     onSetTextAlignment: (String) -> Unit,
@@ -1877,6 +1910,7 @@ fun ClockSettingsDialog(
                                         clockSecondaryFontFamily = ClockFontFamilyId.PRESET,
                                         clockTextAlignment = if (isStackedPreview) ClockTextAlignment.CENTER else ClockTextAlignment.LEFT,
                                         clockDarkTranslucent = darkTranslucent,
+                                        widgetAppearanceMode = widgetAppearanceMode,
                                         clockWidgetColorArgb = cardColorArgb,
                                         labelFontColorArgb = labelFontColorArgb,
                                         weatherState = weatherState,
@@ -1884,6 +1918,7 @@ fun ClockSettingsDialog(
                                         showWeather = showWeather,
                                         animateSeconds = false,
                                         textShadow = null,
+                                        isOverWallpaper = false,
                                         onClick = { onSelectStyle(styleId) },
                                     )
                                 }
@@ -1902,76 +1937,83 @@ fun ClockSettingsDialog(
 
                 HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
 
-                // Universal Dark Translucent toggle
+                // 3-option Widget Appearance selector: Follow Theme | Translucent Glass | Custom Tint
+                Text(
+                    text = stringResource(R.string.clock_widget_appearance_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accentColor,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                val appearanceOptions = listOf(
+                    WidgetAppearanceMode.FOLLOW_THEME to stringResource(R.string.widget_appearance_follow_theme),
+                    WidgetAppearanceMode.TRANSLUCENT_GLASS to stringResource(R.string.widget_appearance_translucent_glass),
+                    WidgetAppearanceMode.CUSTOM_TINT to stringResource(R.string.widget_appearance_custom_tint),
+                )
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSetDarkTranslucent(!darkTranslucent) }
-                        .padding(vertical = 6.dp)
-                        .testTag("clock_setting_dark_translucent_toggle"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.clock_setting_dark_translucent),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = VeilSilver,
-                        )
-                        Text(
-                            text = stringResource(R.string.clock_setting_dark_translucent_desc),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = VeilMutedSilver,
+                    appearanceOptions.forEach { (mode, label) ->
+                        val selected = widgetAppearanceMode == mode
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) accentColor.copy(alpha = 0.20f) else VeilCardGlass,
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) accentColor else VeilHairlineStrong,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSetWidgetAppearanceMode(mode) }
+                                .testTag("widget_appearance_$mode"),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) accentColor else VeilSilver,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Custom tint slider is shown ONLY when "Custom Tint" mode is active
+                AnimatedVisibility(visible = widgetAppearanceMode == WidgetAppearanceMode.CUSTOM_TINT) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val previewCardColor = UnifiedVeilColorScale.colorFromArgb(cardColorArgb)
+                            ?: Color(ClockWidgetDefaults.DEFAULT_CARD_COLOR_ARGB.toInt())
+                        UnifiedColorScaleControl(
+                            label = stringResource(R.string.clock_setting_card_color),
+                            subtitle = stringResource(R.string.clock_setting_custom_tint_desc),
+                            selectedArgb = cardColorArgb,
+                            defaultLabel = stringResource(R.string.clock_setting_card_color_default),
+                            onSelectArgb = { nextArgb ->
+                                onSetCardColorArgb(nextArgb)
+                            },
+                            defaultTestTag = "clock_card_color_default",
+                            scaleTestTag = "clock_card_color_scale",
+                            dimmed = false,
+                            previewContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(previewCardColor)
+                                        .border(1.dp, VeilHairlineStrong, CircleShape),
+                                )
+                            },
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
-                        checked = darkTranslucent,
-                        onCheckedChange = onSetDarkTranslucent,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color(0xFF06131A),
-                            checkedTrackColor = accentColor,
-                            uncheckedThumbColor = VeilMutedSilver,
-                            uncheckedTrackColor = VeilCardGlass,
-                            uncheckedBorderColor = VeilHairlineStrong,
-                        ),
-                    )
                 }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Unified color scale for widget card background (default crimson red)
-                val previewCardColor = if (darkTranslucent) {
-                    Color(0x9207111C)
-                } else {
-                    UnifiedVeilColorScale.colorFromArgb(cardColorArgb)
-                        ?: Color(ClockWidgetDefaults.DEFAULT_CARD_COLOR_ARGB.toInt())
-                }
-                UnifiedColorScaleControl(
-                    label = stringResource(R.string.clock_setting_card_color),
-                    subtitle = stringResource(R.string.clock_setting_card_color_desc),
-                    selectedArgb = cardColorArgb,
-                    defaultLabel = stringResource(R.string.clock_setting_card_color_default),
-                    onSelectArgb = { nextArgb ->
-                        if (darkTranslucent && nextArgb != null) {
-                            onSetDarkTranslucent(false)
-                        }
-                        onSetCardColorArgb(nextArgb)
-                    },
-                    defaultTestTag = "clock_card_color_default",
-                    scaleTestTag = "clock_card_color_scale",
-                    dimmed = darkTranslucent,
-                    previewContent = {
-                        Box(
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .background(previewCardColor)
-                                .border(1.dp, VeilHairlineStrong, CircleShape),
-                        )
-                    },
-                )
 
                 HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
 

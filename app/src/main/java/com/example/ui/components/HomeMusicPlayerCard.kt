@@ -56,9 +56,14 @@ import com.example.R
 import com.example.data.MediaPlaybackRepository
 import com.example.model.AppItem
 import com.example.model.MusicPlaybackState
+import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
-import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilHairlineStrong
+import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveSurfacePalette
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -74,6 +79,17 @@ fun HomeMusicPlayerCard(
     modifier: Modifier = Modifier,
 ) {
     val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val surfaceStyle = LocalSurfaceStyle.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast) {
+        resolveSurfacePalette(
+            surfaceStyle = surfaceStyle,
+            isLightWallpaper = isLightWallpaper,
+            adaptive = adaptiveContrast,
+            opacityOverride = 0.74f,
+        )
+    }
     val canOpenPlayer = musicApp != null || !playback.activePackageName.isNullOrBlank()
     val hasArtwork = playback.artwork != null
     val statusFallback = if (playback.isPlaying) {
@@ -125,15 +141,32 @@ fun HomeMusicPlayerCard(
         )
     }
 
-    val primaryTextColor = if (hasArtwork) Color.White else MaterialTheme.colorScheme.onSurface
-    val secondaryTextColor = if (hasArtwork) Color.White.copy(alpha = 0.80f) else accentColor
-    val controlTint = if (hasArtwork) Color.White.copy(alpha = 0.92f) else primaryTextColor.copy(alpha = 0.86f)
+    val cardSurfaceLuma = if (hasArtwork) 0.08f else surfacePalette.effectiveLuminance
+    val rawPrimaryBase = if (!hasArtwork && surfacePalette.isLightSurface && !adaptiveContrast.isOverrideActive) {
+        Color(0xFF121620)
+    } else {
+        if (hasArtwork) Color.White else VeilSilver
+    }
+    val primaryTextColor = resolveAdaptiveColor(
+        baseColor = rawPrimaryBase,
+        backgroundLuminance = cardSurfaceLuma,
+        adaptive = adaptiveContrast,
+        allowLightSurfaceDeepening = !hasArtwork && surfacePalette.isLightSurface,
+    )
+    val resolvedAccentTint = resolveAdaptiveColor(
+        baseColor = accentColor,
+        backgroundLuminance = cardSurfaceLuma,
+        adaptive = adaptiveContrast,
+        allowLightSurfaceDeepening = !hasArtwork && surfacePalette.isLightSurface,
+    )
+    val secondaryTextColor = if (hasArtwork) primaryTextColor.copy(alpha = 0.80f) else resolvedAccentTint
+    val controlTint = primaryTextColor.copy(alpha = 0.90f)
     val cdSeekSlider = stringResource(R.string.cd_music_seek_slider)
 
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = if (hasArtwork) Color(0xFF0A0D12) else VeilCardGlass,
-        border = BorderStroke(1.dp, VeilHairlineStrong),
+        color = if (hasArtwork) Color(0xFF0A0D12) else surfacePalette.cardColor,
+        border = BorderStroke(1.dp, if (hasArtwork) VeilHairlineStrong else surfacePalette.borderColor),
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_music_player_card"),

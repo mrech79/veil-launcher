@@ -14,13 +14,14 @@ import android.graphics.Rect
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
+import android.os.Process
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
-import android.view.Choreographer
 import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
 import com.example.data.WallpaperConfigStore
+import com.example.model.DualWallpaperConfig
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperKind
@@ -40,17 +41,22 @@ class VeilWallpaperService : WallpaperService() {
 
     private inner class VeilEngine : Engine() {
 
-        private val mainHandler = Handler(Looper.getMainLooper())
         private val keyguardManager by lazy {
             getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         }
         private val seasonalEngine = SeasonalWallpaperEngine()
         private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val renderLock = Any()
+
+        private var renderThread: HandlerThread? = null
+        private var renderHandler: Handler? = null
 
         private var surfaceWidth = 1080
         private var surfaceHeight = 2340
-        private var visible = false
-        private var receiversRegistered = false
+        @Volatile private var visible = false
+        @Volatile private var isLockScreenShowing = false
+        private var lockReceiverRegistered = false
+        private var configReceiverRegistered = false
 
         private var activeSpecKey: String? = null
         private var activeSpec: WallpaperSlotSpec = WallpaperSlotSpec()
@@ -58,44 +64,78 @@ class VeilWallpaperService : WallpaperService() {
         private var staticBitmap: Bitmap? = null
         private var seasonalBgBitmap: Bitmap? = null
 
-        private var liveSeasonalRunning = false
-        private var lastFrameNanos = 0L
-        private var startFrameNanos = 0L
+        @Volatile private var liveSeasonalRunning = false
+        private var lastFrameMs = 0L
+        private var startFrameMs = 0L
 
-        private val frameCallback = object : Choreographer.FrameCallback {
-            override fun doFrame(frameTimeNanos: Long) {
+        private val renderRunnable = object : Runnable {
+            override fun run() {
                 if (!liveSeasonalRunning || !visible) return
-                drawLiveSeasonalFrame(frameTimeNanos)
+                val frameStartMs = SystemClock.elapsedRealtime()
+                drawLiveSeasonalFrame(frameStartMs)
                 if (liveSeasonalRunning && visible) {
-                    Choreographer.getInstance().postFrameCallback(this)
+                    val drawCostMs = (SystemClock.elapsedRealtime() - frameStartMs).coerceAtLeast(0L)
+                    val delayMs = (TARGET_FRAME_INTERVAL_MS - drawCostMs).coerceIn(1L, TARGET_FRAME_INTERVAL_MS)
+                    renderHandler?.postDelayed(this, delayMs)
                 }
             }
         }
 
-        private val lockAndConfigReceiver = object : BroadcastReceiver() {
+        private val configUpdateReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                refreshActiveSpec(forceReload = intent?.action == WallpaperConfigStore.ACTION_WALLPAPER_CONFIG_UPDATED)
+                if (intent?.action == WallpaperConfigStore.ACTION_WALLPAPER_CONFIG_UPDATED) {
+                    isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
+                    refreshActiveSpec(forceReload = true)
+                }
+            }
+        }
+
+        private val lockStateReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        isLockScreenShowing = true
+                        refreshActiveSpec(forceReload = true)
+                    }
+                    Intent.ACTION_USER_PRESENT -> {
+                        isLockScreenShowing = false
+                        refreshActiveSpec(forceReload = true)
+                    }
+                    Intent.ACTION_SCREEN_ON -> {
+                        isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
+                        refreshActiveSpec(forceReload = true)
+                    }
+                }
             }
         }
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
+            isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
+            val thread = HandlerThread("VeilWallpaperRenderThread", Process.THREAD_PRIORITY_DISPLAY).apply {
+                start()
+            }
+            renderThread = thread
+            renderHandler = Handler(thread.looper)
             registerReceivers()
         }
 
         override fun onSurfaceCreated(holder: SurfaceHolder) {
             super.onSurfaceCreated(holder)
+            isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
             refreshActiveSpec(forceReload = true)
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             super.onSurfaceChanged(holder, format, width, height)
-            surfaceWidth = width.coerceAtLeast(1)
-            surfaceHeight = height.coerceAtLeast(1)
-            activeSpec.seasonalConfig?.let { seasonalEngine.configure(it, surfaceWidth, surfaceHeight) }
+            synchronized(renderLock) {
+                surfaceWidth = width.coerceAtLeast(1)
+                surfaceHeight = height.coerceAtLeast(1)
+                activeSpec.seasonalConfig?.let { seasonalEngine.configure(it, surfaceWidth, surfaceHeight) }
+            }
             if (mediaPlayer == null) {
                 if (liveSeasonalRunning && visible) {
-                    drawLiveSeasonalFrame()
+                    renderHandler?.post { drawLiveSeasonalFrame(SystemClock.elapsedRealtime()) }
                 } else {
                     drawStaticCurrentSurface()
                 }
@@ -106,6 +146,7 @@ class VeilWallpaperService : WallpaperService() {
             super.onVisibilityChanged(visible)
             this.visible = visible
             if (visible) {
+                isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
                 refreshActiveSpec(forceReload = false)
                 runCatching {
                     val mp = mediaPlayer
@@ -139,6 +180,10 @@ class VeilWallpaperService : WallpaperService() {
             releaseMediaPlayer()
             recycleBitmaps()
             unregisterReceivers()
+            renderHandler?.removeCallbacksAndMessages(null)
+            renderHandler = null
+            runCatching { renderThread?.quitSafely() }
+            renderThread = null
         }
 
         override fun onComputeColors(): WallpaperColors? {
@@ -155,48 +200,60 @@ class VeilWallpaperService : WallpaperService() {
         }
 
         private fun registerReceivers() {
-            if (receiversRegistered) return
-            val filter = IntentFilter().apply {
-                addAction(WallpaperConfigStore.ACTION_WALLPAPER_CONFIG_UPDATED)
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_USER_PRESENT)
+            if (!configReceiverRegistered) {
+                val configFilter = IntentFilter(WallpaperConfigStore.ACTION_WALLPAPER_CONFIG_UPDATED)
+                runCatching {
+                    ContextCompat.registerReceiver(
+                        this@VeilWallpaperService,
+                        configUpdateReceiver,
+                        configFilter,
+                        ContextCompat.RECEIVER_NOT_EXPORTED,
+                    )
+                    configReceiverRegistered = true
+                }
             }
-            runCatching {
-                ContextCompat.registerReceiver(
-                    this@VeilWallpaperService,
-                    lockAndConfigReceiver,
-                    filter,
-                    ContextCompat.RECEIVER_NOT_EXPORTED,
-                )
-                receiversRegistered = true
+            if (!lockReceiverRegistered) {
+                val lockFilter = IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                }
+                runCatching {
+                    ContextCompat.registerReceiver(
+                        this@VeilWallpaperService,
+                        lockStateReceiver,
+                        lockFilter,
+                        ContextCompat.RECEIVER_EXPORTED,
+                    )
+                    lockReceiverRegistered = true
+                }
             }
         }
 
         private fun unregisterReceivers() {
-            if (!receiversRegistered) return
-            runCatching { unregisterReceiver(lockAndConfigReceiver) }
-            receiversRegistered = false
+            if (configReceiverRegistered) {
+                runCatching { unregisterReceiver(configUpdateReceiver) }
+                configReceiverRegistered = false
+            }
+            if (lockReceiverRegistered) {
+                runCatching { unregisterReceiver(lockStateReceiver) }
+                lockReceiverRegistered = false
+            }
         }
 
         private fun resolveSpecForCurrentState(): WallpaperSlotSpec {
             val config = WallpaperConfigStore.read(this@VeilWallpaperService)
-            val isLocked = !isPreview && (keyguardManager?.isKeyguardLocked == true)
-            return when {
-                isLocked && config.lock.kind != WallpaperKind.SYSTEM -> config.lock
-                !isLocked && config.home.kind != WallpaperKind.SYSTEM -> config.home
-                config.home.kind != WallpaperKind.SYSTEM -> config.home
-                config.lock.kind != WallpaperKind.SYSTEM -> config.lock
-                else -> WallpaperSlotSpec(
-                    kind = WallpaperKind.SEASONAL_VIDEO,
-                    seasonalConfig = SeasonalWallpaperConfig(),
-                )
-            }
+            return resolveSlotSpecForLockState(
+                config = config,
+                isPreview = isPreview,
+                isLockScreenShowing = isLockScreenShowing,
+            )
         }
 
         private fun refreshActiveSpec(forceReload: Boolean) {
             val next = resolveSpecForCurrentState()
-            val key = "${next.kind}|${next.mediaPath}|${next.fitMode}|${next.updatedAtMs}|${next.seasonalConfig}"
+            val slotTag = if (!isPreview && isLockScreenShowing) "lock" else "home"
+            val key = "$slotTag|${next.kind}|${next.mediaPath}|${next.fitMode}|${next.updatedAtMs}|${next.seasonalConfig}"
             if (!forceReload && key == activeSpecKey) return
 
             activeSpecKey = key
@@ -210,7 +267,9 @@ class VeilWallpaperService : WallpaperService() {
         private fun applyActiveSpecToSurface(spec: WallpaperSlotSpec) {
             stopLiveSeasonalLoop()
             releaseMediaPlayer()
-            recycleBitmaps()
+            synchronized(renderLock) {
+                recycleBitmaps()
+            }
 
             val videoFile = spec.mediaPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
             val canPlayVideoFile = videoFile != null &&
@@ -232,14 +291,16 @@ class VeilWallpaperService : WallpaperService() {
             }
 
             val seasonal = spec.seasonalConfig ?: SeasonalWallpaperConfig()
-            seasonalBgBitmap = seasonal.backgroundPhotoPath?.let { path ->
-                WallpaperMediaManager.decodeScaledBitmapFromFile(path, max(surfaceWidth, surfaceHeight))
+            synchronized(renderLock) {
+                seasonalBgBitmap = seasonal.backgroundPhotoPath?.let { path ->
+                    WallpaperMediaManager.decodeScaledBitmapFromFile(path, max(surfaceWidth, surfaceHeight))
+                }
+                seasonalEngine.resetSimulation(seasonal, surfaceWidth, surfaceHeight)
             }
-            seasonalEngine.resetSimulation(seasonal, surfaceWidth, surfaceHeight)
             if (visible) {
                 startLiveSeasonalLoop()
             } else {
-                drawLiveSeasonalFrame()
+                drawLiveSeasonalFrame(SystemClock.elapsedRealtime())
             }
         }
 
@@ -264,10 +325,12 @@ class VeilWallpaperService : WallpaperService() {
                     releaseMediaPlayer()
                     val fallbackSeasonal = activeSpec.seasonalConfig
                     if (fallbackSeasonal != null) {
-                        seasonalBgBitmap = fallbackSeasonal.backgroundPhotoPath?.let { p ->
-                            WallpaperMediaManager.decodeScaledBitmapFromFile(p, max(surfaceWidth, surfaceHeight))
+                        synchronized(renderLock) {
+                            seasonalBgBitmap = fallbackSeasonal.backgroundPhotoPath?.let { p ->
+                                WallpaperMediaManager.decodeScaledBitmapFromFile(p, max(surfaceWidth, surfaceHeight))
+                            }
+                            seasonalEngine.resetSimulation(fallbackSeasonal, surfaceWidth, surfaceHeight)
                         }
-                        seasonalEngine.resetSimulation(fallbackSeasonal, surfaceWidth, surfaceHeight)
                         if (visible) startLiveSeasonalLoop()
                     }
                     true
@@ -287,28 +350,20 @@ class VeilWallpaperService : WallpaperService() {
         private fun startLiveSeasonalLoop() {
             if (liveSeasonalRunning) return
             liveSeasonalRunning = true
-            lastFrameNanos = 0L
-            if (startFrameNanos == 0L) startFrameNanos = System.nanoTime()
-            Choreographer.getInstance().removeFrameCallback(frameCallback)
-            Choreographer.getInstance().postFrameCallback(frameCallback)
+            lastFrameMs = 0L
+            if (startFrameMs == 0L) startFrameMs = SystemClock.elapsedRealtime()
+            renderHandler?.removeCallbacks(renderRunnable)
+            renderHandler?.post(renderRunnable)
         }
 
         private fun stopLiveSeasonalLoop() {
             liveSeasonalRunning = false
-            Choreographer.getInstance().removeFrameCallback(frameCallback)
+            renderHandler?.removeCallbacks(renderRunnable)
         }
 
-        private fun drawLiveSeasonalFrame(frameTimeNanos: Long = System.nanoTime()) {
+        private fun drawLiveSeasonalFrame(frameTimeMs: Long = SystemClock.elapsedRealtime()) {
             val holder = surfaceHolder
             if (!holder.surface.isValid) return
-            val dtSec = if (lastFrameNanos > 0L) {
-                ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-            } else {
-                0f
-            }
-            lastFrameNanos = frameTimeNanos
-            if (startFrameNanos == 0L) startFrameNanos = frameTimeNanos
-            val elapsedSec = (frameTimeNanos - startFrameNanos) / 1_000_000_000f
 
             val canvas: Canvas? = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -320,12 +375,23 @@ class VeilWallpaperService : WallpaperService() {
 
             if (canvas != null) {
                 try {
-                    seasonalEngine.renderFrame(
-                        canvas = canvas,
-                        backgroundBitmap = seasonalBgBitmap,
-                        dtSec = dtSec,
-                        elapsedSec = elapsedSec,
-                    )
+                    synchronized(renderLock) {
+                        val dtSec = if (lastFrameMs > 0L) {
+                            ((frameTimeMs - lastFrameMs) / 1000f).coerceIn(0f, 0.05f)
+                        } else {
+                            0f
+                        }
+                        lastFrameMs = frameTimeMs
+                        if (startFrameMs == 0L) startFrameMs = frameTimeMs
+                        val elapsedSec = (frameTimeMs - startFrameMs) / 1000f
+
+                        seasonalEngine.renderFrame(
+                            canvas = canvas,
+                            backgroundBitmap = seasonalBgBitmap,
+                            dtSec = dtSec,
+                            elapsedSec = elapsedSec,
+                        )
+                    }
                 } finally {
                     runCatching { holder.unlockCanvasAndPost(canvas) }
                 }
@@ -374,5 +440,27 @@ class VeilWallpaperService : WallpaperService() {
 
         private fun WallpaperSlotSpec.isRealTimeSeasonal(): Boolean =
             kind == WallpaperKind.SEASONAL_VIDEO && (mediaPath.isNullOrBlank() || mediaPlayer == null)
+    }
+
+    internal companion object {
+        private const val TARGET_FRAME_INTERVAL_MS = 16L
+
+        fun resolveSlotSpecForLockState(
+            config: DualWallpaperConfig,
+            isPreview: Boolean,
+            isLockScreenShowing: Boolean,
+        ): WallpaperSlotSpec {
+            val isLocked = !isPreview && isLockScreenShowing
+            return when {
+                isLocked && config.lock.kind != WallpaperKind.SYSTEM -> config.lock
+                !isLocked && config.home.kind != WallpaperKind.SYSTEM -> config.home
+                config.home.kind != WallpaperKind.SYSTEM -> config.home
+                config.lock.kind != WallpaperKind.SYSTEM -> config.lock
+                else -> WallpaperSlotSpec(
+                    kind = WallpaperKind.SEASONAL_VIDEO,
+                    seasonalConfig = SeasonalWallpaperConfig(),
+                )
+            }
+        }
     }
 }

@@ -37,6 +37,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.model.SurfaceStyleId
+import com.example.model.UnifiedVeilColorScale
 import kotlin.math.abs
 
 private fun veilColorScheme(accent: Color): ColorScheme = darkColorScheme(
@@ -73,13 +75,14 @@ internal enum class BrightnessSettingSource {
     FLOAT,
 }
 
-internal const val LOW_BRIGHTNESS_RAW_THRESHOLD = 2
-internal const val LOW_BRIGHTNESS_FLOAT_THRESHOLD = 0.0050f
+internal const val LOW_BRIGHTNESS_RAW_THRESHOLD = 38
+internal const val LOW_BRIGHTNESS_FLOAT_THRESHOLD = 0.15f
 
 internal fun readAdaptiveContrastState(
     context: Context,
     config: Configuration,
     preferredBrightnessSource: BrightnessSettingSource = BrightnessSettingSource.AUTO,
+    adaptiveNightContrastEnabled: Boolean = true,
 ): AdaptiveContrastState {
     val resolver = context.contentResolver
     val floatBrightness = runCatching {
@@ -96,18 +99,16 @@ internal fun readAdaptiveContrastState(
 
     val (normalizedBrightness, isLowBrightness) = when {
         floatMatchesRaw -> {
-            // Prefer sub-integer screen_brightness_float when synced with SCREEN_BRIGHTNESS:
-            // on high-nit OLED curves (83% -> 26/255, 27% -> 3/255), ~10% slider sits near 0.0050f.
-            floatBrightness to (floatBrightness <= LOW_BRIGHTNESS_FLOAT_THRESHOLD)
+            floatBrightness to (floatBrightness < LOW_BRIGHTNESS_FLOAT_THRESHOLD)
         }
         preferredBrightnessSource == BrightnessSettingSource.FLOAT && hasValidFloat -> {
-            floatBrightness to (floatBrightness <= LOW_BRIGHTNESS_FLOAT_THRESHOLD)
+            floatBrightness to (floatBrightness < LOW_BRIGHTNESS_FLOAT_THRESHOLD)
         }
         hasValidRawInt -> {
             (rawBrightnessInt / 255f).coerceIn(0f, 1f) to (rawBrightnessInt < LOW_BRIGHTNESS_RAW_THRESHOLD)
         }
         hasValidFloat -> {
-            floatBrightness to (floatBrightness <= LOW_BRIGHTNESS_FLOAT_THRESHOLD)
+            floatBrightness to (floatBrightness < LOW_BRIGHTNESS_FLOAT_THRESHOLD)
         }
         else -> 1f to false
     }
@@ -153,19 +154,23 @@ internal fun readAdaptiveContrastState(
         extraDimActivated ||
         bedtimeSettingActive ||
         wallpaperDimmed
-    val overrideActive = isLowBrightness || isDimOrBedtime
+    val overrideActive = adaptiveNightContrastEnabled && (isLowBrightness || isDimOrBedtime)
 
     return AdaptiveContrastState(
         brightnessFraction = normalizedBrightness,
         isLowBrightness = isLowBrightness,
         isDimOrBedtime = isDimOrBedtime,
         dimLiftFactor = if (overrideActive) 1.0f else 0f,
+        adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
     )
 }
 
 @Composable
 fun MyApplicationTheme(
     dynamicWallpaperAccent: Boolean = true,
+    surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
+    masterAccentColorArgb: Long? = null,
+    adaptiveNightContrastEnabled: Boolean = true,
     externalRefreshSignal: Int = 0,
     content: @Composable () -> Unit,
 ) {
@@ -339,11 +344,28 @@ fun MyApplicationTheme(
         brightnessTick,
         externalRefreshSignal,
         preferredBrightnessSource,
+        adaptiveNightContrastEnabled,
         configuration.uiMode,
     ) {
-        readAdaptiveContrastState(context, configuration, preferredBrightnessSource)
+        readAdaptiveContrastState(
+            context = context,
+            config = configuration,
+            preferredBrightnessSource = preferredBrightnessSource,
+            adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
+        )
     }
-    val activeAccent = if (dynamicWallpaperAccent) veilAccent else VeilIceCyan
+    val customMasterAccent = remember(masterAccentColorArgb) {
+        UnifiedVeilColorScale.colorFromArgb(masterAccentColorArgb)
+    }
+    val activeAccent = when {
+        dynamicWallpaperAccent -> veilAccent
+        customMasterAccent != null -> resolveAdaptiveColor(
+            baseColor = customMasterAccent,
+            backgroundLuminance = if (isLightWallpaper) 0.78f else 0.18f,
+            adaptive = adaptiveContrast,
+        )
+        else -> VeilIceCyan
+    }
     val colorScheme = remember(activeAccent) { veilColorScheme(activeAccent) }
 
     CompositionLocalProvider(
@@ -352,6 +374,8 @@ fun MyApplicationTheme(
         LocalIsLightWallpaper provides isLightWallpaper,
         LocalAdaptiveContrast provides adaptiveContrast,
         LocalWallpaperLuminanceSampler provides wallpaperSampler,
+        LocalSurfaceStyle provides surfaceStyle,
+        LocalMasterAccentColor provides customMasterAccent,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

@@ -17,19 +17,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ApplicationProvider
+import androidx.core.graphics.ColorUtils
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.MediaPlaybackRepository
 import com.example.data.SessionSelectionCandidate
 import com.example.data.WallpaperConfigStore
 import com.example.model.ClockStyleId
+import com.example.model.DualWallpaperConfig
 import com.example.model.LauncherPreferences
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.SeasonalWeatherCatalog
 import com.example.model.SeasonalWeatherType
+import com.example.model.SurfaceStyleId
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
+import com.example.model.WidgetAppearanceMode
 import com.example.service.VeilNotificationListener
+import com.example.service.VeilWallpaperService
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveDualActionButtonIconColor
 import com.example.ui.theme.AdaptiveCharcoal
@@ -41,10 +46,12 @@ import com.example.ui.theme.OVERRIDE_LUMINANCE_THRESHOLD
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.WallpaperLuminanceSampler
 import com.example.ui.theme.readAdaptiveContrastState
+import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveAdaptiveContrastColor
 import com.example.ui.theme.resolveAdaptiveElementAppearance
 import com.example.wallpaper.SeasonalWallpaperEngine
 import com.example.wallpaper.WallpaperMediaManager
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -101,9 +108,9 @@ class ExampleRobolectricTest {
       uiMode = Configuration.UI_MODE_NIGHT_NO
     }
 
-    // Raw SCREEN_BRIGHTNESS = 20 (normal indoor brightness on Android gamma/HBM slider < 83%) -> threshold 0.48f
+    // Raw SCREEN_BRIGHTNESS = 60 (>= 38 == >=15% slider) -> normal threshold 0.48f
     Settings.System.putFloat(context.contentResolver, "screen_brightness_float", -1f)
-    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 20)
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 60)
     Settings.Secure.putInt(context.contentResolver, "night_display_activated", 0)
     Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", 0)
     Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
@@ -123,8 +130,8 @@ class ExampleRobolectricTest {
     assertEquals(1.5f, midLightRegionNormal.haloRadiusDp, 0.01f)
     assertEquals(0.33f, midLightRegionNormal.haloColor.alpha, 0.02f)
 
-    // Raw SCREEN_BRIGHTNESS = 1 (< 2 == ~<10% perceptual slider) -> threshold 0.72f, #F5F5F5 + 2.0dp 45% black shadow
-    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 1)
+    // Raw SCREEN_BRIGHTNESS = 25 (< 38 == <15% brightness) -> threshold 0.72f
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 25)
     val lowBrightnessState = readAdaptiveContrastState(context, config)
     assertTrue(lowBrightnessState.isLowBrightness)
     assertTrue(lowBrightnessState.isOverrideActive)
@@ -138,20 +145,20 @@ class ExampleRobolectricTest {
     val veryBrightLowBright = resolveAdaptiveElementAppearance(0.85f, lowBrightnessState)
     assertEquals(AdaptiveCharcoal, veryBrightLowBright.foregroundColor)
 
-    // Synced screen_brightness_float precision: 0.0045f (~10% slider) triggers, 0.0098f (~27% slider) stays normal
-    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 1)
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.0045f)
+    // Synced screen_brightness_float precision: 0.10f (<15%) triggers, 0.25f (>=15%) stays normal
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 25)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.10f)
     val floatLowState = readAdaptiveContrastState(context, config)
     assertTrue(floatLowState.isLowBrightness)
     assertTrue(floatLowState.isOverrideActive)
 
-    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 3)
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.0098f)
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 64)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.25f)
     val floatNormalState = readAdaptiveContrastState(context, config)
     assertFalse(floatNormalState.isLowBrightness)
     assertFalse(floatNormalState.isOverrideActive)
 
-    // Bedtime / Grayscale daltonizer override at normal brightness -> still raises threshold to 0.72f
+    // Bedtime / Grayscale daltonizer override at normal brightness -> HSL lightness shift into 78%..90%
     Settings.System.putFloat(context.contentResolver, "screen_brightness_float", -1f)
     Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 200)
     Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 1)
@@ -161,11 +168,14 @@ class ExampleRobolectricTest {
     assertTrue(grayscaleState.isOverrideActive)
     assertEquals(OVERRIDE_LUMINANCE_THRESHOLD, grayscaleState.luminanceThreshold, 0.001f)
     assertEquals(AdaptiveOffWhiteLowDim, resolveAdaptiveElementAppearance(0.60f, grayscaleState).foregroundColor)
-    assertEquals(AdaptiveOffWhiteLowDim, resolveAdaptiveContrastColor(Color(0xFF202020), grayscaleState))
+    val shiftedNeutral = resolveAdaptiveContrastColor(Color(0xFF202020), grayscaleState)
+    val shiftedHsl = FloatArray(3)
+    ColorUtils.colorToHSL(shiftedNeutral.toArgb(), shiftedHsl)
+    assertTrue(shiftedHsl[2] in 0.78f..0.90f)
 
-    // Automatic revert: brightness >= 2 AND Bedtime/Grayscale turned off -> restores 0.48 threshold & 1.5dp ~33% shadow
+    // Automatic revert: brightness >= 38 AND Bedtime/Grayscale turned off -> restores 0.48 threshold & 1.5dp ~33% shadow
     Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0)
-    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 2)
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 60)
     val revertedState = readAdaptiveContrastState(context, config)
     assertFalse(revertedState.isLowBrightness)
     assertFalse(revertedState.isDimOrBedtime)
@@ -184,13 +194,14 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `clock palette flips contrast for light card colors and supports dark translucent`() {
+  fun `clock palette supports follow theme translucent glass and custom tint modes`() {
     val normalContrast = AdaptiveContrastState()
     val redPalette = resolveClockPalette(
       clockDarkTranslucent = false,
       clockWidgetColorArgb = null,
       labelFontColorArgb = null,
       adaptiveContrast = normalContrast,
+      widgetAppearanceMode = WidgetAppearanceMode.CUSTOM_TINT,
     )
     assertFalse(redPalette.isLightCard)
     assertEquals(Color.White, redPalette.cardForeground)
@@ -202,6 +213,7 @@ class ExampleRobolectricTest {
       clockWidgetColorArgb = 0xFFFFFFFFL,
       labelFontColorArgb = null,
       adaptiveContrast = normalContrast,
+      widgetAppearanceMode = WidgetAppearanceMode.CUSTOM_TINT,
     )
     assertTrue(whitePalette.isLightCard)
     assertEquals(Color(0xFF12151C), whitePalette.cardForeground)
@@ -213,9 +225,19 @@ class ExampleRobolectricTest {
       clockWidgetColorArgb = 0xFFFFFFFFL,
       labelFontColorArgb = null,
       adaptiveContrast = normalContrast,
+      widgetAppearanceMode = WidgetAppearanceMode.TRANSLUCENT_GLASS,
     )
+    assertTrue(translucentPalette.isDarkTranslucent)
     assertEquals(Color(0x9207111C), translucentPalette.cardBackground)
-    assertEquals(Color(0x9607111C), translucentPalette.openTextForeground)
+    assertTrue(translucentPalette.openTextForeground.luminance() >= 0.7f)
+
+    val followLightTheme = resolveClockPalette(
+      adaptiveContrast = normalContrast,
+      widgetAppearanceMode = WidgetAppearanceMode.FOLLOW_THEME,
+      surfaceStyle = SurfaceStyleId.LIGHT_TRANSLUCENT,
+    )
+    assertTrue(followLightTheme.isLightCard)
+    assertTrue(followLightTheme.cardForeground.luminance() < 0.2f)
   }
 
   @Test
@@ -232,14 +254,25 @@ class ExampleRobolectricTest {
 
   @Test
   fun `button icon color drives dark or light pill luminance cleanly`() {
-    val blackIcon = resolveDualActionButtonIconColor(
+    val blackOnLightPill = resolveDualActionButtonIconColor(
       dynamicWallpaperColor = false,
       customColorArgb = null,
       iconColorArgb = 0xFF000000L,
       wallpaperTint = VeilIceCyan,
       adaptiveContrast = AdaptiveContrastState(),
+      backgroundLuminance = 0.78f,
     )
-    assertTrue(blackIcon.luminance() < 0.45f)
+    assertTrue(blackOnLightPill.luminance() < 0.45f)
+
+    val blackRescuedOnDarkPill = resolveDualActionButtonIconColor(
+      dynamicWallpaperColor = false,
+      customColorArgb = null,
+      iconColorArgb = 0xFF000000L,
+      wallpaperTint = VeilIceCyan,
+      adaptiveContrast = AdaptiveContrastState(),
+      backgroundLuminance = 0.14f,
+    )
+    assertTrue(blackRescuedOnDarkPill.luminance() > 0.55f)
 
     val whiteIcon = resolveDualActionButtonIconColor(
       dynamicWallpaperColor = false,
@@ -247,6 +280,7 @@ class ExampleRobolectricTest {
       iconColorArgb = 0xFFFFFFFFL,
       wallpaperTint = VeilIceCyan,
       adaptiveContrast = AdaptiveContrastState(),
+      backgroundLuminance = 0.14f,
     )
     assertFalse(whiteIcon.luminance() < 0.45f)
 
@@ -261,8 +295,9 @@ class ExampleRobolectricTest {
         isDimOrBedtime = false,
         dimLiftFactor = 1.0f,
       ),
+      backgroundLuminance = 0.50f,
     )
-    assertEquals(AdaptiveOffWhiteLowDim, dimShiftedIcon)
+    assertTrue(dimShiftedIcon.luminance() > 0.6f)
   }
 
   @Test
@@ -286,7 +321,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `explicit black color applies in normal mode shifts to off white under bedtime and reverts cleanly`() {
+  fun `explicit black and saturated blue shift via HSL lightness in bedtime and revert cleanly`() {
     val normalState = AdaptiveContrastState(
       brightnessFraction = 0.6f,
       isLowBrightness = false,
@@ -294,7 +329,7 @@ class ExampleRobolectricTest {
       dimLiftFactor = 0f,
     )
     val normalBlack = resolveAdaptiveElementAppearance(
-      backgroundLuminance = 0.25f,
+      backgroundLuminance = 0.30f,
       adaptive = normalState,
       explicitColor = Color.Black,
     )
@@ -309,16 +344,48 @@ class ExampleRobolectricTest {
       dimLiftFactor = 1.0f,
     )
     val bedtimeShifted = resolveAdaptiveElementAppearance(
-      backgroundLuminance = 0.25f,
+      backgroundLuminance = 0.30f,
       adaptive = bedtimeState,
       explicitColor = Color.Black,
     )
-    assertEquals(AdaptiveOffWhiteLowDim, bedtimeShifted.foregroundColor)
+    val neutralHsl = FloatArray(3)
+    ColorUtils.colorToHSL(bedtimeShifted.foregroundColor.toArgb(), neutralHsl)
+    assertTrue(neutralHsl[2] in 0.78f..0.90f)
     assertEquals(0.45f, bedtimeShifted.haloColor.alpha, 0.02f)
     assertEquals(2.0f, bedtimeShifted.haloRadiusDp, 0.01f)
 
-    val revertedBlack = resolveAdaptiveElementAppearance(
+    // Saturated dark blue preserves Hue (~210-245 deg) and lifts Lightness to pastel 78%..90%
+    val darkBlue = Color(0xFF0D2B6B)
+    val shiftedBlue = resolveAdaptiveColor(
+      baseColor = darkBlue,
       backgroundLuminance = 0.25f,
+      adaptive = bedtimeState,
+    )
+    val blueHsl = FloatArray(3)
+    ColorUtils.colorToHSL(shiftedBlue.toArgb(), blueHsl)
+    assertTrue(blueHsl[0] in 200f..250f)
+    assertTrue(blueHsl[2] in 0.78f..0.90f)
+
+    // Bright daytime on light wallpaper deepens light foreground colors into 20%..30% Lightness
+    val lightBgDeepened = resolveAdaptiveColor(
+      baseColor = Color(0xFFEBF5FF),
+      backgroundLuminance = 0.85f,
+      adaptive = normalState,
+    )
+    val deepHsl = FloatArray(3)
+    ColorUtils.colorToHSL(lightBgDeepened.toArgb(), deepHsl)
+    assertTrue(deepHsl[2] in 0.20f..0.30f)
+
+    // Disabled adaptiveNightContrastEnabled preserves user color even at dim brightness
+    val disabledNightContrast = bedtimeState.copy(adaptiveNightContrastEnabled = false)
+    assertFalse(disabledNightContrast.isOverrideActive)
+    assertEquals(
+      darkBlue,
+      resolveAdaptiveColor(baseColor = darkBlue, backgroundLuminance = 0.30f, adaptive = disabledNightContrast),
+    )
+
+    val revertedBlack = resolveAdaptiveElementAppearance(
+      backgroundLuminance = 0.30f,
       adaptive = normalState,
       explicitColor = Color.Black,
     )
@@ -664,12 +731,18 @@ class ExampleRobolectricTest {
     assertFalse(cleared.isDimOrBedtime)
     assertFalse(cleared.isOverrideActive)
 
-    // Boundary 0.0050f triggers low brightness cleanly
-    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 1)
-    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.0050f)
+    // Boundary 0.14f (<15%) triggers low brightness cleanly; 0.16f (>=15%) reverts
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 36)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.14f)
     val boundaryLow = readAdaptiveContrastState(context, config)
     assertTrue(boundaryLow.isLowBrightness)
     assertTrue(boundaryLow.isOverrideActive)
+
+    Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 42)
+    Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.16f)
+    val boundaryNormal = readAdaptiveContrastState(context, config)
+    assertFalse(boundaryNormal.isLowBrightness)
+    assertFalse(boundaryNormal.isOverrideActive)
   }
 
   @Test
@@ -697,6 +770,46 @@ class ExampleRobolectricTest {
         isHomeLiveActive = true,
         isLockLiveActive = true,
       ),
+    )
+  }
+
+  @Test
+  fun `master theme preferences persist surface style synced accent hue adaptive contrast and widget mode`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    repo.setSurfaceStyle(SurfaceStyleId.CLEAR)
+    repo.setMasterAccentColorArgb(0xFF1E88E5L)
+    repo.setAdaptiveNightContrastEnabled(false)
+    repo.setWidgetAppearanceMode(WidgetAppearanceMode.FOLLOW_THEME)
+
+    val loaded = repo.preferencesFlow.first()
+    assertEquals(SurfaceStyleId.CLEAR, loaded.surfaceStyle)
+    assertEquals(0xFF1E88E5L, loaded.masterAccentColorArgb)
+    assertEquals(0xFF1E88E5L, loaded.globalFolderColorArgb)
+    assertEquals(0xFF1E88E5L, loaded.appIconColorArgb)
+    assertEquals(0xFF1E88E5L, loaded.labelFontColorArgb)
+    assertFalse(loaded.adaptiveNightContrastEnabled)
+    assertEquals(WidgetAppearanceMode.FOLLOW_THEME, loaded.widgetAppearanceMode)
+  }
+
+  @Test
+  fun `live wallpaper lock state switching cleanly isolates lock screen from home screen`() {
+    val homeSpec = WallpaperSlotSpec(kind = WallpaperKind.PHOTO, mediaPath = "/tmp/home.jpg")
+    val lockSpec = WallpaperSlotSpec(kind = WallpaperKind.PHOTO, mediaPath = "/tmp/lock.jpg")
+    val dual = DualWallpaperConfig(home = homeSpec, lock = lockSpec)
+
+    assertEquals(
+      lockSpec,
+      VeilWallpaperService.resolveSlotSpecForLockState(dual, isPreview = false, isLockScreenShowing = true),
+    )
+    assertEquals(
+      homeSpec,
+      VeilWallpaperService.resolveSlotSpecForLockState(dual, isPreview = false, isLockScreenShowing = false),
+    )
+    assertEquals(
+      homeSpec,
+      VeilWallpaperService.resolveSlotSpecForLockState(dual, isPreview = true, isLockScreenShowing = true),
     )
   }
 }

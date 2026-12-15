@@ -111,6 +111,9 @@ import com.example.model.FolderPopupLayout
 import com.example.model.UnifiedVeilColorScale
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalMasterAccentColor
+import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilErrorSoft
@@ -119,7 +122,8 @@ import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilSilver
-import com.example.ui.theme.resolveAdaptiveContrastColor
+import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveSurfacePalette
 import kotlinx.coroutines.delay
 
 @Composable
@@ -185,21 +189,59 @@ fun AllAppsDrawer(
         val isTileLayout = popupLayout == FolderPopupLayout.TILE
         val safeTileColumns = 4
         val adaptiveContrast = LocalAdaptiveContrast.current
-        val customAppIconTint = remember(appIconColorArgb, adaptiveContrast) {
-            UnifiedVeilColorScale.colorFromArgb(appIconColorArgb)?.let {
-                resolveAdaptiveContrastColor(it, adaptiveContrast)
-            }
-        }
-        val effectiveLabelColor = remember(labelFontColorArgb, adaptiveContrast) {
-            resolveAdaptiveContrastColor(
-                UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb) ?: VeilSilver,
-                adaptiveContrast,
-            )
-        }
+        val surfaceStyle = LocalSurfaceStyle.current
+        val isLightWallpaper = LocalIsLightWallpaper.current
+        val masterAccentColor = LocalMasterAccentColor.current
         val clampedOpacity = popupOpacity.coerceIn(
             FolderPopupDefaults.MIN_OPACITY,
             FolderPopupDefaults.MAX_OPACITY,
         )
+        val drawerSurface = remember(surfaceStyle, isLightWallpaper, adaptiveContrast, clampedOpacity) {
+            resolveSurfacePalette(
+                surfaceStyle = surfaceStyle,
+                isLightWallpaper = isLightWallpaper,
+                adaptive = adaptiveContrast,
+                opacityOverride = clampedOpacity,
+            )
+        }
+        val drawerLuma = drawerSurface.effectiveLuminance
+        val isLightSurface = drawerSurface.isLightSurface
+        val primaryInkColor = remember(drawerLuma, isLightSurface, adaptiveContrast) {
+            resolveAdaptiveColor(
+                baseColor = if (isLightSurface) Color(0xFF0F172A) else VeilSilver,
+                backgroundLuminance = drawerLuma,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = isLightSurface,
+            )
+        }
+        val mutedInkColor = remember(drawerLuma, isLightSurface, adaptiveContrast) {
+            resolveAdaptiveColor(
+                baseColor = if (isLightSurface) Color(0xFF475569) else VeilMutedSilver,
+                backgroundLuminance = drawerLuma,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = isLightSurface,
+            )
+        }
+        val customAppIconTint = remember(appIconColorArgb, masterAccentColor, adaptiveContrast, drawerLuma, isLightSurface) {
+            (UnifiedVeilColorScale.colorFromArgb(appIconColorArgb) ?: masterAccentColor)?.let { base ->
+                resolveAdaptiveColor(
+                    baseColor = base,
+                    backgroundLuminance = drawerLuma,
+                    adaptive = adaptiveContrast,
+                    allowLightSurfaceDeepening = isLightSurface,
+                )
+            }
+        }
+        val effectiveLabelColor = remember(labelFontColorArgb, masterAccentColor, adaptiveContrast, drawerLuma, isLightSurface) {
+            resolveAdaptiveColor(
+                baseColor = UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
+                    ?: masterAccentColor
+                    ?: if (isLightSurface) Color(0xFF0F172A) else VeilSilver,
+                backgroundLuminance = drawerLuma,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = isLightSurface,
+            )
+        }
         val topSectionOffsetDp = sectionTopOffsetDp.coerceIn(0f, 240f)
         val textShadow = remember(clampedOpacity) {
             if (clampedOpacity < 0.72f) {
@@ -304,7 +346,7 @@ fun AllAppsDrawer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(VeilPopupBase.copy(alpha = clampedOpacity))
+                .background(drawerSurface.cardColor)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
@@ -328,11 +370,16 @@ fun AllAppsDrawer(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        val searchBarColor = if (isLightSurface) {
+                            drawerSurface.containerBase.copy(alpha = 0.86f)
+                        } else {
+                            VeilCardGlass
+                        }
                         Surface(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(24.dp),
-                            color = VeilCardGlass,
-                            border = BorderStroke(1.dp, VeilHairlineStrong),
+                            color = searchBarColor,
+                            border = BorderStroke(1.dp, drawerSurface.borderColor),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -344,7 +391,7 @@ fun AllAppsDrawer(
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
                                     contentDescription = null,
-                                    tint = VeilMutedSilver,
+                                    tint = mutedInkColor,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -353,14 +400,14 @@ fun AllAppsDrawer(
                                         Text(
                                             text = stringResource(R.string.drawer_search_placeholder),
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = VeilMutedSilver,
+                                            color = mutedInkColor,
                                         )
                                     }
                                     BasicTextField(
                                         value = searchQuery,
                                         onValueChange = onSearchQueryChange,
                                         singleLine = true,
-                                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = VeilSilver),
+                                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = primaryInkColor),
                                         cursorBrush = SolidColor(LocalVeilAccent.current),
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -376,7 +423,7 @@ fun AllAppsDrawer(
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
                                             contentDescription = stringResource(R.string.cd_search_clear),
-                                            tint = VeilMutedSilver,
+                                            tint = mutedInkColor,
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }
@@ -391,13 +438,15 @@ fun AllAppsDrawer(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(VeilCardGlass)
+                                .background(
+                                    if (isLightSurface) drawerSurface.containerBase.copy(alpha = 0.86f) else VeilCardGlass,
+                                )
                                 .testTag("drawer_close_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = stringResource(R.string.cd_close_drawer),
-                                tint = VeilSilver,
+                                tint = primaryInkColor,
                             )
                         }
                     }
@@ -438,7 +487,7 @@ fun AllAppsDrawer(
                             Text(
                                 text = stringResource(R.string.drawer_empty_results),
                                 style = MaterialTheme.typography.bodyLarge.copy(shadow = textShadow),
-                                color = VeilMutedSilver,
+                                color = mutedInkColor,
                             )
                         }
                     } else if (isTileLayout) {
@@ -467,6 +516,7 @@ fun AllAppsDrawer(
                                     hasUnread = showNotificationDots && app.badgeKey() in unreadAppKeys,
                                     useMonochromeIcons = useMonochromeIcons,
                                     appIconTint = customAppIconTint,
+                                    defaultIconTint = primaryInkColor,
                                     labelColor = effectiveLabelColor,
                                     packBitmap = appPackIcons[app.componentKey],
                                     folders = folders,
@@ -510,6 +560,7 @@ fun AllAppsDrawer(
                                     menuIconScale = menuIconScale,
                                     useMonochromeIcons = useMonochromeIcons,
                                     appIconTint = customAppIconTint,
+                                    defaultIconTint = primaryInkColor,
                                     labelColor = effectiveLabelColor,
                                     packBitmap = appPackIcons[app.componentKey],
                                     folders = folders,
@@ -579,6 +630,7 @@ private fun DrawerAppTile(
     hasUnread: Boolean,
     useMonochromeIcons: Boolean,
     appIconTint: Color?,
+    defaultIconTint: Color = VeilSilver,
     labelColor: Color,
     packBitmap: ImageBitmap?,
     folders: List<AppFolder>,
@@ -617,7 +669,7 @@ private fun DrawerAppTile(
                 MonochromeAppIcon(
                     app = app,
                     size = tileIconSize,
-                    tint = appIconTint ?: VeilSilver,
+                    tint = appIconTint ?: defaultIconTint,
                     packBitmap = packBitmap,
                     monochrome = useMonochromeIcons,
                     tintBitmap = appIconTint != null,
@@ -683,6 +735,7 @@ private fun DrawerAppRow(
     menuIconScale: Float,
     useMonochromeIcons: Boolean,
     appIconTint: Color?,
+    defaultIconTint: Color = VeilSilver,
     labelColor: Color,
     packBitmap: ImageBitmap?,
     folders: List<AppFolder>,
@@ -724,7 +777,7 @@ private fun DrawerAppRow(
                 MonochromeAppIcon(
                     app = app,
                     size = iconSizeDp,
-                    tint = appIconTint ?: VeilSilver,
+                    tint = appIconTint ?: defaultIconTint,
                     packBitmap = packBitmap,
                     monochrome = useMonochromeIcons,
                     tintBitmap = appIconTint != null,

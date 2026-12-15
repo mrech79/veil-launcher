@@ -144,6 +144,7 @@ import com.example.model.FolderPopupLayout
 import com.example.model.IconPackInfo
 import com.example.model.LauncherUiState
 import com.example.model.NotificationPreviewPrivacy
+import com.example.model.SurfaceStyleId
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WidgetSlotConfig
 import com.example.ui.components.MonochromeAppIcon
@@ -160,6 +161,7 @@ import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveAdaptiveContrastColor
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -217,6 +219,9 @@ fun SettingsBottomSheet(
     onSetAppIconColorArgb: (Long?) -> Unit = {},
     onSetLabelFontColorArgb: (Long?) -> Unit = {},
     onSetDynamicWallpaperAccent: (Boolean) -> Unit,
+    onSetSurfaceStyle: (String) -> Unit = {},
+    onSetMasterAccentColorArgb: (Long?) -> Unit = {},
+    onSetAdaptiveNightContrastEnabled: (Boolean) -> Unit = {},
     onSetShowNotificationDots: (Boolean) -> Unit,
     onSetNotificationPreviewPrivacy: (String) -> Unit,
     onSetShowSystemBars: (Boolean) -> Unit,
@@ -427,12 +432,26 @@ fun SettingsBottomSheet(
     val iconPackTitle = stringResource(R.string.settings_icon_style)
     val monochromeTitle = stringResource(R.string.settings_use_monochrome_icons)
     val iconSizeTitle = stringResource(R.string.settings_menu_icon_size)
-    val globalFolderColorTitle = stringResource(R.string.settings_global_folder_color_title)
-    val appIconColorTitle = stringResource(R.string.settings_app_icon_color_title)
-    val labelFontColorTitle = stringResource(R.string.settings_label_font_color_title)
-    val dynamicAccentTitle = stringResource(R.string.settings_dynamic_wallpaper_accent)
+    val masterThemeTitle = stringResource(R.string.settings_master_theme_title)
+    val surfaceStyleLabel = stringResource(R.string.settings_surface_style_label)
+    val colorSourceLabel = stringResource(R.string.settings_color_source_label)
+    val masterAccentHueTitle = stringResource(R.string.settings_master_accent_hue_title)
+    val adaptiveNightContrastTitle = stringResource(R.string.settings_adaptive_night_contrast_title)
 
-    val iconsThemeHeaderMatch = matchesFilter(trimmedQuery, iconsThemeGroupTitle, "icon", "theme", "color", "accent", "wallpaper")
+    val iconsThemeHeaderMatch = matchesFilter(
+        trimmedQuery,
+        iconsThemeGroupTitle,
+        masterThemeTitle,
+        "icon",
+        "theme",
+        "color",
+        "accent",
+        "wallpaper",
+        "surface",
+        "glass",
+        "night",
+        "contrast",
+    )
     val wallpaperStyleMatch = iconsThemeHeaderMatch || matchesFilter(
         trimmedQuery,
         wallpaperStyleTitle,
@@ -448,48 +467,35 @@ fun SettingsBottomSheet(
     val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw")
     val monochromeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, monochromeTitle, "monochrome", "tint", "grayscale", "icon")
     val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale")
-    val globalFolderColorMatch = iconsThemeHeaderMatch || matchesFilter(
+    val masterThemeMatch = iconsThemeHeaderMatch || matchesFilter(
         trimmedQuery,
-        globalFolderColorTitle,
+        masterThemeTitle,
+        surfaceStyleLabel,
+        colorSourceLabel,
+        masterAccentHueTitle,
+        adaptiveNightContrastTitle,
+        "master theme",
+        "surface style",
+        "auto glass",
+        "dark translucent",
+        "light translucent",
+        "clear",
+        "dynamic",
+        "hue",
+        "accent",
         "folder",
-        "white",
-        "black",
-        "color",
-        "scale",
-        "tint",
-    )
-    val appIconColorMatch = iconsThemeHeaderMatch || matchesFilter(
-        trimmedQuery,
-        appIconColorTitle,
-        "app",
-        "icon",
-        "white",
-        "black",
-        "color",
-        "scale",
-        "tint",
-    )
-    val labelFontColorMatch = iconsThemeHeaderMatch || matchesFilter(
-        trimmedQuery,
-        labelFontColorTitle,
         "label",
-        "font",
-        "text",
-        "white",
-        "black",
-        "color",
-        "scale",
+        "adaptive night contrast",
+        "bedtime",
+        "brightness",
+        "contrast",
     )
-    val dynamicAccentMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, dynamicAccentTitle, "dynamic", "wallpaper", "accent", "tint", "theme", "color")
     val showGroupIconsTheme = !isSearching ||
         wallpaperStyleMatch ||
         iconPackMatch ||
         monochromeMatch ||
         iconSizeMatch ||
-        globalFolderColorMatch ||
-        appIconColorMatch ||
-        labelFontColorMatch ||
-        dynamicAccentMatch
+        masterThemeMatch
 
     // Group 4 labels
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
@@ -1079,116 +1085,179 @@ fun SettingsBottomSheet(
                         }
 
                         val adaptiveContrast = LocalAdaptiveContrast.current
-                        if (!isSearching || globalFolderColorMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
-                            UnifiedColorScaleControl(
-                                label = globalFolderColorTitle,
-                                subtitle = stringResource(R.string.settings_global_folder_color_desc),
-                                selectedArgb = state.preferences.globalFolderColorArgb,
-                                defaultLabel = stringResource(R.string.settings_color_default),
-                                onSelectArgb = onSetGlobalFolderColorArgb,
-                                defaultTestTag = "setting_global_folder_color_default",
-                                scaleTestTag = "setting_global_folder_color_scale",
-                                previewContent = { previewColor ->
-                                    val resolved = resolveAdaptiveContrastColor(
-                                        previewColor ?: VeilIceCyan,
-                                        adaptiveContrast,
-                                    )
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(VeilCardGlass)
-                                            .border(1.dp, VeilHairlineStrong, CircleShape),
-                                    ) {
-                                        Icon(
-                                            imageVector = folderIconForKey(FolderIconKey.DEFAULT),
-                                            contentDescription = null,
-                                            tint = resolved,
-                                            modifier = Modifier.size(17.dp),
+                        if (!isSearching || masterThemeMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = masterThemeTitle.uppercase(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = accentColor,
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_master_theme_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VeilMutedSilver,
+                                    modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
+                                )
+
+                                // 1. Surface Style selector
+                                Text(
+                                    text = surfaceStyleLabel,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = VeilSilver,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                val surfaceStyleOptions = listOf(
+                                    SurfaceStyleId.AUTO_GLASS to stringResource(R.string.surface_style_auto_glass),
+                                    SurfaceStyleId.DARK_TRANSLUCENT to stringResource(R.string.surface_style_dark_translucent),
+                                    SurfaceStyleId.LIGHT_TRANSLUCENT to stringResource(R.string.surface_style_light_translucent),
+                                    SurfaceStyleId.CLEAR to stringResource(R.string.surface_style_clear),
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    items(surfaceStyleOptions, key = { it.first }) { (styleId, label) ->
+                                        val selected = state.preferences.surfaceStyle == styleId
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { onSetSurfaceStyle(styleId) },
+                                            label = { Text(label, maxLines = 1) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = Color.Transparent,
+                                                labelColor = VeilMutedSilver,
+                                                selectedContainerColor = accentColor.copy(alpha = 0.20f),
+                                                selectedLabelColor = accentColor,
+                                            ),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("setting_surface_style_$styleId"),
                                         )
                                     }
-                                },
-                            )
-                        }
+                                }
 
-                        if (!isSearching || appIconColorMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
-                            UnifiedColorScaleControl(
-                                label = appIconColorTitle,
-                                subtitle = stringResource(R.string.settings_app_icon_color_desc),
-                                selectedArgb = state.preferences.appIconColorArgb,
-                                defaultLabel = stringResource(R.string.settings_color_default),
-                                onSelectArgb = onSetAppIconColorArgb,
-                                defaultTestTag = "setting_app_icon_color_default",
-                                scaleTestTag = "setting_app_icon_color_scale",
-                                previewContent = { previewColor ->
-                                    val resolved = resolveAdaptiveContrastColor(
-                                        previewColor ?: VeilSilver,
-                                        adaptiveContrast,
-                                    )
-                                    Box(
-                                        contentAlignment = Alignment.Center,
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                // 2. Color Source toggle (Dynamic Wallpaper Tint vs. Master Accent Hue)
+                                Text(
+                                    text = colorSourceLabel,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = VeilSilver,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    val isDynamic = state.preferences.dynamicWallpaperAccent
+                                    FilterChip(
+                                        selected = isDynamic,
+                                        onClick = { onSetDynamicWallpaperAccent(true) },
+                                        label = {
+                                            Text(
+                                                text = stringResource(R.string.color_source_dynamic),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = Color.Transparent,
+                                            labelColor = VeilMutedSilver,
+                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
+                                            selectedLabelColor = accentColor,
+                                        ),
                                         modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(VeilCardGlass)
-                                            .border(1.dp, VeilHairlineStrong, CircleShape),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Apps,
-                                            contentDescription = null,
-                                            tint = resolved,
-                                            modifier = Modifier.size(17.dp),
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("setting_color_source_dynamic"),
+                                    )
+                                    FilterChip(
+                                        selected = !isDynamic,
+                                        onClick = { onSetDynamicWallpaperAccent(false) },
+                                        label = {
+                                            Text(
+                                                text = stringResource(R.string.color_source_custom_hue),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = Color.Transparent,
+                                            labelColor = VeilMutedSilver,
+                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
+                                            selectedLabelColor = accentColor,
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("setting_color_source_custom"),
+                                    )
+                                }
+
+                                AnimatedVisibility(
+                                    visible = !state.preferences.dynamicWallpaperAccent,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut(),
+                                ) {
+                                    Column {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        UnifiedColorScaleControl(
+                                            label = masterAccentHueTitle,
+                                            subtitle = stringResource(R.string.settings_master_accent_hue_desc),
+                                            selectedArgb = state.preferences.masterAccentColorArgb,
+                                            defaultLabel = stringResource(R.string.settings_color_default),
+                                            onSelectArgb = onSetMasterAccentColorArgb,
+                                            defaultTestTag = "setting_master_accent_default",
+                                            scaleTestTag = "setting_master_accent_scale",
+                                            previewContent = { previewColor ->
+                                                val resolved = resolveAdaptiveColor(
+                                                    baseColor = previewColor ?: accentColor,
+                                                    adaptive = adaptiveContrast,
+                                                )
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .background(VeilCardGlass)
+                                                        .border(1.dp, VeilHairlineStrong, CircleShape)
+                                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = folderIconForKey(FolderIconKey.DEFAULT),
+                                                        contentDescription = null,
+                                                        tint = resolved,
+                                                        modifier = Modifier.size(15.dp),
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Apps,
+                                                        contentDescription = null,
+                                                        tint = resolved,
+                                                        modifier = Modifier.size(15.dp),
+                                                    )
+                                                    Text(
+                                                        text = "Aa",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = resolved,
+                                                    )
+                                                }
+                                            },
                                         )
                                     }
-                                },
-                            )
-                        }
+                                }
 
-                        if (!isSearching || labelFontColorMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
-                            UnifiedColorScaleControl(
-                                label = labelFontColorTitle,
-                                subtitle = stringResource(R.string.settings_label_font_color_desc),
-                                selectedArgb = state.preferences.labelFontColorArgb,
-                                defaultLabel = stringResource(R.string.settings_color_default),
-                                onSelectArgb = onSetLabelFontColorArgb,
-                                defaultTestTag = "setting_label_font_color_default",
-                                scaleTestTag = "setting_label_font_color_scale",
-                                previewContent = { previewColor ->
-                                    val resolved = resolveAdaptiveContrastColor(
-                                        previewColor ?: VeilSilver,
-                                        adaptiveContrast,
-                                    )
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(VeilCardGlass)
-                                            .border(1.dp, VeilHairlineStrong, CircleShape),
-                                    ) {
-                                        Text(
-                                            text = "Aa",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = resolved,
-                                        )
-                                    }
-                                },
-                            )
-                        }
+                                Spacer(modifier = Modifier.height(6.dp))
 
-                        if (!isSearching || dynamicAccentMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
-                            SettingsSwitchRow(
-                                title = dynamicAccentTitle,
-                                subtitle = stringResource(R.string.settings_dynamic_wallpaper_accent_desc),
-                                checked = state.preferences.dynamicWallpaperAccent,
-                                onCheckedChange = onSetDynamicWallpaperAccent,
-                                testTag = "setting_dynamic_wallpaper_accent",
-                            )
+                                // 3. Single Adaptive Night Contrast toggle
+                                SettingsSwitchRow(
+                                    title = adaptiveNightContrastTitle,
+                                    subtitle = stringResource(R.string.settings_adaptive_night_contrast_desc),
+                                    checked = state.preferences.adaptiveNightContrastEnabled,
+                                    onCheckedChange = onSetAdaptiveNightContrastEnabled,
+                                    testTag = "setting_adaptive_night_contrast",
+                                )
+                            }
                         }
                     }
                 }
@@ -3271,42 +3340,49 @@ fun FolderEditorDialog(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        AnimatedVisibility(
+                            visible = !followGlobalColor,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut(),
+                        ) {
+                            Column {
+                                Spacer(modifier = Modifier.height(8.dp))
 
-                        UnifiedColorScaleControl(
-                            label = stringResource(R.string.picker_folder_color_custom_desc),
-                            selectedArgb = if (followGlobalColor) null else iconColorArgb,
-                            isDefaultSelected = !followGlobalColor && iconColorArgb == null,
-                            defaultLabel = stringResource(R.string.settings_color_default),
-                            onSelectArgb = { argb ->
-                                followGlobalColor = false
-                                iconColorArgb = argb
-                            },
-                            defaultTestTag = "folder_color_default",
-                            scaleTestTag = "folder_color_palette",
-                            dimmed = followGlobalColor,
-                            previewContent = { previewColor ->
-                                val resolved = resolveAdaptiveContrastColor(
-                                    previewColor ?: previewTint,
-                                    adaptiveContrast,
+                                UnifiedColorScaleControl(
+                                    label = stringResource(R.string.picker_folder_color_custom_desc),
+                                    selectedArgb = iconColorArgb,
+                                    isDefaultSelected = iconColorArgb == null,
+                                    defaultLabel = stringResource(R.string.settings_color_default),
+                                    onSelectArgb = { argb ->
+                                        followGlobalColor = false
+                                        iconColorArgb = argb
+                                    },
+                                    defaultTestTag = "folder_color_default",
+                                    scaleTestTag = "folder_color_palette",
+                                    previewContent = { previewColor ->
+                                        val resolved = resolveAdaptiveColor(
+                                            baseColor = previewColor ?: previewTint,
+                                            adaptive = adaptiveContrast,
+                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(VeilCardGlass)
+                                                .border(1.dp, VeilHairlineStrong, CircleShape),
+                                        ) {
+                                            Icon(
+                                                imageVector = folderIconForKey(iconKey),
+                                                contentDescription = null,
+                                                tint = resolved,
+                                                modifier = Modifier.size(17.dp),
+                                            )
+                                        }
+                                    },
                                 )
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(VeilCardGlass)
-                                        .border(1.dp, VeilHairlineStrong, CircleShape),
-                                ) {
-                                    Icon(
-                                        imageVector = folderIconForKey(iconKey),
-                                        contentDescription = null,
-                                        tint = resolved,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                }
-                            },
-                        )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(12.dp))
                     }
 

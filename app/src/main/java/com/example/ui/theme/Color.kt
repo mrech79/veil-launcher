@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
+import com.example.model.SurfaceStyleId
 
 // Minimalist translucent obsidian & frosted silver palette designed to float over any live wallpaper
 val VeilIceCyan = Color(0xFF9CE7FF)
@@ -37,11 +38,16 @@ val VeilChipGlass = Color(0x33FFFFFF)
 val VeilHairline = Color(0x26FFFFFF)
 val VeilHairlineStrong = Color(0x45FFFFFF)
 
+val VeilLightGlass = Color(0xC2EDF3FA)
+val VeilLightPopupBase = Color(0xFFF2F6FC)
+val VeilLightPopupBorder = Color(0x380F172A)
+val VeilClearGlass = Color(0x2A0B0F17)
+
 val VeilErrorSoft = Color(0xFFFF8A80)
 val VeilSuccessSoft = Color(0xFF80E2B5)
 
 val AdaptiveOffWhiteNormal = Color(0xFFF2F2F2)
-val AdaptiveOffWhiteLowDim = Color(0xFFF5F5F5)
+val AdaptiveOffWhiteLowDim = Color(0xFFE6E6E6)
 val AdaptiveCharcoal = Color(0xFF1A1A1A)
 
 const val NORMAL_LUMINANCE_THRESHOLD = 0.48f
@@ -54,13 +60,23 @@ data class AdaptiveContrastState(
     val isLowBrightness: Boolean = false,
     val isDimOrBedtime: Boolean = false,
     val dimLiftFactor: Float = 0f,
+    val adaptiveNightContrastEnabled: Boolean = true,
 ) {
     val isOverrideActive: Boolean
-        get() = isLowBrightness || isDimOrBedtime || dimLiftFactor >= 0.99f
+        get() = adaptiveNightContrastEnabled && (isLowBrightness || isDimOrBedtime || dimLiftFactor >= 0.99f)
 
     val luminanceThreshold: Float
         get() = if (isOverrideActive) OVERRIDE_LUMINANCE_THRESHOLD else NORMAL_LUMINANCE_THRESHOLD
 }
+
+@Immutable
+data class ResolvedSurfacePalette(
+    val containerBase: Color,
+    val cardColor: Color,
+    val borderColor: Color,
+    val effectiveLuminance: Float,
+    val isLightSurface: Boolean,
+)
 
 @Immutable
 data class AdaptiveElementAppearance(
@@ -80,68 +96,175 @@ val LocalVeilAccent = compositionLocalOf { VeilIceCyan }
 val LocalWallpaperTint = compositionLocalOf { VeilIceCyan }
 val LocalIsLightWallpaper = compositionLocalOf { false }
 val LocalAdaptiveContrast = compositionLocalOf { AdaptiveContrastState() }
+val LocalSurfaceStyle = compositionLocalOf { SurfaceStyleId.AUTO_GLASS }
+val LocalMasterAccentColor = compositionLocalOf<Color?> { null }
+
+/**
+ * Resolves backdrop colors for glass containers (folders, cards, drawer, action button)
+ * honoring the user's Master Theme Surface Style while keeping legibility safe during night mode.
+ */
+fun resolveSurfacePalette(
+    surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
+    isLightWallpaper: Boolean = false,
+    adaptive: AdaptiveContrastState = AdaptiveContrastState(),
+    opacityOverride: Float? = null,
+): ResolvedSurfacePalette {
+    val nightForceDark = adaptive.isOverrideActive
+    val useLight = when (surfaceStyle) {
+        SurfaceStyleId.LIGHT_TRANSLUCENT -> !nightForceDark
+        SurfaceStyleId.DARK_TRANSLUCENT -> false
+        SurfaceStyleId.CLEAR -> false
+        else -> isLightWallpaper && !nightForceDark
+    }
+    return when {
+        surfaceStyle == SurfaceStyleId.CLEAR && !nightForceDark -> {
+            val baseAlpha = opacityOverride?.coerceIn(0.08f, 0.45f) ?: 0.16f
+            val clearTint = if (isLightWallpaper) {
+                Color.White.copy(alpha = baseAlpha)
+            } else {
+                Color(0xFF0A0D14).copy(alpha = baseAlpha)
+            }
+            ResolvedSurfacePalette(
+                containerBase = if (isLightWallpaper) Color.White else Color(0xFF0A0D14),
+                cardColor = clearTint,
+                borderColor = if (isLightWallpaper) Color.Black.copy(alpha = 0.20f) else VeilHairline,
+                effectiveLuminance = if (isLightWallpaper) 0.72f else 0.14f,
+                isLightSurface = isLightWallpaper,
+            )
+        }
+        useLight -> {
+            val baseAlpha = opacityOverride?.coerceIn(0f, 1f) ?: 0.78f
+            ResolvedSurfacePalette(
+                containerBase = VeilLightPopupBase,
+                cardColor = VeilLightPopupBase.copy(alpha = baseAlpha),
+                borderColor = VeilLightPopupBorder.copy(alpha = (0.28f * (opacityOverride ?: 1f).coerceIn(0.25f, 1f))),
+                effectiveLuminance = 0.84f,
+                isLightSurface = true,
+            )
+        }
+        else -> {
+            val baseAlpha = opacityOverride?.coerceIn(0f, 1f) ?: 0.76f
+            ResolvedSurfacePalette(
+                containerBase = VeilPopupBase,
+                cardColor = VeilPopupBase.copy(alpha = baseAlpha),
+                borderColor = VeilPopupBorder.copy(alpha = (VeilPopupBorder.alpha * (opacityOverride ?: 1f).coerceIn(0.25f, 1f)).coerceIn(0f, 1f)),
+                effectiveLuminance = 0.08f,
+                isLightSurface = false,
+            )
+        }
+    }
+}
+
+/**
+ * Single final foreground color post-processor applied right before drawing app icons, folder glyphs,
+ * labels, and widget text/clock hands.
+ *
+ * Uses HSL (Hue, Saturation, Lightness) luminance shifting rather than flat color replacement:
+ * - When screen is dark (brightness < 15%, Bedtime/Night Mode active, or dark low-contrast background):
+ *   enforces a minimum Lightness floor of 78%–90%. Neutral darks shift smoothly toward soft off-white;
+ *   saturated dark colors preserve Hue and lift Lightness into a bright, legible pastel tint.
+ * - When screen is bright/daytime on a light wallpaper or light surface:
+ *   enforces a maximum Lightness ceiling of 20%–30% so light icons/text deepen for crisp contrast.
+ * - Automatically reverts to the exact user-selected [baseColor] when brightness >= 15%, Bedtime Mode
+ *   is off, and foreground contrast against the local surface is adequate.
+ */
+fun resolveAdaptiveColor(
+    baseColor: Color,
+    backgroundLuminance: Float = 0.30f,
+    adaptive: AdaptiveContrastState = AdaptiveContrastState(),
+    allowLightSurfaceDeepening: Boolean = true,
+): Color {
+    if (baseColor.alpha <= 0.001f) return baseColor
+    val opaqueArgb = baseColor.copy(alpha = 1f).toArgb()
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(opaqueArgb, hsl)
+
+    val bgLuma = backgroundLuminance.coerceIn(0f, 1f)
+    val isNightOrBedtime = adaptive.isOverrideActive
+    val approxBgGray = (bgLuma * 255f).toInt().coerceIn(0, 255)
+    val approxBgArgb = android.graphics.Color.rgb(approxBgGray, approxBgGray, approxBgGray)
+    val contrastRatio = runCatching {
+        ColorUtils.calculateContrast(opaqueArgb, approxBgArgb)
+    }.getOrDefault(4.5)
+
+    // Case 1: Night / Low-brightness (<15%) / Bedtime Mode OR very dark background where element vanishes
+    val isDarkTrigger = isNightOrBedtime || (bgLuma < 0.22f && hsl[2] < 0.45f && contrastRatio < 2.6)
+    if (isDarkTrigger) {
+        if (hsl[2] >= 0.78f) {
+            return baseColor
+        }
+        val shiftedHsl = hsl.copyOf()
+        if (shiftedHsl[1] < 0.16f) {
+            // Neutral darks/blacks -> soft off-white within 78%–90% Lightness floor
+            shiftedHsl[1] = shiftedHsl[1].coerceAtMost(0.08f)
+            shiftedHsl[2] = (0.84f + (hsl[2] / 0.78f) * 0.05f).coerceIn(0.78f, 0.90f)
+        } else {
+            // Saturated dark colors preserve Hue and lift Lightness to bright legible pastel tint
+            shiftedHsl[1] = shiftedHsl[1].coerceIn(0.42f, 0.88f)
+            shiftedHsl[2] = (0.79f + (hsl[2] / 0.78f) * 0.08f).coerceIn(0.78f, 0.89f)
+        }
+        val amount = adaptive.dimLiftFactor.coerceIn(0f, 1f).let {
+            if (isNightOrBedtime && it > 0.01f) it else 1f
+        }
+        val targetColor = Color(ColorUtils.HSLToColor(shiftedHsl)).copy(alpha = baseColor.alpha)
+        return if (amount >= 0.99f) targetColor else lerp(baseColor, targetColor, amount)
+    }
+
+    // Case 2: Bright daytime screen on a light wallpaper/surface -> enforce 20%–30% Lightness ceiling
+    val isLightTrigger = allowLightSurfaceDeepening &&
+        !isNightOrBedtime &&
+        bgLuma >= adaptive.luminanceThreshold
+    if (isLightTrigger) {
+        if (hsl[2] <= 0.30f) {
+            return baseColor
+        }
+        val deepenedHsl = hsl.copyOf()
+        if (deepenedHsl[1] < 0.16f) {
+            deepenedHsl[1] = deepenedHsl[1].coerceAtMost(0.10f)
+            deepenedHsl[2] = (0.20f + ((hsl[2] - 0.30f) / 0.70f) * 0.05f).coerceIn(0.20f, 0.30f)
+        } else {
+            deepenedHsl[1] = deepenedHsl[1].coerceIn(0.40f, 0.85f)
+            deepenedHsl[2] = (0.23f + (1f - hsl[2]) * 0.05f).coerceIn(0.20f, 0.30f)
+        }
+        return Color(ColorUtils.HSLToColor(deepenedHsl)).copy(alpha = baseColor.alpha)
+    }
+
+    return baseColor
+}
 
 /**
  * Resolves hybrid adaptive text/icon foreground tint and soft opposite-polarity contrast halo
  * for a sampled wallpaper region luminance [0f..1f] and current [AdaptiveContrastState].
- *
- * Normal mode (threshold = 0.48):
- * - luminance < 0.48 -> #F2F2F2 with 1.5dp ~33% black shadow
- * - luminance >= 0.48 -> #1A1A1A with 1.5dp ~33% white halo
- *
- * Low-brightness (< 10%) or Bedtime/Grayscale mode (threshold = 0.72):
- * - luminance < 0.72 -> #F5F5F5 with 2.0dp 45% black shadow
- * - luminance >= 0.72 -> #1A1A1A with 1.5dp ~33% white halo
  */
 fun resolveAdaptiveElementAppearance(
     backgroundLuminance: Float,
     adaptive: AdaptiveContrastState,
     explicitColor: Color? = null,
 ): AdaptiveElementAppearance {
-    val overrideActive = adaptive.isOverrideActive
+    val bgLuma = backgroundLuminance.coerceIn(0f, 1f)
     if (explicitColor != null) {
-        val isExplicitDark = explicitColor.luminance() < 0.35f
-        if (!overrideActive) {
-            return AdaptiveElementAppearance(
-                foregroundColor = explicitColor,
-                haloColor = if (isExplicitDark) {
-                    Color.White.copy(alpha = 0.33f)
-                } else {
-                    Color.Black.copy(alpha = 0.33f)
-                },
-                haloRadiusDp = 1.5f,
-                isLightForeground = !isExplicitDark,
-            )
-        }
-        val bgLuma = backgroundLuminance.coerceIn(0f, 1f)
-        if (bgLuma >= OVERRIDE_LUMINANCE_THRESHOLD && isExplicitDark) {
-            return AdaptiveElementAppearance(
-                foregroundColor = explicitColor,
-                haloColor = Color.White.copy(alpha = 0.33f),
-                haloRadiusDp = 1.5f,
-                isLightForeground = false,
-            )
-        }
-        val resolvedOverride = if (bgLuma < OVERRIDE_LUMINANCE_THRESHOLD) {
-            resolveAdaptiveContrastColor(explicitColor, adaptive)
-        } else {
-            AdaptiveCharcoal
-        }
-        val isDarkFg = resolvedOverride.luminance() < 0.35f
+        val resolvedColor = resolveAdaptiveColor(
+            baseColor = explicitColor,
+            backgroundLuminance = bgLuma,
+            adaptive = adaptive,
+        )
+        val isDarkFg = resolvedColor.luminance() < 0.35f
+        val overrideActive = adaptive.isOverrideActive
         return AdaptiveElementAppearance(
-            foregroundColor = resolvedOverride,
+            foregroundColor = resolvedColor,
             haloColor = if (isDarkFg) {
                 Color.White.copy(alpha = 0.33f)
             } else {
-                Color.Black.copy(alpha = 0.45f)
+                Color.Black.copy(alpha = if (overrideActive) 0.45f else 0.33f)
             },
-            haloRadiusDp = if (isDarkFg) 1.5f else 2.0f,
+            haloRadiusDp = if (!isDarkFg && overrideActive) 2.0f else 1.5f,
             isLightForeground = !isDarkFg,
         )
     }
 
-    val threshold = if (overrideActive) OVERRIDE_LUMINANCE_THRESHOLD else NORMAL_LUMINANCE_THRESHOLD
-    val useLightForeground = backgroundLuminance.coerceIn(0f, 1f) < threshold
+    val overrideActive = adaptive.isOverrideActive
+    val threshold = adaptive.luminanceThreshold
+    val useLightForeground = bgLuma < threshold
     return if (useLightForeground) {
         AdaptiveElementAppearance(
             foregroundColor = if (overrideActive) AdaptiveOffWhiteLowDim else AdaptiveOffWhiteNormal,
@@ -201,7 +324,7 @@ fun rememberWallpaperRegionContrast(
     val adaptiveContrast = LocalAdaptiveContrast.current
     val samplerRevision = sampler?.revision ?: 0
     val isLightWallpaper = LocalIsLightWallpaper.current
-    val fallbackLuma = if (isLightWallpaper) 0.78f else WallpaperLuminanceSampler.DEFAULT_DARK_LUMINANCE
+    val fallbackLuma = if (isLightWallpaper) 0.78f else 0.25f
     val sampledLuminance = remember(sampler, samplerRevision, boundsInScreen, screenSize, fallbackLuma) {
         if (sampler != null && boundsInScreen != Rect.Zero && screenSize.width > 0 && screenSize.height > 0) {
             sampler.sampleRegionLuminance(boundsInScreen, screenSize)
@@ -217,20 +340,18 @@ fun rememberWallpaperRegionContrast(
 }
 
 /**
- * Preserves the exact selected color when adaptive override is inactive, then shifts dark-surface
- * accents cleanly toward high-contrast white when low brightness or Bedtime/Grayscale is active.
+ * Legacy-signature bridge delegating directly into the unified HSL [resolveAdaptiveColor] pipeline.
  */
 fun resolveAdaptiveContrastColor(
     color: Color,
     adaptive: AdaptiveContrastState,
     isDarkSurface: Boolean = true,
-): Color {
-    if (!isDarkSurface || !adaptive.isOverrideActive) return color
-    if (color.luminance() >= 0.99f) return color
-    val offWhite = AdaptiveOffWhiteLowDim.copy(alpha = color.alpha)
-    val amount = adaptive.dimLiftFactor.coerceIn(0f, 1.0f).let { if (it <= 0.01f) 1.0f else it }
-    return lerp(color, offWhite, amount)
-}
+): Color = resolveAdaptiveColor(
+    baseColor = color,
+    backgroundLuminance = if (isDarkSurface) 0.25f else 0.80f,
+    adaptive = adaptive,
+    allowLightSurfaceDeepening = !isDarkSurface,
+)
 
 internal fun computeIsLightWallpaper(colors: WallpaperColors?): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 || colors == null) {

@@ -1396,6 +1396,10 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setClockWidgetColorArgb(argb) }
     }
 
+    fun setWidgetAppearanceMode(mode: String) {
+        viewModelScope.launch { prefsRepository.setWidgetAppearanceMode(mode) }
+    }
+
     fun setBuiltInHeaderStackable(stackable: Boolean) {
         viewModelScope.launch { prefsRepository.setBuiltInHeaderStackable(stackable) }
     }
@@ -1945,6 +1949,18 @@ class LauncherViewModel(
 
     fun setDynamicWallpaperAccent(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setDynamicWallpaperAccent(enabled) }
+    }
+
+    fun setSurfaceStyle(style: String) {
+        viewModelScope.launch { prefsRepository.setSurfaceStyle(style) }
+    }
+
+    fun setMasterAccentColorArgb(argb: Long?) {
+        viewModelScope.launch { prefsRepository.setMasterAccentColorArgb(argb) }
+    }
+
+    fun setAdaptiveNightContrastEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setAdaptiveNightContrastEnabled(enabled) }
     }
 
     fun setAutoOpenDrawerKeyboard(enabled: Boolean) {

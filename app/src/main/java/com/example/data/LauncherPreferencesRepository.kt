@@ -29,8 +29,10 @@ import com.example.model.LauncherPreferences
 import com.example.model.ListAlignment
 import com.example.model.NotificationPreviewPrivacy
 import com.example.model.StackedWidgetPage
+import com.example.model.SurfaceStyleId
 import com.example.model.UnreadPreview
 import com.example.model.WallpaperSlotSpec
+import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -48,7 +50,7 @@ class LauncherPreferencesRepository(
     private val context: Context,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 14
+        const val CURRENT_SCHEMA_VERSION = 15
         const val PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS = 20L * 60L * 1000L
 
         @Volatile
@@ -148,10 +150,14 @@ class LauncherPreferencesRepository(
         val CLOCK_TEXT_ALIGNMENT = stringPreferencesKey("clock_text_alignment")
         val CLOCK_DARK_TRANSLUCENT = booleanPreferencesKey("clock_dark_translucent")
         val CLOCK_WIDGET_COLOR_ARGB = longPreferencesKey("clock_widget_color_argb")
+        val WIDGET_APPEARANCE_MODE = stringPreferencesKey("widget_appearance_mode")
         val USE_FAHRENHEIT = booleanPreferencesKey("use_fahrenheit")
         val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
         val DYNAMIC_WALLPAPER_ACCENT = booleanPreferencesKey("dynamic_wallpaper_accent")
+        val SURFACE_STYLE = stringPreferencesKey("surface_style")
+        val MASTER_ACCENT_COLOR_ARGB = longPreferencesKey("master_accent_color_argb")
+        val ADAPTIVE_NIGHT_CONTRAST_ENABLED = booleanPreferencesKey("adaptive_night_contrast_enabled")
         val AUTO_OPEN_DRAWER_KEYBOARD = booleanPreferencesKey("auto_open_drawer_keyboard")
         val UNREAD_APP_KEYS_JSON = stringPreferencesKey("unread_app_keys_json")
         val UNREAD_PREVIEWS_JSON = stringPreferencesKey("unread_previews_json")
@@ -224,7 +230,19 @@ class LauncherPreferencesRepository(
             rawClockStyle in ClockStyleId.allIds && rawClockStyle != null -> rawClockStyle
             else -> ClockStyleId.STACKED_THIN
         }
-        val clockDarkTranslucent = prefs[Keys.CLOCK_DARK_TRANSLUCENT] ?: wasLegacyGhostBlock
+        val rawClockDarkTranslucent = prefs[Keys.CLOCK_DARK_TRANSLUCENT] ?: wasLegacyGhostBlock
+        val storedWidgetAppearanceMode = prefs[Keys.WIDGET_APPEARANCE_MODE]
+            ?.takeIf { it in WidgetAppearanceMode.allModes }
+        val widgetAppearanceMode = storedWidgetAppearanceMode ?: when {
+            rawClockDarkTranslucent -> WidgetAppearanceMode.TRANSLUCENT_GLASS
+            prefs[Keys.CLOCK_WIDGET_COLOR_ARGB] != null -> WidgetAppearanceMode.CUSTOM_TINT
+            else -> WidgetAppearanceMode.FOLLOW_THEME
+        }
+        val clockDarkTranslucent = if (storedWidgetAppearanceMode != null) {
+            storedWidgetAppearanceMode == WidgetAppearanceMode.TRANSLUCENT_GLASS
+        } else {
+            rawClockDarkTranslucent
+        }
 
         val clockPrimaryFontFamily = prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY]
             ?.takeIf { it in ClockFontFamilyId.allIds }
@@ -248,6 +266,17 @@ class LauncherPreferencesRepository(
                 FolderIconColorOverride.BLACK -> 0xFF000000L
                 else -> null
             }
+
+        val dynamicWallpaperAccent = prefs[Keys.DYNAMIC_WALLPAPER_ACCENT] ?: true
+        val legacyMasterAccent = migratedGlobalFolderColor
+            ?: prefs[Keys.APP_ICON_COLOR_ARGB]
+            ?: prefs[Keys.LABEL_FONT_COLOR_ARGB]
+        val masterAccentColorArgb = prefs[Keys.MASTER_ACCENT_COLOR_ARGB]
+            ?: if (!dynamicWallpaperAccent) legacyMasterAccent else null
+        val surfaceStyle = prefs[Keys.SURFACE_STYLE]
+            ?.takeIf { it in SurfaceStyleId.allModes }
+            ?: SurfaceStyleId.AUTO_GLASS
+        val adaptiveNightContrastEnabled = prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] ?: true
 
         val alignment = ListAlignment.LEFT
 
@@ -314,10 +343,14 @@ class LauncherPreferencesRepository(
             clockTextAlignment = clockTextAlignment,
             clockDarkTranslucent = clockDarkTranslucent,
             clockWidgetColorArgb = prefs[Keys.CLOCK_WIDGET_COLOR_ARGB],
+            widgetAppearanceMode = widgetAppearanceMode,
             useFahrenheit = prefs[Keys.USE_FAHRENHEIT] ?: true,
             showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
             notificationPreviewPrivacy = privacyMode,
-            dynamicWallpaperAccent = prefs[Keys.DYNAMIC_WALLPAPER_ACCENT] ?: true,
+            dynamicWallpaperAccent = dynamicWallpaperAccent,
+            surfaceStyle = surfaceStyle,
+            masterAccentColorArgb = masterAccentColorArgb,
+            adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
             autoOpenDrawerKeyboard = prefs[Keys.AUTO_OPEN_DRAWER_KEYBOARD] ?: false,
             unreadAppKeys = unreadAppKeys,
             unreadPreviews = unreadPreviews,
@@ -510,6 +543,9 @@ class LauncherPreferencesRepository(
             prefs[Keys.SHOW_SYSTEM_BARS] = false
             prefs[Keys.HEADER_FONT_SCALE] = 1.0f
             prefs[Keys.USE_FAHRENHEIT] = true
+            prefs[Keys.SURFACE_STYLE] = SurfaceStyleId.AUTO_GLASS
+            prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
+            prefs[Keys.WIDGET_APPEARANCE_MODE] = WidgetAppearanceMode.FOLLOW_THEME
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -574,10 +610,14 @@ class LauncherPreferencesRepository(
             clockTextAlignment = current.clockTextAlignment,
             clockDarkTranslucent = current.clockDarkTranslucent,
             clockWidgetColorArgb = current.clockWidgetColorArgb,
+            widgetAppearanceMode = current.widgetAppearanceMode,
             useFahrenheit = current.useFahrenheit,
             showNotificationDots = current.showNotificationDots,
             notificationPreviewPrivacy = current.notificationPreviewPrivacy,
             dynamicWallpaperAccent = current.dynamicWallpaperAccent,
+            surfaceStyle = current.surfaceStyle,
+            masterAccentColorArgb = current.masterAccentColorArgb,
+            adaptiveNightContrastEnabled = current.adaptiveNightContrastEnabled,
             autoOpenDrawerKeyboard = current.autoOpenDrawerKeyboard,
             edgePanelEnabled = current.edgePanelEnabled,
             edgePanelAppKeys = current.edgePanelAppKeys,
@@ -678,7 +718,15 @@ class LauncherPreferencesRepository(
                 .takeIf { it in ClockFontFamilyId.allIds } ?: ClockFontFamilyId.PRESET
             prefs[Keys.CLOCK_TEXT_ALIGNMENT] = parsed.clockTextAlignment
                 .takeIf { it in ClockTextAlignment.allModes } ?: ClockTextAlignment.LEFT
-            prefs[Keys.CLOCK_DARK_TRANSLUCENT] = parsed.clockDarkTranslucent || importedLegacyGhost
+            val importedWidgetMode = parsed.widgetAppearanceMode
+                .takeIf { it in WidgetAppearanceMode.allModes }
+                ?: when {
+                    parsed.clockDarkTranslucent || importedLegacyGhost -> WidgetAppearanceMode.TRANSLUCENT_GLASS
+                    parsed.clockWidgetColorArgb != null -> WidgetAppearanceMode.CUSTOM_TINT
+                    else -> WidgetAppearanceMode.FOLLOW_THEME
+                }
+            prefs[Keys.WIDGET_APPEARANCE_MODE] = importedWidgetMode
+            prefs[Keys.CLOCK_DARK_TRANSLUCENT] = importedWidgetMode == WidgetAppearanceMode.TRANSLUCENT_GLASS
             if (parsed.clockWidgetColorArgb == null) prefs.remove(Keys.CLOCK_WIDGET_COLOR_ARGB)
             else prefs[Keys.CLOCK_WIDGET_COLOR_ARGB] = parsed.clockWidgetColorArgb
             prefs[Keys.USE_FAHRENHEIT] = parsed.useFahrenheit
@@ -687,6 +735,12 @@ class LauncherPreferencesRepository(
                 .takeIf { it in NotificationPreviewPrivacy.allModes }
                 ?: NotificationPreviewPrivacy.FULL
             prefs[Keys.DYNAMIC_WALLPAPER_ACCENT] = parsed.dynamicWallpaperAccent
+            prefs[Keys.SURFACE_STYLE] = parsed.surfaceStyle
+                .takeIf { it in SurfaceStyleId.allModes }
+                ?: SurfaceStyleId.AUTO_GLASS
+            if (parsed.masterAccentColorArgb == null) prefs.remove(Keys.MASTER_ACCENT_COLOR_ARGB)
+            else prefs[Keys.MASTER_ACCENT_COLOR_ARGB] = parsed.masterAccentColorArgb
+            prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = parsed.adaptiveNightContrastEnabled
             prefs[Keys.AUTO_OPEN_DRAWER_KEYBOARD] = parsed.autoOpenDrawerKeyboard
             prefs[Keys.EDGE_PANEL_ENABLED] = parsed.edgePanelEnabled
             prefs[Keys.EDGE_PANEL_APP_KEYS_JSON] = stringListAdapter.toJson(
@@ -770,13 +824,36 @@ class LauncherPreferencesRepository(
     }
 
     suspend fun setClockDarkTranslucent(enabled: Boolean) {
-        context.launcherDataStore.edit { it[Keys.CLOCK_DARK_TRANSLUCENT] = enabled }
+        context.launcherDataStore.edit {
+            it[Keys.CLOCK_DARK_TRANSLUCENT] = enabled
+            it[Keys.WIDGET_APPEARANCE_MODE] = if (enabled) {
+                WidgetAppearanceMode.TRANSLUCENT_GLASS
+            } else if (it[Keys.CLOCK_WIDGET_COLOR_ARGB] != null) {
+                WidgetAppearanceMode.CUSTOM_TINT
+            } else {
+                WidgetAppearanceMode.FOLLOW_THEME
+            }
+        }
     }
 
     suspend fun setClockWidgetColorArgb(argb: Long?) {
         context.launcherDataStore.edit {
-            if (argb == null) it.remove(Keys.CLOCK_WIDGET_COLOR_ARGB)
-            else it[Keys.CLOCK_WIDGET_COLOR_ARGB] = argb
+            if (argb == null) {
+                it.remove(Keys.CLOCK_WIDGET_COLOR_ARGB)
+            } else {
+                it[Keys.CLOCK_WIDGET_COLOR_ARGB] = argb
+                it[Keys.WIDGET_APPEARANCE_MODE] = WidgetAppearanceMode.CUSTOM_TINT
+                it[Keys.CLOCK_DARK_TRANSLUCENT] = false
+            }
+        }
+    }
+
+    suspend fun setWidgetAppearanceMode(mode: String) {
+        val safe = mode.takeIf { it in WidgetAppearanceMode.allModes }
+            ?: WidgetAppearanceMode.FOLLOW_THEME
+        context.launcherDataStore.edit {
+            it[Keys.WIDGET_APPEARANCE_MODE] = safe
+            it[Keys.CLOCK_DARK_TRANSLUCENT] = (safe == WidgetAppearanceMode.TRANSLUCENT_GLASS)
         }
     }
 
@@ -1106,7 +1183,47 @@ class LauncherPreferencesRepository(
     }
 
     suspend fun setDynamicWallpaperAccent(enabled: Boolean) {
-        context.launcherDataStore.edit { it[Keys.DYNAMIC_WALLPAPER_ACCENT] = enabled }
+        context.launcherDataStore.edit {
+            it[Keys.DYNAMIC_WALLPAPER_ACCENT] = enabled
+            if (enabled) {
+                it.remove(Keys.GLOBAL_FOLDER_COLOR_ARGB)
+                it.remove(Keys.APP_ICON_COLOR_ARGB)
+                it.remove(Keys.LABEL_FONT_COLOR_ARGB)
+            } else {
+                val accent = it[Keys.MASTER_ACCENT_COLOR_ARGB]
+                if (accent != null) {
+                    it[Keys.GLOBAL_FOLDER_COLOR_ARGB] = accent
+                    it[Keys.APP_ICON_COLOR_ARGB] = accent
+                    it[Keys.LABEL_FONT_COLOR_ARGB] = accent
+                }
+            }
+        }
+    }
+
+    suspend fun setSurfaceStyle(style: String) {
+        val safe = style.takeIf { it in SurfaceStyleId.allModes } ?: SurfaceStyleId.AUTO_GLASS
+        context.launcherDataStore.edit { it[Keys.SURFACE_STYLE] = safe }
+    }
+
+    suspend fun setMasterAccentColorArgb(argb: Long?) {
+        context.launcherDataStore.edit {
+            if (argb == null) {
+                it.remove(Keys.MASTER_ACCENT_COLOR_ARGB)
+                it.remove(Keys.GLOBAL_FOLDER_COLOR_ARGB)
+                it.remove(Keys.APP_ICON_COLOR_ARGB)
+                it.remove(Keys.LABEL_FONT_COLOR_ARGB)
+            } else {
+                it[Keys.DYNAMIC_WALLPAPER_ACCENT] = false
+                it[Keys.MASTER_ACCENT_COLOR_ARGB] = argb
+                it[Keys.GLOBAL_FOLDER_COLOR_ARGB] = argb
+                it[Keys.APP_ICON_COLOR_ARGB] = argb
+                it[Keys.LABEL_FONT_COLOR_ARGB] = argb
+            }
+        }
+    }
+
+    suspend fun setAdaptiveNightContrastEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = enabled }
     }
 
     suspend fun setAutoOpenDrawerKeyboard(enabled: Boolean) {

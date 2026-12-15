@@ -160,6 +160,23 @@ object ListAlignment {
     const val RIGHT = "right"
 }
 
+object SurfaceStyleId {
+    const val AUTO_GLASS = "auto_glass"
+    const val DARK_TRANSLUCENT = "dark_translucent"
+    const val LIGHT_TRANSLUCENT = "light_translucent"
+    const val CLEAR = "clear"
+
+    val allModes = listOf(AUTO_GLASS, DARK_TRANSLUCENT, LIGHT_TRANSLUCENT, CLEAR)
+}
+
+object WidgetAppearanceMode {
+    const val FOLLOW_THEME = "follow_theme"
+    const val TRANSLUCENT_GLASS = "translucent_glass"
+    const val CUSTOM_TINT = "custom_tint"
+
+    val allModes = listOf(FOLLOW_THEME, TRANSLUCENT_GLASS, CUSTOM_TINT)
+}
+
 object ClockFontFamilyId {
     const val PRESET = "preset"
     const val OUTFIT = "outfit"
@@ -511,10 +528,14 @@ data class LauncherPreferences(
     val clockTextAlignment: String = ClockTextAlignment.LEFT,
     val clockDarkTranslucent: Boolean = false,
     val clockWidgetColorArgb: Long? = null,
+    val widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
     val dynamicWallpaperAccent: Boolean = true,
+    val surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
+    val masterAccentColorArgb: Long? = null,
+    val adaptiveNightContrastEnabled: Boolean = true,
     val autoOpenDrawerKeyboard: Boolean = false,
     val unreadAppKeys: Set<String> = emptySet(),
     val unreadPreviews: Map<String, UnreadPreview> = emptyMap(),
@@ -534,7 +555,7 @@ data class LauncherPreferences(
 
 @JsonClass(generateAdapter = true)
 data class LauncherBackupSnapshot(
-    val schemaVersion: Int = 14,
+    val schemaVersion: Int = 15,
     val favoriteAppKeys: List<String> = emptyList(),
     val folders: List<AppFolder> = emptyList(),
     val headerWidgets: List<WidgetSlotConfig> = emptyList(),
@@ -590,10 +611,14 @@ data class LauncherBackupSnapshot(
     val clockTextAlignment: String = ClockTextAlignment.LEFT,
     val clockDarkTranslucent: Boolean = false,
     val clockWidgetColorArgb: Long? = null,
+    val widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
     val dynamicWallpaperAccent: Boolean = true,
+    val surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
+    val masterAccentColorArgb: Long? = null,
+    val adaptiveNightContrastEnabled: Boolean = true,
     val autoOpenDrawerKeyboard: Boolean = false,
     val edgePanelEnabled: Boolean = false,
     val edgePanelAppKeys: List<String> = emptyList(),

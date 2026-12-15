@@ -99,6 +99,10 @@ import com.example.R
 import com.example.model.AppItem
 import com.example.model.EdgePanelDefaults
 import com.example.model.UnifiedVeilColorScale
+import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalMasterAccentColor
+import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
@@ -107,6 +111,8 @@ import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveSurfacePalette
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -432,6 +438,34 @@ fun EdgePanelCard(
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val surfaceStyle = LocalSurfaceStyle.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val masterAccent = LocalMasterAccentColor.current
+    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast) {
+        resolveSurfacePalette(
+            surfaceStyle = surfaceStyle,
+            isLightWallpaper = isLightWallpaper,
+            adaptive = adaptiveContrast,
+            opacityOverride = 0.88f,
+        )
+    }
+    val primaryInk = remember(surfacePalette, adaptiveContrast) {
+        resolveAdaptiveColor(
+            baseColor = if (surfacePalette.isLightSurface) Color(0xFF0F172A) else VeilSilver,
+            backgroundLuminance = surfacePalette.effectiveLuminance,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = surfacePalette.isLightSurface,
+        )
+    }
+    val mutedInk = remember(surfacePalette, adaptiveContrast) {
+        resolveAdaptiveColor(
+            baseColor = if (surfacePalette.isLightSurface) Color(0xFF475569) else VeilMutedSilver,
+            backgroundLuminance = surfacePalette.effectiveLuminance,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = surfacePalette.isLightSurface,
+        )
+    }
     val swipeRightDismissPx = with(density) { 28.dp.toPx() }
 
     var isEditMode by remember { mutableStateOf(false) }
@@ -478,13 +512,13 @@ fun EdgePanelCard(
 
     Surface(
         shape = panelShape,
-        color = VeilDarkGlassDeep,
+        color = surfacePalette.cardColor,
         border = BorderStroke(
             width = 1.dp,
             brush = Brush.verticalGradient(
                 colors = listOf(
                     accentColor.copy(alpha = 0.45f),
-                    VeilHairlineStrong,
+                    surfacePalette.borderColor,
                     accentColor.copy(alpha = 0.30f),
                 ),
             ),
@@ -538,13 +572,13 @@ fun EdgePanelCard(
                 Text(
                     text = stringResource(R.string.edge_panel_clear_confirm_title),
                     style = MaterialTheme.typography.titleSmall,
-                    color = VeilSilver,
+                    color = primaryInk,
                     textAlign = TextAlign.Center,
                 )
                 Text(
                     text = stringResource(R.string.edge_panel_clear_confirm_message),
                     style = MaterialTheme.typography.bodySmall,
-                    color = VeilMutedSilver,
+                    color = mutedInk,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -568,7 +602,7 @@ fun EdgePanelCard(
                     onClick = { inlineClearConfirm = false },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
+                    Text(stringResource(R.string.picker_cancel), color = mutedInk)
                 }
             }
         } else {
@@ -589,7 +623,7 @@ fun EdgePanelCard(
                         Text(
                             text = stringResource(R.string.edge_panel_empty_hint),
                             style = MaterialTheme.typography.labelSmall,
-                            color = VeilMutedSilver,
+                            color = mutedInk,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -624,6 +658,10 @@ fun EdgePanelCard(
                                         packBitmap = appPackIcons[app.componentKey],
                                         useMonochromeIcons = useMonochromeIcons,
                                         appIconColorArgb = appIconColorArgb,
+                                        defaultInkTint = primaryInk,
+                                        surfaceLuminance = surfacePalette.effectiveLuminance,
+                                        isLightSurface = surfacePalette.isLightSurface,
+                                        masterAccentColor = masterAccent,
                                         hasUnread = hasUnread,
                                         isEditMode = isEditMode,
                                         isDragged = isDragged,
@@ -757,7 +795,7 @@ fun EdgePanelCard(
                 }
 
                 HorizontalDivider(
-                    color = VeilHairline,
+                    color = surfacePalette.borderColor,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
 
@@ -774,6 +812,8 @@ fun EdgePanelCard(
                             enabled = canAddMore,
                             highlighted = false,
                             accentColor = accentColor,
+                            defaultIconTint = primaryInk,
+                            borderColor = surfacePalette.borderColor,
                             onClick = onRequestAddApps,
                             testTag = "edge_panel_add_button",
                         )
@@ -783,6 +823,8 @@ fun EdgePanelCard(
                             enabled = true,
                             highlighted = isEditMode,
                             accentColor = accentColor,
+                            defaultIconTint = primaryInk,
+                            borderColor = surfacePalette.borderColor,
                             onClick = { isEditMode = !isEditMode },
                             testTag = "edge_panel_edit_toggle",
                         )
@@ -799,6 +841,8 @@ fun EdgePanelCard(
                             enabled = canAddMore,
                             highlighted = false,
                             accentColor = accentColor,
+                            defaultIconTint = primaryInk,
+                            borderColor = surfacePalette.borderColor,
                             onClick = onRequestAddApps,
                             testTag = "edge_panel_add_button",
                         )
@@ -808,6 +852,8 @@ fun EdgePanelCard(
                             enabled = true,
                             highlighted = isEditMode,
                             accentColor = accentColor,
+                            defaultIconTint = primaryInk,
+                            borderColor = surfacePalette.borderColor,
                             onClick = { isEditMode = !isEditMode },
                             testTag = "edge_panel_edit_toggle",
                         )
@@ -824,6 +870,10 @@ private fun EdgePanelAppTile(
     packBitmap: ImageBitmap?,
     useMonochromeIcons: Boolean,
     appIconColorArgb: Long?,
+    defaultInkTint: Color,
+    surfaceLuminance: Float,
+    isLightSurface: Boolean,
+    masterAccentColor: Color?,
     hasUnread: Boolean,
     isEditMode: Boolean,
     isDragged: Boolean,
@@ -838,6 +888,7 @@ private fun EdgePanelAppTile(
     onFinishDrag: () -> Unit,
 ) {
     val tileShape = RoundedCornerShape(14.dp)
+    val adaptiveContrast = LocalAdaptiveContrast.current
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -882,11 +933,19 @@ private fun EdgePanelAppTile(
             }
             .testTag("edge_panel_app_${app.packageName}"),
     ) {
-        val customAppTint = UnifiedVeilColorScale.colorFromArgb(appIconColorArgb)
+        val customAppTint = UnifiedVeilColorScale.colorFromArgb(appIconColorArgb) ?: masterAccentColor
+        val resolvedTileTint = remember(customAppTint, defaultInkTint, surfaceLuminance, isLightSurface, adaptiveContrast) {
+            resolveAdaptiveColor(
+                baseColor = customAppTint ?: defaultInkTint,
+                backgroundLuminance = surfaceLuminance,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = isLightSurface,
+            )
+        }
         MonochromeAppIcon(
             app = app,
             size = 36.dp,
-            tint = customAppTint ?: VeilSilver,
+            tint = resolvedTileTint,
             packBitmap = packBitmap,
             monochrome = useMonochromeIcons,
             tintBitmap = customAppTint != null,
@@ -938,6 +997,8 @@ private fun EdgePanelFooterButton(
     enabled: Boolean,
     highlighted: Boolean,
     accentColor: Color,
+    defaultIconTint: Color = VeilSilver,
+    borderColor: Color = VeilHairline,
     onClick: () -> Unit,
     testTag: String,
 ) {
@@ -956,7 +1017,7 @@ private fun EdgePanelFooterButton(
             )
             .border(
                 width = 1.dp,
-                color = if (highlighted) accentColor else VeilHairline,
+                color = if (highlighted) accentColor else borderColor,
                 shape = CircleShape,
             )
             .testTag(testTag),
@@ -966,8 +1027,8 @@ private fun EdgePanelFooterButton(
             contentDescription = contentDescription,
             tint = when {
                 highlighted -> accentColor
-                enabled -> VeilSilver
-                else -> VeilMutedSilver.copy(alpha = 0.35f)
+                enabled -> defaultIconTint
+                else -> defaultIconTint.copy(alpha = 0.35f)
             },
             modifier = Modifier.size(20.dp),
         )

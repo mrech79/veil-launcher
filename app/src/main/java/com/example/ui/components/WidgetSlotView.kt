@@ -71,6 +71,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -100,9 +101,13 @@ import com.example.model.ClockTextAlignment
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherState
+import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalMasterAccentColor
+import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilDarkGlassDeep
@@ -113,6 +118,8 @@ import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.rememberWallpaperRegionContrast
+import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveSurfacePalette
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -147,6 +154,7 @@ fun WidgetSlotView(
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
     clockDarkTranslucent: Boolean = false,
+    widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean = true,
@@ -457,6 +465,7 @@ fun WidgetSlotView(
                                 clockSecondaryFontFamily = clockSecondaryFontFamily,
                                 clockTextAlignment = clockTextAlignment,
                                 clockDarkTranslucent = clockDarkTranslucent,
+                                widgetAppearanceMode = widgetAppearanceMode,
                                 clockWidgetColorArgb = clockWidgetColorArgb,
                                 labelFontColorArgb = labelFontColorArgb,
                                 showClockAlarm = showClockAlarm,
@@ -495,6 +504,7 @@ fun WidgetSlotView(
                             clockSecondaryFontFamily = clockSecondaryFontFamily,
                             clockTextAlignment = clockTextAlignment,
                             clockDarkTranslucent = clockDarkTranslucent,
+                            widgetAppearanceMode = widgetAppearanceMode,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = labelFontColorArgb,
                             showClockAlarm = showClockAlarm,
@@ -965,6 +975,7 @@ fun SingleWidgetPageContent(
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
     clockDarkTranslucent: Boolean = false,
+    widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean = true,
@@ -989,6 +1000,8 @@ fun SingleWidgetPageContent(
             widgetHost = widgetHost,
             compact = compact,
             clockDarkTranslucent = clockDarkTranslucent,
+            widgetAppearanceMode = widgetAppearanceMode,
+            clockWidgetColorArgb = clockWidgetColorArgb,
         )
     } else {
         BuiltInMinimalWidgetCard(
@@ -1005,6 +1018,7 @@ fun SingleWidgetPageContent(
             clockSecondaryFontFamily = clockSecondaryFontFamily,
             clockTextAlignment = clockTextAlignment,
             clockDarkTranslucent = clockDarkTranslucent,
+            widgetAppearanceMode = widgetAppearanceMode,
             clockWidgetColorArgb = clockWidgetColorArgb,
             labelFontColorArgb = labelFontColorArgb,
             showClockAlarm = showClockAlarm,
@@ -1033,13 +1047,45 @@ private fun SystemAppWidgetContainer(
     widgetHost: LauncherWidgetHost,
     compact: Boolean,
     clockDarkTranslucent: Boolean = false,
+    widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
+    clockWidgetColorArgb: Long? = null,
     modifier: Modifier = Modifier,
 ) {
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val surfaceStyle = LocalSurfaceStyle.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val masterAccent = LocalMasterAccentColor.current
+    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast) {
+        resolveSurfacePalette(
+            surfaceStyle = surfaceStyle,
+            isLightWallpaper = isLightWallpaper,
+            adaptive = adaptiveContrast,
+            opacityOverride = 0.68f,
+        )
+    }
+    val (containerColor, containerBorder) = when {
+        compact -> Color.Transparent to null
+        widgetAppearanceMode == WidgetAppearanceMode.TRANSLUCENT_GLASS || clockDarkTranslucent -> {
+            Color(0x9207111C) to BorderStroke(1.dp, VeilHairlineStrong)
+        }
+        widgetAppearanceMode == WidgetAppearanceMode.FOLLOW_THEME -> {
+            val base = if (masterAccent != null) {
+                androidx.compose.ui.graphics.lerp(surfacePalette.cardColor, masterAccent.copy(alpha = surfacePalette.cardColor.alpha), 0.14f)
+            } else {
+                surfacePalette.cardColor
+            }
+            base to BorderStroke(1.dp, surfacePalette.borderColor)
+        }
+        widgetAppearanceMode == WidgetAppearanceMode.CUSTOM_TINT && clockWidgetColorArgb != null -> {
+            Color(clockWidgetColorArgb.toInt()).copy(alpha = 0.72f) to BorderStroke(1.dp, VeilHairlineStrong)
+        }
+        else -> Color.Transparent to null
+    }
     val targetHeight = minHeightDp.coerceIn(64, 380).dp
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = if (clockDarkTranslucent) Color(0x9207111C) else Color.Transparent,
-        border = if (clockDarkTranslucent) BorderStroke(1.dp, VeilHairlineStrong) else null,
+        color = containerColor,
+        border = containerBorder,
         modifier = modifier
             .fillMaxWidth()
             .testTag("system_appwidget_$appWidgetId"),
@@ -1132,6 +1178,7 @@ private fun BuiltInMinimalWidgetCard(
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
     clockDarkTranslucent: Boolean = false,
+    widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean,
@@ -1156,36 +1203,53 @@ private fun BuiltInMinimalWidgetCard(
     val secondaryScale = scale * 1.0f
     val horizontalAlign = resolveClockHorizontalAlignment(clockTextAlignment)
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val surfaceStyle = LocalSurfaceStyle.current
+    val masterAccent = LocalMasterAccentColor.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val masterAccentArgb = masterAccent?.toArgb()?.toLong()?.and(0xFFFFFFFFL)
     val clockPalette = remember(
         clockDarkTranslucent,
+        widgetAppearanceMode,
         clockWidgetColorArgb,
         labelFontColorArgb,
         adaptiveContrast,
+        surfaceStyle,
+        masterAccentArgb,
+        isLightWallpaper,
     ) {
         resolveClockPalette(
             clockDarkTranslucent = clockDarkTranslucent,
             clockWidgetColorArgb = clockWidgetColorArgb,
             labelFontColorArgb = labelFontColorArgb,
             adaptiveContrast = adaptiveContrast,
+            widgetAppearanceMode = widgetAppearanceMode,
+            surfaceStyle = surfaceStyle,
+            masterAccentColorArgb = masterAccentArgb,
+            isLightWallpaper = isLightWallpaper,
         )
     }
     var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    val explicitLabelColor = remember(labelFontColorArgb) {
-        UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
+    val explicitLabelColor = remember(labelFontColorArgb, masterAccent) {
+        UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb) ?: masterAccent
     }
     val widgetAppearance = rememberWallpaperRegionContrast(
         widgetBoundsInRoot,
         explicitColor = explicitLabelColor,
     )
-    val useAdaptiveOverWallpaper = !compact && !clockDarkTranslucent
-    val textShadow = remember(compact, clockDarkTranslucent, widgetAppearance, density) {
+    val useAdaptiveOverWallpaper = !compact
+    val textShadow = remember(compact, widgetAppearance, density) {
         when {
-            compact || clockDarkTranslucent -> null
+            compact -> null
             else -> widgetAppearance.toTextShadow(density)
         }
     }
     val effectiveOpenColor = when {
-        compact -> VeilSilver
+        compact -> resolveAdaptiveColor(
+            baseColor = VeilSilver,
+            backgroundLuminance = 0.08f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = false,
+        )
         useAdaptiveOverWallpaper -> widgetAppearance.foregroundColor
         else -> clockPalette.openTextForeground
     }
@@ -1238,6 +1302,7 @@ private fun BuiltInMinimalWidgetCard(
                         clockSecondaryFontFamily = clockSecondaryFontFamily,
                         clockTextAlignment = clockTextAlignment,
                         clockDarkTranslucent = clockDarkTranslucent && !compact,
+                        widgetAppearanceMode = widgetAppearanceMode,
                         clockWidgetColorArgb = clockWidgetColorArgb,
                         labelFontColorArgb = if (compact) null else labelFontColorArgb,
                         weatherState = weatherState,
@@ -1320,6 +1385,7 @@ private fun BuiltInMinimalWidgetCard(
                             clockSecondaryFontFamily = clockSecondaryFontFamily,
                             clockTextAlignment = clockTextAlignment,
                             clockDarkTranslucent = clockDarkTranslucent && !compact,
+                            widgetAppearanceMode = widgetAppearanceMode,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = if (compact) null else labelFontColorArgb,
                             weatherState = weatherState,

@@ -76,12 +76,15 @@ import com.example.model.DualButtonIconKey
 import com.example.model.UnifiedVeilColorScale
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilDarkGlass
-import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilSilver
-import com.example.ui.theme.resolveAdaptiveContrastColor
+import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveSurfacePalette
+import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -127,15 +130,25 @@ fun resolveDualActionButtonIconColor(
     iconColorArgb: Long?,
     wallpaperTint: Color,
     adaptiveContrast: AdaptiveContrastState,
+    backgroundLuminance: Float = 0.14f,
 ): Color {
     val customTint = UnifiedVeilColorScale.colorFromArgb(customColorArgb)
     val customIconTint = UnifiedVeilColorScale.colorFromArgb(iconColorArgb)
     val rawIdleIconTint = customIconTint ?: when {
         dynamicWallpaperColor -> lerp(VeilSilver, wallpaperTint, 0.24f)
         customTint != null -> lerp(VeilSilver, customTint, 0.32f)
-        else -> VeilSilver
+        else -> if (backgroundLuminance >= 0.48f && !adaptiveContrast.isOverrideActive) {
+            Color(0xFF141820)
+        } else {
+            VeilSilver
+        }
     }
-    return resolveAdaptiveContrastColor(rawIdleIconTint, adaptiveContrast)
+    return resolveAdaptiveColor(
+        baseColor = rawIdleIconTint,
+        backgroundLuminance = backgroundLuminance,
+        adaptive = adaptiveContrast,
+        allowLightSurfaceDeepening = backgroundLuminance >= 0.48f,
+    )
 }
 
 @Composable
@@ -162,28 +175,42 @@ fun DualActionButton(
     val accentColor = LocalVeilAccent.current
     val wallpaperTint = LocalWallpaperTint.current
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val surfaceStyle = LocalSurfaceStyle.current
+    val isLightWallpaper = LocalIsLightWallpaper.current
+    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast) {
+        resolveSurfacePalette(
+            surfaceStyle = surfaceStyle,
+            isLightWallpaper = isLightWallpaper,
+            adaptive = adaptiveContrast,
+            opacityOverride = 0.80f,
+        )
+    }
     val customTint = remember(customColorArgb) {
         UnifiedVeilColorScale.colorFromArgb(customColorArgb)
     }
-    val activeDirectionColor = when {
-        dynamicWallpaperColor -> wallpaperTint
-        customTint != null -> resolveAdaptiveContrastColor(customTint, adaptiveContrast)
-        else -> accentColor
-    }
     val idleFillTarget = when {
-        dynamicWallpaperColor -> lerp(VeilDarkGlass, wallpaperTint.copy(alpha = 0.78f), 0.36f)
+        dynamicWallpaperColor -> lerp(surfacePalette.cardColor, wallpaperTint.copy(alpha = 0.80f), 0.36f)
         customTint != null -> lerp(VeilDarkGlass, customTint.copy(alpha = 0.82f), 0.34f)
-        else -> VeilDarkGlass
+        else -> surfacePalette.cardColor
+    }
+    val buttonBgLuminance = when {
+        customTint != null -> customTint.luminance() * 0.45f + 0.08f
+        else -> surfacePalette.effectiveLuminance
+    }
+    val activeDirectionColor = when {
+        dynamicWallpaperColor -> resolveAdaptiveColor(wallpaperTint, buttonBgLuminance, adaptiveContrast)
+        customTint != null -> resolveAdaptiveColor(customTint, buttonBgLuminance, adaptiveContrast)
+        else -> resolveAdaptiveColor(accentColor, buttonBgLuminance, adaptiveContrast)
     }
     val highlightedFillTarget = when {
-        dynamicWallpaperColor -> lerp(Color(0xE013212E), wallpaperTint.copy(alpha = 0.88f), 0.45f)
+        dynamicWallpaperColor -> lerp(surfacePalette.containerBase.copy(alpha = 0.88f), wallpaperTint.copy(alpha = 0.88f), 0.42f)
         customTint != null -> lerp(Color(0xE013212E), customTint.copy(alpha = 0.90f), 0.48f)
-        else -> Color(0xE013212E)
+        else -> lerp(surfacePalette.cardColor, activeDirectionColor.copy(alpha = 0.88f), 0.24f)
     }
     val idleBorderTarget = when {
-        dynamicWallpaperColor -> wallpaperTint.copy(alpha = 0.56f)
-        customTint != null -> resolveAdaptiveContrastColor(customTint.copy(alpha = 0.58f), adaptiveContrast)
-        else -> VeilHairlineStrong
+        dynamicWallpaperColor -> resolveAdaptiveColor(wallpaperTint, buttonBgLuminance, adaptiveContrast).copy(alpha = 0.56f)
+        customTint != null -> resolveAdaptiveColor(customTint, buttonBgLuminance, adaptiveContrast).copy(alpha = 0.58f)
+        else -> surfacePalette.borderColor
     }
     val idleIconTintTarget = resolveDualActionButtonIconColor(
         dynamicWallpaperColor = dynamicWallpaperColor,
@@ -191,6 +218,7 @@ fun DualActionButton(
         iconColorArgb = iconColorArgb,
         wallpaperTint = wallpaperTint,
         adaptiveContrast = adaptiveContrast,
+        backgroundLuminance = buttonBgLuminance,
     )
     val idleIconTint by animateColorAsState(
         targetValue = idleIconTintTarget,
@@ -198,9 +226,9 @@ fun DualActionButton(
         label = "dual_action_icon_tint",
     )
     val idleRimColor = when {
-        dynamicWallpaperColor -> wallpaperTint.copy(alpha = 0.52f)
-        customTint != null -> resolveAdaptiveContrastColor(customTint.copy(alpha = 0.55f), adaptiveContrast)
-        else -> VeilSilver.copy(alpha = 0.40f)
+        dynamicWallpaperColor -> resolveAdaptiveColor(wallpaperTint, buttonBgLuminance, adaptiveContrast).copy(alpha = 0.52f)
+        customTint != null -> resolveAdaptiveColor(customTint, buttonBgLuminance, adaptiveContrast).copy(alpha = 0.55f)
+        else -> idleIconTintTarget.copy(alpha = 0.42f)
     }
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
