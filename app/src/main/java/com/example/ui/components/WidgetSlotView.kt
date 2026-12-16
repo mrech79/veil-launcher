@@ -1277,7 +1277,9 @@ private fun BuiltInMinimalWidgetCard(
         label = "builtin_widget_open_color",
     )
     val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
-        clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD
+        clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD ||
+        clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
+        clockStyleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD
 
     // Header widgets (compact == false) are 100% transparent with zero opaque fill or border;
     // folder widgets inside dark folder card keep a barely-visible tint for contrast.

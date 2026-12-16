@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Tune
@@ -65,6 +69,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -94,12 +99,15 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import com.example.R
 import com.example.model.PendingWallpaperDraft
+import com.example.model.SeasonalAtmospherePreset
+import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalParamDef
 import com.example.model.SeasonalSlotConfig
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.SeasonalWeatherCatalog
 import com.example.model.SeasonalWeatherType
 import com.example.model.WallpaperFitMode
+import com.example.model.WeatherState
 import com.example.wallpaper.SeasonalLiveCanvas
 import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.Job
@@ -109,26 +117,67 @@ import kotlin.math.roundToInt
 /**
  * Native Jetpack Compose version of Seasonal Live Wallpaper Studio:
  * - Full-bleed locked-camera wallpaper canvas preview
- * - Upload any photo (EXIF-oriented & formatted to wallpaper scale, Cover or Contain) or Default Night Mountain Scene
+ * - Upload any photo (EXIF-oriented & formatted to wallpaper scale, Cover or Contain) or Default Scene
+ * - Dynamic live-weather mode driven by local weather & Location Services
  * - Dual weather layer selectors (Snow, Rain, Lightning, Fall Leaves, Fog) with dedicated parameter sliders
  * - Loop length selector (5s, 10s, 15s) and "Set Video Wallpaper" CTA that generates the formatted
  *   video loop and opens Wallpaper & Style Destination picker (Home / Lock Screen / Home & Lock Screen).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SeasonalWallpaperStudioDialog(
     initialConfig: SeasonalWallpaperConfig = SeasonalWallpaperConfig(),
+    weatherState: WeatherState = WeatherState.Unavailable,
+    useFahrenheit: Boolean = true,
+    onRequestWeatherPermission: () -> Unit = {},
     onVideoWallpaperReady: (PendingWallpaperDraft, SeasonalWallpaperConfig) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var config by remember { mutableStateOf(initialConfig) }
+    var config by remember {
+        mutableStateOf(
+            if (initialConfig.dynamicWeatherEnabled) {
+                SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(initialConfig, weatherState)
+            } else {
+                initialConfig
+            },
+        )
+    }
+    var lastManualSlot1 by remember {
+        mutableStateOf(
+            if (!initialConfig.dynamicWeatherEnabled && initialConfig.slot1.type != SeasonalWeatherType.NONE) {
+                initialConfig.slot1
+            } else {
+                SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.SNOW)
+            },
+        )
+    }
+    var lastManualSlot2 by remember {
+        mutableStateOf(
+            if (!initialConfig.dynamicWeatherEnabled) {
+                initialConfig.slot2
+            } else {
+                SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE)
+            },
+        )
+    }
     var hudHidden by remember { mutableStateOf(false) }
     var dockCollapsed by remember { mutableStateOf(false) }
     var isEncoding by remember { mutableStateOf(false) }
     var encodeProgress by remember { mutableFloatStateOf(0f) }
     var encodingJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(config.dynamicWeatherEnabled, weatherState) {
+        if (config.dynamicWeatherEnabled && weatherState is WeatherState.Loaded) {
+            config = SeasonalDynamicWeatherMapper.applyDynamicWeather(
+                config = config,
+                weatherCode = weatherState.weatherCode,
+                isDay = weatherState.isDay,
+            )
+        }
+    }
 
     val studioSkyAccent = Color(0xFF38BDF8)
     val studioIndigoAccent = Color(0xFF818CF8)
@@ -587,8 +636,9 @@ fun SeasonalWallpaperStudioDialog(
                                             }
                                         }
 
-                                        Row(
+                                        FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
                                             Button(
@@ -603,9 +653,10 @@ fun SeasonalWallpaperStudioDialog(
                                                     containerColor = studioSkyAccent,
                                                     contentColor = Color(0xFF020617),
                                                 ),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                                 shape = RoundedCornerShape(12.dp),
                                                 modifier = Modifier
-                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
                                                     .testTag("studio_choose_photo_btn"),
                                             ) {
                                                 Text(
@@ -613,6 +664,80 @@ fun SeasonalWallpaperStudioDialog(
                                                     style = MaterialTheme.typography.labelMedium.copy(
                                                         fontWeight = FontWeight.SemiBold,
                                                     ),
+                                                    maxLines = 1,
+                                                )
+                                            }
+
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (!config.dynamicWeatherEnabled) {
+                                                        if (config.slot1.type != SeasonalWeatherType.NONE) {
+                                                            lastManualSlot1 = config.slot1
+                                                        }
+                                                        lastManualSlot2 = config.slot2
+                                                        if (weatherState is WeatherState.NeedsPermission) {
+                                                            onRequestWeatherPermission()
+                                                        }
+                                                        config = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
+                                                            config = config,
+                                                            weatherState = weatherState,
+                                                        )
+                                                    } else {
+                                                        config = config.copy(
+                                                            dynamicWeatherEnabled = false,
+                                                            atmospherePreset = SeasonalAtmospherePreset.NONE,
+                                                            slot1 = lastManualSlot1,
+                                                            slot2 = lastManualSlot2,
+                                                        )
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(
+                                                    width = if (config.dynamicWeatherEnabled) 1.5.dp else 1.dp,
+                                                    color = if (config.dynamicWeatherEnabled) {
+                                                        studioSkyAccent
+                                                    } else {
+                                                        Color.White.copy(alpha = 0.18f)
+                                                    },
+                                                ),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    containerColor = if (config.dynamicWeatherEnabled) {
+                                                        studioSkyAccent.copy(alpha = 0.22f)
+                                                    } else {
+                                                        Color.Transparent
+                                                    },
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("studio_dynamic_toggle_btn"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = if (config.dynamicWeatherEnabled) {
+                                                        studioSkyAccent
+                                                    } else {
+                                                        Color(0xFFE2E8F0)
+                                                    },
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text(
+                                                    text = stringResource(R.string.wallpaper_studio_dynamic),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = if (config.dynamicWeatherEnabled) {
+                                                            FontWeight.Bold
+                                                        } else {
+                                                            FontWeight.Medium
+                                                        },
+                                                    ),
+                                                    color = if (config.dynamicWeatherEnabled) {
+                                                        Color.White
+                                                    } else {
+                                                        Color(0xFFE2E8F0)
+                                                    },
+                                                    maxLines = 1,
                                                 )
                                             }
 
@@ -627,7 +752,10 @@ fun SeasonalWallpaperStudioDialog(
                                                 },
                                                 shape = RoundedCornerShape(12.dp),
                                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                                                modifier = Modifier.testTag("studio_fit_mode_btn"),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("studio_fit_mode_btn"),
                                             ) {
                                                 Text(
                                                     text = if (config.fitMode == WallpaperFitMode.CONTAIN) {
@@ -637,6 +765,7 @@ fun SeasonalWallpaperStudioDialog(
                                                     },
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = Color(0xFFE2E8F0),
+                                                    maxLines = 1,
                                                 )
                                             }
 
@@ -653,20 +782,70 @@ fun SeasonalWallpaperStudioDialog(
                                                         1.dp,
                                                         Color(0xFFF43F5E).copy(alpha = 0.45f),
                                                     ),
-                                                    modifier = Modifier.testTag("studio_reset_bg_btn"),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("studio_reset_bg_btn"),
                                                 ) {
                                                     Text(
                                                         text = stringResource(R.string.wallpaper_reset_default),
                                                         style = MaterialTheme.typography.labelMedium,
                                                         color = Color(0xFFFDA4AF),
+                                                        maxLines = 1,
                                                     )
                                                 }
                                             }
                                         }
+
+                                        val liveStatusText = when (weatherState) {
+                                            is WeatherState.Loaded -> {
+                                                val tempText = formatCompactDegree(
+                                                    tempC = weatherState.temperatureC,
+                                                    useFahrenheit = useFahrenheit,
+                                                    includeUnit = true,
+                                                )
+                                                stringResource(
+                                                    R.string.wallpaper_studio_dynamic_synced,
+                                                    tempText,
+                                                    weatherState.summary,
+                                                )
+                                            }
+                                            is WeatherState.NeedsPermission ->
+                                                stringResource(R.string.wallpaper_studio_dynamic_location_needed)
+                                            WeatherState.Loading ->
+                                                stringResource(R.string.wallpaper_studio_dynamic_loading)
+                                            WeatherState.Unavailable ->
+                                                stringResource(R.string.wallpaper_studio_dynamic_unavailable)
+                                        }
+                                        Text(
+                                            text = liveStatusText,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            color = if (config.dynamicWeatherEnabled) {
+                                                Color(0xFF7DD3FC)
+                                            } else {
+                                                Color(0xFF94A3B8)
+                                            },
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("studio_dynamic_status_line"),
+                                        )
                                     }
                                 }
 
                                 // 2. Dual Weather Layer Selectors
+                                val slot1DynamicFallback = when {
+                                    !config.dynamicWeatherEnabled -> null
+                                    config.atmospherePreset == SeasonalAtmospherePreset.CLEAR_DAY ->
+                                        stringResource(R.string.wallpaper_studio_dynamic_clear_day)
+                                    config.atmospherePreset == SeasonalAtmospherePreset.CLEAR_NIGHT ->
+                                        stringResource(R.string.wallpaper_studio_dynamic_clear_night)
+                                    else -> null
+                                }
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxWidth(),
@@ -676,9 +855,15 @@ fun SeasonalWallpaperStudioDialog(
                                         selectedType = config.slot1.type,
                                         choices = SeasonalWeatherType.primaryChoices,
                                         accentColor = studioSkyAccent,
+                                        enabled = !config.dynamicWeatherEnabled,
+                                        noneDisplayOverride = slot1DynamicFallback,
                                         onSelect = { newType ->
+                                            val updated = SeasonalWeatherCatalog.defaultSlot(newType)
+                                            lastManualSlot1 = updated
                                             config = config.copy(
-                                                slot1 = SeasonalWeatherCatalog.defaultSlot(newType),
+                                                dynamicWeatherEnabled = false,
+                                                atmospherePreset = SeasonalAtmospherePreset.NONE,
+                                                slot1 = updated,
                                             )
                                         },
                                         modifier = Modifier
@@ -695,15 +880,49 @@ fun SeasonalWallpaperStudioDialog(
                                         } else {
                                             studioIndigoAccent
                                         },
+                                        enabled = !config.dynamicWeatherEnabled,
                                         onSelect = { newType ->
+                                            val updated = SeasonalWeatherCatalog.defaultSlot(newType)
+                                            lastManualSlot2 = updated
                                             config = config.copy(
-                                                slot2 = SeasonalWeatherCatalog.defaultSlot(newType),
+                                                dynamicWeatherEnabled = false,
+                                                atmospherePreset = SeasonalAtmospherePreset.NONE,
+                                                slot2 = updated,
                                             )
                                         },
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("studio_slot2_selector"),
                                     )
+                                }
+
+                                if (config.dynamicWeatherEnabled) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = studioSkyAccent.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, studioSkyAccent.copy(alpha = 0.45f)),
+                                        modifier = Modifier.testTag("studio_dynamic_auto_update_badge"),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFF34D399)),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.wallpaper_studio_dynamic_badge),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                                color = Color(0xFFE0F2FE),
+                                            )
+                                        }
+                                    }
                                 }
 
                                 // 3. Dedicated Parameter Filters
@@ -907,6 +1126,8 @@ private fun WeatherSlotSelectorCard(
     selectedType: String,
     choices: List<String>,
     accentColor: Color,
+    enabled: Boolean = true,
+    noneDisplayOverride: String? = null,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -915,13 +1136,13 @@ private fun WeatherSlotSelectorCard(
     val displayText = if (selectedMeta != null) {
         "${selectedMeta.badge} ${selectedMeta.label}"
     } else {
-        "🚫 None (Single)"
+        noneDisplayOverride ?: "🚫 None (Single)"
     }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color.White.copy(alpha = 0.05f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+        color = Color.White.copy(alpha = if (enabled) 0.05f else 0.03f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = if (enabled) 0.10f else 0.06f)),
         modifier = modifier,
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
@@ -936,7 +1157,7 @@ private fun WeatherSlotSelectorCard(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 10.sp,
                     ),
-                    color = accentColor,
+                    color = accentColor.copy(alpha = if (enabled) 1f else 0.65f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -944,19 +1165,20 @@ private fun WeatherSlotSelectorCard(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(accentColor),
+                        .background(accentColor.copy(alpha = if (enabled) 1f else 0.5f)),
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
             Box {
                 Surface(
                     shape = RoundedCornerShape(11.dp),
-                    color = Color(0xE60F172A),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
+                    color = Color(if (enabled) 0xE60F172A else 0xAA0F172A),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = if (enabled) 0.15f else 0.08f)),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(11.dp))
-                        .clickable { menuExpanded = true },
+                        .clickable(enabled = enabled) { menuExpanded = true },
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -966,7 +1188,7 @@ private fun WeatherSlotSelectorCard(
                         Text(
                             text = displayText,
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
+                            color = Color.White.copy(alpha = if (enabled) 1f else 0.72f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -974,7 +1196,7 @@ private fun WeatherSlotSelectorCard(
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = null,
-                            tint = Color(0xFFCBD5E1),
+                            tint = Color(0xFFCBD5E1).copy(alpha = if (enabled) 1f else 0.45f),
                             modifier = Modifier.size(16.dp),
                         )
                     }

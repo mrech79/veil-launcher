@@ -18,6 +18,7 @@ import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -29,6 +30,7 @@ import com.example.data.MediaPlaybackRepository
 import com.example.data.PlacesAutocompleteRepository
 import com.example.data.SessionSelectionCandidate
 import com.example.data.WallpaperConfigStore
+import com.example.model.AppFolder
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockStyleId
 import com.example.model.DeviceContact
@@ -40,7 +42,10 @@ import com.example.model.HealthEdgePillDefaults
 import com.example.model.HealthEdgeSide
 import com.example.model.HealthMetricType
 import com.example.model.HealthMetricsSnapshot
+import com.example.model.HomeFolderUi
 import com.example.model.LauncherPreferences
+import com.example.model.SeasonalAtmospherePreset
+import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.SeasonalWeatherCatalog
 import com.example.model.SeasonalWeatherType
@@ -48,6 +53,7 @@ import com.example.model.SurfaceStyleId
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
+import com.example.model.WeatherState
 import com.example.model.WidgetAppearanceMode
 import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
@@ -55,10 +61,26 @@ import com.example.service.VeilWallpaperService
 import com.example.model.AppItem
 import com.example.model.FolderIconKey
 import com.example.ui.LauncherViewModel
+import com.example.data.OpenMeteoResponse
+import com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID
+import com.example.ui.components.RadialArcTarget
 import com.example.ui.components.buildHealthPillDisplayMetrics
+import com.example.ui.components.computeRadialArcLayout
+import com.example.ui.components.extractFlipClockTimeParts
 import com.example.ui.components.folderIconForKey
+import com.example.ui.components.formatCityLabels
+import com.example.ui.components.formatCompactDegree
+import com.example.ui.components.formatWindCardinal
+import com.example.ui.components.formatWindSummary
+import com.example.ui.components.resolveNextFourForecastDays
+import com.example.ui.components.shortWeatherConditionLabel
+import com.squareup.moshi.Moshi
+import java.util.Calendar
+import java.util.Locale
+import com.example.ui.components.hitTestRadialSlot
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveDualActionButtonIconColor
+import com.example.ui.components.resolveRadialTarget
 import com.example.ui.screens.DrawerInstantResult
 import com.example.ui.screens.HOME_ALIGNED_SCALE
 import com.example.ui.screens.HOME_DRAG_FINGER_LIFT_DP
@@ -1282,6 +1304,75 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `radial folder arc places Button Settings far-left, clamps near screen edges, and respects deadzone and outside cancellation`() {
+    val entries = listOf(
+      RADIAL_BUTTON_SETTINGS_ID,
+      "folder_f1",
+      "folder_f2",
+      "folder_f3",
+      "folder_f4",
+      "folder_f5",
+    )
+    val folders = listOf("f1", "f2", "f3", "f4", "f5").map { id ->
+      HomeFolderUi(
+        folder = AppFolder(id = id, name = id.uppercase()),
+        apps = emptyList(),
+        isExpanded = false,
+      )
+    }
+
+    // Centered origin (206dp, 760dp) on 412x892 screen at 1f density
+    val centerLayout = computeRadialArcLayout(
+      originPx = Offset(206f, 760f),
+      screenWidthPx = 412f,
+      screenHeightPx = 892f,
+      density = 1f,
+      entryIds = entries,
+    )
+    assertEquals(entries.size, centerLayout.slots.size)
+    assertEquals(RADIAL_BUTTON_SETTINGS_ID, centerLayout.slots.first().entryId)
+    assertTrue(centerLayout.slots.first().centerPx.x < centerLayout.slots.last().centerPx.x)
+
+    // Center deadzone returns null
+    assertNull(hitTestRadialSlot(centerLayout, Offset(206f, 750f)))
+    // Downward outside arc returns null
+    assertNull(hitTestRadialSlot(centerLayout, Offset(206f, 845f)))
+    // Sliding toward far-left targets ButtonSettings
+    val leftSlot = hitTestRadialSlot(centerLayout, centerLayout.slots.first().centerPx)
+    assertEquals(RadialArcTarget.ButtonSettings, resolveRadialTarget(leftSlot, folders))
+    // Sliding toward top folder targets that folder
+    val midSlot = hitTestRadialSlot(centerLayout, centerLayout.slots[3].centerPx)
+    assertEquals(RadialArcTarget.Folder("f3"), resolveRadialTarget(midSlot, folders))
+
+    // Right-edge origin clamps all slots inside horizontal screen margins
+    val rightLayout = computeRadialArcLayout(
+      originPx = Offset(360f, 760f),
+      screenWidthPx = 412f,
+      screenHeightPx = 892f,
+      density = 1f,
+      entryIds = entries,
+    )
+    assertTrue(rightLayout.slots.all { it.centerPx.x in 30f..382f })
+  }
+
+  @Test
+  fun `hideDesktopFolders preference persists and round-trips through backup json`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    assertFalse(repo.preferencesFlow.first().hideDesktopFolders)
+    repo.setHideDesktopFolders(true)
+    assertTrue(repo.preferencesFlow.first().hideDesktopFolders)
+
+    val backupJson = repo.exportBackupJson()
+    repo.setHideDesktopFolders(false)
+    assertFalse(repo.preferencesFlow.first().hideDesktopFolders)
+
+    assertTrue(repo.importBackupJson(backupJson))
+    assertTrue(repo.preferencesFlow.first().hideDesktopFolders)
+  }
+
+  @Test
   fun `seasonal wallpaper engine caches baked fog sprites across frames and clears cache on release`() {
     val engine = SeasonalWallpaperEngine()
     val outBitmap = Bitmap.createBitmap(240, 480, Bitmap.Config.ARGB_8888)
@@ -2128,5 +2219,238 @@ class ExampleRobolectricTest {
     assertEquals("geo", fallback.data?.scheme)
     assertTrue(fallback.data.toString().startsWith("geo:0,0?q="))
     assertTrue(fallback.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+  }
+
+  @Test
+  fun `flip forecast and compact flip glass add strictly two clock styles without light dark duplicates`() {
+    assertEquals(12, ClockStyleId.allIds.size)
+    assertEquals(12, ClockStyleId.allIds.distinct().size)
+    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.FLIP_FORECAST_CARD))
+    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.COMPACT_FLIP_GLASS_CARD))
+  }
+
+  @Test
+  fun `flip clock time wind and weather formatters render 12h 24h metrics and 4 day labels cleanly`() {
+    val pmCalendar = Calendar.getInstance(Locale.US).apply {
+      set(2026, Calendar.MAY, 10, 15, 45, 0)
+    }
+    val parts12h = extractFlipClockTimeParts(
+      timeText = "3:45",
+      is24Hour = false,
+      calendar = pmCalendar,
+      locale = Locale.US,
+    )
+    assertEquals("03", parts12h.hour2Digit)
+    assertEquals("3", parts12h.hourCompact)
+    assertEquals("45", parts12h.minute2Digit)
+    assertEquals("PM", parts12h.amPm)
+    assertEquals("Sun 10 May", parts12h.dateShortText)
+    assertEquals("Sunday", parts12h.weekdayFullText)
+    assertEquals("May 10", parts12h.monthDayText)
+
+    val parts24h = extractFlipClockTimeParts(
+      timeText = "15:45",
+      is24Hour = true,
+      calendar = pmCalendar,
+      locale = Locale.US,
+    )
+    assertEquals("15", parts24h.hour2Digit)
+    assertEquals("15", parts24h.hourCompact)
+    assertEquals("45", parts24h.minute2Digit)
+    assertNull(parts24h.amPm)
+
+    assertEquals("S", formatWindCardinal(180))
+    assertEquals("N", formatWindCardinal(0))
+    assertEquals("SW", formatWindCardinal(225))
+    assertEquals("↑ 13.3 km/h S", formatWindSummary(13.3, 180, useFahrenheit = false, locale = Locale.US))
+    assertEquals("↑ 10.0 mph W", formatWindSummary(16.0934, 270, useFahrenheit = true, locale = Locale.US))
+    assertEquals("22°C", formatCompactDegree(22.0, useFahrenheit = false, includeUnit = true))
+    assertEquals("72°F", formatCompactDegree(22.2, useFahrenheit = true, includeUnit = true))
+    assertEquals("22°", formatCompactDegree(22.0, useFahrenheit = false, includeUnit = false))
+    assertEquals("Clear Sky", shortWeatherConditionLabel(0))
+    assertEquals("Fair", shortWeatherConditionLabel(1))
+    assertEquals("Overcast", shortWeatherConditionLabel(3))
+    assertEquals(listOf("MON", "TUE", "WED", "THU"), resolveNextFourForecastDays(pmCalendar, Locale.US))
+    assertEquals("Paris" to "Paris, FR", formatCityLabels("Paris", "FR", "Local Weather"))
+    assertEquals("Local Weather" to "Local Weather", formatCityLabels(null, null, "Local Weather"))
+  }
+
+  @Test
+  fun `open meteo response parses extended wind humidity daily min and precip fields`() {
+    val json = """
+      {
+        "current": {
+          "temperature_2m": 22.1,
+          "weather_code": 1,
+          "is_day": 1,
+          "wind_speed_10m": 13.3,
+          "wind_direction_10m": 182,
+          "relative_humidity_2m": 63
+        },
+        "daily": {
+          "weather_code": [1, 0, 0, 0, 2],
+          "temperature_2m_max": [24.0, 24.4, 23.2, 24.1, 26.0],
+          "temperature_2m_min": [14.0, 14.2, 15.1, 13.0, 15.2],
+          "precipitation_probability_max": [20, 63, 62, 81, 66]
+        }
+      }
+    """.trimIndent()
+    val moshi = Moshi.Builder().build()
+    val adapter = moshi.adapter(OpenMeteoResponse::class.java)
+    val parsed = adapter.fromJson(json)
+    assertNotNull(parsed)
+    assertEquals(13.3, parsed!!.current!!.windSpeed10m!!, 0.01)
+    assertEquals(182, parsed.current!!.windDirection10m)
+    assertEquals(63, parsed.current!!.relativeHumidity2m)
+    assertEquals(5, parsed.daily!!.temperature2mMin.size)
+    assertEquals(14.2, parsed.daily!!.temperature2mMin[1], 0.01)
+    assertEquals(63, parsed.daily!!.precipitationProbabilityMax[1])
+  }
+
+  @Test
+  fun `dynamic weather mapper maps day night cloud rain storm and snow conditions accurately`() {
+    val clearDay = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 0, isDay = true)
+    assertEquals(SeasonalAtmospherePreset.CLEAR_DAY, clearDay.first)
+    assertEquals(SeasonalWeatherType.NONE, clearDay.second.type)
+    assertEquals(SeasonalWeatherType.NONE, clearDay.third.type)
+
+    val cloudy = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 3, isDay = true)
+    assertEquals(SeasonalAtmospherePreset.CLOUDY_OVERCAST, cloudy.first)
+    assertEquals(SeasonalWeatherType.FOG, cloudy.second.type)
+    assertEquals(SeasonalWeatherType.NONE, cloudy.third.type)
+
+    val drizzle = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 53, isDay = true)
+    assertEquals(SeasonalAtmospherePreset.RAIN, drizzle.first)
+    assertEquals(SeasonalWeatherType.RAIN, drizzle.second.type)
+    assertEquals(SeasonalWeatherType.FOG, drizzle.third.type)
+    assertEquals(220f, drizzle.second.params["density"] ?: 0f, 0.1f)
+
+    val heavyRain = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 65, isDay = true)
+    assertEquals(SeasonalAtmospherePreset.RAIN, heavyRain.first)
+    assertEquals(SeasonalWeatherType.RAIN, heavyRain.second.type)
+    assertEquals(SeasonalWeatherType.FOG, heavyRain.third.type)
+    assertEquals(360f, heavyRain.second.params["density"] ?: 0f, 0.1f)
+
+    val storm = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 95, isDay = false)
+    assertEquals(SeasonalAtmospherePreset.THUNDERSTORM, storm.first)
+    assertEquals(SeasonalWeatherType.RAIN, storm.second.type)
+    assertEquals(SeasonalWeatherType.LIGHTNING, storm.third.type)
+
+    val snow = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 75, isDay = true)
+    assertEquals(SeasonalAtmospherePreset.SNOW, snow.first)
+    assertEquals(SeasonalWeatherType.SNOW, snow.second.type)
+    assertEquals(SeasonalWeatherType.FOG, snow.third.type)
+
+    val clearNight = SeasonalDynamicWeatherMapper.mapWeatherToEffects(weatherCode = 0, isDay = false)
+    assertEquals(SeasonalAtmospherePreset.CLEAR_NIGHT, clearNight.first)
+    assertEquals(SeasonalWeatherType.NONE, clearNight.second.type)
+    assertEquals(SeasonalWeatherType.NONE, clearNight.third.type)
+
+    val applied = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
+      config = SeasonalWallpaperConfig(fitMode = WallpaperFitMode.CONTAIN, loopDurationSec = 10),
+      weatherState = WeatherState.Loaded(temperatureC = 18.0, weatherCode = 95, summary = "Thunderstorm", isDay = true),
+    )
+    assertTrue(applied.dynamicWeatherEnabled)
+    assertEquals(SeasonalAtmospherePreset.THUNDERSTORM, applied.atmospherePreset)
+    assertEquals(WallpaperFitMode.CONTAIN, applied.fitMode)
+    assertEquals(10, applied.loopDurationSec)
+  }
+
+  @Test
+  fun `seasonal wallpaper engine renders all dynamic atmosphere presets and differentiates day from night`() {
+    val engine = SeasonalWallpaperEngine()
+    val customPhoto = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888).apply {
+      eraseColor(android.graphics.Color.rgb(120, 150, 190))
+    }
+    val outBitmap = Bitmap.createBitmap(160, 320, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(outBitmap)
+
+    fun topRegionLuminance(preset: String, bg: Bitmap?): Double {
+      val cfg = SeasonalDynamicWeatherMapper.applyDynamicWeather(
+        config = SeasonalWallpaperConfig(dynamicWeatherEnabled = true),
+        weatherCode = when (preset) {
+          SeasonalAtmospherePreset.CLOUDY_OVERCAST -> 3
+          SeasonalAtmospherePreset.RAIN -> 63
+          SeasonalAtmospherePreset.THUNDERSTORM -> 95
+          SeasonalAtmospherePreset.SNOW -> 73
+          else -> 0
+        },
+        isDay = preset != SeasonalAtmospherePreset.CLEAR_NIGHT,
+      )
+      engine.configure(cfg, 160, 320)
+      engine.renderFrame(canvas, backgroundBitmap = bg, dtSec = 0.016f, elapsedSec = 1.2f)
+      var total = 0.0
+      for (y in 20..80 step 10) {
+        for (x in 20..140 step 20) {
+          total += ColorUtils.calculateLuminance(outBitmap.getPixel(x, y))
+        }
+      }
+      return total
+    }
+
+    val allPresets = listOf(
+      SeasonalAtmospherePreset.CLEAR_DAY,
+      SeasonalAtmospherePreset.CLOUDY_OVERCAST,
+      SeasonalAtmospherePreset.RAIN,
+      SeasonalAtmospherePreset.THUNDERSTORM,
+      SeasonalAtmospherePreset.SNOW,
+      SeasonalAtmospherePreset.CLEAR_NIGHT,
+    )
+    allPresets.forEach { preset ->
+      topRegionLuminance(preset, null)
+      assertEquals(preset, engine.activeAtmospherePreset())
+      topRegionLuminance(preset, customPhoto)
+      assertEquals(preset, engine.activeAtmospherePreset())
+    }
+
+    val clearDaySkyLuma = ColorUtils.calculateLuminance(
+      SeasonalWallpaperEngine.skyPaletteForPreset(SeasonalAtmospherePreset.CLEAR_DAY)[1],
+    )
+    val cloudySkyLuma = ColorUtils.calculateLuminance(
+      SeasonalWallpaperEngine.skyPaletteForPreset(SeasonalAtmospherePreset.CLOUDY_OVERCAST)[1],
+    )
+    val stormSkyLuma = ColorUtils.calculateLuminance(
+      SeasonalWallpaperEngine.skyPaletteForPreset(SeasonalAtmospherePreset.THUNDERSTORM)[1],
+    )
+    val clearNightSkyLuma = ColorUtils.calculateLuminance(
+      SeasonalWallpaperEngine.skyPaletteForPreset(SeasonalAtmospherePreset.CLEAR_NIGHT)[1],
+    )
+    assertTrue(clearDaySkyLuma > cloudySkyLuma * 0.5)
+    assertTrue(clearDaySkyLuma > clearNightSkyLuma)
+    assertTrue(cloudySkyLuma > stormSkyLuma)
+    assertTrue(cloudySkyLuma > clearNightSkyLuma)
+
+    engine.release()
+    customPhoto.recycle()
+    outBitmap.recycle()
+  }
+
+  @Test
+  fun `wallpaper config store persists dynamicWeatherEnabled and atmospherePreset round-trip`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dynamicConfig = SeasonalDynamicWeatherMapper.applyDynamicWeather(
+      config = SeasonalWallpaperConfig(fitMode = WallpaperFitMode.COVER, loopDurationSec = 15),
+      weatherCode = 63,
+      isDay = true,
+    )
+    val homeSpec = WallpaperSlotSpec(
+      kind = WallpaperKind.SEASONAL_VIDEO,
+      displayName = "Dynamic Live Weather",
+      fitMode = WallpaperFitMode.COVER,
+      seasonalConfig = dynamicConfig,
+      updatedAtMs = 123456L,
+    )
+    WallpaperConfigStore.write(
+      context = context,
+      home = homeSpec,
+      lock = WallpaperSlotSpec(),
+      notifyService = false,
+    )
+    val restored = WallpaperConfigStore.read(context)
+    assertEquals(WallpaperKind.SEASONAL_VIDEO, restored.home.kind)
+    assertTrue(restored.home.seasonalConfig?.dynamicWeatherEnabled == true)
+    assertEquals(SeasonalAtmospherePreset.RAIN, restored.home.seasonalConfig?.atmospherePreset)
+    assertEquals(SeasonalWeatherType.RAIN, restored.home.seasonalConfig?.slot1?.type)
+    assertEquals(SeasonalWeatherType.FOG, restored.home.seasonalConfig?.slot2?.type)
   }
 }

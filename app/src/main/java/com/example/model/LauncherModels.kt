@@ -123,6 +123,8 @@ object BuiltInWidgetId {
 object ClockStyleId {
     const val ANALOG_FORECAST_CARD = "analog_forecast_card"
     const val DIGITAL_FORECAST_CARD = "digital_forecast_card"
+    const val FLIP_FORECAST_CARD = "flip_forecast_card"
+    const val COMPACT_FLIP_GLASS_CARD = "compact_flip_glass_card"
     const val BOLD_NUMERIC_DAY = "bold_numeric_day"
     const val CHRONO_MONO = "chrono_mono"
     const val STACKED_THIN = "stacked_thin"
@@ -140,6 +142,8 @@ object ClockStyleId {
     val allIds = listOf(
         ANALOG_FORECAST_CARD,
         DIGITAL_FORECAST_CARD,
+        FLIP_FORECAST_CARD,
+        COMPACT_FLIP_GLASS_CARD,
         BOLD_NUMERIC_DAY,
         CHRONO_MONO,
         STACKED_THIN,
@@ -716,6 +720,7 @@ data class LauncherPreferences(
     val musicAppKey: String? = null,
     val showAppLabels: Boolean = true,
     val showFolderLabels: Boolean = true,
+    val hideDesktopFolders: Boolean = false,
     val folderPopupLayout: String = FolderPopupDefaults.DEFAULT_LAYOUT,
     val folderPopupTileColumns: Int = FolderPopupDefaults.DEFAULT_TILE_COLUMNS,
     val folderPopupShowLabels: Boolean = FolderPopupDefaults.DEFAULT_SHOW_LABELS,
@@ -814,6 +819,7 @@ data class LauncherBackupSnapshot(
     val musicAppKey: String? = null,
     val showAppLabels: Boolean = true,
     val showFolderLabels: Boolean = true,
+    val hideDesktopFolders: Boolean = false,
     val folderPopupLayout: String = FolderPopupDefaults.DEFAULT_LAYOUT,
     val folderPopupTileColumns: Int = FolderPopupDefaults.DEFAULT_TILE_COLUMNS,
     val folderPopupShowLabels: Boolean = FolderPopupDefaults.DEFAULT_SHOW_LABELS,
@@ -888,6 +894,8 @@ data class LauncherBackupSnapshot(
 data class DailyWeatherForecast(
     val weatherCode: Int,
     val temperatureMaxC: Double,
+    val temperatureMinC: Double? = null,
+    val precipitationProbabilityPercent: Int? = null,
 )
 
 sealed interface WeatherState {
@@ -899,6 +907,11 @@ sealed interface WeatherState {
         val summary: String,
         val isDay: Boolean,
         val dailyForecasts: List<DailyWeatherForecast> = emptyList(),
+        val windSpeedKmh: Double? = null,
+        val windDirectionDegrees: Int? = null,
+        val humidityPercent: Int? = null,
+        val cityName: String? = null,
+        val countryCode: String? = null,
     ) : WeatherState
     data object Unavailable : WeatherState
 }
@@ -1001,6 +1014,7 @@ data class LauncherUiState(
     val drawerSearchQuery: String = "",
     val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,
     val isSettingsOpen: Boolean = false,
+    val settingsTargetGroupId: String? = null,
     val isClockSettingsOpen: Boolean = false,
     val isPendingClockWidgetInsert: Boolean = false,
     val isWallpaperStyleOpen: Boolean = false,

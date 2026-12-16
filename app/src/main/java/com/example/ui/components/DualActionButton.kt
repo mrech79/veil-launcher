@@ -61,6 +61,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -170,14 +173,18 @@ fun DualActionButton(
     appPackIcons: Map<String, ImageBitmap> = emptyMap(),
     useMonochromeIcons: Boolean = true,
     surfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
+    isMoveMode: Boolean = false,
     onTapLaunch: () -> Unit,
     onSwipeUpLaunch: () -> Unit,
     onSwipeLeftLaunch: () -> Unit,
     onSwipeDownLaunch: () -> Unit,
     onSwipeRightLaunch: () -> Unit,
-    onRepositionStart: () -> Unit = {},
+    onRadialStart: (originInRootPx: Offset) -> Unit = {},
+    onRadialMove: (pointerInRootPx: Offset) -> Unit = {},
+    onRadialEnd: (committed: Boolean) -> Unit = {},
     onRepositionDeltaPx: (Float) -> Unit = {},
-    onRepositionEnd: () -> Unit = {},
+    onRepositionDragEnd: () -> Unit = {},
+    onConfirmMoveMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val accentColor = LocalVeilAccent.current
@@ -249,23 +256,28 @@ fun DualActionButton(
     val visualOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     var armedDirection by remember { mutableStateOf(ActionButtonDirection.NONE) }
     var isSwiping by remember { mutableStateOf(false) }
-    var isRepositioning by remember { mutableStateOf(false) }
+    var isRadialActive by remember { mutableStateOf(false) }
+    var buttonCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val latestTap by rememberUpdatedState(onTapLaunch)
     val latestSwipeUp by rememberUpdatedState(onSwipeUpLaunch)
     val latestSwipeLeft by rememberUpdatedState(onSwipeLeftLaunch)
     val latestSwipeDown by rememberUpdatedState(onSwipeDownLaunch)
     val latestSwipeRight by rememberUpdatedState(onSwipeRightLaunch)
-    val latestRepositionStart by rememberUpdatedState(onRepositionStart)
+    val latestRadialStart by rememberUpdatedState(onRadialStart)
+    val latestRadialMove by rememberUpdatedState(onRadialMove)
+    val latestRadialEnd by rememberUpdatedState(onRadialEnd)
     val latestRepositionDeltaPx by rememberUpdatedState(onRepositionDeltaPx)
-    val latestRepositionEnd by rememberUpdatedState(onRepositionEnd)
+    val latestRepositionDragEnd by rememberUpdatedState(onRepositionDragEnd)
+    val latestConfirmMoveMode by rememberUpdatedState(onConfirmMoveMode)
 
     val buttonDescription = stringResource(R.string.cd_dual_action_button)
     val isSwipeArmed = armedDirection != ActionButtonDirection.NONE
-    val isHighlighted = isSwipeArmed || isRepositioning
+    val isHighlighted = isSwipeArmed || isMoveMode || isRadialActive
 
     val targetScale = when {
-        isRepositioning -> 1.04f
+        isMoveMode -> 1.06f
+        isRadialActive -> 0.96f
         isSwiping || isSwipeArmed -> 0.93f
         else -> 1.0f
     }
@@ -284,7 +296,7 @@ fun DualActionButton(
     }
 
     val centerState: ActionButtonCenterState = when {
-        isRepositioning -> ActionButtonCenterState.Repositioning
+        isMoveMode -> ActionButtonCenterState.Repositioning
         isSwipeArmed -> ActionButtonCenterState.SwipeArmed(
             direction = armedDirection,
             appKey = armedApp?.componentKey,
@@ -350,6 +362,7 @@ fun DualActionButton(
     Box(
         modifier = modifier
             .size(60.dp)
+            .onGloballyPositioned { coords -> buttonCoords = coords }
             .offset {
                 IntOffset(
                     x = visualOffset.value.x.roundToInt(),
@@ -360,16 +373,51 @@ fun DualActionButton(
                 contentDescription = buttonDescription
                 role = Role.Button
             }
-            .pointerInput(Unit) {
+            .pointerInput(isMoveMode) {
+                if (isMoveMode) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val touchSlop = viewConfiguration.touchSlop
+                        var totalDragX = 0f
+                        var moved = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            val dx = change.positionChange().x
+                            if (dx != 0f) {
+                                totalDragX += dx
+                                if (!moved && abs(totalDragX) > touchSlop) {
+                                    moved = true
+                                }
+                                if (moved) {
+                                    latestRepositionDeltaPx(dx)
+                                    change.consume()
+                                }
+                            }
+                        }
+                        if (moved) {
+                            latestRepositionDragEnd()
+                        } else {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestConfirmMoveMode()
+                        }
+                    }
+                    return@pointerInput
+                }
+
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var totalDrag = Offset.Zero
                     var movedPastSlop = false
                     var releasedEarly = false
                     val touchSlop = viewConfiguration.touchSlop
-                    val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+                    val radialHoldTimeoutMs = 260L
 
-                    val earlyOutcome = withTimeoutOrNull(longPressTimeoutMs) {
+                    val earlyOutcome = withTimeoutOrNull(radialHoldTimeoutMs) {
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -398,29 +446,36 @@ fun DualActionButton(
                     }
 
                     if (earlyOutcome == null && !movedPastSlop) {
-                        // Long-hold detected -> drag left-to-right to reposition the button
-                        isRepositioning = true
+                        // Press & Hold (>250ms) -> open interactive radial folder fan & spotlight
+                        isRadialActive = true
                         armedDirection = ActionButtonDirection.NONE
                         scope.launch { visualOffset.snapTo(Offset.Zero) }
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        latestRepositionStart()
+                        val originRoot = buttonCoords?.let { coords ->
+                            if (coords.isAttached) coords.boundsInRoot().center else null
+                        } ?: Offset.Zero
+                        latestRadialStart(originRoot)
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
+                        var committed = false
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    committed = true
+                                    break
+                                }
+                                val rootPos = buttonCoords?.let { coords ->
+                                    if (coords.isAttached) coords.localToRoot(change.position) else null
+                                } ?: change.position
+                                latestRadialMove(rootPos)
                                 change.consume()
-                                break
                             }
-                            val dx = change.positionChange().x
-                            if (dx != 0f) {
-                                latestRepositionDeltaPx(dx)
-                                change.consume()
-                            }
+                        } finally {
+                            isRadialActive = false
+                            latestRadialEnd(committed)
                         }
-
-                        isRepositioning = false
-                        latestRepositionEnd()
                         return@awaitEachGesture
                     }
 

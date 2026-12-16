@@ -203,9 +203,14 @@ import com.example.ui.components.HealthEdgePillOverlay
 import com.example.ui.components.HomeMusicPlayerCard
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.QuickReplyContactBubblesOverlay
+import com.example.ui.components.RadialArcTarget
+import com.example.ui.components.RadialFolderMenuOverlay
 import com.example.ui.components.WidgetSlotView
+import com.example.ui.components.computeRadialArcLayout
 import com.example.ui.components.folderIconForKey
+import com.example.ui.components.hitTestRadialSlot
 import com.example.ui.components.monochromeTintColorFilter
+import com.example.ui.components.resolveRadialTarget
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
@@ -250,6 +255,7 @@ fun HomeScreen(
     onSwipeDown: () -> Unit,
     onDoubleTapEmptySpace: () -> Unit = {},
     onOpenSettings: () -> Unit,
+    onOpenButtonSettings: () -> Unit = onOpenSettings,
     onOpenClockSettings: () -> Unit,
     onOpenAddWidgetAtPosition: (Float, Float) -> Unit,
     onOpenAddAppAtPosition: (Float, Float) -> Unit,
@@ -384,6 +390,11 @@ fun HomeScreen(
 
     var emptySpaceMenuExpanded by remember { mutableStateOf(false) }
     var emptySpaceMenuTouchRootPx by remember { mutableStateOf(Offset.Zero) }
+    var isRadialMenuOpen by remember { mutableStateOf(false) }
+    var radialOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var activeRadialSlotId by remember { mutableStateOf<String?>(null) }
+    var isButtonSettingsMenuExpanded by remember { mutableStateOf(false) }
+    var isButtonMoveMode by remember { mutableStateOf(false) }
 
     val latestDualButtonBounds by rememberUpdatedState(dualButtonBoundsInRoot)
     val latestEdgeHandleBounds by rememberUpdatedState(edgeHandleBoundsInRoot)
@@ -464,10 +475,20 @@ fun HomeScreen(
         ) {
             emptySpaceMenuExpanded = false
             isHealthPillExpanded = false
+            isRadialMenuOpen = false
+            activeRadialSlotId = null
+            isButtonSettingsMenuExpanded = false
+            isButtonMoveMode = false
         } else if (state.expandedContactBubbleId != null || !state.preferences.healthEdgePillEnabled) {
             isHealthPillExpanded = false
         }
     }
+
+    val radialBgBlurDp by animateFloatAsState(
+        targetValue = if (isRadialMenuOpen) 14f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "radial_bg_blur_dp",
+    )
 
     LaunchedEffect(expandedFolder?.folder?.id) {
         val targetId = expandedFolder?.folder?.id
@@ -541,6 +562,12 @@ fun HomeScreen(
     BackHandler(enabled = emptySpaceMenuExpanded) {
         emptySpaceMenuExpanded = false
     }
+    BackHandler(enabled = isButtonSettingsMenuExpanded) {
+        isButtonSettingsMenuExpanded = false
+    }
+    BackHandler(enabled = isButtonMoveMode) {
+        isButtonMoveMode = false
+    }
 
     val latestOnDoubleTapEmptySpace by rememberUpdatedState(onDoubleTapEmptySpace)
     val isDoubleTapEnabled = state.preferences.homeDoubleTapAction != HomeDoubleTapAction.NONE
@@ -602,7 +629,11 @@ fun HomeScreen(
                 detectTapGestures(
                     onTap = {
                         edgeHandleActivityTick++
-                        if (emptySpaceMenuExpanded) {
+                        if (isButtonSettingsMenuExpanded) {
+                            isButtonSettingsMenuExpanded = false
+                        } else if (isButtonMoveMode) {
+                            isButtonMoveMode = false
+                        } else if (emptySpaceMenuExpanded) {
                             emptySpaceMenuExpanded = false
                         } else if (state.editingWidgetKey != null) {
                             onExitWidgetEditMode()
@@ -787,7 +818,18 @@ fun HomeScreen(
                 isPlaying = !state.isDrawerOpen &&
                     !state.isWallpaperStyleOpen &&
                     !state.isSeasonalStudioOpen,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radialBgBlurDp > 0.5f) {
+                            Modifier.blur(
+                                radius = radialBgBlurDp.dp,
+                                edgeTreatment = BlurredEdgeTreatment.Unbounded,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
         }
         val activeBlurDp = folderBgBlurDp.value
@@ -808,6 +850,16 @@ fun HomeScreen(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radialBgBlurDp > 0.5f) {
+                            Modifier.blur(
+                                radius = radialBgBlurDp.dp,
+                                edgeTreatment = BlurredEdgeTreatment.Unbounded,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(horizontal = 24.dp)
                     .onGloballyPositioned { coords -> canvasBoundsInRoot = coords.boundsInRoot() },
@@ -827,13 +879,16 @@ fun HomeScreen(
                     showMusicCard,
                     state.favoriteApps,
                     state.homeFolders,
+                    state.preferences.hideDesktopFolders,
                 ) {
                     buildSet {
                         if (hasBuiltInHeader) add(BUILTIN_HEADER_WIDGET_KEY)
                         state.preferences.headerWidgets.forEach { add("header_${it.id}") }
                         if (showMusicCard) add("music_player")
                         state.favoriteApps.forEach { add("fav_${it.componentKey}") }
-                        state.homeFolders.forEach { add("folder_${it.folder.id}") }
+                        if (!state.preferences.hideDesktopFolders) {
+                            state.homeFolders.forEach { add("folder_${it.folder.id}") }
+                        }
                     }
                 }
                 LaunchedEffect(activeItemIds) {
@@ -1345,53 +1400,55 @@ fun HomeScreen(
                     )
                 }
 
-                // 6) Freeform Home Folders (each folder moves independently)
-                state.homeFolders.forEach { folderUi ->
-                    val resolvedY = folderUi.folder.offsetYdp
-                        ?: (defaultFolderYMap[folderUi.folder.id] ?: 260f)
-                    FreeformHomeFolderItem(
-                        folderUi = folderUi,
-                        packBitmap = state.folderPackIcons[folderUi.folder.id],
-                        globalFolderColorArgb = state.preferences.globalFolderColorArgb,
-                        labelColor = effectiveLabelColor,
-                        explicitLabelColor = rawLabelFontColor,
-                        secondaryLabelColor = mutedLabelColor,
-                        showFolderLabels = state.preferences.showFolderLabels,
-                        showNotificationDots = state.preferences.showNotificationDots,
-                        notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
-                        iconScale = preferredScale,
-                        isRightAligned = isRightAligned,
-                        textShadow = textShadow,
-                        savedXdp = folderUi.folder.offsetXdp,
-                        savedYdp = resolvedY,
-                        pushOffsetYdp = notificationPushOffsets["folder_${folderUi.folder.id}"] ?: 0f,
-                        canvasMaxWidthDp = canvasMaxWidthDp,
-                        canvasMaxHeightDp = canvasMaxHeightDp,
-                        canvasMinYDp = canvasMinYDp,
-                        isGridAligned = activeGridDragState?.itemId == "folder_${folderUi.folder.id}" &&
-                            activeGridDragState?.isAligned == true,
-                        onSnapDragPosition = snapDragPosition,
-                        onItemDragFinished = onItemDragFinished,
-                        onReportRestingBounds = onReportRestingBounds,
-                        onReportLayoutCandidate = onReportLayoutCandidate,
-                        onIconPositioned = { center ->
-                            folderIconCentersInRoot[folderUi.folder.id] = center
-                        },
-                        onCommitPosition = { xDp, yDp ->
-                            onSetFolderPosition(folderUi.folder.id, xDp, yDp)
-                        },
-                        onToggle = { onToggleFolder(folderUi.folder.id) },
-                        onLaunchNotificationApp = onLaunchApp,
-                        onDismissNotification = { item -> onDismissAlert(item.app.badgeKey()) },
-                        onClearFolderAlerts = { onClearFolderAlerts(folderUi.folder.id) },
-                        onRequestEditFolder = { onRequestEditFolder(folderUi.folder) },
-                        onRequestEditFolderApps = { onRequestEditFolderApps(folderUi.folder) },
-                        onRequestReorderFolderApps = { onStartReorderFolderApps(folderUi.folder.id) },
-                        onRequestAddFolderWidget = { onRequestAddFolderWidget(folderUi.folder) },
-                        onRequestReplaceFolderWidget = { onRequestReplaceFolderWidget(folderUi.folder) },
-                        onClearFolderWidget = { onClearFolderWidget(folderUi.folder.id) },
-                        onDeleteFolder = { onDeleteFolder(folderUi.folder.id) },
-                    )
+                // 6) Freeform Home Folders (each folder moves independently unless hidden for radial-only mode)
+                if (!state.preferences.hideDesktopFolders) {
+                    state.homeFolders.forEach { folderUi ->
+                        val resolvedY = folderUi.folder.offsetYdp
+                            ?: (defaultFolderYMap[folderUi.folder.id] ?: 260f)
+                        FreeformHomeFolderItem(
+                            folderUi = folderUi,
+                            packBitmap = state.folderPackIcons[folderUi.folder.id],
+                            globalFolderColorArgb = state.preferences.globalFolderColorArgb,
+                            labelColor = effectiveLabelColor,
+                            explicitLabelColor = rawLabelFontColor,
+                            secondaryLabelColor = mutedLabelColor,
+                            showFolderLabels = state.preferences.showFolderLabels,
+                            showNotificationDots = state.preferences.showNotificationDots,
+                            notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
+                            iconScale = preferredScale,
+                            isRightAligned = isRightAligned,
+                            textShadow = textShadow,
+                            savedXdp = folderUi.folder.offsetXdp,
+                            savedYdp = resolvedY,
+                            pushOffsetYdp = notificationPushOffsets["folder_${folderUi.folder.id}"] ?: 0f,
+                            canvasMaxWidthDp = canvasMaxWidthDp,
+                            canvasMaxHeightDp = canvasMaxHeightDp,
+                            canvasMinYDp = canvasMinYDp,
+                            isGridAligned = activeGridDragState?.itemId == "folder_${folderUi.folder.id}" &&
+                                activeGridDragState?.isAligned == true,
+                            onSnapDragPosition = snapDragPosition,
+                            onItemDragFinished = onItemDragFinished,
+                            onReportRestingBounds = onReportRestingBounds,
+                            onReportLayoutCandidate = onReportLayoutCandidate,
+                            onIconPositioned = { center ->
+                                folderIconCentersInRoot[folderUi.folder.id] = center
+                            },
+                            onCommitPosition = { xDp, yDp ->
+                                onSetFolderPosition(folderUi.folder.id, xDp, yDp)
+                            },
+                            onToggle = { onToggleFolder(folderUi.folder.id) },
+                            onLaunchNotificationApp = onLaunchApp,
+                            onDismissNotification = { item -> onDismissAlert(item.app.badgeKey()) },
+                            onClearFolderAlerts = { onClearFolderAlerts(folderUi.folder.id) },
+                            onRequestEditFolder = { onRequestEditFolder(folderUi.folder) },
+                            onRequestEditFolderApps = { onRequestEditFolderApps(folderUi.folder) },
+                            onRequestReorderFolderApps = { onStartReorderFolderApps(folderUi.folder.id) },
+                            onRequestAddFolderWidget = { onRequestAddFolderWidget(folderUi.folder) },
+                            onRequestReplaceFolderWidget = { onRequestReplaceFolderWidget(folderUi.folder) },
+                            onClearFolderWidget = { onClearFolderWidget(folderUi.folder.id) },
+                            onDeleteFolder = { onDeleteFolder(folderUi.folder.id) },
+                        )
+                    }
                 }
 
                 // 7) 5x8 Grid Matrix Overlay (shown while dragging Home folders or widgets)
@@ -1516,7 +1573,25 @@ fun HomeScreen(
                 }
             }
 
-            // 5-action circular floating button — long-hold and drag left-to-right to reposition
+            val radialEntryIds = remember(state.homeFolders) {
+                buildList {
+                    add(com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID)
+                    state.homeFolders.forEach { add("folder_${it.folder.id}") }
+                }
+            }
+
+            RadialFolderMenuOverlay(
+                visible = isRadialMenuOpen,
+                originInRootPx = radialOriginInRoot,
+                screenSizePx = homeScreenSizePx.width.toFloat() to homeScreenSizePx.height.toFloat(),
+                folders = state.homeFolders,
+                folderPackIcons = state.folderPackIcons,
+                activeSlotId = activeRadialSlotId,
+                showNotificationDots = state.preferences.showNotificationDots,
+                surfaceOpacity = state.preferences.folderPopupOpacity,
+            )
+
+            // 5-action circular floating button — press & hold (>250ms) fans folders radially; Move Button activates drag placement
             BoxWithConstraints(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1529,10 +1604,9 @@ fun HomeScreen(
                 var liveHorizontalBias by remember {
                     mutableFloatStateOf(state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f))
                 }
-                var isRepositioningButton by remember { mutableStateOf(false) }
 
-                LaunchedEffect(state.preferences.actionButtonHorizontalBias, isRepositioningButton) {
-                    if (!isRepositioningButton) {
+                LaunchedEffect(state.preferences.actionButtonHorizontalBias, isButtonMoveMode) {
+                    if (!isButtonMoveMode) {
                         liveHorizontalBias = state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f)
                     }
                 }
@@ -1547,20 +1621,76 @@ fun HomeScreen(
                     appPackIcons = state.appPackIcons,
                     useMonochromeIcons = state.preferences.useMonochromeIcons,
                     surfaceOpacity = state.preferences.folderPopupOpacity,
+                    isMoveMode = isButtonMoveMode,
                     onTapLaunch = onTapDualButton,
                     onSwipeUpLaunch = onSwipeUpButton,
                     onSwipeLeftLaunch = onSwipeLeftButton,
                     onSwipeDownLaunch = onSwipeDownButton,
                     onSwipeRightLaunch = onSwipeRightButton,
-                    onRepositionStart = { isRepositioningButton = true },
+                    onRadialStart = { originPx ->
+                        isButtonSettingsMenuExpanded = false
+                        emptySpaceMenuExpanded = false
+                        radialOriginInRoot = if (originPx != Offset.Zero) originPx else dualButtonBoundsInRoot.center
+                        activeRadialSlotId = null
+                        isRadialMenuOpen = true
+                    },
+                    onRadialMove = { pointerRootPx ->
+                        val screenW = homeScreenSizePx.width.toFloat().coerceAtLeast(1f)
+                        val screenH = homeScreenSizePx.height.toFloat().coerceAtLeast(1f)
+                        val layout = computeRadialArcLayout(
+                            originPx = radialOriginInRoot,
+                            screenWidthPx = screenW,
+                            screenHeightPx = screenH,
+                            density = density.density,
+                            entryIds = radialEntryIds,
+                        )
+                        val nextSlot = hitTestRadialSlot(layout, pointerRootPx)?.entryId
+                        if (nextSlot != activeRadialSlotId) {
+                            activeRadialSlotId = nextSlot
+                            if (nextSlot != null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
+                    },
+                    onRadialEnd = { committed ->
+                        val selectedTarget = if (committed) {
+                            val layout = computeRadialArcLayout(
+                                originPx = radialOriginInRoot,
+                                screenWidthPx = homeScreenSizePx.width.toFloat().coerceAtLeast(1f),
+                                screenHeightPx = homeScreenSizePx.height.toFloat().coerceAtLeast(1f),
+                                density = density.density,
+                                entryIds = radialEntryIds,
+                            )
+                            val slot = layout.slots.firstOrNull { it.entryId == activeRadialSlotId }
+                            resolveRadialTarget(slot, state.homeFolders)
+                        } else {
+                            null
+                        }
+                        isRadialMenuOpen = false
+                        activeRadialSlotId = null
+                        when (selectedTarget) {
+                            RadialArcTarget.ButtonSettings -> {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                isButtonSettingsMenuExpanded = true
+                            }
+                            is RadialArcTarget.Folder -> {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onToggleFolder(selectedTarget.folderId)
+                            }
+                            null -> Unit
+                        }
+                    },
                     onRepositionDeltaPx = { dx ->
                         if (maxTravelPx > 0f) {
                             liveHorizontalBias = (liveHorizontalBias + dx / maxTravelPx).coerceIn(0f, 1f)
                         }
                     },
-                    onRepositionEnd = {
-                        isRepositioningButton = false
+                    onRepositionDragEnd = {
                         onSetActionButtonHorizontalBias(liveHorizontalBias)
+                    },
+                    onConfirmMoveMode = {
+                        onSetActionButtonHorizontalBias(liveHorizontalBias)
+                        isButtonMoveMode = false
                     },
                     modifier = Modifier
                         .offset {
@@ -1573,6 +1703,57 @@ fun HomeScreen(
                             dualButtonBoundsInRoot = coords.boundsInRoot()
                         },
                 )
+            }
+
+            AnimatedVisibility(
+                visible = isButtonMoveMode,
+                enter = fadeIn(tween(150)) + expandVertically(),
+                exit = fadeOut(tween(130)) + shrinkVertically(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 24.dp, vertical = 92.dp),
+            ) {
+                val movePalette = resolveUnifiedObsidianSurfacePalette(
+                    opacity = resolveUnifiedSurfaceOpacity(state.preferences.folderPopupOpacity, adaptiveContrast),
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = movePalette.cardColor.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.testTag("radial_move_mode_banner"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.SwapHoriz,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.radial_move_mode_hint),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = VeilSilver,
+                        )
+                        TextButton(
+                            onClick = { isButtonMoveMode = false },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("radial_move_mode_done_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.radial_move_mode_done),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = accentColor,
+                            )
+                        }
+                    }
+                }
             }
 
             val showNotificationPrompt = !state.hasNotificationListenerAccess &&
@@ -1676,6 +1857,45 @@ fun HomeScreen(
                 alignment = Alignment.TopStart,
                 offset = IntOffset(x = anchorX, y = anchorY),
                 menuTestTag = "home_empty_space_menu",
+            )
+        }
+
+        if (isButtonSettingsMenuExpanded) {
+            val buttonMenuActions = listOf(
+                FloatingMenuAction(
+                    id = "move_button",
+                    label = stringResource(R.string.radial_button_menu_move),
+                    icon = Icons.Outlined.SwapHoriz,
+                    testTag = "radial_button_menu_move",
+                    onClick = { isButtonMoveMode = true },
+                ),
+                FloatingMenuAction(
+                    id = "button_settings",
+                    label = stringResource(R.string.radial_button_menu_settings),
+                    icon = Icons.Outlined.Tune,
+                    testTag = "radial_button_menu_settings",
+                    onClick = onOpenButtonSettings,
+                ),
+            )
+            val rootWidthPx = homeRootCoords?.size?.width ?: with(density) { 400.dp.roundToPx() }
+            val rootHeightPx = homeRootCoords?.size?.height ?: with(density) { 800.dp.roundToPx() }
+            val menuWidthPx = with(density) { 216.dp.roundToPx() }
+            val menuHeightEstPx = with(density) { 124.dp.roundToPx() }
+            val safePadPx = with(density) { 16.dp.roundToPx() }
+            val buttonCenter = dualButtonBoundsInRoot.center
+            val anchorX = (buttonCenter.x.roundToInt() - menuWidthPx / 2)
+                .coerceIn(safePadPx, (rootWidthPx - menuWidthPx - safePadPx).coerceAtLeast(safePadPx))
+            val anchorY = ((dualButtonBoundsInRoot.top - menuHeightEstPx - with(density) { 12.dp.toPx() }).roundToInt())
+                .coerceIn(safePadPx, (rootHeightPx - menuHeightEstPx - safePadPx).coerceAtLeast(safePadPx))
+
+            FloatingGlassActionMenuPopup(
+                expanded = true,
+                focusable = true,
+                actions = buttonMenuActions,
+                onDismiss = { isButtonSettingsMenuExpanded = false },
+                alignment = Alignment.TopStart,
+                offset = IntOffset(x = anchorX, y = anchorY),
+                menuTestTag = "radial_button_settings_menu",
             )
         }
 

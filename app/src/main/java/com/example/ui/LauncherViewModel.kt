@@ -58,9 +58,11 @@ import com.example.model.MusicPlaybackState
 import com.example.model.PendingClockWidgetInsert
 import com.example.model.PendingWallpaperDraft
 import com.example.model.PlacePredictionItem
+import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.StackedWidgetPage
 import com.example.model.WallpaperFitMode
+import com.example.model.WallpaperSlotSpec
 import com.example.model.WallpaperTarget
 import com.example.model.WeatherState
 import com.example.model.WidgetSlotConfig
@@ -87,6 +89,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -118,6 +121,7 @@ private data class InteractionState(
     val drawerSearchQuery: String = "",
     val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,
     val isSettingsOpen: Boolean = false,
+    val settingsTargetGroupId: String? = null,
     val isClockSettingsOpen: Boolean = false,
     val pendingClockWidgetInsert: PendingClockWidgetInsert? = null,
     val isWallpaperStyleOpen: Boolean = false,
@@ -724,6 +728,7 @@ class LauncherViewModel(
             drawerSearchQuery = ui.drawerSearchQuery,
             drawerProfileFilter = ui.drawerProfileFilter,
             isSettingsOpen = ui.isSettingsOpen,
+            settingsTargetGroupId = ui.settingsTargetGroupId,
             isClockSettingsOpen = ui.isClockSettingsOpen,
             isPendingClockWidgetInsert = ui.pendingClockWidgetInsert != null,
             isWallpaperStyleOpen = ui.isWallpaperStyleOpen,
@@ -965,6 +970,44 @@ class LauncherViewModel(
             if (fetched is WeatherState.Loaded || !hadLoaded) {
                 weatherStateFlow.value = fetched
             }
+            if (fetched is WeatherState.Loaded) {
+                syncDynamicWallpaperWithWeather(fetched)
+            }
+        }
+    }
+
+    private suspend fun syncDynamicWallpaperWithWeather(loaded: WeatherState.Loaded) {
+        val currentPrefs = prefsRepository.preferencesFlow.first()
+        val currentHome = currentPrefs.homeWallpaperSpec
+        val currentLock = currentPrefs.lockWallpaperSpec
+        val updatedHome = syncDynamicSlot(currentHome, loaded)
+        val updatedLock = syncDynamicSlot(currentLock, loaded)
+        if (updatedHome != currentHome || updatedLock != currentLock) {
+            prefsRepository.setWallpaperSpecs(
+                homeSpec = updatedHome,
+                lockSpec = updatedLock,
+            )
+        }
+    }
+
+    private fun syncDynamicSlot(
+        spec: WallpaperSlotSpec,
+        loaded: WeatherState.Loaded,
+    ): WallpaperSlotSpec {
+        val seasonal = spec.seasonalConfig ?: return spec
+        if (!seasonal.dynamicWeatherEnabled) return spec
+        val nextSeasonal = SeasonalDynamicWeatherMapper.applyDynamicWeather(
+            config = seasonal,
+            weatherCode = loaded.weatherCode,
+            isDay = loaded.isDay,
+        )
+        return if (nextSeasonal != seasonal) {
+            spec.copy(
+                seasonalConfig = nextSeasonal,
+                updatedAtMs = System.currentTimeMillis(),
+            )
+        } else {
+            spec
         }
     }
 
@@ -1453,10 +1496,11 @@ class LauncherViewModel(
         interactionStateFlow.update { it.copy(drawerProfileFilter = filter) }
     }
 
-    fun openSettings() {
+    fun openSettings(targetGroupId: String? = null) {
         interactionStateFlow.update {
             it.copy(
                 isSettingsOpen = true,
+                settingsTargetGroupId = targetGroupId,
                 isClockSettingsOpen = false,
                 isWallpaperStyleOpen = false,
                 isSeasonalStudioOpen = false,
@@ -1471,7 +1515,12 @@ class LauncherViewModel(
     }
 
     fun closeSettings() {
-        interactionStateFlow.update { it.copy(isSettingsOpen = false) }
+        interactionStateFlow.update {
+            it.copy(
+                isSettingsOpen = false,
+                settingsTargetGroupId = null,
+            )
+        }
     }
 
     fun openClockSettings() {
@@ -1603,6 +1652,9 @@ class LauncherViewModel(
                 editingSeasonalConfig = initialConfig,
                 pendingWallpaperDraft = null,
             )
+        }
+        if (weatherRepository.hasLocationPermission() && weatherStateFlow.value !is WeatherState.Loaded) {
+            refreshWeather(silentIfLoaded = true)
         }
     }
 
@@ -2239,6 +2291,10 @@ class LauncherViewModel(
 
     fun setShowFolderLabels(show: Boolean) {
         viewModelScope.launch { prefsRepository.setShowFolderLabels(show) }
+    }
+
+    fun setHideDesktopFolders(hide: Boolean) {
+        viewModelScope.launch { prefsRepository.setHideDesktopFolders(hide) }
     }
 
     fun setFolderPopupLayout(layout: String) {

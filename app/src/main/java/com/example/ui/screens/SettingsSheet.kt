@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +54,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -119,6 +122,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -222,7 +226,7 @@ data class PendingFolderWidgetReplace(
     val provider: SystemWidgetProviderUi? = null,
 )
 
-private object SettingsGroupId {
+object SettingsGroupId {
     const val HOME_FOLDERS = "home_folders"
     const val ICONS_THEME = "icons_theme"
     const val ACTION_BUTTON = "action_button"
@@ -236,12 +240,13 @@ private fun matchesFilter(query: String, vararg terms: String): Boolean {
     return terms.any { it.contains(query, ignoreCase = true) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SettingsBottomSheet(
     state: LauncherUiState,
     onDismiss: () -> Unit,
     onSetShowFolderLabels: (Boolean) -> Unit,
+    onSetHideDesktopFolders: (Boolean) -> Unit = {},
     onSetFolderPopupShowLabels: (Boolean) -> Unit = {},
     onSetDrawerShowAppNames: (Boolean) -> Unit = {},
     onSetFolderPopupOpacity: (Float) -> Unit = {},
@@ -299,11 +304,20 @@ fun SettingsBottomSheet(
     var subDialog by remember { mutableStateOf<SettingsSubDialog?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var expandedGroups by remember { mutableStateOf(emptySet<String>()) }
+    val actionButtonBringIntoView = remember { BringIntoViewRequester() }
 
-    LaunchedEffect(state.isSettingsOpen) {
+    LaunchedEffect(state.isSettingsOpen, state.settingsTargetGroupId) {
         if (!state.isSettingsOpen) {
             subDialog = null
             searchQuery = ""
+        } else if (state.settingsTargetGroupId != null) {
+            val target = state.settingsTargetGroupId
+            searchQuery = ""
+            expandedGroups = expandedGroups + target
+            if (target == SettingsGroupId.ACTION_BUTTON) {
+                delay(240L)
+                runCatching { actionButtonBringIntoView.bringIntoView() }
+            }
         }
     }
 
@@ -360,6 +374,7 @@ fun SettingsBottomSheet(
     // Group 1 labels: Home Layout & Folders
     val homeFoldersGroupTitle = stringResource(R.string.settings_group_home_folders)
     val folderLabelsTitle = stringResource(R.string.settings_show_folder_labels)
+    val hideDesktopFoldersTitle = stringResource(R.string.settings_hide_desktop_folders)
     val folderPopupShowLabelsTitle = stringResource(R.string.settings_folder_popup_show_labels)
     val drawerShowAppNamesTitle = stringResource(R.string.settings_drawer_show_app_names)
     val folderPopupOpacityTitle = stringResource(R.string.settings_folder_popup_opacity)
@@ -372,6 +387,19 @@ fun SettingsBottomSheet(
 
     val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "edge", "panel", "bar", "popup", "drawer", "gesture", "gestures", "double tap")
     val folderLabelsMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, folderLabelsTitle, "folder", "labels", "names")
+    val hideDesktopFoldersMatch = homeFoldersHeaderMatch || matchesFilter(
+        trimmedQuery,
+        hideDesktopFoldersTitle,
+        "hide",
+        "desktop",
+        "folder",
+        "folders",
+        "icons",
+        "radial",
+        "5-way",
+        "clean",
+        "minimal",
+    )
     val folderPopupShowLabelsMatch = homeFoldersHeaderMatch || matchesFilter(
         trimmedQuery,
         folderPopupShowLabelsTitle,
@@ -446,6 +474,7 @@ fun SettingsBottomSheet(
     )
     val showGroupHomeFolders = !isSearching ||
         folderLabelsMatch ||
+        hideDesktopFoldersMatch ||
         folderPopupShowLabelsMatch ||
         drawerShowAppNamesMatch ||
         folderPopupOpacityMatch ||
@@ -856,6 +885,16 @@ fun SettingsBottomSheet(
                             )
                         }
 
+                        if (!isSearching || hideDesktopFoldersMatch) {
+                            SettingsSwitchRow(
+                                title = hideDesktopFoldersTitle,
+                                subtitle = stringResource(R.string.settings_hide_desktop_folders_desc),
+                                checked = state.preferences.hideDesktopFolders,
+                                onCheckedChange = onSetHideDesktopFolders,
+                                testTag = "setting_hide_desktop_folders",
+                            )
+                        }
+
                         if (!isSearching || folderPopupShowLabelsMatch) {
                             SettingsSwitchRow(
                                 title = folderPopupShowLabelsTitle,
@@ -1196,15 +1235,20 @@ fun SettingsBottomSheet(
                 // 4) 5-Way Action Button (Interactive 5-node cross-pad + Center Icon picker)
                 if (showGroupActionButton) {
                     val isExpanded = isSearching || SettingsGroupId.ACTION_BUTTON in expandedGroups
-                    SettingsAccordionCard(
-                        icon = Icons.Outlined.Gamepad,
-                        title = actionGroupTitle,
-                        summary = stringResource(R.string.settings_summary_action_button, assignedActionsCount),
-                        expanded = isExpanded,
-                        accentColor = accentColor,
-                        onToggle = { toggleGroup(SettingsGroupId.ACTION_BUTTON) },
-                        testTag = "settings_card_action_button",
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(actionButtonBringIntoView),
                     ) {
+                        SettingsAccordionCard(
+                            icon = Icons.Outlined.Gamepad,
+                            title = actionGroupTitle,
+                            summary = stringResource(R.string.settings_summary_action_button, assignedActionsCount),
+                            expanded = isExpanded,
+                            accentColor = accentColor,
+                            onToggle = { toggleGroup(SettingsGroupId.ACTION_BUTTON) },
+                            testTag = "settings_card_action_button",
+                        ) {
                         Text(
                             text = stringResource(R.string.settings_cross_pad_hint),
                             style = MaterialTheme.typography.bodySmall,
@@ -1354,6 +1398,7 @@ fun SettingsBottomSheet(
                                 }
                             }
                         }
+                    }
                     }
                 }
 

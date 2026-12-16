@@ -307,6 +307,16 @@ data class SeasonalSlotConfig(
     }
 }
 
+object SeasonalAtmospherePreset {
+    const val NONE = "none"
+    const val CLEAR_DAY = "clear_day"
+    const val CLOUDY_OVERCAST = "cloudy_overcast"
+    const val RAIN = "rain"
+    const val THUNDERSTORM = "thunderstorm"
+    const val SNOW = "snow"
+    const val CLEAR_NIGHT = "clear_night"
+}
+
 @Immutable
 @JsonClass(generateAdapter = true)
 data class SeasonalWallpaperConfig(
@@ -316,7 +326,146 @@ data class SeasonalWallpaperConfig(
     val slot1: SeasonalSlotConfig = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.SNOW),
     val slot2: SeasonalSlotConfig = SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
     val loopDurationSec: Int = 5,
+    val dynamicWeatherEnabled: Boolean = false,
+    val atmospherePreset: String = SeasonalAtmospherePreset.NONE,
 )
+
+object SeasonalDynamicWeatherMapper {
+    fun resolveAtmospherePreset(weatherCode: Int, isDay: Boolean): String = when (weatherCode) {
+        95, 96, 99 -> SeasonalAtmospherePreset.THUNDERSTORM
+        71, 73, 75, 77, 85, 86 -> SeasonalAtmospherePreset.SNOW
+        51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> SeasonalAtmospherePreset.RAIN
+        2, 3, 45, 48 -> SeasonalAtmospherePreset.CLOUDY_OVERCAST
+        else -> if (isDay) SeasonalAtmospherePreset.CLEAR_DAY else SeasonalAtmospherePreset.CLEAR_NIGHT
+    }
+
+    fun mapWeatherToEffects(
+        weatherCode: Int,
+        isDay: Boolean,
+    ): Triple<String, SeasonalSlotConfig, SeasonalSlotConfig> {
+        return when (resolveAtmospherePreset(weatherCode, isDay)) {
+            SeasonalAtmospherePreset.CLEAR_DAY -> Triple(
+                SeasonalAtmospherePreset.CLEAR_DAY,
+                SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
+                SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
+            )
+
+            SeasonalAtmospherePreset.CLOUDY_OVERCAST -> Triple(
+                SeasonalAtmospherePreset.CLOUDY_OVERCAST,
+                SeasonalSlotConfig(
+                    type = SeasonalWeatherType.FOG,
+                    params = mapOf(
+                        "density" to 0.58f,
+                        "speed" to 0.65f,
+                        "height" to 0.85f,
+                        "turbulence" to 1.0f,
+                    ),
+                ),
+                SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
+            )
+
+            SeasonalAtmospherePreset.RAIN -> {
+                val isDrizzle = weatherCode in 51..57
+                Triple(
+                    SeasonalAtmospherePreset.RAIN,
+                    SeasonalSlotConfig(
+                        type = SeasonalWeatherType.RAIN,
+                        params = mapOf(
+                            "density" to if (isDrizzle) 220f else 360f,
+                            "speed" to if (isDrizzle) 1.15f else 1.38f,
+                            "length" to if (isDrizzle) 20f else 28f,
+                            "windAngle" to -10f,
+                        ),
+                    ),
+                    SeasonalSlotConfig(
+                        type = SeasonalWeatherType.FOG,
+                        params = mapOf(
+                            "density" to 0.42f,
+                            "speed" to 0.8f,
+                            "height" to 0.72f,
+                            "turbulence" to 1.1f,
+                        ),
+                    ),
+                )
+            }
+
+            SeasonalAtmospherePreset.THUNDERSTORM -> Triple(
+                SeasonalAtmospherePreset.THUNDERSTORM,
+                SeasonalSlotConfig(
+                    type = SeasonalWeatherType.RAIN,
+                    params = mapOf(
+                        "density" to 520f,
+                        "speed" to 1.7f,
+                        "length" to 34f,
+                        "windAngle" to -14f,
+                    ),
+                ),
+                SeasonalSlotConfig(
+                    type = SeasonalWeatherType.LIGHTNING,
+                    params = mapOf(
+                        "frequency" to 4f,
+                        "brightness" to 0.9f,
+                        "complexity" to 3f,
+                        "skyGlow" to 0.55f,
+                    ),
+                ),
+            )
+
+            SeasonalAtmospherePreset.SNOW -> Triple(
+                SeasonalAtmospherePreset.SNOW,
+                SeasonalSlotConfig(
+                    type = SeasonalWeatherType.SNOW,
+                    params = mapOf(
+                        "density" to 220f,
+                        "speed" to 1.0f,
+                        "size" to 1.15f,
+                        "wind" to 0.5f,
+                    ),
+                ),
+                SeasonalSlotConfig(
+                    type = SeasonalWeatherType.FOG,
+                    params = mapOf(
+                        "density" to 0.36f,
+                        "speed" to 0.6f,
+                        "height" to 0.55f,
+                        "turbulence" to 0.85f,
+                    ),
+                ),
+            )
+
+            else -> Triple(
+                SeasonalAtmospherePreset.CLEAR_NIGHT,
+                SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
+                SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
+            )
+        }
+    }
+
+    fun applyDynamicWeather(
+        config: SeasonalWallpaperConfig,
+        weatherCode: Int,
+        isDay: Boolean,
+    ): SeasonalWallpaperConfig {
+        val (preset, slot1, slot2) = mapWeatherToEffects(weatherCode, isDay)
+        return config.copy(
+            dynamicWeatherEnabled = true,
+            atmospherePreset = preset,
+            slot1 = slot1,
+            slot2 = slot2,
+        )
+    }
+
+    fun applyDynamicWeatherFromState(
+        config: SeasonalWallpaperConfig,
+        weatherState: WeatherState,
+    ): SeasonalWallpaperConfig {
+        return if (weatherState is WeatherState.Loaded) {
+            applyDynamicWeather(config, weatherState.weatherCode, weatherState.isDay)
+        } else {
+            config.copy(dynamicWeatherEnabled = true)
+        }
+    }
+}
 
 @Immutable
 @JsonClass(generateAdapter = true)

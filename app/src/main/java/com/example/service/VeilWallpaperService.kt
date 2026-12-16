@@ -16,18 +16,29 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
+import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.view.Choreographer
 import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
+import com.example.data.LauncherPreferencesRepository
 import com.example.data.WallpaperConfigStore
+import com.example.data.WeatherRepository
 import com.example.model.DualWallpaperConfig
+import com.example.model.SeasonalAtmospherePreset
+import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
+import com.example.model.WeatherState
 import com.example.wallpaper.SeasonalWallpaperEngine
 import com.example.wallpaper.WallpaperMediaManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.max
 
@@ -68,6 +79,10 @@ class VeilWallpaperService : WallpaperService() {
         private var lastFrameNanos = 0L
         private var elapsedSec = 0f
 
+        private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        @Volatile private var lastDynamicWeatherSyncElapsedMs = 0L
+        @Volatile private var dynamicWeatherSyncInFlight = false
+
         private val frameCallback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
                 if (!liveSeasonalRunning || !visible) return
@@ -97,6 +112,7 @@ class VeilWallpaperService : WallpaperService() {
                     Intent.ACTION_USER_PRESENT -> {
                         isLockScreenShowing = false
                         refreshActiveSpec(forceReload = true)
+                        maybeSyncDynamicWeather(minIntervalMs = UNLOCK_WEATHER_SYNC_COOLDOWN_MS)
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
@@ -145,6 +161,7 @@ class VeilWallpaperService : WallpaperService() {
             if (visible) {
                 isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
                 refreshActiveSpec(forceReload = false)
+                maybeSyncDynamicWeather(minIntervalMs = PERIODIC_WEATHER_SYNC_COOLDOWN_MS)
                 runCatching {
                     val mp = mediaPlayer
                     if (mp != null && !mp.isPlaying) {
@@ -173,6 +190,7 @@ class VeilWallpaperService : WallpaperService() {
 
         override fun onDestroy() {
             super.onDestroy()
+            serviceScope.cancel()
             stopLiveSeasonalLoop()
             releaseMediaPlayer()
             recycleBitmaps()
@@ -487,10 +505,74 @@ class VeilWallpaperService : WallpaperService() {
         private fun WallpaperSlotSpec.isRealTimeSeasonal(): Boolean =
             kind == WallpaperKind.SEASONAL_VIDEO &&
                 (seasonalConfig != null || mediaPath.isNullOrBlank() || mediaPlayer == null)
+
+        private fun maybeSyncDynamicWeather(minIntervalMs: Long) {
+            if (dynamicWeatherSyncInFlight) return
+            val config = WallpaperConfigStore.read(this@VeilWallpaperService)
+            val homeDynamic = config.home.seasonalConfig?.dynamicWeatherEnabled == true
+            val lockDynamic = config.lock.seasonalConfig?.dynamicWeatherEnabled == true
+            if (!homeDynamic && !lockDynamic) return
+
+            val needsInitialResolve =
+                (homeDynamic && config.home.seasonalConfig?.atmospherePreset == SeasonalAtmospherePreset.NONE) ||
+                    (lockDynamic && config.lock.seasonalConfig?.atmospherePreset == SeasonalAtmospherePreset.NONE)
+
+            val elapsed = SystemClock.elapsedRealtime() - lastDynamicWeatherSyncElapsedMs
+            if (!needsInitialResolve && lastDynamicWeatherSyncElapsedMs > 0L && elapsed < minIntervalMs) {
+                return
+            }
+
+            dynamicWeatherSyncInFlight = true
+            serviceScope.launch {
+                try {
+                    val weatherRepo = WeatherRepository(applicationContext)
+                    if (!weatherRepo.hasLocationPermission()) return@launch
+                    val fetched = weatherRepo.fetchCurrentWeather()
+                    lastDynamicWeatherSyncElapsedMs = SystemClock.elapsedRealtime()
+                    if (fetched !is WeatherState.Loaded) return@launch
+
+                    val latest = WallpaperConfigStore.read(applicationContext)
+                    val nextHome = applyDynamicWeatherToSlot(latest.home, fetched)
+                    val nextLock = applyDynamicWeatherToSlot(latest.lock, fetched)
+                    if (nextHome != latest.home || nextLock != latest.lock) {
+                        LauncherPreferencesRepository(applicationContext).setWallpaperSpecs(
+                            homeSpec = nextHome,
+                            lockSpec = nextLock,
+                        )
+                        renderHandler?.post { refreshActiveSpec(forceReload = false) }
+                    }
+                } finally {
+                    dynamicWeatherSyncInFlight = false
+                }
+            }
+        }
+
+        private fun applyDynamicWeatherToSlot(
+            spec: WallpaperSlotSpec,
+            loaded: WeatherState.Loaded,
+        ): WallpaperSlotSpec {
+            val seasonal = spec.seasonalConfig ?: return spec
+            if (!seasonal.dynamicWeatherEnabled) return spec
+            val nextSeasonal = SeasonalDynamicWeatherMapper.applyDynamicWeather(
+                config = seasonal,
+                weatherCode = loaded.weatherCode,
+                isDay = loaded.isDay,
+            )
+            return if (nextSeasonal != seasonal) {
+                spec.copy(
+                    seasonalConfig = nextSeasonal,
+                    updatedAtMs = System.currentTimeMillis(),
+                )
+            } else {
+                spec
+            }
+        }
     }
 
     internal companion object {
         internal const val MAX_FRAME_DT_SEC = 0.05f
+        internal const val UNLOCK_WEATHER_SYNC_COOLDOWN_MS = 5L * 60L * 1000L
+        internal const val PERIODIC_WEATHER_SYNC_COOLDOWN_MS = 15L * 60L * 1000L
 
         fun computeFrameDeltaSec(
             previousFrameNanos: Long,

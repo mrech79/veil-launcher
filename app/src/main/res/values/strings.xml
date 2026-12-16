@@ -198,6 +198,8 @@
     <string name="clock_settings_styles_label">Clock style</string>
     <string name="clock_style_analog_forecast">Analog Forecast</string>
     <string name="clock_style_digital_forecast">Digital Forecast</string>
+    <string name="clock_style_flip_forecast">Flip Forecast</string>
+    <string name="clock_style_compact_flip_glass">Compact Flip Glass</string>
     <string name="clock_style_bold_numeric_day">Bold Numeric</string>
     <string name="clock_style_chrono_mono">Chrono Mono</string>
     <string name="clock_style_stacked_thin">Stacked Thin</string>
@@ -502,6 +504,14 @@
     <string name="wallpaper_studio_loop_length">Loop Length:</string>
     <string name="wallpaper_studio_set_video_cta">Set Video Wallpaper</string>
     <string name="wallpaper_studio_encoding">Creating formatted %1$ds video wallpaper… %2$d%%</string>
+    <string name="wallpaper_studio_dynamic">Dynamic</string>
+    <string name="wallpaper_studio_dynamic_badge">Dynamic Auto-Update</string>
+    <string name="wallpaper_studio_dynamic_synced">Live Weather: %1$s %2$s • Synced via Location Services</string>
+    <string name="wallpaper_studio_dynamic_location_needed">Location access needed • Tap Dynamic to enable</string>
+    <string name="wallpaper_studio_dynamic_loading">Live Weather: Syncing via Location Services…</string>
+    <string name="wallpaper_studio_dynamic_unavailable">Live Weather: Unavailable</string>
+    <string name="wallpaper_studio_dynamic_clear_day">☀️ Clear (Zero Precip)</string>
+    <string name="wallpaper_studio_dynamic_clear_night">🌙 Clear Night</string>
     <string name="wallpaper_status_applied">Wallpaper updated</string>
     <string name="wallpaper_status_import_error">Could not load selected media</string>
     <string name="wallpaper_status_cleared">Wallpaper slot reset to System</string>
@@ -652,4 +662,14 @@
     <string name="cd_work_profile_toggle_pause">Pause work profile</string>
     <string name="cd_work_profile_toggle_resume">Resume work profile</string>
     <string name="work_profile_default_launcher_required">Set Veil as default launcher to toggle Work apps</string>
+    <string name="radial_menu_swipe_release_hint">Swipe &amp; Release to Open</string>
+    <string name="radial_menu_button_settings_title">Button Settings</string>
+    <string name="radial_menu_button_settings_hint">Release for Options</string>
+    <string name="radial_button_menu_move">Move Button</string>
+    <string name="radial_button_menu_settings">Button Settings</string>
+    <string name="radial_move_mode_hint">Drag left or right</string>
+    <string name="radial_move_mode_done">Done</string>
+    <string name="settings_hide_desktop_folders">Hide desktop folder icons</string>
+    <string name="settings_hide_desktop_folders_desc">Keep home clean and use 5-way radial arc to open folders</string>
+    <string name="weather_local_fallback">Local Weather</string>
 </resources>

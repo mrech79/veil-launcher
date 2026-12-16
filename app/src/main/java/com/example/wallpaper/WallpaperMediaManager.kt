@@ -386,7 +386,11 @@ object WallpaperMediaManager {
         )
         val slot1Label = com.example.model.SeasonalWeatherCatalog.metaFor(config.slot1.type)?.label ?: "Seasonal"
         val slot2Label = com.example.model.SeasonalWeatherCatalog.metaFor(config.slot2.type)?.label
-        val title = if (slot2Label != null) "$slot1Label + $slot2Label" else "$slot1Label Loop"
+        val title = when {
+            config.dynamicWeatherEnabled -> "Dynamic Live Weather"
+            slot2Label != null -> "$slot1Label + $slot2Label"
+            else -> "$slot1Label Loop"
+        }
 
         PendingWallpaperDraft(
             kind = WallpaperKind.SEASONAL_VIDEO,

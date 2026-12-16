@@ -119,6 +119,7 @@ class LauncherPreferencesRepository(
         val FOLDER_POPUP_LAYOUT = stringPreferencesKey("folder_popup_layout")
         val FOLDER_POPUP_TILE_COLUMNS = intPreferencesKey("folder_popup_tile_columns")
         val FOLDER_POPUP_SHOW_LABELS = booleanPreferencesKey("folder_popup_show_labels")
+        val HIDE_DESKTOP_FOLDERS = booleanPreferencesKey("hide_desktop_folders")
         val DRAWER_SHOW_APP_NAMES = booleanPreferencesKey("drawer_show_app_names")
         val FOLDER_POPUP_OPACITY = floatPreferencesKey("folder_popup_opacity")
         val LIST_ALIGNMENT = stringPreferencesKey("list_alignment")
@@ -323,6 +324,7 @@ class LauncherPreferencesRepository(
             musicAppKey = prefs[Keys.MUSIC_APP_KEY]?.takeIf { it.isNotBlank() },
             showAppLabels = true, // Always display app names
             showFolderLabels = prefs[Keys.SHOW_FOLDER_LABELS] ?: true,
+            hideDesktopFolders = prefs[Keys.HIDE_DESKTOP_FOLDERS] ?: false,
             folderPopupLayout = FolderPopupLayout.TILE,
             folderPopupTileColumns = FolderPopupDefaults.DEFAULT_TILE_COLUMNS,
             folderPopupShowLabels = prefs[Keys.FOLDER_POPUP_SHOW_LABELS] ?: FolderPopupDefaults.DEFAULT_SHOW_LABELS,
@@ -635,6 +637,7 @@ class LauncherPreferencesRepository(
             musicAppKey = current.musicAppKey,
             showAppLabels = true,
             showFolderLabels = current.showFolderLabels,
+            hideDesktopFolders = current.hideDesktopFolders,
             folderPopupLayout = FolderPopupLayout.TILE,
             folderPopupTileColumns = FolderPopupDefaults.DEFAULT_TILE_COLUMNS,
             folderPopupShowLabels = current.folderPopupShowLabels,
@@ -740,6 +743,7 @@ class LauncherPreferencesRepository(
             else prefs[Keys.MUSIC_APP_KEY] = parsed.musicAppKey
             prefs[Keys.SHOW_APP_LABELS] = true
             prefs[Keys.SHOW_FOLDER_LABELS] = parsed.showFolderLabels
+            prefs[Keys.HIDE_DESKTOP_FOLDERS] = parsed.hideDesktopFolders
             prefs[Keys.FOLDER_POPUP_LAYOUT] = FolderPopupLayout.TILE
             prefs[Keys.FOLDER_POPUP_TILE_COLUMNS] = FolderPopupDefaults.DEFAULT_TILE_COLUMNS
             prefs[Keys.FOLDER_POPUP_SHOW_LABELS] = parsed.folderPopupShowLabels
@@ -1190,6 +1194,10 @@ class LauncherPreferencesRepository(
 
     suspend fun setShowFolderLabels(show: Boolean) {
         context.launcherDataStore.edit { it[Keys.SHOW_FOLDER_LABELS] = show }
+    }
+
+    suspend fun setHideDesktopFolders(hide: Boolean) {
+        context.launcherDataStore.edit { it[Keys.HIDE_DESKTOP_FOLDERS] = hide }
     }
 
     suspend fun setFolderPopupLayout(layout: String) {

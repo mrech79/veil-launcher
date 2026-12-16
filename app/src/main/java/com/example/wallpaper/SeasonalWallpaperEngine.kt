@@ -11,6 +11,7 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import com.example.model.SeasonalAtmospherePreset
 import com.example.model.SeasonalSlotConfig
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.SeasonalWeatherType
@@ -100,6 +101,7 @@ class SeasonalWallpaperEngine {
     private var widthPx: Int = 0
     private var heightPx: Int = 0
     private var fitMode: String = WallpaperFitMode.COVER
+    private var atmospherePreset: String = SeasonalAtmospherePreset.NONE
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -143,6 +145,8 @@ class SeasonalWallpaperEngine {
 
     private var cachedSkyWidth = -1f
     private var cachedSkyHeight = -1f
+    private var cachedSkyPreset: String = SeasonalAtmospherePreset.NONE
+    private var cachedSkyBaseColor: Int = Color.rgb(0x0f, 0x1b, 0x33)
     private var cachedSkyShader: LinearGradient? = null
     private var cachedMoonShader: RadialGradient? = null
 
@@ -162,6 +166,51 @@ class SeasonalWallpaperEngine {
             turbulence: Float,
             scaleFactor: Float,
         ): Float = radiusX + abs(swirlAmpX * turbulence * scaleFactor) + 16f
+
+        internal fun skyPaletteForPreset(preset: String): IntArray = when (preset) {
+            SeasonalAtmospherePreset.CLEAR_DAY -> intArrayOf(
+                Color.rgb(0x1E, 0x67, 0xC8),
+                Color.rgb(0x52, 0xA8, 0xEB),
+                Color.rgb(0xB8, 0xE1, 0xFC),
+                Color.rgb(0x78, 0xAC, 0xCF),
+            )
+            SeasonalAtmospherePreset.CLOUDY_OVERCAST -> intArrayOf(
+                Color.rgb(0x59, 0x68, 0x7D),
+                Color.rgb(0x88, 0x99, 0xAE),
+                Color.rgb(0xBD, 0xC8, 0xD6),
+                Color.rgb(0x6C, 0x7B, 0x8F),
+            )
+            SeasonalAtmospherePreset.RAIN -> intArrayOf(
+                Color.rgb(0x1A, 0x25, 0x35),
+                Color.rgb(0x2D, 0x3C, 0x51),
+                Color.rgb(0x41, 0x53, 0x6B),
+                Color.rgb(0x19, 0x24, 0x33),
+            )
+            SeasonalAtmospherePreset.THUNDERSTORM -> intArrayOf(
+                Color.rgb(0x0B, 0x11, 0x1D),
+                Color.rgb(0x18, 0x24, 0x36),
+                Color.rgb(0x26, 0x34, 0x4A),
+                Color.rgb(0x0C, 0x13, 0x1E),
+            )
+            SeasonalAtmospherePreset.SNOW -> intArrayOf(
+                Color.rgb(0x1F, 0x2F, 0x46),
+                Color.rgb(0x47, 0x5D, 0x7A),
+                Color.rgb(0x88, 0x9F, 0xBD),
+                Color.rgb(0x27, 0x36, 0x4D),
+            )
+            SeasonalAtmospherePreset.CLEAR_NIGHT -> intArrayOf(
+                Color.rgb(0x04, 0x07, 0x11),
+                Color.rgb(0x0A, 0x15, 0x2A),
+                Color.rgb(0x1A, 0x2C, 0x4B),
+                Color.rgb(0x08, 0x0E, 0x1A),
+            )
+            else -> intArrayOf(
+                Color.rgb(0x06, 0x09, 0x13),
+                Color.rgb(0x0f, 0x1b, 0x33),
+                Color.rgb(0x1c, 0x2d, 0x4a),
+                Color.rgb(0x0b, 0x10, 0x1d),
+            )
+        }
     }
 
     fun configure(
@@ -173,6 +222,11 @@ class SeasonalWallpaperEngine {
         widthPx = width.coerceAtLeast(1)
         heightPx = height.coerceAtLeast(1)
         fitMode = config.fitMode
+        atmospherePreset = if (config.dynamicWeatherEnabled) {
+            config.atmospherePreset
+        } else {
+            SeasonalAtmospherePreset.NONE
+        }
 
         syncSlot(0, config.slot1, sizeChanged)
         syncSlot(1, config.slot2, sizeChanged)
@@ -195,6 +249,8 @@ class SeasonalWallpaperEngine {
     }
 
     internal fun fogSpriteCacheSize(): Int = fogSpriteCache.size
+
+    internal fun activeAtmospherePreset(): String = atmospherePreset
 
     private fun getOrCreateFogSprite(warmTint: Boolean): Bitmap {
         val existing = fogSpriteCache[warmTint]
@@ -295,7 +351,10 @@ class SeasonalWallpaperEngine {
         if (w <= 1f || h <= 1f) return
 
         val clampedDt = dtSec.coerceIn(0f, 0.05f)
+        val hasCustomPhoto = backgroundBitmap != null && !backgroundBitmap.isRecycled &&
+            backgroundBitmap.width > 0 && backgroundBitmap.height > 0
         drawBackground(canvas, backgroundBitmap, w, h)
+        drawAtmosphereGradingOverlay(canvas, w, h, hasCustomPhoto = hasCustomPhoto, elapsedSec = elapsedSec)
         updateAndDrawLayer(canvas, slots[0], w, h, clampedDt, elapsedSec)
         updateAndDrawLayer(canvas, slots[1], w, h, clampedDt, elapsedSec)
     }
@@ -352,60 +411,85 @@ class SeasonalWallpaperEngine {
     }
 
     private fun drawDefaultLockedBackdrop(canvas: Canvas, w: Float, h: Float) {
-        if (cachedSkyShader == null || cachedSkyWidth != w || cachedSkyHeight != h) {
+        if (cachedSkyShader == null || cachedSkyWidth != w || cachedSkyHeight != h || cachedSkyPreset != atmospherePreset) {
             cachedSkyWidth = w
             cachedSkyHeight = h
+            cachedSkyPreset = atmospherePreset
+            val skyColors = skyPaletteForPreset(atmospherePreset)
+            cachedSkyBaseColor = skyColors[1]
             cachedSkyShader = LinearGradient(
                 0f,
                 0f,
                 0f,
                 h,
-                intArrayOf(
-                    Color.rgb(0x06, 0x09, 0x13),
-                    Color.rgb(0x0f, 0x1b, 0x33),
-                    Color.rgb(0x1c, 0x2d, 0x4a),
-                    Color.rgb(0x0b, 0x10, 0x1d),
-                ),
+                skyColors,
                 floatArrayOf(0f, 0.42f, 0.76f, 1f),
                 Shader.TileMode.CLAMP,
             )
-            val moonX = w * 0.74f
-            val moonY = h * 0.22f
-            val glowRadius = (min(w, h) * 0.22f).coerceAtLeast(16f)
-            cachedMoonShader = RadialGradient(
-                moonX,
-                moonY,
-                glowRadius,
+            val isDayScene = atmospherePreset == SeasonalAtmospherePreset.CLEAR_DAY ||
+                atmospherePreset == SeasonalAtmospherePreset.CLOUDY_OVERCAST
+            val moonX = if (isDayScene) w * 0.80f else w * 0.74f
+            val moonY = if (isDayScene) h * 0.16f else h * 0.22f
+            val glowRadius = (min(w, h) * if (isDayScene) 0.36f else 0.22f).coerceAtLeast(16f)
+            val orbColors = if (atmospherePreset == SeasonalAtmospherePreset.CLEAR_DAY) {
+                intArrayOf(
+                    Color.argb(185, 255, 249, 214),
+                    Color.argb(72, 255, 232, 168),
+                    Color.argb(0, 82, 168, 235),
+                )
+            } else {
                 intArrayOf(
                     Color.argb(115, 224, 242, 254),
                     Color.argb(31, 148, 197, 255),
                     Color.argb(0, 15, 27, 51),
-                ),
+                )
+            }
+            cachedMoonShader = RadialGradient(
+                moonX,
+                moonY,
+                glowRadius,
+                orbColors,
                 floatArrayOf(0f, 0.4f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
+        canvas.drawColor(cachedSkyBaseColor)
         fillPaint.shader = cachedSkyShader
         canvas.drawRect(0f, 0f, w, h, fillPaint)
         fillPaint.shader = null
 
-        val densityScale = max(1f, min(w, h) / 420f)
-        for (s in defaultStars) {
-            fillPaint.color = Color.argb(s.alpha, 226, 238, 255)
-            canvas.drawCircle(s.xNorm * w, s.yNorm * h, s.radius * densityScale, fillPaint)
+        val showNightElements = atmospherePreset == SeasonalAtmospherePreset.NONE ||
+            atmospherePreset == SeasonalAtmospherePreset.CLEAR_NIGHT
+
+        if (showNightElements) {
+            val densityScale = max(1f, min(w, h) / 420f)
+            for (s in defaultStars) {
+                fillPaint.color = Color.argb(s.alpha, 226, 238, 255)
+                canvas.drawCircle(s.xNorm * w, s.yNorm * h, s.radius * densityScale, fillPaint)
+            }
+            val moonX = w * 0.74f
+            val moonY = h * 0.22f
+            fillPaint.shader = cachedMoonShader
+            canvas.drawRect(0f, 0f, w, h, fillPaint)
+            fillPaint.shader = null
+
+            fillPaint.color = Color.argb(217, 240, 249, 255)
+            canvas.drawCircle(moonX, moonY, min(w, h) * 0.032f, fillPaint)
+        } else if (atmospherePreset == SeasonalAtmospherePreset.CLEAR_DAY) {
+            fillPaint.shader = cachedMoonShader
+            canvas.drawRect(0f, 0f, w, h, fillPaint)
+            fillPaint.shader = null
         }
 
-        val moonX = w * 0.74f
-        val moonY = h * 0.22f
-        fillPaint.shader = cachedMoonShader
-        canvas.drawRect(0f, 0f, w, h, fillPaint)
-        fillPaint.shader = null
-
-        fillPaint.color = Color.argb(217, 240, 249, 255)
-        canvas.drawCircle(moonX, moonY, min(w, h) * 0.032f, fillPaint)
-
         // Distant mountain ridge
-        fillPaint.color = Color.rgb(0x0d, 0x16, 0x28)
+        fillPaint.color = when (atmospherePreset) {
+            SeasonalAtmospherePreset.CLEAR_DAY -> Color.rgb(0x28, 0x4E, 0x6E)
+            SeasonalAtmospherePreset.CLOUDY_OVERCAST -> Color.rgb(0x3D, 0x4B, 0x5C)
+            SeasonalAtmospherePreset.RAIN -> Color.rgb(0x16, 0x22, 0x30)
+            SeasonalAtmospherePreset.THUNDERSTORM -> Color.rgb(0x0D, 0x14, 0x20)
+            SeasonalAtmospherePreset.SNOW -> Color.rgb(0x30, 0x42, 0x5A)
+            else -> Color.rgb(0x0d, 0x16, 0x28)
+        }
         path.reset()
         path.moveTo(0f, h)
         path.lineTo(0f, h * 0.66f)
@@ -418,7 +502,14 @@ class SeasonalWallpaperEngine {
         canvas.drawPath(path, fillPaint)
 
         // Foreground alpine ridge
-        fillPaint.color = Color.rgb(0x07, 0x0b, 0x14)
+        fillPaint.color = when (atmospherePreset) {
+            SeasonalAtmospherePreset.CLEAR_DAY -> Color.rgb(0x17, 0x33, 0x2E)
+            SeasonalAtmospherePreset.CLOUDY_OVERCAST -> Color.rgb(0x23, 0x30, 0x3D)
+            SeasonalAtmospherePreset.RAIN -> Color.rgb(0x0D, 0x15, 0x20)
+            SeasonalAtmospherePreset.THUNDERSTORM -> Color.rgb(0x06, 0x0A, 0x12)
+            SeasonalAtmospherePreset.SNOW -> Color.rgb(0x1D, 0x2B, 0x3E)
+            else -> Color.rgb(0x07, 0x0b, 0x14)
+        }
         path.reset()
         path.moveTo(0f, h)
         path.lineTo(0f, h * 0.76f)
@@ -429,6 +520,185 @@ class SeasonalWallpaperEngine {
         path.lineTo(w, h)
         path.close()
         canvas.drawPath(path, fillPaint)
+    }
+
+    private fun drawAtmosphereGradingOverlay(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        hasCustomPhoto: Boolean,
+        elapsedSec: Float,
+    ) {
+        when (atmospherePreset) {
+            SeasonalAtmospherePreset.NONE -> return
+
+            SeasonalAtmospherePreset.CLEAR_DAY -> {
+                // Crisp daylight glow + subtle warm sunbeams & lens warmth from upper-right
+                val sunOriginX = w * 0.88f
+                val sunOriginY = h * 0.08f
+                val beamRadius = max(w, h) * 0.72f
+                fillPaint.shader = RadialGradient(
+                    sunOriginX,
+                    sunOriginY,
+                    beamRadius,
+                    intArrayOf(
+                        Color.argb(if (hasCustomPhoto) 78 else 96, 255, 243, 196),
+                        Color.argb(if (hasCustomPhoto) 34 else 42, 255, 224, 150),
+                        Color.argb(0, 255, 240, 200),
+                    ),
+                    floatArrayOf(0f, 0.38f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                fillPaint.shader = null
+
+                // Subtle soft sunbeam shafts
+                val beamShift = sin(elapsedSec * 0.35f) * (w * 0.015f)
+                fillPaint.color = Color.argb(if (hasCustomPhoto) 24 else 30, 255, 248, 220)
+                path.reset()
+                path.moveTo(sunOriginX, 0f)
+                path.lineTo(w, 0f)
+                path.lineTo(w * 0.32f + beamShift, h * 0.78f)
+                path.lineTo(w * 0.14f + beamShift, h * 0.66f)
+                path.close()
+                canvas.drawPath(path, fillPaint)
+            }
+
+            SeasonalAtmospherePreset.CLOUDY_OVERCAST -> {
+                // Soft cool muted contrast wash for overcast skies
+                fillPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    h,
+                    intArrayOf(
+                        Color.argb(if (hasCustomPhoto) 88 else 46, 203, 213, 225),
+                        Color.argb(if (hasCustomPhoto) 54 else 28, 148, 163, 184),
+                        Color.argb(if (hasCustomPhoto) 72 else 36, 100, 116, 139),
+                    ),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                fillPaint.shader = null
+            }
+
+            SeasonalAtmospherePreset.RAIN -> {
+                fillPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    h,
+                    intArrayOf(
+                        Color.argb(if (hasCustomPhoto) 98 else 56, 15, 23, 42),
+                        Color.argb(if (hasCustomPhoto) 64 else 32, 30, 41, 59),
+                        Color.argb(if (hasCustomPhoto) 86 else 44, 15, 23, 42),
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                fillPaint.shader = null
+            }
+
+            SeasonalAtmospherePreset.THUNDERSTORM -> {
+                // Dark moody storm atmosphere
+                fillPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    h,
+                    intArrayOf(
+                        Color.argb(if (hasCustomPhoto) 138 else 84, 7, 11, 20),
+                        Color.argb(if (hasCustomPhoto) 94 else 52, 15, 23, 38),
+                        Color.argb(if (hasCustomPhoto) 124 else 72, 6, 10, 18),
+                    ),
+                    floatArrayOf(0f, 0.52f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                fillPaint.shader = null
+            }
+
+            SeasonalAtmospherePreset.SNOW -> {
+                fillPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    h,
+                    intArrayOf(
+                        Color.argb(if (hasCustomPhoto) 64 else 34, 186, 210, 238),
+                        Color.argb(if (hasCustomPhoto) 40 else 20, 148, 178, 214),
+                        Color.argb(if (hasCustomPhoto) 56 else 28, 203, 218, 238),
+                    ),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                fillPaint.shader = null
+            }
+
+            SeasonalAtmospherePreset.CLEAR_NIGHT -> {
+                if (hasCustomPhoto) {
+                    // Deep twilight/night luminance shift + starry/moonlit contrast over user photo
+                    fillPaint.shader = LinearGradient(
+                        0f,
+                        0f,
+                        0f,
+                        h,
+                        intArrayOf(
+                            Color.argb(145, 5, 10, 24),
+                            Color.argb(104, 12, 22, 46),
+                            Color.argb(128, 6, 10, 20),
+                        ),
+                        floatArrayOf(0f, 0.55f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                    canvas.drawRect(0f, 0f, w, h, fillPaint)
+                    fillPaint.shader = null
+
+                    val densityScale = max(1f, min(w, h) / 420f)
+                    for (i in defaultStars.indices step 2) {
+                        val s = defaultStars[i]
+                        fillPaint.color = Color.argb((s.alpha * 0.72f).roundToInt(), 226, 238, 255)
+                        canvas.drawCircle(s.xNorm * w, s.yNorm * h * 0.78f, s.radius * densityScale, fillPaint)
+                    }
+                    val moonX = w * 0.78f
+                    val moonY = h * 0.19f
+                    fillPaint.shader = RadialGradient(
+                        moonX,
+                        moonY,
+                        min(w, h) * 0.24f,
+                        intArrayOf(
+                            Color.argb(82, 224, 242, 254),
+                            Color.argb(24, 148, 197, 255),
+                            Color.argb(0, 10, 18, 36),
+                        ),
+                        floatArrayOf(0f, 0.42f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                    canvas.drawRect(0f, 0f, w, h, fillPaint)
+                    fillPaint.shader = null
+                } else {
+                    // Soft subtle horizon twilight glow on default starry night scene
+                    fillPaint.shader = LinearGradient(
+                        0f,
+                        h * 0.55f,
+                        0f,
+                        h * 0.85f,
+                        intArrayOf(
+                            Color.argb(0, 180, 118, 74),
+                            Color.argb(38, 186, 122, 76),
+                            Color.argb(0, 10, 16, 30),
+                        ),
+                        floatArrayOf(0f, 0.55f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                    canvas.drawRect(0f, h * 0.55f, w, h * 0.85f, fillPaint)
+                    fillPaint.shader = null
+                }
+            }
+        }
     }
 
     private fun updateAndDrawLayer(

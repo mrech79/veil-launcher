@@ -568,7 +568,9 @@ fun BuiltInHeaderCard(
                 val alignedHorizontal = resolveClockHorizontalAlignment(clockTextAlignment)
                 val isForecastCardStyle = showBuiltInClock && (
                     clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
-                        clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD
+                        clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD ||
+                        clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
+                        clockStyleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD
                     )
                 val headerScrimColor = Color.Transparent
                 Column(
@@ -1258,6 +1260,40 @@ fun StyledClockContent(
                 )
             }
 
+            ClockStyleId.FLIP_FORECAST_CARD -> {
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
+                FlipForecastClockWidget(
+                    timeText = timeText,
+                    weatherState = weatherState,
+                    useFahrenheit = useFahrenheit,
+                    primaryFont = primaryFont,
+                    secondaryFont = secondaryFont,
+                    scale = scale,
+                    isPreview = scale <= 0.50f,
+                    onClockClick = onClick,
+                    onRequestWeatherPermission = onRequestWeatherPermission,
+                    onOpenWeatherApp = onOpenWeatherApp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            ClockStyleId.COMPACT_FLIP_GLASS_CARD -> {
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, PlusJakartaFontFamily)
+                CompactFlipGlassClockWidget(
+                    timeText = timeText,
+                    weatherState = weatherState,
+                    useFahrenheit = useFahrenheit,
+                    primaryFont = primaryFont,
+                    secondaryFont = secondaryFont,
+                    scale = scale,
+                    isPreview = scale <= 0.50f,
+                    onClockClick = onClick,
+                    onRequestWeatherPermission = onRequestWeatherPermission,
+                    onOpenWeatherApp = onOpenWeatherApp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             ClockStyleId.BOLD_NUMERIC_DAY -> {
                 val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, RubikFontFamily)
                 Text(
@@ -1811,6 +1847,8 @@ fun ClockSettingsDialog(
     val styles = listOf(
         ClockStyleId.ANALOG_FORECAST_CARD to stringResource(R.string.clock_style_analog_forecast),
         ClockStyleId.DIGITAL_FORECAST_CARD to stringResource(R.string.clock_style_digital_forecast),
+        ClockStyleId.FLIP_FORECAST_CARD to stringResource(R.string.clock_style_flip_forecast),
+        ClockStyleId.COMPACT_FLIP_GLASS_CARD to stringResource(R.string.clock_style_compact_flip_glass),
         ClockStyleId.BOLD_NUMERIC_DAY to stringResource(R.string.clock_style_bold_numeric_day),
         ClockStyleId.CHRONO_MONO to stringResource(R.string.clock_style_chrono_mono),
         ClockStyleId.STACKED_THIN to stringResource(R.string.clock_style_stacked_thin),
@@ -1909,7 +1947,9 @@ fun ClockSettingsDialog(
                             val isStackedPreview = styleId == ClockStyleId.STACKED_THIN ||
                                 styleId == ClockStyleId.STACKED_SOFT
                             val isCardPreview = styleId == ClockStyleId.ANALOG_FORECAST_CARD ||
-                                styleId == ClockStyleId.DIGITAL_FORECAST_CARD
+                                styleId == ClockStyleId.DIGITAL_FORECAST_CARD ||
+                                styleId == ClockStyleId.FLIP_FORECAST_CARD ||
+                                styleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()

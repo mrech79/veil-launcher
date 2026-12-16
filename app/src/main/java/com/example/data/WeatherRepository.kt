@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Address
+import android.location.Geocoder
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -26,6 +28,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Query
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
@@ -40,12 +43,17 @@ data class CurrentWeatherDto(
     @Json(name = "temperature_2m") val temperature2m: Double,
     @Json(name = "weather_code") val weatherCode: Int,
     @Json(name = "is_day") val isDay: Int = 1,
+    @Json(name = "wind_speed_10m") val windSpeed10m: Double? = null,
+    @Json(name = "wind_direction_10m") val windDirection10m: Int? = null,
+    @Json(name = "relative_humidity_2m") val relativeHumidity2m: Int? = null,
 )
 
 @JsonClass(generateAdapter = true)
 data class DailyWeatherDto(
     @Json(name = "weather_code") val weatherCode: List<Int> = emptyList(),
     @Json(name = "temperature_2m_max") val temperature2mMax: List<Double> = emptyList(),
+    @Json(name = "temperature_2m_min") val temperature2mMin: List<Double> = emptyList(),
+    @Json(name = "precipitation_probability_max") val precipitationProbabilityMax: List<Int?> = emptyList(),
 )
 
 interface OpenMeteoService {
@@ -53,10 +61,12 @@ interface OpenMeteoService {
     suspend fun getCurrentWeather(
         @Query("latitude") latitude: Double,
         @Query("longitude") longitude: Double,
-        @Query("current") current: String = "temperature_2m,weather_code,is_day",
-        @Query("daily") daily: String = "weather_code,temperature_2m_max",
+        @Query("current") current: String =
+            "temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m,relative_humidity_2m",
+        @Query("daily") daily: String =
+            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
         @Query("timezone") timezone: String = "auto",
-        @Query("forecast_days") forecastDays: Int = 3,
+        @Query("forecast_days") forecastDays: Int = 5,
     ): OpenMeteoResponse
 }
 
@@ -105,19 +115,56 @@ class WeatherRepository(
                     DailyWeatherForecast(
                         weatherCode = d.weatherCode[idx],
                         temperatureMaxC = d.temperature2mMax[idx],
+                        temperatureMinC = d.temperature2mMin.getOrNull(idx),
+                        precipitationProbabilityPercent = d.precipitationProbabilityMax.getOrNull(idx),
                     )
                 }
             }.orEmpty()
+            val (cityName, countryCode) = resolveCityAndCountry(location.latitude, location.longitude)
             WeatherState.Loaded(
                 temperatureC = current.temperature2m,
                 weatherCode = current.weatherCode,
                 summary = wmoSummary(current.weatherCode),
                 isDay = current.isDay == 1,
                 dailyForecasts = dailyForecasts,
+                windSpeedKmh = current.windSpeed10m,
+                windDirectionDegrees = current.windDirection10m,
+                humidityPercent = current.relativeHumidity2m,
+                cityName = cityName,
+                countryCode = countryCode,
             )
         } catch (_: Exception) {
             WeatherState.Unavailable
         }
+    }
+
+    private suspend fun resolveCityAndCountry(
+        latitude: Double,
+        longitude: Double,
+    ): Pair<String?, String?> {
+        if (!Geocoder.isPresent()) return null to null
+        val geocoder = Geocoder(context, Locale.getDefault())
+        val address: Address? = withTimeoutOrNull(2_500L) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                suspendCancellableCoroutine { cont ->
+                    runCatching {
+                        geocoder.getFromLocation(latitude, longitude, 1) { addresses ->
+                            if (cont.isActive) cont.resume(addresses.firstOrNull())
+                        }
+                    }.onFailure {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                runCatching { geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull() }.getOrNull()
+            }
+        }
+        val city = address?.locality?.takeIf { it.isNotBlank() }
+            ?: address?.subAdminArea?.takeIf { it.isNotBlank() }
+            ?: address?.adminArea?.takeIf { it.isNotBlank() }
+        val country = address?.countryCode?.takeIf { it.isNotBlank() }
+        return city to country
     }
 
     @SuppressLint("MissingPermission")

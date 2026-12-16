@@ -698,7 +698,10 @@ class MainActivity : ComponentActivity() {
                                     HomeDoubleTapAction.NONE -> Unit
                                 }
                             },
-                            onOpenSettings = viewModel::openSettings,
+                            onOpenSettings = { viewModel.openSettings() },
+                            onOpenButtonSettings = {
+                                viewModel.openSettings(com.example.ui.screens.SettingsGroupId.ACTION_BUTTON)
+                            },
                             onOpenClockSettings = viewModel::openClockSettings,
                             onOpenAddWidgetAtPosition = { x, y ->
                                 pendingHomeInsertPosDp = x to y
@@ -918,6 +921,7 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             onDismiss = viewModel::goToHomeScreen,
                             onSetShowFolderLabels = viewModel::setShowFolderLabels,
+                            onSetHideDesktopFolders = viewModel::setHideDesktopFolders,
                             onSetFolderPopupShowLabels = viewModel::setFolderPopupShowLabels,
                             onSetDrawerShowAppNames = viewModel::setDrawerShowAppNames,
                             onSetFolderPopupOpacity = viewModel::setFolderPopupOpacity,
@@ -1038,6 +1042,16 @@ class MainActivity : ComponentActivity() {
                                 ?: SeasonalWallpaperConfig()
                             SeasonalWallpaperStudioDialog(
                                 initialConfig = existingSeasonal,
+                                weatherState = state.weatherState,
+                                useFahrenheit = state.preferences.useFahrenheit,
+                                onRequestWeatherPermission = {
+                                    placesLocationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                                        ),
+                                    )
+                                },
                                 onVideoWallpaperReady = { draft, _ ->
                                     viewModel.onStudioVideoWallpaperReady(draft)
                                 },
