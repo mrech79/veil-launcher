@@ -52,6 +52,7 @@ import com.example.model.WidgetAppearanceMode
 import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
 import com.example.service.VeilWallpaperService
+import com.example.model.AppItem
 import com.example.model.FolderIconKey
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.buildHealthPillDisplayMetrics
@@ -72,6 +73,7 @@ import com.example.ui.screens.isHomeGridFolderItem
 import com.example.ui.screens.isHomeGridWidgetItem
 import com.example.ui.screens.matchDrawerContacts
 import com.example.ui.screens.resolveNotificationPreviewSide
+import com.example.ui.screens.shouldShowWorkProfileToggle
 import com.example.ui.screens.snapToHomeGrid5x8
 import com.example.ui.theme.AdaptiveCharcoal
 import com.example.ui.theme.AdaptiveContrastState
@@ -1246,6 +1248,37 @@ class ExampleRobolectricTest {
     assertTrue(FolderIconKey.allKeys.containsAll(newKeys))
     val vectors = newKeys.map { folderIconForKey(it) }
     assertEquals(9, vectors.map { it.name }.toSet().size)
+  }
+
+  @Test
+  fun `work profile header toggle displays only when work profile exists and folder is Work or contains work apps`() {
+    val myHandle = android.os.Process.myUserHandle()
+    val personalApp = AppItem(
+      componentKey = "com.example.personal/.Main|0",
+      packageName = "com.example.personal",
+      className = "com.example.personal.Main",
+      label = "Notes",
+      userHandle = myHandle,
+      userSerialNumber = 0L,
+      isWorkProfile = false,
+      iconBitmap = null,
+    )
+    val workApp = AppItem(
+      componentKey = "com.example.work/.Main|10",
+      packageName = "com.example.work",
+      className = "com.example.work.Main",
+      label = "Slack",
+      userHandle = myHandle,
+      userSerialNumber = 10L,
+      isWorkProfile = true,
+      iconBitmap = null,
+    )
+
+    assertFalse(shouldShowWorkProfileToggle("Work", listOf(workApp), hasManagedWorkProfile = false))
+    assertTrue(shouldShowWorkProfileToggle("Work", listOf(personalApp), hasManagedWorkProfile = true))
+    assertTrue(shouldShowWorkProfileToggle("work", emptyList(), hasManagedWorkProfile = true))
+    assertTrue(shouldShowWorkProfileToggle("Office", listOf(personalApp, workApp), hasManagedWorkProfile = true))
+    assertFalse(shouldShowWorkProfileToggle("Games", listOf(personalApp), hasManagedWorkProfile = true))
   }
 
   @Test

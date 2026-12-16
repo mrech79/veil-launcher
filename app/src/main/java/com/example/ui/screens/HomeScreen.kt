@@ -1,8 +1,17 @@
 package com.example.ui.screens
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
+import android.os.UserHandle
+import android.os.UserManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -86,6 +95,7 @@ import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
@@ -100,6 +110,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -146,6 +158,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -3769,6 +3782,66 @@ private fun PinnedOpenFolderOverlay(
     }
 
     val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val userManager = remember(context) {
+        context.getSystemService(Context.USER_SERVICE) as? UserManager
+    }
+    val myUserHandle = remember { Process.myUserHandle() }
+    var workUserHandle by remember(userManager) {
+        mutableStateOf(resolveWorkUserHandle(userManager, myUserHandle))
+    }
+    var isWorkProfileActive by remember(folderUi.folder.id, workUserHandle) {
+        mutableStateOf(
+            if (userManager != null && workUserHandle != null) {
+                !runCatching { userManager.isQuietModeEnabled(workUserHandle) }.getOrDefault(false)
+            } else {
+                true
+            },
+        )
+    }
+    DisposableEffect(context, userManager, folderUi.folder.id) {
+        if (userManager == null) {
+            onDispose { }
+        } else {
+            fun syncWorkState() {
+                val resolvedHandle = resolveWorkUserHandle(userManager, myUserHandle)
+                workUserHandle = resolvedHandle
+                if (resolvedHandle != null) {
+                    isWorkProfileActive = !runCatching {
+                        userManager.isQuietModeEnabled(resolvedHandle)
+                    }.getOrDefault(false)
+                }
+            }
+            syncWorkState()
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    when (intent?.action) {
+                        Intent.ACTION_MANAGED_PROFILE_AVAILABLE,
+                        Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE -> syncWorkState()
+                    }
+                }
+            }
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_MANAGED_PROFILE_AVAILABLE)
+                addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE)
+            }
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            onDispose {
+                runCatching { context.unregisterReceiver(receiver) }
+            }
+        }
+    }
+    val showWorkProfileSwitch = shouldShowWorkProfileToggle(
+        folderName = folderUi.folder.name,
+        apps = folderUi.apps,
+        hasManagedWorkProfile = workUserHandle != null,
+    )
+    val isWorkProfilePaused = workUserHandle != null && !isWorkProfileActive
     val resolvedFolderBaseColor = UnifiedVeilColorScale.colorFromArgb(state.preferences.globalFolderColorArgb)
         ?: masterAccent
     val hasExplicitFolderColor = resolvedFolderBaseColor != null || adaptiveContrast.isOverrideActive
@@ -4001,6 +4074,93 @@ private fun PinnedOpenFolderOverlay(
                                 if (showFolderUnread) {
                                     Spacer(modifier = Modifier.width(8.dp))
                                     UnreadIndicatorDot(size = 6.dp)
+                                }
+                            }
+                            if (showWorkProfileSwitch) {
+                                val workActiveBlue = Color(0xFF1A73E8)
+                                val defaultLauncherToastMsg = stringResource(R.string.work_profile_default_launcher_required)
+                                val workStatusText = if (isWorkProfileActive) {
+                                    stringResource(R.string.work_profile_status_active)
+                                } else {
+                                    stringResource(R.string.work_profile_status_paused)
+                                }
+                                val workSwitchCd = if (isWorkProfileActive) {
+                                    stringResource(R.string.cd_work_profile_toggle_pause)
+                                } else {
+                                    stringResource(R.string.cd_work_profile_toggle_resume)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(start = 6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.WorkOutline,
+                                        contentDescription = null,
+                                        tint = if (isWorkProfileActive) workActiveBlue else mutedLabelColor,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = workStatusText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            shadow = popupTextShadow,
+                                        ),
+                                        color = if (isWorkProfileActive) workActiveBlue else mutedLabelColor,
+                                        maxLines = 1,
+                                    )
+                                    Switch(
+                                        checked = isWorkProfileActive,
+                                        onCheckedChange = { newChecked ->
+                                            val targetHandle = workUserHandle
+                                            if (!isClosing && userManager != null && targetHandle != null) {
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                                    try {
+                                                        val enableQuietMode = !newChecked
+                                                        val accepted = userManager.requestQuietModeEnabled(
+                                                            enableQuietMode,
+                                                            targetHandle,
+                                                        )
+                                                        isWorkProfileActive = if (accepted) {
+                                                            newChecked
+                                                        } else {
+                                                            !runCatching {
+                                                                userManager.isQuietModeEnabled(targetHandle)
+                                                            }.getOrDefault(false)
+                                                        }
+                                                    } catch (_: SecurityException) {
+                                                        Toast.makeText(
+                                                            context,
+                                                            defaultLauncherToastMsg,
+                                                            Toast.LENGTH_SHORT,
+                                                        ).show()
+                                                        isWorkProfileActive = !runCatching {
+                                                            userManager.isQuietModeEnabled(targetHandle)
+                                                        }.getOrDefault(false)
+                                                    }
+                                                } else {
+                                                    isWorkProfileActive = !runCatching {
+                                                        userManager.isQuietModeEnabled(targetHandle)
+                                                    }.getOrDefault(false)
+                                                }
+                                            }
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = workActiveBlue,
+                                            checkedBorderColor = workActiveBlue,
+                                            uncheckedThumbColor = mutedLabelColor,
+                                            uncheckedTrackColor = Color.Transparent,
+                                            uncheckedBorderColor = mutedLabelColor.copy(alpha = 0.72f),
+                                        ),
+                                        modifier = Modifier
+                                            .graphicsLayer {
+                                                scaleX = 0.76f
+                                                scaleY = 0.76f
+                                            }
+                                            .semantics { contentDescription = workSwitchCd }
+                                            .testTag("open_folder_work_profile_switch"),
+                                    )
                                 }
                             }
                             if (folderUi.apps.size > 1) {
@@ -4448,6 +4608,7 @@ private fun PinnedOpenFolderOverlay(
                                                         packBitmap = state.appPackIcons[app.componentKey],
                                                         monochrome = state.preferences.useMonochromeIcons,
                                                         tintBitmap = state.preferences.appIconColorArgb != null,
+                                                        isPaused = app.isWorkProfile && isWorkProfilePaused,
                                                     )
                                                     if (appHasUnread && !isReordering) {
                                                         val appUnreadCount = folderUi.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
@@ -4702,6 +4863,7 @@ private fun PinnedOpenFolderOverlay(
                                                         packBitmap = state.appPackIcons[app.componentKey],
                                                         monochrome = state.preferences.useMonochromeIcons,
                                                         tintBitmap = state.preferences.appIconColorArgb != null,
+                                                        isPaused = app.isWorkProfile && isWorkProfilePaused,
                                                     )
                                                     if (appHasUnread && !isReordering) {
                                                         val appUnreadCount = folderUi.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
@@ -4828,6 +4990,7 @@ private fun PinnedOpenFolderOverlay(
                                                         packBitmap = state.appPackIcons[app.componentKey],
                                                         monochrome = state.preferences.useMonochromeIcons,
                                                         tintBitmap = state.preferences.appIconColorArgb != null,
+                                                        isPaused = app.isWorkProfile && isWorkProfilePaused,
                                                     )
                                                     if (appHasUnread && !isReordering) {
                                                         val appUnreadCount = folderUi.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
@@ -5382,4 +5545,23 @@ internal fun computeNotificationPreviewPushOffsets(
             }
         }
     }
+}
+
+internal fun resolveWorkUserHandle(
+    userManager: UserManager?,
+    myUserHandle: UserHandle = Process.myUserHandle(),
+): UserHandle? {
+    if (userManager == null) return null
+    val profiles = runCatching { userManager.userProfiles }.getOrNull().orEmpty()
+    return profiles.firstOrNull { it != myUserHandle }
+}
+
+internal fun shouldShowWorkProfileToggle(
+    folderName: String,
+    apps: List<AppItem>,
+    hasManagedWorkProfile: Boolean,
+): Boolean {
+    if (!hasManagedWorkProfile) return false
+    return folderName.trim().equals("Work", ignoreCase = true) ||
+        apps.any { it.isWorkProfile }
 }

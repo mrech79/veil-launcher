@@ -647,4 +647,9 @@
     <string name="drawer_places_section_label">Places &amp; Navigation</string>
     <string name="cd_drawer_place_navigate">Navigate to %1$s</string>
     <string name="drawer_places_navigation_unavailable">No maps or navigation app available</string>
+    <string name="work_profile_status_active">Active</string>
+    <string name="work_profile_status_paused">Paused</string>
+    <string name="cd_work_profile_toggle_pause">Pause work profile</string>
+    <string name="cd_work_profile_toggle_resume">Resume work profile</string>
+    <string name="work_profile_default_launcher_required">Set Veil as default launcher to toggle Work apps</string>
 </resources>

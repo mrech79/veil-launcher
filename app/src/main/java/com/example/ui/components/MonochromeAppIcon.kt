@@ -81,6 +81,7 @@ fun MonochromeAppIcon(
     contrastHaloColor: Color? = null,
     contrastHaloRadius: Dp = 0.dp,
     tightContrastShadow: Boolean? = null,
+    isPaused: Boolean = false,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
     val surfaceStyle = LocalSurfaceStyle.current
@@ -146,6 +147,7 @@ fun MonochromeAppIcon(
     }
 
     val activeFilter = when {
+        isPaused -> grayscaleFilter
         tintedBitmapFilter != null -> tintedBitmapFilter
         monochrome && packBitmap == null -> grayscaleFilter
         else -> null
@@ -167,6 +169,7 @@ fun MonochromeAppIcon(
         effectiveTint
     }
 
+    val iconAlpha = if (isPaused) 0.45f else 1f
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
@@ -207,6 +210,7 @@ fun MonochromeAppIcon(
                 Image(
                     bitmap = effectiveBitmap,
                     contentDescription = app?.label,
+                    alpha = iconAlpha,
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(RoundedCornerShape(size * 0.18f)),
@@ -218,7 +222,7 @@ fun MonochromeAppIcon(
                     Icon(
                         imageVector = Icons.Outlined.Apps,
                         contentDescription = null,
-                        tint = Color.Black.copy(alpha = 0.72f),
+                        tint = Color.Black.copy(alpha = 0.72f * iconAlpha),
                         modifier = Modifier
                             .size(size * 0.62f)
                             .offset(y = 0.9.dp),
@@ -227,13 +231,14 @@ fun MonochromeAppIcon(
                 Icon(
                     imageVector = Icons.Outlined.Apps,
                     contentDescription = app?.label,
-                    tint = finalEffectiveTint,
+                    tint = finalEffectiveTint.copy(alpha = finalEffectiveTint.alpha * iconAlpha),
                     modifier = Modifier.size(size * 0.62f),
                 )
             }
         }
 
         if (app?.isWorkProfile == true) {
+            val badgeAccent = if (isPaused) VeilSilver.copy(alpha = 0.55f) else VeilIceCyan
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -241,14 +246,14 @@ fun MonochromeAppIcon(
                     .size(size * 0.42f)
                     .clip(CircleShape)
                     .background(Color(0xE60B0E14))
-                    .border(0.75.dp, VeilIceCyan.copy(alpha = 0.7f), CircleShape)
+                    .border(0.75.dp, badgeAccent.copy(alpha = if (isPaused) 0.45f else 0.7f), CircleShape)
                     .padding(2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Outlined.WorkOutline,
                     contentDescription = stringResource(R.string.cd_work_badge),
-                    tint = VeilIceCyan,
+                    tint = badgeAccent,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
