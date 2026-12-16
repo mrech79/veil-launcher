@@ -627,4 +627,14 @@
     <string name="health_rationale_title">Veil Health Edge Pill</string>
     <string name="health_rationale_body">Veil Launcher uses read-only access to Health Connect (Steps, Heart Rate, Sleep Duration, Active Calories, and Distance) solely to display your daily progress inside the Home screen Health Edge Pill.\n\nYour health data stays strictly on your device and is never uploaded, shared, or sold.</string>
     <string name="health_rationale_close">Close</string>
+
+    <string name="settings_places_api_key_title">Google Places API Key</string>
+    <string name="settings_places_api_key_desc">Optional key to show nearby places, businesses, and addresses in All Apps search</string>
+    <string name="settings_places_api_key_placeholder">Paste Google Places API (New) key</string>
+    <string name="settings_places_api_key_clear">Clear</string>
+    <string name="cd_places_api_key_show">Show API key</string>
+    <string name="cd_places_api_key_hide">Hide API key</string>
+    <string name="drawer_places_section_label">Places &amp; Navigation</string>
+    <string name="cd_drawer_place_navigate">Navigate to %1$s</string>
+    <string name="drawer_places_navigation_unavailable">No maps or navigation app available</string>
 </resources>

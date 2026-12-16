@@ -42,16 +42,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -66,10 +69,12 @@ import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.DropdownMenu
@@ -169,9 +174,11 @@ fun AllAppsDrawer(
     labelFontColorArgb: Long? = null,
     hasContactsPermission: Boolean = false,
     deviceContacts: List<DeviceContact> = emptyList(),
+    placePredictions: List<com.example.model.PlacePredictionItem> = emptyList(),
     onRequestContactsPermission: () -> Unit = {},
     onDialContact: ((DeviceContact, String) -> Unit)? = null,
     onMessageContact: ((DeviceContact, String) -> Unit)? = null,
+    onNavigateToPlace: ((com.example.model.PlacePredictionItem) -> Unit)? = null,
     onSearchQueryChange: (String) -> Unit,
     onProfileFilterChange: (DrawerProfileFilter) -> Unit,
     onLaunchApp: (AppItem) -> Unit,
@@ -328,6 +335,13 @@ fun AllAppsDrawer(
 
         val instantAnswer = remember(searchQuery) {
             evaluateDrawerQuery(searchQuery)
+        }
+        val visiblePlacePredictions = remember(placePredictions, instantAnswer, searchQuery) {
+            if (instantAnswer == null && searchQuery.trim().length >= 3) {
+                placePredictions.take(5)
+            } else {
+                emptyList()
+            }
         }
         val matchedContacts = remember(searchQuery, deviceContacts, hasContactsPermission, instantAnswer) {
             if (hasContactsPermission && instantAnswer == null) {
@@ -568,6 +582,15 @@ fun AllAppsDrawer(
                         alpha = maxOf(drawerSurface.borderColor.alpha, 0.28f),
                     )
                     val actionUnavailableMsg = stringResource(R.string.drawer_contact_action_unavailable)
+                    val placesUnavailableMsg = stringResource(R.string.drawer_places_navigation_unavailable)
+                    val handlePlaceClick: (com.example.model.PlacePredictionItem) -> Unit = { place ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (onNavigateToPlace != null) {
+                            onNavigateToPlace(place)
+                        } else if (!launchPlaceNavigationIntent(context, place.fullText)) {
+                            Toast.makeText(context, placesUnavailableMsg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
 
                     if (instantAnswer != null) {
                         Spacer(modifier = Modifier.height(6.dp))
@@ -649,7 +672,25 @@ fun AllAppsDrawer(
                     }
 
                     if (filteredApps.isEmpty()) {
-                        if (instantAnswer != null || matchedContacts.isNotEmpty() || showContactsPermissionCard) {
+                        if (visiblePlacePredictions.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(top = 8.dp, bottom = 24.dp),
+                            ) {
+                                DrawerPlacesSection(
+                                    predictions = visiblePlacePredictions,
+                                    cardColor = obsidianCardColor,
+                                    borderColor = obsidianBorderColor,
+                                    primaryInkColor = primaryInkColor,
+                                    mutedInkColor = mutedInkColor,
+                                    accentColor = accentColor,
+                                    onPlaceClick = handlePlaceClick,
+                                )
+                            }
+                        } else if (instantAnswer != null || matchedContacts.isNotEmpty() || showContactsPermissionCard) {
                             Spacer(modifier = Modifier.weight(1f))
                         } else {
                             Box(
@@ -711,6 +752,23 @@ fun AllAppsDrawer(
                                     onUninstallApp = { onUninstallApp(app) },
                                 )
                             }
+                            if (visiblePlacePredictions.isNotEmpty()) {
+                                item(
+                                    key = "drawer_places_section",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    DrawerPlacesSection(
+                                        predictions = visiblePlacePredictions,
+                                        cardColor = obsidianCardColor,
+                                        borderColor = obsidianBorderColor,
+                                        primaryInkColor = primaryInkColor,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        onPlaceClick = handlePlaceClick,
+                                    )
+                                }
+                            }
                         }
                     } else {
                         // Clean vertical list with NO A-Z alphabet scrollbar
@@ -755,6 +813,20 @@ fun AllAppsDrawer(
                                     onOpenAppInfo = { onOpenAppInfo(app) },
                                     onUninstallApp = { onUninstallApp(app) },
                                 )
+                            }
+                            if (visiblePlacePredictions.isNotEmpty()) {
+                                item(key = "drawer_places_section") {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    DrawerPlacesSection(
+                                        predictions = visiblePlacePredictions,
+                                        cardColor = obsidianCardColor,
+                                        borderColor = obsidianBorderColor,
+                                        primaryInkColor = primaryInkColor,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        onPlaceClick = handlePlaceClick,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1521,4 +1593,139 @@ private fun DrawerContactsPermissionCard(
         }
     }
 }
+
+internal fun buildPlaceNavigationIntents(fullText: String): Pair<Intent, Intent> {
+    val trimmed = fullText.trim()
+    val primary = Intent(
+        Intent.ACTION_VIEW,
+        Uri.parse("google.navigation:q=${Uri.encode(trimmed)}"),
+    ).apply {
+        setPackage("com.google.android.apps.maps")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val fallback = Intent(
+        Intent.ACTION_VIEW,
+        Uri.parse("geo:0,0?q=${Uri.encode(trimmed)}"),
+    ).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return primary to fallback
+}
+
+internal fun launchPlaceNavigationIntent(context: Context, fullText: String): Boolean {
+    val (primary, fallback) = buildPlaceNavigationIntents(fullText)
+    return runCatching {
+        context.startActivity(primary)
+        true
+    }.getOrElse {
+        runCatching {
+            context.startActivity(fallback)
+            true
+        }.getOrDefault(false)
+    }
+}
+
+@Composable
+private fun DrawerPlacesSection(
+    predictions: List<com.example.model.PlacePredictionItem>,
+    cardColor: Color,
+    borderColor: Color,
+    primaryInkColor: Color,
+    mutedInkColor: Color,
+    accentColor: Color,
+    onPlaceClick: (com.example.model.PlacePredictionItem) -> Unit,
+) {
+    val visible = predictions.take(5)
+    if (visible.isEmpty()) return
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("drawer_places_section"),
+        shape = RoundedCornerShape(18.dp),
+        color = cardColor,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.drawer_places_section_label),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = mutedInkColor,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+
+            visible.forEachIndexed { index, place ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        color = borderColor.copy(alpha = 0.5f),
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                    )
+                }
+                val navContentDescription = stringResource(R.string.cd_drawer_place_navigate, place.fullText)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clickable { onPlaceClick(place) }
+                        .semantics { contentDescription = navContentDescription }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .testTag("drawer_place_row_$index"),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.18f))
+                            .border(1.dp, accentColor.copy(alpha = 0.38f), CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Place,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = place.mainText,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = primaryInkColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (place.secondaryText.isNotBlank()) {
+                            Text(
+                                text = place.secondaryText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedInkColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = mutedInkColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 

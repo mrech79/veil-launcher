@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.media.session.MediaSession
@@ -21,6 +22,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.core.graphics.ColorUtils
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.MediaPlaybackRepository
+import com.example.data.PlacesAutocompleteRepository
 import com.example.data.SessionSelectionCandidate
 import com.example.data.WallpaperConfigStore
 import com.example.model.BuiltInWidgetId
@@ -56,6 +58,7 @@ import com.example.ui.screens.HOME_DRAG_FINGER_LIFT_DP
 import com.example.ui.screens.HOME_GRID_COLUMNS
 import com.example.ui.screens.HOME_GRID_ROWS
 import com.example.ui.screens.HomeNotificationLayoutCandidate
+import com.example.ui.screens.buildPlaceNavigationIntents
 import com.example.ui.screens.computeNotificationPreviewPushOffsets
 import com.example.ui.screens.evaluateDrawerQuery
 import com.example.ui.screens.isHomeGridFolderItem
@@ -91,6 +94,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1773,5 +1783,189 @@ class ExampleRobolectricTest {
     )
     assertEquals("6.2", imperialDist.first().primaryText)
     assertEquals("mi", imperialDist.first().secondaryText)
+  }
+
+  @Test
+  fun `google places api key saves trims clears and stays excluded from backup export`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    repo.setGooglePlacesApiKey("  AIzaSyTestPlacesKey123  ")
+    val saved = repo.preferencesFlow.first()
+    assertEquals("AIzaSyTestPlacesKey123", saved.googlePlacesApiKey)
+
+    val backupJson = repo.exportBackupJson()
+    assertFalse(backupJson.contains("AIzaSyTestPlacesKey123"))
+
+    repo.setGooglePlacesApiKey("   ")
+    val cleared = repo.preferencesFlow.first()
+    assertEquals("", cleared.googlePlacesApiKey)
+  }
+
+  @Test
+  fun `places autocomplete gating skips blank keys short queries and math or unit expressions`() {
+    val validKey = "AIzaSyTestPlacesKey123"
+    assertFalse(PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete("coffee", ""))
+    assertFalse(PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete("coffee", "   "))
+    assertFalse(PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete("co", validKey))
+    assertFalse(PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete("  ca  ", validKey))
+    assertFalse(PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete("48 * 1.07", validKey))
+    assertFalse(PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete("(120 + 35) / 2", validKey))
+    assertFalse(PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete("180C to F", validKey))
+    assertFalse(PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete("48 *", validKey))
+
+    assertTrue(PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete("coffee", validKey))
+    assertTrue(PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete("1600 Amphitheatre", validKey))
+  }
+
+  @Test
+  fun `places autocomplete sends required headers and parses up to five structured predictions`() = runBlocking {
+    var capturedUrl = ""
+    var capturedMethod = ""
+    var capturedApiKey = ""
+    var capturedFieldMask = ""
+    var capturedContentType = ""
+    var capturedBody = ""
+
+    val sampleResponseJson = """
+      {
+        "suggestions": [
+          {
+            "placePrediction": {
+              "placeId": "pid-1",
+              "text": { "text": "Blue Bottle Coffee, Ferry Building, San Francisco, CA" },
+              "structuredFormat": {
+                "mainText": { "text": "Blue Bottle Coffee" },
+                "secondaryText": { "text": "Ferry Building, San Francisco, CA" }
+              }
+            }
+          },
+          {
+            "placePrediction": {
+              "placeId": "pid-2",
+              "text": { "text": "Sightglass Coffee, 7th Street, San Francisco, CA" },
+              "structuredFormat": {
+                "mainText": { "text": "Sightglass Coffee" },
+                "secondaryText": { "text": "7th Street, San Francisco, CA" }
+              }
+            }
+          },
+          {
+            "placePrediction": {
+              "placeId": "pid-3",
+              "text": { "text": "Philz Coffee, Berry Street, San Francisco, CA" },
+              "structuredFormat": {
+                "mainText": { "text": "Philz Coffee" },
+                "secondaryText": { "text": "Berry Street, San Francisco, CA" }
+              }
+            }
+          },
+          {
+            "placePrediction": {
+              "placeId": "pid-4",
+              "text": { "text": "Ritual Coffee Roasters, Valencia Street, San Francisco, CA" },
+              "structuredFormat": {
+                "mainText": { "text": "Ritual Coffee Roasters" },
+                "secondaryText": { "text": "Valencia Street, San Francisco, CA" }
+              }
+            }
+          },
+          {
+            "placePrediction": {
+              "placeId": "pid-5",
+              "text": { "text": "Four Barrel Coffee, Valencia Street, San Francisco, CA" },
+              "structuredFormat": {
+                "mainText": { "text": "Four Barrel Coffee" },
+                "secondaryText": { "text": "Valencia Street, San Francisco, CA" }
+              }
+            }
+          },
+          {
+            "placePrediction": {
+              "placeId": "pid-6",
+              "text": { "text": "Extra Sixth Place, San Francisco, CA" },
+              "structuredFormat": {
+                "mainText": { "text": "Extra Sixth Place" },
+                "secondaryText": { "text": "San Francisco, CA" }
+              }
+            }
+          }
+        ]
+      }
+    """.trimIndent()
+
+    val mockClient = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val req = chain.request()
+        capturedUrl = req.url.toString()
+        capturedMethod = req.method
+        capturedApiKey = req.header("X-Goog-Api-Key").orEmpty()
+        capturedFieldMask = req.header("X-Goog-FieldMask").orEmpty()
+        capturedContentType = req.header("Content-Type").orEmpty()
+        val buffer = Buffer()
+        req.body?.writeTo(buffer)
+        capturedBody = buffer.readUtf8()
+        Response.Builder()
+          .request(req)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body(sampleResponseJson.toResponseBody("application/json".toMediaType()))
+          .build()
+      }
+      .build()
+
+    val repo = PlacesAutocompleteRepository(
+      context = null,
+      endpointUrl = PlacesAutocompleteRepository.PLACES_AUTOCOMPLETE_URL,
+      httpClient = mockClient,
+    )
+    val predictions = repo.fetchAutocomplete(query = "coffee", apiKey = "AIzaSyLiveKey999")
+
+    assertEquals(PlacesAutocompleteRepository.PLACES_AUTOCOMPLETE_URL, capturedUrl)
+    assertEquals("POST", capturedMethod)
+    assertEquals("AIzaSyLiveKey999", capturedApiKey)
+    assertEquals(PlacesAutocompleteRepository.FIELD_MASK, capturedFieldMask)
+    assertTrue(capturedContentType.startsWith("application/json"))
+
+    val bodyJson = JSONObject(capturedBody)
+    assertEquals("coffee", bodyJson.getString("input"))
+    assertFalse(bodyJson.getBoolean("includeQueryPredictions"))
+
+    assertEquals(5, predictions.size)
+    assertEquals("pid-1", predictions[0].placeId)
+    assertEquals("Blue Bottle Coffee", predictions[0].mainText)
+    assertEquals("Ferry Building, San Francisco, CA", predictions[0].secondaryText)
+    assertEquals("Blue Bottle Coffee, Ferry Building, San Francisco, CA", predictions[0].fullText)
+    assertEquals("pid-5", predictions[4].placeId)
+
+    val biasedBody = JSONObject(
+      PlacesAutocompleteRepository.buildRequestBodyJson(
+        query = "coffee",
+        latitude = 37.7749,
+        longitude = -122.4194,
+      ),
+    )
+    val circle = biasedBody.getJSONObject("locationBias").getJSONObject("circle")
+    assertEquals(37.7749, circle.getJSONObject("center").getDouble("latitude"), 0.0001)
+    assertEquals(-122.4194, circle.getJSONObject("center").getDouble("longitude"), 0.0001)
+  }
+
+  @Test
+  fun `places navigation intents target google maps driving navigation with geo fallback`() {
+    val destination = "Blue Bottle Coffee, Ferry Building, San Francisco, CA"
+    val (primary, fallback) = buildPlaceNavigationIntents(destination)
+
+    assertEquals(Intent.ACTION_VIEW, primary.action)
+    assertEquals("com.google.android.apps.maps", primary.`package`)
+    assertEquals("google.navigation", primary.data?.scheme)
+    assertTrue(primary.data.toString().startsWith("google.navigation:q="))
+    assertTrue(primary.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+
+    assertEquals(Intent.ACTION_VIEW, fallback.action)
+    assertNull(fallback.`package`)
+    assertEquals("geo", fallback.data?.scheme)
+    assertTrue(fallback.data.toString().startsWith("geo:0,0?q="))
+    assertTrue(fallback.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
   }
 }

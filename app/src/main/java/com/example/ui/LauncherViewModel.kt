@@ -34,6 +34,7 @@ import com.example.data.LauncherPreferencesRepository
 import com.example.data.LauncherWidgetHost
 import com.example.data.MediaPlaybackRepository
 import com.example.data.NativeSessionSnapshot
+import com.example.data.PlacesAutocompleteRepository
 import com.example.data.SystemWidgetProviderUi
 import com.example.data.WeatherRepository
 import com.example.model.AdaptiveNightContrastStatus
@@ -56,6 +57,7 @@ import com.example.model.LauncherUiState
 import com.example.model.MusicPlaybackState
 import com.example.model.PendingClockWidgetInsert
 import com.example.model.PendingWallpaperDraft
+import com.example.model.PlacePredictionItem
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.StackedWidgetPage
 import com.example.model.WallpaperFitMode
@@ -177,6 +179,7 @@ class LauncherViewModel(
     private val appsRepository = InstalledAppsRepository(appContext)
     private val contactsRepository = ContactsRepository(appContext)
     private val healthConnectRepository = HealthConnectRepository(appContext)
+    private val placesAutocompleteRepository = PlacesAutocompleteRepository(appContext)
     private val prefsRepository = LauncherPreferencesRepository(appContext)
     private val weatherRepository = WeatherRepository(appContext)
     private val mediaPlaybackRepository = MediaPlaybackRepository(appContext)
@@ -200,6 +203,7 @@ class LauncherViewModel(
     private val healthMetricsFlow = MutableStateFlow(
         HealthMetricsSnapshot(availability = healthConnectRepository.getAvailability()),
     )
+    private val placePredictionsFlow = MutableStateFlow<List<PlacePredictionItem>>(emptyList())
     private val interactionStateFlow = MutableStateFlow(InteractionState())
     private val installedIconPacksFlow = MutableStateFlow<List<IconPackInfo>>(emptyList())
     private var lastSystemShadeExpandMs: Long = 0L
@@ -439,6 +443,7 @@ class LauncherViewModel(
         adaptiveSystemContrastFlow,
         quickReplyDataFlow,
         healthMetricsFlow,
+        placePredictionsFlow,
     ) { values ->
         val clock = values[0] as ClockSnapshot
         val battery = values[1] as BatterySnapshot
@@ -460,6 +465,8 @@ class LauncherViewModel(
         val rawAdaptive = values[13] as AdaptiveContrastState
         val quickReplyData = values[14] as QuickReplyDataBundle
         val healthMetrics = values[15] as HealthMetricsSnapshot
+        @Suppress("UNCHECKED_CAST")
+        val placePredictions = values[16] as List<PlacePredictionItem>
         val sliderPercent = rawAdaptive.brightnessPercent
         val thresholdPercent = prefs.adaptiveContrastBrightnessThresholdPercent.coerceIn(
             MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT,
@@ -732,6 +739,7 @@ class LauncherViewModel(
             expandedContactBubbleId = activeExpandedBubbleId,
             bubbleReplyDrafts = ui.bubbleReplyDrafts,
             healthMetrics = healthMetrics,
+            placePredictions = placePredictions,
             statusMessage = ui.statusMessage,
         )
     }.stateIn(
@@ -796,6 +804,21 @@ class LauncherViewModel(
             refreshContacts()
         }
         refreshHealthMetrics()
+        viewModelScope.launch {
+            combine(
+                interactionStateFlow.map { it.isDrawerOpen to it.drawerSearchQuery }.distinctUntilChanged(),
+                prefsRepository.preferencesFlow.map { it.googlePlacesApiKey }.distinctUntilChanged(),
+            ) { (isOpen, query), apiKey ->
+                Triple(isOpen, query, apiKey)
+            }.collectLatest { (isOpen, query, apiKey) ->
+                if (!isOpen || !PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete(query, apiKey)) {
+                    placePredictionsFlow.value = emptyList()
+                    return@collectLatest
+                }
+                delay(500L)
+                placePredictionsFlow.value = placesAutocompleteRepository.fetchAutocomplete(query, apiKey)
+            }
+        }
         viewModelScope.launch {
             while (true) {
                 delay(WEATHER_REFRESH_INTERVAL_MS)
@@ -1000,6 +1023,7 @@ class LauncherViewModel(
                 it.copy(statusMessage = appContext.getString(R.string.error_launch_app, app.label))
             }
         } else {
+            placePredictionsFlow.value = emptyList()
             interactionStateFlow.update {
                 it.copy(isDrawerOpen = false, drawerSearchQuery = "")
             }
@@ -1286,6 +1310,7 @@ class LauncherViewModel(
     }
 
     fun closeDrawer() {
+        placePredictionsFlow.value = emptyList()
         interactionStateFlow.update {
             it.copy(isDrawerOpen = false, drawerSearchQuery = "")
         }
@@ -1315,6 +1340,7 @@ class LauncherViewModel(
     }
 
     fun goToHomeScreen() {
+        placePredictionsFlow.value = emptyList()
         interactionStateFlow.update {
             it.copy(
                 isDrawerOpen = false,
@@ -1386,6 +1412,13 @@ class LauncherViewModel(
     }
 
     fun updateDrawerSearchQuery(query: String) {
+        if (!PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete(
+                query = query,
+                apiKey = uiState.value.preferences.googlePlacesApiKey,
+            )
+        ) {
+            placePredictionsFlow.value = emptyList()
+        }
         interactionStateFlow.update { it.copy(drawerSearchQuery = query) }
     }
 
@@ -2807,6 +2840,12 @@ class LauncherViewModel(
             }
         } else {
             showStatusMessage(appContext.getString(R.string.quick_reply_send_failed))
+        }
+    }
+
+    fun setGooglePlacesApiKey(apiKey: String) {
+        viewModelScope.launch {
+            prefsRepository.setGooglePlacesApiKey(apiKey)
         }
     }
 }

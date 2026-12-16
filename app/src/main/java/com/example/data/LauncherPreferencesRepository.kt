@@ -186,6 +186,7 @@ class LauncherPreferencesRepository(
         val HEALTH_EDGE_PILL_METRICS_JSON = stringPreferencesKey("health_edge_pill_metrics_json")
         val HEALTH_STEP_GOAL = intPreferencesKey("health_step_goal")
         val HEALTH_CALORIE_GOAL = intPreferencesKey("health_calorie_goal")
+        val GOOGLE_PLACES_API_KEY = stringPreferencesKey("google_places_api_key")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -432,6 +433,7 @@ class LauncherPreferencesRepository(
                 com.example.model.HealthEdgePillDefaults.MIN_CALORIE_GOAL,
                 com.example.model.HealthEdgePillDefaults.MAX_CALORIE_GOAL,
             ),
+            googlePlacesApiKey = prefs[Keys.GOOGLE_PLACES_API_KEY]?.trim().orEmpty(),
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -1991,6 +1993,17 @@ class LauncherPreferencesRepository(
                 com.example.model.HealthEdgePillDefaults.MIN_CALORIE_GOAL,
                 com.example.model.HealthEdgePillDefaults.MAX_CALORIE_GOAL,
             )
+        }
+    }
+
+    suspend fun setGooglePlacesApiKey(apiKey: String) {
+        val cleaned = apiKey.trim()
+        context.launcherDataStore.edit { prefs ->
+            if (cleaned.isEmpty()) {
+                prefs.remove(Keys.GOOGLE_PLACES_API_KEY)
+            } else {
+                prefs[Keys.GOOGLE_PLACES_API_KEY] = cleaned
+            }
         }
     }
 }

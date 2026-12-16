@@ -884,6 +884,7 @@ class MainActivity : ComponentActivity() {
                             labelFontColorArgb = state.preferences.labelFontColorArgb,
                             hasContactsPermission = state.hasContactsPermission,
                             deviceContacts = state.deviceContacts,
+                            placePredictions = state.placePredictions,
                             onRequestContactsPermission = {
                                 pendingEnableBubblesAfterContactsGrant = false
                                 contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
@@ -942,6 +943,7 @@ class MainActivity : ComponentActivity() {
                             onRefreshContacts = viewModel::refreshContacts,
                             onSetShowSystemBars = viewModel::setShowSystemBars,
                             onSetAutoOpenDrawerKeyboard = viewModel::setAutoOpenDrawerKeyboard,
+                            onSetGooglePlacesApiKey = viewModel::setGooglePlacesApiKey,
                             onSetPrimaryButtonApp = viewModel::setPrimaryButtonApp,
                             onSetSecondaryButtonApp = viewModel::setSecondaryButtonApp,
                             onSetButtonSwipeLeftApp = viewModel::setButtonSwipeLeftApp,

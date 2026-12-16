@@ -641,6 +641,14 @@ data class HealthMetricsSnapshot(
 )
 
 @Immutable
+data class PlacePredictionItem(
+    val placeId: String,
+    val fullText: String,
+    val mainText: String,
+    val secondaryText: String,
+)
+
+@Immutable
 data class DeviceContact(
     val contactId: Long,
     val lookupKey: String,
@@ -760,6 +768,7 @@ data class LauncherPreferences(
     val healthEdgePillMetrics: List<String> = HealthEdgePillDefaults.DEFAULT_METRICS,
     val healthStepGoal: Int = HealthEdgePillDefaults.DEFAULT_STEP_GOAL,
     val healthCalorieGoal: Int = HealthEdgePillDefaults.DEFAULT_CALORIE_GOAL,
+    val googlePlacesApiKey: String = "",
     val hasInitializedDefaults: Boolean = false,
 )
 
@@ -992,5 +1001,6 @@ data class LauncherUiState(
     val expandedContactBubbleId: String? = null,
     val bubbleReplyDrafts: Map<String, String> = emptyMap(),
     val healthMetrics: HealthMetricsSnapshot = HealthMetricsSnapshot(),
+    val placePredictions: List<PlacePredictionItem> = emptyList(),
     val statusMessage: String? = null,
 )
