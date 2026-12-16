@@ -1222,7 +1222,7 @@ fun HomeScreen(
                     )
                 }
 
-                // 3) Freeform Active Music Player
+                // 3) Freeform Active Music Player (floats freely anywhere on screen with no grid/snap rules)
                 if (showMusicCard) {
                     FreeformMusicPlayerItem(
                         playback = state.musicPlayback,
@@ -1233,9 +1233,6 @@ fun HomeScreen(
                         canvasMaxWidthDp = canvasMaxWidthDp,
                         canvasMaxHeightDp = canvasMaxHeightDp,
                         canvasMinYDp = canvasMinYDp,
-                        isGridAligned = activeGridDragState?.itemId == "music_player" &&
-                            activeGridDragState?.isAligned == true,
-                        onSnapDragPosition = snapDragPosition,
                         onItemDragFinished = onItemDragFinished,
                         onReportRestingBounds = onReportRestingBounds,
                         onReportLayoutCandidate = onReportLayoutCandidate,
@@ -2027,8 +2024,6 @@ private fun FreeformMusicPlayerItem(
     canvasMaxWidthDp: Float,
     canvasMaxHeightDp: Float,
     canvasMinYDp: Float = 0f,
-    isGridAligned: Boolean = false,
-    onSnapDragPosition: (String, Float, Float, Float, Float) -> Offset,
     onItemDragFinished: () -> Unit,
     onReportRestingBounds: (String, Rect) -> Unit,
     onReportLayoutCandidate: (HomeNotificationLayoutCandidate) -> Unit,
@@ -2047,7 +2042,7 @@ private fun FreeformMusicPlayerItem(
     var liveXdp by remember { mutableFloatStateOf(savedXdp) }
     var liveYdp by remember { mutableFloatStateOf(savedYdp) }
     var isDragging by remember { mutableStateOf(false) }
-    var measuredWidthDp by remember { mutableFloatStateOf(minOf(canvasMaxWidthDp, 340f)) }
+    var measuredWidthDp by remember { mutableFloatStateOf(minOf(canvasMaxWidthDp, 320f)) }
     var measuredHeightDp by remember { mutableFloatStateOf(72f) }
     val swipeOffsetX = remember { Animatable(0f) }
     val dismissThresholdPx = with(density) { 96.dp.toPx() }
@@ -2061,17 +2056,12 @@ private fun FreeformMusicPlayerItem(
     )
     val latestPushOffset by rememberUpdatedState(animatedPushOffsetYdp)
     val dragScale by animateFloatAsState(
-        targetValue = when {
-            isDragging && isGridAligned -> 1.035f
-            isDragging -> 1.015f
-            else -> 1f
-        },
+        targetValue = if (isDragging) 1.04f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "music_player_drag_scale",
     )
 
     val latestCommit by rememberUpdatedState(onCommitPosition)
-    val latestSnap by rememberUpdatedState(onSnapDragPosition)
     val latestDragFinished by rememberUpdatedState(onItemDragFinished)
     val latestSwipeDismiss by rememberUpdatedState(onSwipeDismiss)
     var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -2081,21 +2071,40 @@ private fun FreeformMusicPlayerItem(
         swipeOffsetX.snapTo(0f)
     }
 
-    LaunchedEffect(savedXdp, savedYdp, isDragging) {
+    LaunchedEffect(savedXdp, savedYdp) {
         if (!isDragging) {
             liveXdp = savedXdp
             liveYdp = savedYdp
         }
     }
 
-    LaunchedEffect(liveXdp, liveYdp, measuredWidthDp, measuredHeightDp, isDragging) {
+    val freeformBounds = computeFreeformMediaPlayerBounds(
+        canvasMaxWidthDp = canvasMaxWidthDp,
+        canvasMinYDp = canvasMinYDp,
+        canvasMaxHeightDp = canvasMaxHeightDp,
+        itemWidthDp = measuredWidthDp,
+        itemHeightDp = measuredHeightDp,
+    )
+
+    LaunchedEffect(
+        liveXdp,
+        liveYdp,
+        animatedPushOffsetYdp,
+        measuredWidthDp,
+        measuredHeightDp,
+        freeformBounds,
+        isDragging,
+    ) {
         if (!isDragging) {
+            val restX = liveXdp.coerceIn(freeformBounds.minXdp, freeformBounds.maxXdp)
+            val restY = (liveYdp + animatedPushOffsetYdp).coerceIn(
+                freeformBounds.minYdp,
+                freeformBounds.maxYdp,
+            )
             onReportRestingBounds(
                 itemId,
-                Rect(liveXdp, liveYdp, liveXdp + measuredWidthDp, liveYdp + measuredHeightDp),
+                Rect(restX, restY, restX + measuredWidthDp, restY + measuredHeightDp),
             )
-            val restX = liveXdp.coerceIn(0f, (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f))
-            val restY = liveYdp.coerceIn(canvasMinYDp, (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp))
             onReportLayoutCandidate(
                 HomeNotificationLayoutCandidate(
                     itemId = itemId,
@@ -2112,19 +2121,18 @@ private fun FreeformMusicPlayerItem(
         }
     }
 
-    val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
-    val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+    val displayedXdp = liveXdp.coerceIn(freeformBounds.minXdp, freeformBounds.maxXdp)
     val displayedYdp = if (isDragging) {
-        liveYdp.coerceIn(canvasMinYDp, maxY)
+        liveYdp.coerceIn(freeformBounds.minYdp, freeformBounds.maxYdp)
     } else {
-        (liveYdp + animatedPushOffsetYdp).coerceIn(canvasMinYDp, maxY)
+        (liveYdp + animatedPushOffsetYdp).coerceIn(freeformBounds.minYdp, freeformBounds.maxYdp)
     }
 
     Box(
         modifier = Modifier
             .offset {
                 IntOffset(
-                    x = with(density) { liveXdp.coerceIn(0f, maxX).dp.roundToPx() } +
+                    x = with(density) { displayedXdp.dp.roundToPx() } +
                         swipeOffsetX.value.roundToInt(),
                     y = with(density) { displayedYdp.dp.roundToPx() },
                 )
@@ -2132,10 +2140,12 @@ private fun FreeformMusicPlayerItem(
             .graphicsLayer {
                 scaleX = dragScale
                 scaleY = dragScale
+                shadowElevation = if (isDragging) with(density) { 18.dp.toPx() } else 0f
+                shape = RoundedCornerShape(20.dp)
                 alpha = (1f - (abs(swipeOffsetX.value) / (dismissThresholdPx * 1.4f)))
                     .coerceIn(0.25f, 1f)
             }
-            .widthIn(max = minOf(canvasMaxWidthDp, 460f).dp)
+            .widthIn(max = minOf(canvasMaxWidthDp, 320f).dp)
             .zIndex(if (isDragging) 25f else 1f)
             .onSizeChanged { sz ->
                 measuredWidthDp = sz.width / density.density
@@ -2210,8 +2220,19 @@ private fun FreeformMusicPlayerItem(
 
                     if (earlyExit == null && !movedBeforeTimeout) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val dragStartX = liveXdp.coerceIn(0f, maxX)
-                        val dragStartY = (liveYdp + latestPushOffset).coerceIn(canvasMinYDp, maxY)
+                        coroutineScope.launch { swipeOffsetX.snapTo(0f) }
+                        val startBounds = computeFreeformMediaPlayerBounds(
+                            canvasMaxWidthDp = canvasMaxWidthDp,
+                            canvasMinYDp = canvasMinYDp,
+                            canvasMaxHeightDp = canvasMaxHeightDp,
+                            itemWidthDp = measuredWidthDp,
+                            itemHeightDp = measuredHeightDp,
+                        )
+                        val originalLiveYdp = liveYdp
+                        val dragStartX = liveXdp.coerceIn(startBounds.minXdp, startBounds.maxXdp)
+                        val dragStartY = (liveYdp + latestPushOffset)
+                            .coerceIn(startBounds.minYdp, startBounds.maxYdp)
+                        liveXdp = dragStartX
                         liveYdp = dragStartY
                         isDragging = true
                         var hasMoved = false
@@ -2225,6 +2246,8 @@ private fun FreeformMusicPlayerItem(
                                 latestDragFinished()
                                 if (hasMoved) {
                                     latestCommit(liveXdp, liveYdp)
+                                } else {
+                                    liveYdp = originalLiveYdp
                                 }
                                 break
                             }
@@ -2235,15 +2258,19 @@ private fun FreeformMusicPlayerItem(
                                 }
                             }
                             if (hasMoved) {
-                                val cMaxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
-                                val cMaxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+                                val dragBounds = computeFreeformMediaPlayerBounds(
+                                    canvasMaxWidthDp = canvasMaxWidthDp,
+                                    canvasMinYDp = canvasMinYDp,
+                                    canvasMaxHeightDp = canvasMaxHeightDp,
+                                    itemWidthDp = measuredWidthDp,
+                                    itemHeightDp = measuredHeightDp,
+                                )
                                 val rawX = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
-                                    .coerceIn(0f, cMaxX)
+                                    .coerceIn(dragBounds.minXdp, dragBounds.maxXdp)
                                 val rawY = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
-                                    .coerceIn(canvasMinYDp, cMaxY)
-                                val snapped = latestSnap(itemId, rawX, rawY, measuredWidthDp, measuredHeightDp)
-                                liveXdp = snapped.x.coerceIn(0f, cMaxX)
-                                liveYdp = snapped.y.coerceIn(canvasMinYDp, cMaxY)
+                                    .coerceIn(dragBounds.minYdp, dragBounds.maxYdp)
+                                liveXdp = rawX
+                                liveYdp = rawY
                             }
                             event.changes.forEach { it.consume() }
                         }

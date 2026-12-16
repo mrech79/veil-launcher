@@ -1053,8 +1053,8 @@ class LauncherPreferencesRepository(
 
     suspend fun setMusicPlayerPosition(xDp: Float, yDp: Float) {
         context.launcherDataStore.edit {
-            it[Keys.MUSIC_PLAYER_OFFSET_X_DP] = xDp.coerceIn(-400f, 520f)
-            it[Keys.MUSIC_PLAYER_OFFSET_Y_DP] = yDp.coerceIn(-160f, 1100f)
+            it[Keys.MUSIC_PLAYER_OFFSET_X_DP] = xDp.coerceIn(-400f, 1200f)
+            it[Keys.MUSIC_PLAYER_OFFSET_Y_DP] = yDp.coerceIn(-160f, 1600f)
         }
     }
 

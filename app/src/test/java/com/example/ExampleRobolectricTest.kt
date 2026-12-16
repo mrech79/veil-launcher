@@ -63,6 +63,7 @@ import com.example.ui.screens.HOME_GRID_COLUMNS
 import com.example.ui.screens.HOME_GRID_ROWS
 import com.example.ui.screens.HomeNotificationLayoutCandidate
 import com.example.ui.screens.buildPlaceNavigationIntents
+import com.example.ui.screens.computeFreeformMediaPlayerBounds
 import com.example.ui.screens.computeNotificationPreviewPushOffsets
 import com.example.ui.screens.evaluateDrawerQuery
 import com.example.ui.screens.isHomeGridFolderItem
@@ -1149,7 +1150,7 @@ class ExampleRobolectricTest {
     assertFalse(isHomeGridFolderItem("music_player"))
     assertTrue(isHomeGridWidgetItem("builtin_header"))
     assertTrue(isHomeGridWidgetItem("header_clock"))
-    assertTrue(isHomeGridWidgetItem("music_player"))
+    assertFalse(isHomeGridWidgetItem("music_player"))
     assertFalse(isHomeGridWidgetItem("folder_home"))
 
     // 400dp wide, 80dp..880dp tall => cellWidth=80dp, cellHeight=50dp
@@ -1201,6 +1202,29 @@ class ExampleRobolectricTest {
     assertEquals(4, snappedWidget.targetRow)
     assertEquals(80f, snappedWidget.snappedXdp, 0.01f)
     assertEquals(280f, snappedWidget.snappedYdp, 0.01f)
+  }
+
+  @Test
+  fun `freeform media player bounds span full horizontal and vertical canvas without grid snapping`() {
+    assertFalse(isHomeGridWidgetItem("music_player"))
+    assertFalse(isHomeGridFolderItem("music_player"))
+
+    val bounds = computeFreeformMediaPlayerBounds(
+      canvasMaxWidthDp = 364f,
+      canvasMinYDp = -28f,
+      canvasMaxHeightDp = 820f,
+      itemWidthDp = 320f,
+      itemHeightDp = 116f,
+    )
+    assertEquals(-20f, bounds.minXdp, 0.01f)
+    assertEquals(64f, bounds.maxXdp, 0.01f)
+    assertEquals(-28f, bounds.minYdp, 0.01f)
+    assertEquals(704f, bounds.maxYdp, 0.01f)
+
+    val arbitraryX = 17.35f.coerceIn(bounds.minXdp, bounds.maxXdp)
+    val arbitraryY = 311.75f.coerceIn(bounds.minYdp, bounds.maxYdp)
+    assertEquals(17.35f, arbitraryX, 0.001f)
+    assertEquals(311.75f, arbitraryY, 0.001f)
   }
 
   @Test

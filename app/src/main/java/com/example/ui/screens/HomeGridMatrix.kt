@@ -30,11 +30,37 @@ data class ActiveHomeGridDragState(
 
 fun isHomeGridWidgetItem(itemId: String): Boolean =
     itemId == "builtin_header" ||
-        itemId.startsWith("header_") ||
-        itemId == "music_player"
+        itemId.startsWith("header_")
 
 fun isHomeGridFolderItem(itemId: String): Boolean =
     itemId.startsWith("folder_")
+
+data class FreeformDragBounds(
+    val minXdp: Float,
+    val maxXdp: Float,
+    val minYdp: Float,
+    val maxYdp: Float,
+)
+
+fun computeFreeformMediaPlayerBounds(
+    canvasMaxWidthDp: Float,
+    canvasMinYDp: Float,
+    canvasMaxHeightDp: Float,
+    itemWidthDp: Float,
+    itemHeightDp: Float,
+    horizontalMarginBleedDp: Float = 20f,
+): FreeformDragBounds {
+    val bleed = horizontalMarginBleedDp.coerceAtLeast(0f)
+    val minX = -bleed
+    val maxX = (canvasMaxWidthDp - itemWidthDp + bleed).coerceAtLeast(minX)
+    val maxY = (canvasMaxHeightDp - itemHeightDp).coerceAtLeast(canvasMinYDp)
+    return FreeformDragBounds(
+        minXdp = minX,
+        maxXdp = maxX,
+        minYdp = canvasMinYDp,
+        maxYdp = maxY,
+    )
+}
 
 fun snapToHomeGrid5x8(
     candidateXdp: Float,
