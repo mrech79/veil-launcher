@@ -100,6 +100,7 @@ import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
+import com.example.model.ClockWidgetDefaults
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherState
@@ -122,6 +123,8 @@ import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveSmartDesktopFontWeight
+import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveSurfacePalette
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -162,6 +165,7 @@ fun WidgetSlotView(
     clockTextAlignment: String = ClockTextAlignment.LEFT,
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
+    clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean = true,
@@ -534,6 +538,7 @@ fun WidgetSlotView(
                                 clockTextAlignment = clockTextAlignment,
                                 clockDarkTranslucent = clockDarkTranslucent,
                                 widgetAppearanceMode = widgetAppearanceMode,
+                                clockGlassOpacity = clockGlassOpacity,
                                 clockWidgetColorArgb = clockWidgetColorArgb,
                                 labelFontColorArgb = labelFontColorArgb,
                                 showClockAlarm = showClockAlarm,
@@ -574,6 +579,7 @@ fun WidgetSlotView(
                             clockTextAlignment = clockTextAlignment,
                             clockDarkTranslucent = clockDarkTranslucent,
                             widgetAppearanceMode = widgetAppearanceMode,
+                            clockGlassOpacity = clockGlassOpacity,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = labelFontColorArgb,
                             showClockAlarm = showClockAlarm,
@@ -1046,6 +1052,7 @@ fun SingleWidgetPageContent(
     clockTextAlignment: String = ClockTextAlignment.LEFT,
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
+    clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean = true,
@@ -1091,6 +1098,7 @@ fun SingleWidgetPageContent(
             clockTextAlignment = clockTextAlignment,
             clockDarkTranslucent = clockDarkTranslucent,
             widgetAppearanceMode = widgetAppearanceMode,
+            clockGlassOpacity = clockGlassOpacity,
             clockWidgetColorArgb = clockWidgetColorArgb,
             labelFontColorArgb = labelFontColorArgb,
             showClockAlarm = showClockAlarm,
@@ -1262,6 +1270,7 @@ private fun BuiltInMinimalWidgetCard(
     clockTextAlignment: String = ClockTextAlignment.LEFT,
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
+    clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean,
@@ -1320,17 +1329,6 @@ private fun BuiltInMinimalWidgetCard(
         explicitColor = explicitLabelColor,
     )
     val useAdaptiveOverWallpaper = !compact
-    val textShadow = remember(compact, adaptiveContrast.isOverrideActive, widgetAppearance, density) {
-        when {
-            compact -> null
-            adaptiveContrast.isOverrideActive -> androidx.compose.ui.graphics.Shadow(
-                color = Color.Black.copy(alpha = 0.85f),
-                offset = androidx.compose.ui.geometry.Offset(0f, with(density) { 0.8.dp.toPx() }),
-                blurRadius = with(density) { 1.4.dp.toPx() },
-            )
-            else -> widgetAppearance.toTextShadow(density)
-        }
-    }
     val rawEffectiveOpenColor = when {
         compact -> VeilSilver
         adaptiveContrast.isOverrideActive -> Color.White
@@ -1351,6 +1349,7 @@ private fun BuiltInMinimalWidgetCard(
         animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
         label = "builtin_widget_open_color",
     )
+    val textShadow = if (compact) null else resolveSmartDesktopTextShadow(effectiveOpenColor)
     val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
         clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD ||
         clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
@@ -1403,6 +1402,7 @@ private fun BuiltInMinimalWidgetCard(
                         clockTextAlignment = clockTextAlignment,
                         clockDarkTranslucent = clockDarkTranslucent && !compact,
                         widgetAppearanceMode = widgetAppearanceMode,
+                        clockGlassOpacity = clockGlassOpacity,
                         clockWidgetColorArgb = clockWidgetColorArgb,
                         labelFontColorArgb = if (compact) null else labelFontColorArgb,
                         weatherState = weatherState,
@@ -1442,7 +1442,7 @@ private fun BuiltInMinimalWidgetCard(
                             text = dateText,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = if (compact) FontWeight.Medium else resolveSmartDesktopFontWeight(effectiveOpenColor, FontWeight.Medium),
                                 fontSize = (12f * secondaryScale).sp,
                                 shadow = textShadow,
                             ),
@@ -1486,6 +1486,7 @@ private fun BuiltInMinimalWidgetCard(
                             clockTextAlignment = clockTextAlignment,
                             clockDarkTranslucent = clockDarkTranslucent && !compact,
                             widgetAppearanceMode = widgetAppearanceMode,
+                            clockGlassOpacity = clockGlassOpacity,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = if (compact) null else labelFontColorArgb,
                             weatherState = weatherState,
@@ -1561,9 +1562,13 @@ private fun BatteryInlineBadge(
             text = "$batteryPercent%",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = secondaryFont,
-                fontWeight = FontWeight.Medium,
+                fontWeight = if (textShadow != null) {
+                    resolveSmartDesktopFontWeight(tint, FontWeight.Medium)
+                } else {
+                    FontWeight.Medium
+                },
                 fontSize = (11f * scale).sp,
-                shadow = textShadow,
+                shadow = if (textShadow != null) resolveSmartDesktopTextShadow(tint) else null,
             ),
             color = tint,
         )
@@ -1644,10 +1649,14 @@ private fun WeatherInlineSummaryRow(
                     text = "$displayTemp ${weatherState.summary}",
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (textShadow != null) {
+                            resolveSmartDesktopFontWeight(resolvedForeground, FontWeight.Medium)
+                        } else {
+                            FontWeight.Medium
+                        },
                         fontSize = (11.5f * scale).sp,
                         letterSpacing = 0.2.sp,
-                        shadow = textShadow,
+                        shadow = if (textShadow != null) resolveSmartDesktopTextShadow(resolvedForeground) else null,
                     ),
                     color = resolvedForeground,
                 )
@@ -1657,8 +1666,12 @@ private fun WeatherInlineSummaryRow(
                     text = stringResource(R.string.weather_loading),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = FontWeight.Medium,
-                        shadow = textShadow,
+                        fontWeight = if (textShadow != null) {
+                            resolveSmartDesktopFontWeight(resolvedForeground, FontWeight.Medium)
+                        } else {
+                            FontWeight.Medium
+                        },
+                        shadow = if (textShadow != null) resolveSmartDesktopTextShadow(resolvedForeground) else null,
                     ),
                     color = resolvedForeground.copy(alpha = 0.78f),
                 )
@@ -1675,10 +1688,14 @@ private fun WeatherInlineSummaryRow(
                     text = stringResource(R.string.weather_tap_enable),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (textShadow != null) {
+                            resolveSmartDesktopFontWeight(resolvedPermissionTint, FontWeight.Medium)
+                        } else {
+                            FontWeight.Medium
+                        },
                         fontSize = (11.5f * scale).sp,
                         letterSpacing = 0.2.sp,
-                        shadow = textShadow,
+                        shadow = if (textShadow != null) resolveSmartDesktopTextShadow(resolvedPermissionTint) else null,
                     ),
                     color = resolvedPermissionTint,
                 )
@@ -1688,8 +1705,12 @@ private fun WeatherInlineSummaryRow(
                     text = stringResource(R.string.weather_unavailable),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = FontWeight.Medium,
-                        shadow = textShadow,
+                        fontWeight = if (textShadow != null) {
+                            resolveSmartDesktopFontWeight(resolvedForeground, FontWeight.Medium)
+                        } else {
+                            FontWeight.Medium
+                        },
+                        shadow = if (textShadow != null) resolveSmartDesktopTextShadow(resolvedForeground) else null,
                     ),
                     color = resolvedForeground.copy(alpha = 0.78f),
                 )

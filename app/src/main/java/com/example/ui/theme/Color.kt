@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
@@ -95,11 +96,7 @@ data class UnifiedAdaptiveContrastAppearance(
     val isDarkForeground: Boolean,
     val isNightOverrideActive: Boolean,
 ) {
-    fun toTextShadow(density: Density): Shadow = Shadow(
-        color = textShadowColor,
-        offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
-        blurRadius = with(density) { textShadowBlurDp.dp.toPx() },
-    )
+    fun toTextShadow(density: Density): Shadow? = resolveSmartDesktopTextShadow(foregroundColor)
 }
 
 @Immutable
@@ -118,11 +115,28 @@ data class AdaptiveElementAppearance(
     val haloRadiusDp: Float,
     val isLightForeground: Boolean,
 ) {
-    fun toTextShadow(density: Density): Shadow = Shadow(
-        color = haloColor,
-        offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
-        blurRadius = with(density) { haloRadiusDp.dp.toPx() },
-    )
+    fun toTextShadow(density: Density): Shadow? = resolveSmartDesktopTextShadow(foregroundColor)
+}
+
+val SmartDesktopLightTextShadow: Shadow = Shadow(
+    color = Color.Black.copy(alpha = 0.65f),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 3.5f,
+)
+
+fun resolveSmartDesktopTextShadow(textColor: Color): Shadow? =
+    if (textColor.luminance() > 0.5f) SmartDesktopLightTextShadow else null
+
+fun resolveSmartDesktopFontWeight(
+    textColor: Color,
+    baseWeight: FontWeight? = FontWeight.Normal,
+): FontWeight {
+    val resolved = baseWeight ?: FontWeight.Normal
+    return if (textColor.luminance() > 0.5f && resolved.weight < FontWeight.SemiBold.weight) {
+        FontWeight.SemiBold
+    } else {
+        resolved
+    }
 }
 
 val LocalVeilAccent = compositionLocalOf { VeilIceCyan }

@@ -224,6 +224,8 @@
     <string name="clock_setting_show_battery_desc">Display current battery percentage in the clock status line</string>
     <string name="clock_setting_show_weather">Show weather</string>
     <string name="clock_setting_show_weather_desc">Display local weather summary below the clock</string>
+    <string name="clock_setting_glass_opacity">Glass Opacity</string>
+    <string name="clock_setting_glass_opacity_desc">Adjust frosted glass backing tint for Flip Forecast &amp; Compact Flip Glass</string>
     <string name="clock_open_system_alarms">Open Clock &amp; Alarms</string>
     <string name="cd_active_alarm">Next active alarm</string>
 

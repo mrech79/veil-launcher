@@ -67,6 +67,8 @@ import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.UnreadFolderOrange
+import com.example.ui.theme.resolveSmartDesktopFontWeight
+import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import kotlin.math.PI
@@ -677,13 +679,9 @@ fun RadialFolderMenuOverlay(
                 val labelY = (animatedBeamY - aboveOffsetPx - labelHeightPx)
                     .coerceAtLeast(minY)
 
-                val textShadow = remember {
-                    Shadow(
-                        color = Color.Black.copy(alpha = 0.75f),
-                        offset = Offset(0f, 1.5f),
-                        blurRadius = 10f,
-                    )
-                }
+                val titleShadow = resolveSmartDesktopTextShadow(Color.White)
+                val captionColor = Color.White.copy(alpha = 0.92f)
+                val captionShadow = resolveSmartDesktopTextShadow(captionColor)
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -696,9 +694,9 @@ fun RadialFolderMenuOverlay(
                         text = targetTitle,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold),
                             letterSpacing = 1.sp,
-                            shadow = textShadow,
+                            shadow = titleShadow,
                         ),
                         color = Color.White,
                         maxLines = 1,
@@ -709,10 +707,10 @@ fun RadialFolderMenuOverlay(
                         text = targetCaption,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            shadow = textShadow,
+                            fontWeight = resolveSmartDesktopFontWeight(captionColor, FontWeight.Medium),
+                            shadow = captionShadow,
                         ),
-                        color = Color.White.copy(alpha = 0.92f),
+                        color = captionColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,

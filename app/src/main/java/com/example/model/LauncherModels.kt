@@ -157,6 +157,9 @@ object ClockStyleId {
 
 object ClockWidgetDefaults {
     const val DEFAULT_CARD_COLOR_ARGB: Long = 0xFFC62828L
+    const val DEFAULT_GLASS_OPACITY: Float = 0.45f
+    const val MIN_GLASS_OPACITY: Float = 0.0f
+    const val MAX_GLASS_OPACITY: Float = 1.0f
 }
 
 object ListAlignment {
@@ -759,6 +762,7 @@ data class LauncherPreferences(
     val clockDarkTranslucent: Boolean = false,
     val clockWidgetColorArgb: Long? = null,
     val widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
+    val clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
@@ -859,6 +863,7 @@ data class LauncherBackupSnapshot(
     val clockDarkTranslucent: Boolean = false,
     val clockWidgetColorArgb: Long? = null,
     val widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
+    val clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
@@ -978,6 +983,7 @@ data class PendingClockWidgetInsert(
     val snapshotPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
     val snapshotSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     val snapshotTextAlignment: String = ClockTextAlignment.LEFT,
+    val snapshotGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
 )
 
 @Immutable

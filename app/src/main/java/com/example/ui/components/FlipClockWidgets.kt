@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryChargingFull
@@ -44,7 +45,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
@@ -58,13 +58,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.model.ClockWidgetDefaults
 import com.example.model.WeatherState
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalWallpaperTint
+import com.example.ui.theme.resolveSmartDesktopFontWeight
+import com.example.ui.theme.resolveSmartDesktopTextShadow
 import java.util.Calendar
 import java.util.Locale
+
+private fun lerpGlassAlpha(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction.coerceIn(0f, 1f)
 
 @Composable
 fun FlipForecastClockWidget(
@@ -75,6 +81,7 @@ fun FlipForecastClockWidget(
     secondaryFont: FontFamily,
     scale: Float,
     isPreview: Boolean = false,
+    glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     showBattery: Boolean = false,
     batteryPercent: Int = 100,
     isCharging: Boolean = false,
@@ -84,13 +91,16 @@ fun FlipForecastClockWidget(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val locale = Locale.getDefault()
     val is24Hour = DateFormat.is24HourFormat(context)
     val adaptiveContrast = LocalAdaptiveContrast.current
     val isNightMode = adaptiveContrast.isOverrideActive
     val isLightWallpaper = LocalIsLightWallpaper.current
     val wallpaperTint = LocalWallpaperTint.current
+    val glassFraction = glassOpacity.coerceIn(
+        ClockWidgetDefaults.MIN_GLASS_OPACITY,
+        ClockWidgetDefaults.MAX_GLASS_OPACITY,
+    )
 
     val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
     val tileTop by animateColorAsState(
@@ -114,26 +124,36 @@ fun FlipForecastClockWidget(
         label = "flip_tile_border",
     )
 
-    // Unified translucent frosted-glass housing pulling in wallpaper tint (~0.22f..0.28f alpha)
-    val unifiedGlassBase = remember(isNightMode, wallpaperTint) {
-        if (isNightMode) {
-            lerp(Color(0xFF0B111B), wallpaperTint, 0.24f)
-        } else {
-            lerp(Color(0xFFEAF2FA), wallpaperTint, 0.44f)
+    // Unified translucent frosted-glass housing pulling in wallpaper tint, controlled solely by glassOpacity
+    val unifiedGlassBase = remember(isNightMode, isLightWallpaper, wallpaperTint) {
+        when {
+            isNightMode -> lerp(Color(0xFF0B111B), wallpaperTint, 0.24f)
+            isLightWallpaper -> lerp(Color(0xFFEAF2FA), wallpaperTint, 0.44f)
+            else -> lerp(Color(0xFF0F1724), wallpaperTint, 0.30f)
         }
     }
+    val unifiedTopAlpha = if (isNightMode) {
+        lerpGlassAlpha(0.38f, 0.88f, glassFraction)
+    } else {
+        lerpGlassAlpha(0.12f, 0.75f, glassFraction)
+    }
+    val unifiedBottomAlpha = if (isNightMode) {
+        lerpGlassAlpha(0.35f, 0.83f, glassFraction)
+    } else {
+        lerpGlassAlpha(0.10f, 0.70f, glassFraction)
+    }
     val glassTop by animateColorAsState(
-        targetValue = unifiedGlassBase.copy(alpha = if (isNightMode) 0.28f else 0.27f),
+        targetValue = unifiedGlassBase.copy(alpha = unifiedTopAlpha),
         animationSpec = animSpec,
         label = "flip_unified_glass_top",
     )
     val glassBottom by animateColorAsState(
-        targetValue = unifiedGlassBase.copy(alpha = if (isNightMode) 0.23f else 0.22f),
+        targetValue = unifiedGlassBase.copy(alpha = unifiedBottomAlpha),
         animationSpec = animSpec,
         label = "flip_unified_glass_bottom",
     )
 
-    // Adaptive text colors inside the translucent unified glass housing
+    // Adaptive text colors inside the translucent unified glass housing (always 100% foreground opacity)
     val useLightTextOnUnifiedGlass = isPreview || isNightMode || !isLightWallpaper
     val stripTextPrimary by animateColorAsState(
         targetValue = if (useLightTextOnUnifiedGlass) Color(0xFFF6F9FE) else Color(0xFF121923),
@@ -145,43 +165,49 @@ fun FlipForecastClockWidget(
         animationSpec = animSpec,
         label = "flip_strip_text_secondary",
     )
-    val stripTextShadow = remember(useLightTextOnUnifiedGlass, density) {
-        if (useLightTextOnUnifiedGlass) {
-            Shadow(
-                color = Color.Black.copy(alpha = 0.46f),
-                offset = Offset(0f, with(density) { 0.9.dp.toPx() }),
-                blurRadius = with(density) { 3.dp.toPx() },
-            )
-        } else {
-            null
-        }
-    }
+    val stripPrimaryTextShadow = resolveSmartDesktopTextShadow(stripTextPrimary)
+    val stripSecondaryTextShadow = resolveSmartDesktopTextShadow(stripTextSecondary)
 
-    // Dark-tinted translucent glass for the 4-day forecast cards (high contrast for white clouds)
+    // Dark-tinted translucent glass for the 4-day forecast cards (tint only; foreground stays 100%)
     val forecastCardBase = remember(isNightMode, wallpaperTint) {
         if (isNightMode) {
-            Color(0xFF070B12)
+            lerp(Color(0xFF070B12), wallpaperTint, 0.10f)
         } else {
-            lerp(Color(0xFF0D1420), wallpaperTint, 0.16f)
+            lerp(Color(0xFF0D1420), wallpaperTint, 0.18f)
         }
     }
     val forecastCardTop by animateColorAsState(
-        targetValue = forecastCardBase.copy(alpha = if (isNightMode) 0.46f else 0.22f),
+        targetValue = forecastCardBase.copy(
+            alpha = if (isNightMode) {
+                lerpGlassAlpha(0.35f, 0.86f, glassFraction)
+            } else {
+                lerpGlassAlpha(0.10f, 0.72f, glassFraction)
+            },
+        ),
         animationSpec = animSpec,
         label = "flip_forecast_card_top",
     )
     val forecastCardBottom by animateColorAsState(
-        targetValue = forecastCardBase.copy(alpha = if (isNightMode) 0.56f else 0.18f),
+        targetValue = forecastCardBase.copy(
+            alpha = if (isNightMode) {
+                lerpGlassAlpha(0.38f, 0.88f, glassFraction)
+            } else {
+                lerpGlassAlpha(0.10f, 0.66f, glassFraction)
+            },
+        ),
         animationSpec = animSpec,
         label = "flip_forecast_card_bottom",
     )
     val forecastTextPrimary = Color(0xFFF5F8FD)
     val forecastTextSecondary = Color(0xFFD2DCE8)
+    val forecastPrimaryShadow = resolveSmartDesktopTextShadow(forecastTextPrimary)
+    val forecastSecondaryShadow = resolveSmartDesktopTextShadow(forecastTextSecondary)
     val precipAccent by animateColorAsState(
         targetValue = if (isNightMode) Color(0xFF63BEFA) else Color(0xFF7FD0FF),
         animationSpec = animSpec,
         label = "flip_precip_accent",
     )
+    val precipTextShadow = resolveSmartDesktopTextShadow(precipAccent)
 
     val timeParts = remember(timeText, is24Hour, locale) {
         extractFlipClockTimeParts(timeText = timeText, is24Hour = is24Hour, locale = locale)
@@ -212,7 +238,7 @@ fun FlipForecastClockWidget(
         val amPmSize = (if (compact) 6.5f else 12.5f * safeScale).sp
         val tileCorner = if (compact) 7.dp else (14f * safeScale).dp
         val glassCorner = if (compact) 9.dp else (18f * safeScale).dp
-        val weatherIconSize = if (compact) 28.dp else (78f * safeScale).dp
+        val weatherIconSize = if (compact) 18.dp else (38f * safeScale).dp
 
         val loaded = weatherState as? WeatherState.Loaded
         val heroWeatherCode = loaded?.weatherCode ?: 1
@@ -314,9 +340,9 @@ fun FlipForecastClockWidget(
                                 },
                             )
                             .padding(
-                                start = if (compact) 8.dp else 16.dp,
-                                end = if (compact) 8.dp else 16.dp,
-                                top = if (compact) 5.dp else 10.dp,
+                                start = if (compact) 8.dp else 14.dp,
+                                end = if (compact) 8.dp else 14.dp,
+                                top = if (compact) 6.dp else 13.dp,
                                 bottom = if (compact) 5.dp else 11.dp,
                             )
                             .testTag("flip_forecast_weather_strip"),
@@ -335,9 +361,9 @@ fun FlipForecastClockWidget(
                                         text = timeParts.dateShortText,
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontFamily = secondaryFont,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = (if (compact) 7f else 15f * safeScale).sp,
-                                            shadow = stripTextShadow,
+                                            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold),
+                                            fontSize = (if (compact) 7f else 14.5f * safeScale).sp,
+                                            shadow = stripPrimaryTextShadow,
                                         ),
                                         color = stripTextPrimary,
                                         maxLines = 1,
@@ -352,8 +378,8 @@ fun FlipForecastClockWidget(
                                             fontFamily = secondaryFont,
                                             fontSize = (if (compact) 6.5f else 13.5f * safeScale).sp,
                                             iconSize = if (compact) 8.dp else (14f * safeScale).dp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            textShadow = stripTextShadow,
+                                            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.SemiBold),
+                                            textShadow = stripPrimaryTextShadow,
                                         )
                                     }
                                 }
@@ -372,8 +398,9 @@ fun FlipForecastClockWidget(
                                                 text = stringResource(R.string.weather_tap_enable),
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontFamily = secondaryFont,
+                                                    fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
                                                     fontSize = (if (compact) 6f else 12f * safeScale).sp,
-                                                    shadow = stripTextShadow,
+                                                    shadow = stripSecondaryTextShadow,
                                                 ),
                                                 color = stripTextSecondary,
                                                 maxLines = 1,
@@ -391,8 +418,9 @@ fun FlipForecastClockWidget(
                                             ),
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontFamily = secondaryFont,
+                                                fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
                                                 fontSize = (if (compact) 6f else 12.5f * safeScale).sp,
-                                                shadow = stripTextShadow,
+                                                shadow = stripSecondaryTextShadow,
                                             ),
                                             color = stripTextSecondary,
                                             maxLines = 1,
@@ -405,8 +433,9 @@ fun FlipForecastClockWidget(
                                             text = stringResource(R.string.weather_loading),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = secondaryFont,
+                                                fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
                                                 fontSize = (if (compact) 6f else 12f * safeScale).sp,
-                                                shadow = stripTextShadow,
+                                                shadow = stripSecondaryTextShadow,
                                             ),
                                             color = stripTextSecondary,
                                             maxLines = 1,
@@ -418,8 +447,9 @@ fun FlipForecastClockWidget(
                                             text = stringResource(R.string.weather_unavailable),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = secondaryFont,
+                                                fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
                                                 fontSize = (if (compact) 6f else 12f * safeScale).sp,
-                                                shadow = stripTextShadow,
+                                                shadow = stripSecondaryTextShadow,
                                             ),
                                             color = stripTextSecondary,
                                             maxLines = 1,
@@ -428,11 +458,10 @@ fun FlipForecastClockWidget(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.width(if (compact) 16.dp else 46.dp))
+                            Spacer(modifier = Modifier.width(if (compact) 6.dp else 12.dp))
 
                             Column(
                                 horizontalAlignment = Alignment.End,
-                                modifier = Modifier.weight(0.75f),
                             ) {
                                 Text(
                                     text = if (loaded != null) {
@@ -442,9 +471,9 @@ fun FlipForecastClockWidget(
                                     },
                                     style = MaterialTheme.typography.titleLarge.copy(
                                         fontFamily = secondaryFont,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold),
                                         fontSize = (if (compact) 9.5f else 22f * safeScale).sp,
-                                        shadow = stripTextShadow,
+                                        shadow = stripPrimaryTextShadow,
                                     ),
                                     color = stripTextPrimary,
                                     maxLines = 1,
@@ -453,25 +482,27 @@ fun FlipForecastClockWidget(
                                     text = if (loaded != null) cityLabel else fallbackCity,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontFamily = secondaryFont,
+                                        fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
                                         fontSize = (if (compact) 6f else 13f * safeScale).sp,
-                                        shadow = stripTextShadow,
+                                        shadow = stripSecondaryTextShadow,
                                     ),
                                     color = stripTextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = if (compact) 64.dp else (112f * safeScale).dp),
                                 )
                             }
                         }
                     }
                 }
 
-                // Centered Volumetric Weather Icon overlapping clock/strip seam inside the unified glass housing
+                // Centered 38dp Volumetric Weather Icon anchored slightly higher into the tile gap
                 VolumetricWeatherArtwork(
                     weatherCode = heroWeatherCode,
                     isDay = heroIsDay,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .offset(y = if (compact) (-4).dp else (-9).dp)
+                        .align(Alignment.TopCenter)
+                        .offset(y = tileHeight - weatherIconSize * 0.72f)
                         .size(weatherIconSize)
                         .zIndex(2f),
                 )
@@ -521,8 +552,9 @@ fun FlipForecastClockWidget(
                                 text = dayAbbr,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold),
                                     fontSize = (11.5f * safeScale).sp,
+                                    shadow = forecastPrimaryShadow,
                                 ),
                                 color = forecastTextPrimary,
                                 maxLines = 1,
@@ -538,7 +570,9 @@ fun FlipForecastClockWidget(
                                 text = shortWeatherConditionLabel(dayCode),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = secondaryFont,
+                                    fontWeight = resolveSmartDesktopFontWeight(forecastTextSecondary, FontWeight.Normal),
                                     fontSize = (9.5f * safeScale).sp,
+                                    shadow = forecastSecondaryShadow,
                                 ),
                                 color = forecastTextSecondary,
                                 textAlign = TextAlign.Center,
@@ -549,8 +583,9 @@ fun FlipForecastClockWidget(
                                 text = highLowText,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold),
                                     fontSize = (10.5f * safeScale).sp,
+                                    shadow = forecastPrimaryShadow,
                                 ),
                                 color = forecastTextPrimary,
                                 maxLines = 1,
@@ -559,8 +594,9 @@ fun FlipForecastClockWidget(
                                 text = precipText,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = resolveSmartDesktopFontWeight(precipAccent, FontWeight.SemiBold),
                                     fontSize = (10.5f * safeScale).sp,
+                                    shadow = precipTextShadow,
                                 ),
                                 color = precipAccent,
                                 maxLines = 1,
@@ -582,6 +618,7 @@ fun CompactFlipGlassClockWidget(
     secondaryFont: FontFamily,
     scale: Float,
     isPreview: Boolean = false,
+    glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     showBattery: Boolean = false,
     batteryPercent: Int = 100,
     isCharging: Boolean = false,
@@ -595,6 +632,10 @@ fun CompactFlipGlassClockWidget(
     val is24Hour = DateFormat.is24HourFormat(context)
     val isNightMode = LocalAdaptiveContrast.current.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
+    val glassFraction = glassOpacity.coerceIn(
+        ClockWidgetDefaults.MIN_GLASS_OPACITY,
+        ClockWidgetDefaults.MAX_GLASS_OPACITY,
+    )
 
     val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
     val tileTop by animateColorAsState(
@@ -608,25 +649,54 @@ fun CompactFlipGlassClockWidget(
         label = "compact_flip_tile_bottom",
     )
 
-    // Translucent dark smoked-glass vertical gradient: ~0.35f at top transitioning to ~0.78f black at bottom
+    // Translucent smoked-glass vertical gradient: background tint controlled by glassOpacity, wallpaper hue preserved
     val smokedTopBase = remember(isNightMode, wallpaperTint) {
-        if (isNightMode) Color(0xFF0A0F18) else lerp(Color(0xFF101722), wallpaperTint, 0.14f)
+        if (isNightMode) {
+            lerp(Color(0xFF0A0F18), wallpaperTint, 0.14f)
+        } else {
+            lerp(Color(0xFF101722), wallpaperTint, 0.22f)
+        }
+    }
+    val smokedMidBase = remember(isNightMode, wallpaperTint) {
+        lerp(Color(0xFF090D14), wallpaperTint, if (isNightMode) 0.08f else 0.14f)
+    }
+    val smokedBottomBase = remember(isNightMode, wallpaperTint) {
+        lerp(Color(0xFF04060A), wallpaperTint, if (isNightMode) 0.05f else 0.08f)
     }
     val smokedGlassTop by animateColorAsState(
-        targetValue = smokedTopBase.copy(alpha = if (isNightMode) 0.42f else 0.35f),
+        targetValue = smokedTopBase.copy(
+            alpha = if (isNightMode) {
+                lerpGlassAlpha(0.35f, 0.78f, glassFraction)
+            } else {
+                lerpGlassAlpha(0.10f, 0.62f, glassFraction)
+            },
+        ),
         animationSpec = animSpec,
         label = "compact_flip_glass_top",
     )
     val smokedGlassMid by animateColorAsState(
-        targetValue = Color(0xFF090D14).copy(alpha = if (isNightMode) 0.62f else 0.56f),
+        targetValue = smokedMidBase.copy(
+            alpha = if (isNightMode) {
+                lerpGlassAlpha(0.40f, 0.84f, glassFraction)
+            } else {
+                lerpGlassAlpha(0.13f, 0.70f, glassFraction)
+            },
+        ),
         animationSpec = animSpec,
         label = "compact_flip_glass_mid",
     )
     val smokedGlassBottom by animateColorAsState(
-        targetValue = Color(0xFF04060A).copy(alpha = if (isNightMode) 0.84f else 0.78f),
+        targetValue = smokedBottomBase.copy(
+            alpha = if (isNightMode) {
+                lerpGlassAlpha(0.45f, 0.88f, glassFraction)
+            } else {
+                lerpGlassAlpha(0.16f, 0.75f, glassFraction)
+            },
+        ),
         animationSpec = animSpec,
         label = "compact_flip_glass_bottom",
     )
+    val footerLightShadow = resolveSmartDesktopTextShadow(Color.White)
 
     val timeParts = remember(timeText, is24Hour, locale) {
         extractFlipClockTimeParts(timeText = timeText, is24Hour = is24Hour, locale = locale)
@@ -755,8 +825,9 @@ fun CompactFlipGlassClockWidget(
                                             text = stringResource(R.string.weather_tap_enable),
                                             style = MaterialTheme.typography.titleSmall.copy(
                                                 fontFamily = secondaryFont,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.SemiBold),
                                                 fontSize = (if (compact) 7.5f else 15f * safeScale).sp,
+                                                shadow = footerLightShadow,
                                             ),
                                             color = Color.White.copy(alpha = 0.94f),
                                             maxLines = 1,
@@ -769,6 +840,8 @@ fun CompactFlipGlassClockWidget(
                                                 fontFamily = secondaryFont,
                                                 fontSize = (if (compact) 6f else 12.5f * safeScale).sp,
                                                 iconSize = if (compact) 7.5.dp else (13f * safeScale).dp,
+                                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.SemiBold),
+                                                textShadow = footerLightShadow,
                                                 showLeadingBullet = false,
                                             )
                                         }
@@ -779,8 +852,9 @@ fun CompactFlipGlassClockWidget(
                                             text = shortCity,
                                             style = MaterialTheme.typography.titleSmall.copy(
                                                 fontFamily = secondaryFont,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.SemiBold),
                                                 fontSize = (if (compact) 7.5f else 15.5f * safeScale).sp,
+                                                shadow = footerLightShadow,
                                             ),
                                             color = Color.White.copy(alpha = 0.96f),
                                             maxLines = 1,
@@ -794,7 +868,9 @@ fun CompactFlipGlassClockWidget(
                                                 text = weatherState.summary,
                                                 style = MaterialTheme.typography.bodySmall.copy(
                                                     fontFamily = secondaryFont,
+                                                    fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
                                                     fontSize = (if (compact) 6.5f else 13.5f * safeScale).sp,
+                                                    shadow = footerLightShadow,
                                                 ),
                                                 color = Color.White.copy(alpha = 0.82f),
                                                 maxLines = 1,
@@ -809,6 +885,8 @@ fun CompactFlipGlassClockWidget(
                                                     fontFamily = secondaryFont,
                                                     fontSize = (if (compact) 6f else 12.5f * safeScale).sp,
                                                     iconSize = if (compact) 7.5.dp else (13f * safeScale).dp,
+                                                    fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.SemiBold),
+                                                    textShadow = footerLightShadow,
                                                 )
                                             }
                                         }
@@ -819,7 +897,9 @@ fun CompactFlipGlassClockWidget(
                                             text = stringResource(R.string.weather_loading),
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontFamily = secondaryFont,
+                                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
                                                 fontSize = (if (compact) 6.5f else 13.5f * safeScale).sp,
+                                                shadow = footerLightShadow,
                                             ),
                                             color = Color.White.copy(alpha = 0.82f),
                                             maxLines = 1,
@@ -832,6 +912,8 @@ fun CompactFlipGlassClockWidget(
                                                 fontFamily = secondaryFont,
                                                 fontSize = (if (compact) 6f else 12.5f * safeScale).sp,
                                                 iconSize = if (compact) 7.5.dp else (13f * safeScale).dp,
+                                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.SemiBold),
+                                                textShadow = footerLightShadow,
                                                 showLeadingBullet = false,
                                             )
                                         }
@@ -842,7 +924,9 @@ fun CompactFlipGlassClockWidget(
                                             text = stringResource(R.string.weather_unavailable),
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontFamily = secondaryFont,
+                                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
                                                 fontSize = (if (compact) 6.5f else 13.5f * safeScale).sp,
+                                                shadow = footerLightShadow,
                                             ),
                                             color = Color.White.copy(alpha = 0.82f),
                                             maxLines = 1,
@@ -855,6 +939,8 @@ fun CompactFlipGlassClockWidget(
                                                 fontFamily = secondaryFont,
                                                 fontSize = (if (compact) 6f else 12.5f * safeScale).sp,
                                                 iconSize = if (compact) 7.5.dp else (13f * safeScale).dp,
+                                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.SemiBold),
+                                                textShadow = footerLightShadow,
                                                 showLeadingBullet = false,
                                             )
                                         }
@@ -876,8 +962,9 @@ fun CompactFlipGlassClockWidget(
                                         text = formatCompactDegree(loaded.temperatureC, useFahrenheit, includeUnit = false),
                                         style = MaterialTheme.typography.headlineMedium.copy(
                                             fontFamily = secondaryFont,
-                                            fontWeight = FontWeight.Normal,
+                                            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
                                             fontSize = (if (compact) 11f else 28f * safeScale).sp,
+                                            shadow = footerLightShadow,
                                         ),
                                         color = Color.White,
                                         maxLines = 1,
@@ -887,7 +974,9 @@ fun CompactFlipGlassClockWidget(
                                             text = formatCompactDegree(todayHigh, useFahrenheit, includeUnit = false),
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontFamily = secondaryFont,
+                                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
                                                 fontSize = (if (compact) 6f else 12.5f * safeScale).sp,
+                                                shadow = footerLightShadow,
                                             ),
                                             color = Color.White.copy(alpha = 0.92f),
                                             maxLines = 1,
@@ -896,7 +985,9 @@ fun CompactFlipGlassClockWidget(
                                             text = formatCompactDegree(todayLow, useFahrenheit, includeUnit = false),
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontFamily = secondaryFont,
+                                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
                                                 fontSize = (if (compact) 6f else 12.5f * safeScale).sp,
+                                                shadow = footerLightShadow,
                                             ),
                                             color = Color.White.copy(alpha = 0.72f),
                                             maxLines = 1,

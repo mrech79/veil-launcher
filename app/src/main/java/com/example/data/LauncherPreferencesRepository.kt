@@ -16,6 +16,7 @@ import com.example.model.AppItem
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
+import com.example.model.ClockWidgetDefaults
 import com.example.model.ContactBubbleFilterMode
 import com.example.model.CustomAppIconOverride
 import com.example.model.DualButtonIconKey
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.util.UUID
+import kotlin.math.roundToInt
 
 private val Context.launcherDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "veil_launcher_prefs",
@@ -155,6 +157,7 @@ class LauncherPreferencesRepository(
         val CLOCK_DARK_TRANSLUCENT = booleanPreferencesKey("clock_dark_translucent")
         val CLOCK_WIDGET_COLOR_ARGB = longPreferencesKey("clock_widget_color_argb")
         val WIDGET_APPEARANCE_MODE = stringPreferencesKey("widget_appearance_mode")
+        val CLOCK_GLASS_OPACITY = floatPreferencesKey("clock_glass_opacity")
         val USE_FAHRENHEIT = booleanPreferencesKey("use_fahrenheit")
         val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
@@ -365,6 +368,8 @@ class LauncherPreferencesRepository(
             clockDarkTranslucent = clockDarkTranslucent,
             clockWidgetColorArgb = prefs[Keys.CLOCK_WIDGET_COLOR_ARGB],
             widgetAppearanceMode = widgetAppearanceMode,
+            clockGlassOpacity = (prefs[Keys.CLOCK_GLASS_OPACITY] ?: ClockWidgetDefaults.DEFAULT_GLASS_OPACITY)
+                .coerceIn(ClockWidgetDefaults.MIN_GLASS_OPACITY, ClockWidgetDefaults.MAX_GLASS_OPACITY),
             useFahrenheit = prefs[Keys.USE_FAHRENHEIT] ?: true,
             showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
             notificationPreviewPrivacy = privacyMode,
@@ -614,6 +619,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
             prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 15
             prefs[Keys.WIDGET_APPEARANCE_MODE] = WidgetAppearanceMode.FOLLOW_THEME
+            prefs[Keys.CLOCK_GLASS_OPACITY] = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -680,6 +686,7 @@ class LauncherPreferencesRepository(
             clockDarkTranslucent = current.clockDarkTranslucent,
             clockWidgetColorArgb = current.clockWidgetColorArgb,
             widgetAppearanceMode = current.widgetAppearanceMode,
+            clockGlassOpacity = current.clockGlassOpacity,
             useFahrenheit = current.useFahrenheit,
             showNotificationDots = current.showNotificationDots,
             notificationPreviewPrivacy = current.notificationPreviewPrivacy,
@@ -812,6 +819,8 @@ class LauncherPreferencesRepository(
             prefs[Keys.CLOCK_DARK_TRANSLUCENT] = importedWidgetMode == WidgetAppearanceMode.TRANSLUCENT_GLASS
             if (parsed.clockWidgetColorArgb == null) prefs.remove(Keys.CLOCK_WIDGET_COLOR_ARGB)
             else prefs[Keys.CLOCK_WIDGET_COLOR_ARGB] = parsed.clockWidgetColorArgb
+            prefs[Keys.CLOCK_GLASS_OPACITY] = parsed.clockGlassOpacity
+                .coerceIn(ClockWidgetDefaults.MIN_GLASS_OPACITY, ClockWidgetDefaults.MAX_GLASS_OPACITY)
             prefs[Keys.USE_FAHRENHEIT] = parsed.useFahrenheit
             prefs[Keys.SHOW_NOTIFICATION_DOTS] = parsed.showNotificationDots
             prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY] = parsed.notificationPreviewPrivacy
@@ -978,6 +987,20 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit {
             it[Keys.WIDGET_APPEARANCE_MODE] = safe
             it[Keys.CLOCK_DARK_TRANSLUCENT] = (safe == WidgetAppearanceMode.TRANSLUCENT_GLASS)
+        }
+    }
+
+    suspend fun setClockGlassOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(
+            ClockWidgetDefaults.MIN_GLASS_OPACITY,
+            ClockWidgetDefaults.MAX_GLASS_OPACITY,
+        )
+        val snapped = ((clamped * 20f).roundToInt() / 20f).coerceIn(
+            ClockWidgetDefaults.MIN_GLASS_OPACITY,
+            ClockWidgetDefaults.MAX_GLASS_OPACITY,
+        )
+        context.launcherDataStore.edit {
+            it[Keys.CLOCK_GLASS_OPACITY] = snapped
         }
     }
 

@@ -50,7 +50,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -73,6 +72,8 @@ import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveSmartDesktopFontWeight
+import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveSurfacePalette
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -577,19 +578,7 @@ fun ForecastCardClockWidget(
     modifier: Modifier = Modifier,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val density = LocalDensity.current
     val nightGlassActive = adaptiveContrast.isOverrideActive
-    val nightTextShadow = remember(nightGlassActive, density) {
-        if (nightGlassActive) {
-            Shadow(
-                color = Color.Black.copy(alpha = 0.85f),
-                offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
-                blurRadius = with(density) { 1.4.dp.toPx() },
-            )
-        } else {
-            null
-        }
-    }
     val cardBgLuma = palette.cardBackground.luminance()
     val dialBgLuma = palette.dialFace.luminance()
     val resolvedCardForeground by animateColorAsState(
@@ -620,6 +609,8 @@ fun ForecastCardClockWidget(
         animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
         label = "forecast_dial_fg",
     )
+    val cardTextShadow = resolveSmartDesktopTextShadow(resolvedCardForeground)
+    val dialTextShadow = resolveSmartDesktopTextShadow(resolvedDialForeground)
     val safeScale = scale.coerceIn(0.60f, 1.25f)
     val cornerRadius = (28f * safeScale).dp
     val cardShape = RoundedCornerShape(cornerRadius)
@@ -746,9 +737,9 @@ fun ForecastCardClockWidget(
                                 text = timeText,
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontFamily = primaryFont,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = resolveSmartDesktopFontWeight(resolvedDialForeground, FontWeight.Bold),
                                     fontSize = ((if (compactCard) 12.5f else 23f) * scale.coerceIn(0.55f, 1.3f)).sp,
-                                    shadow = nightTextShadow,
+                                    shadow = dialTextShadow,
                                 ),
                                 color = resolvedDialForeground,
                                 maxLines = 1,
@@ -767,9 +758,9 @@ fun ForecastCardClockWidget(
                         text = weekdayFullText,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = FontWeight.Normal,
+                            fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Normal),
                             fontSize = ((if (compactCard) 8.5f else 13f) * scale.coerceIn(0.6f, 1.3f)).sp,
-                            shadow = nightTextShadow,
+                            shadow = cardTextShadow,
                         ),
                         color = resolvedCardForeground.copy(alpha = 0.90f),
                         maxLines = 1,
@@ -779,9 +770,9 @@ fun ForecastCardClockWidget(
                         text = ordinalDateText,
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontFamily = primaryFont,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium),
                             fontSize = ((if (compactCard) 11.5f else 20f) * scale.coerceIn(0.6f, 1.3f)).sp,
-                            shadow = nightTextShadow,
+                            shadow = cardTextShadow,
                         ),
                         color = resolvedCardForeground,
                         maxLines = 1,
@@ -824,8 +815,9 @@ fun ForecastCardClockWidget(
                                         text = stringResource(R.string.weather_tap_enable),
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontFamily = secondaryFont,
+                                            fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Normal),
                                             fontSize = ((if (compactCard) 8f else 11.5f) * scale.coerceIn(0.65f, 1.3f)).sp,
-                                            shadow = nightTextShadow,
+                                            shadow = cardTextShadow,
                                         ),
                                         color = resolvedCardForeground,
                                         maxLines = 1,
@@ -866,7 +858,7 @@ fun ForecastCardClockWidget(
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
-                                        textShadow = nightTextShadow,
+                                        textShadow = cardTextShadow,
                                     )
                                     ForecastColumnCell(
                                         weatherCode = day1?.weatherCode ?: weatherState.weatherCode,
@@ -876,7 +868,7 @@ fun ForecastCardClockWidget(
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
-                                        textShadow = nightTextShadow,
+                                        textShadow = cardTextShadow,
                                     )
                                     ForecastColumnCell(
                                         weatherCode = day2?.weatherCode ?: day1?.weatherCode ?: weatherState.weatherCode,
@@ -886,7 +878,7 @@ fun ForecastCardClockWidget(
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
-                                        textShadow = nightTextShadow,
+                                        textShadow = cardTextShadow,
                                     )
                                 }
                             }
@@ -902,8 +894,9 @@ fun ForecastCardClockWidget(
                                     ),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = secondaryFont,
+                                        fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Normal),
                                         fontSize = ((if (compactCard) 8f else 11f) * scale.coerceIn(0.65f, 1.3f)).sp,
-                                        shadow = nightTextShadow,
+                                        shadow = cardTextShadow,
                                     ),
                                     color = resolvedCardForeground.copy(alpha = 0.85f),
                                     modifier = Modifier
@@ -928,8 +921,9 @@ fun ForecastCardClockWidget(
                                 text = parts.joinToString(" · "),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
+                                    fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Normal),
                                     fontSize = ((if (compactCard) 8.5f else 12f) * scale.coerceIn(0.65f, 1.3f)).sp,
-                                    shadow = nightTextShadow,
+                                    shadow = cardTextShadow,
                                 ),
                                 color = resolvedCardForeground.copy(alpha = 0.92f),
                                 textAlign = TextAlign.Center,
@@ -970,7 +964,7 @@ private fun ForecastColumnCell(
             text = tempText,
             style = MaterialTheme.typography.titleSmall.copy(
                 fontFamily = fontFamily,
-                fontWeight = FontWeight.Medium,
+                fontWeight = resolveSmartDesktopFontWeight(foreground, FontWeight.Medium),
                 fontSize = ((if (compact) 9f else 15f) * safeScale).sp,
                 shadow = textShadow,
             ),
@@ -981,7 +975,7 @@ private fun ForecastColumnCell(
             text = labelText,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = fontFamily,
-                fontWeight = FontWeight.Normal,
+                fontWeight = resolveSmartDesktopFontWeight(foreground, FontWeight.Normal),
                 fontSize = ((if (compact) 7.5f else 11f) * safeScale).sp,
                 shadow = textShadow,
             ),

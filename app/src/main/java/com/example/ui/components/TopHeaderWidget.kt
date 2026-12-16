@@ -153,6 +153,9 @@ import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.resolveSmartDesktopFontWeight
+import com.example.ui.theme.resolveSmartDesktopTextShadow
+import kotlin.math.roundToInt
 import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
@@ -273,6 +276,7 @@ fun BuiltInHeaderCard(
     clockTextAlignment: String,
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
+    clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean,
@@ -360,16 +364,10 @@ fun BuiltInHeaderCard(
             isLightWallpaper = isLightWallpaper,
         )
     }
-    val effectiveTextShadow = if (!adaptiveContrast.isOverrideActive && (widgetAppearanceMode == WidgetAppearanceMode.TRANSLUCENT_GLASS || clockDarkTranslucent)) {
+    val effectiveTextShadow = if (widgetAppearanceMode == WidgetAppearanceMode.TRANSLUCENT_GLASS || clockDarkTranslucent) {
         null
-    } else if (adaptiveContrast.isOverrideActive) {
-        Shadow(
-            color = Color.Black.copy(alpha = 0.85f),
-            offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
-            blurRadius = with(density) { 1.4.dp.toPx() },
-        )
     } else {
-        textShadow
+        resolveSmartDesktopTextShadow(clockPalette.openTextForeground)
     }
 
     var liveTopOffsetDp by remember {
@@ -659,6 +657,7 @@ fun BuiltInHeaderCard(
                             clockTextAlignment = clockTextAlignment,
                             clockDarkTranslucent = clockDarkTranslucent,
                             widgetAppearanceMode = widgetAppearanceMode,
+                            clockGlassOpacity = clockGlassOpacity,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = labelFontColorArgb,
                             weatherState = weatherState,
@@ -690,7 +689,7 @@ fun BuiltInHeaderCard(
                             boundsInScreen = if (weatherBoundsInRoot != Rect.Zero) weatherBoundsInRoot else headerBoundsInRoot,
                         )
                         val matchedWeatherColor = weatherUnifiedContrast.foregroundColor
-                        val weatherTextShadow = weatherUnifiedContrast.toTextShadow(density)
+                        val weatherTextShadow = resolveSmartDesktopTextShadow(matchedWeatherColor)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = when (clockTextAlignment) {
@@ -719,7 +718,7 @@ fun BuiltInHeaderCard(
                         ) {
                             val metaStyle = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = resolveSmartDesktopFontWeight(matchedWeatherColor, FontWeight.Medium),
                                 fontSize = (12f * weatherScale).sp,
                                 lineHeight = (16f * weatherScale).sp,
                                 letterSpacing = 0.2.sp,
@@ -809,6 +808,7 @@ fun BuiltInHeaderCard(
                             clockTextAlignment = clockTextAlignment,
                             clockDarkTranslucent = clockDarkTranslucent,
                             widgetAppearanceMode = widgetAppearanceMode,
+                            clockGlassOpacity = clockGlassOpacity,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = labelFontColorArgb,
                             showClockAlarm = showClockAlarm,
@@ -1185,6 +1185,7 @@ fun StyledClockContent(
     clockTextAlignment: String = ClockTextAlignment.LEFT,
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
+    clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     weatherState: WeatherState = WeatherState.Unavailable,
@@ -1241,14 +1242,15 @@ fun StyledClockContent(
     var clockBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     val unifiedClockContrast = rememberAnimatedUnifiedAdaptiveContrast(clockBoundsInRoot)
     val useAdaptiveOverWallpaper = isOverWallpaper
-    val effectiveShadow = when {
-        useAdaptiveOverWallpaper -> unifiedClockContrast.toTextShadow(density)
-        else -> textShadow
-    }
     val matchedOpenColor = if (useAdaptiveOverWallpaper) {
         unifiedClockContrast.foregroundColor
     } else {
         palette.openTextForeground
+    }
+    val effectiveShadow = when {
+        useAdaptiveOverWallpaper -> resolveSmartDesktopTextShadow(matchedOpenColor)
+        textShadow != null -> resolveSmartDesktopTextShadow(matchedOpenColor)
+        else -> null
     }
 
     Column(
@@ -1324,6 +1326,7 @@ fun StyledClockContent(
                     timeText = timeText,
                     weatherState = weatherState,
                     useFahrenheit = useFahrenheit,
+                    glassOpacity = clockGlassOpacity,
                     showBattery = showBattery,
                     batteryPercent = batteryPercent,
                     isCharging = isCharging,
@@ -1344,6 +1347,7 @@ fun StyledClockContent(
                     timeText = timeText,
                     weatherState = weatherState,
                     useFahrenheit = useFahrenheit,
+                    glassOpacity = clockGlassOpacity,
                     showBattery = showBattery,
                     batteryPercent = batteryPercent,
                     isCharging = isCharging,
@@ -1683,13 +1687,18 @@ internal fun ClockStatusRow(
         label = "clock_status_row_adaptive_color",
     )
     val effectiveScale = scale * fontSizeScale
+    val smartShadow = if (textShadow != null) resolveSmartDesktopTextShadow(resolvedForegroundColor) else null
     val metaStyle = MaterialTheme.typography.labelMedium.copy(
         fontFamily = fontFamily,
-        fontWeight = FontWeight.Medium,
+        fontWeight = if (textShadow != null) {
+            resolveSmartDesktopFontWeight(resolvedForegroundColor, FontWeight.Medium)
+        } else {
+            FontWeight.Medium
+        },
         fontSize = (12.5f * effectiveScale).sp,
         lineHeight = (15.5f * effectiveScale).sp,
         letterSpacing = if (uppercase) (1.0f * effectiveScale).sp else 0.2.sp,
-        shadow = textShadow,
+        shadow = smartShadow,
     )
 
     val rowAlignment = when (textAlignment) {
@@ -1873,6 +1882,7 @@ fun ClockSettingsDialog(
     showWeather: Boolean,
     darkTranslucent: Boolean,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
+    glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     cardColorArgb: Long?,
     labelFontColorArgb: Long?,
     primaryFontFamily: String,
@@ -1897,6 +1907,7 @@ fun ClockSettingsDialog(
     onSetWidgetAppearanceMode: (String) -> Unit = { mode ->
         onSetDarkTranslucent(mode == WidgetAppearanceMode.TRANSLUCENT_GLASS)
     },
+    onSetGlassOpacity: (Float) -> Unit = {},
     onSetCardColorArgb: (Long?) -> Unit,
     onSetFontFamilies: (primaryFont: String, secondaryFont: String) -> Unit,
     onSetTextAlignment: (String) -> Unit,
@@ -2053,6 +2064,7 @@ fun ClockSettingsDialog(
                                         clockTextAlignment = if (isStackedPreview) ClockTextAlignment.CENTER else ClockTextAlignment.LEFT,
                                         clockDarkTranslucent = darkTranslucent,
                                         widgetAppearanceMode = widgetAppearanceMode,
+                                        clockGlassOpacity = glassOpacity,
                                         clockWidgetColorArgb = cardColorArgb,
                                         labelFontColorArgb = labelFontColorArgb,
                                         weatherState = weatherState,
@@ -2152,6 +2164,59 @@ fun ClockSettingsDialog(
                     tagPrefix = "clock_secondary_font_family",
                     onSelect = { nextFont -> onSetFontFamilies(primaryFontFamily, nextFont) },
                 )
+
+                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+                // Glass Opacity slider (0%..100%, step 5%, default 45%) for Flip Forecast & Compact Flip Glass
+                val clampedGlassOpacity = glassOpacity.coerceIn(
+                    ClockWidgetDefaults.MIN_GLASS_OPACITY,
+                    ClockWidgetDefaults.MAX_GLASS_OPACITY,
+                )
+                val opacityPercent = (clampedGlassOpacity * 100f).roundToInt()
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.clock_setting_glass_opacity),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = VeilSilver,
+                            )
+                            Text(
+                                text = stringResource(R.string.clock_setting_glass_opacity_desc),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = VeilMutedSilver,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "$opacityPercent%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = accentColor,
+                            modifier = Modifier.testTag("clock_setting_glass_opacity_value"),
+                        )
+                    }
+                    Slider(
+                        value = clampedGlassOpacity,
+                        onValueChange = { raw ->
+                            val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f).coerceIn(0f, 1f)
+                            onSetGlassOpacity(snapped)
+                        },
+                        valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
+                        steps = 19,
+                        colors = SliderDefaults.colors(
+                            thumbColor = accentColor,
+                            activeTrackColor = accentColor,
+                            inactiveTrackColor = VeilHairlineStrong,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("clock_setting_glass_opacity_slider"),
+                    )
+                }
 
                 HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
 

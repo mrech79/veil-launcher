@@ -147,6 +147,7 @@ import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import kotlinx.coroutines.delay
@@ -289,20 +290,8 @@ fun AllAppsDrawer(
         }
         val density = LocalDensity.current
         val topSectionOffsetDp = sectionTopOffsetDp.coerceIn(0f, 240f)
-        val textShadow = remember(clampedOpacity, adaptiveContrast.isOverrideActive, density) {
-            when {
-                adaptiveContrast.isOverrideActive -> Shadow(
-                    color = Color.Black.copy(alpha = 0.85f),
-                    offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
-                    blurRadius = with(density) { 1.4.dp.toPx() },
-                )
-                clampedOpacity < 0.72f -> Shadow(
-                    color = Color.Black.copy(alpha = 0.68f),
-                    offset = Offset(0f, with(density) { 0.8.dp.toPx() }),
-                    blurRadius = with(density) { 1.5.dp.toPx() },
-                )
-                else -> null
-            }
+        val textShadow = remember(clampedOpacity, effectiveLabelColor) {
+            if (clampedOpacity < 0.72f) resolveSmartDesktopTextShadow(effectiveLabelColor) else null
         }
         val context = LocalContext.current
         val accentColor = LocalVeilAccent.current

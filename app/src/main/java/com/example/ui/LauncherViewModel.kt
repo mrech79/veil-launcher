@@ -1560,6 +1560,7 @@ class LauncherViewModel(
             snapshotPrimaryFontFamily = currentPrefs.clockPrimaryFontFamily,
             snapshotSecondaryFontFamily = currentPrefs.clockSecondaryFontFamily,
             snapshotTextAlignment = currentPrefs.clockTextAlignment,
+            snapshotGlassOpacity = currentPrefs.clockGlassOpacity,
         )
         interactionStateFlow.update {
             it.copy(
@@ -1611,6 +1612,7 @@ class LauncherViewModel(
                     secondaryFont = pending.snapshotSecondaryFontFamily,
                 )
                 prefsRepository.setClockTextAlignment(pending.snapshotTextAlignment)
+                prefsRepository.setClockGlassOpacity(pending.snapshotGlassOpacity)
             }
         }
     }
@@ -2145,6 +2147,10 @@ class LauncherViewModel(
 
     fun setWidgetAppearanceMode(mode: String) {
         viewModelScope.launch { prefsRepository.setWidgetAppearanceMode(mode) }
+    }
+
+    fun setClockGlassOpacity(opacity: Float) {
+        viewModelScope.launch { prefsRepository.setClockGlassOpacity(opacity) }
     }
 
     fun setBuiltInHeaderStackable(stackable: Boolean) {
