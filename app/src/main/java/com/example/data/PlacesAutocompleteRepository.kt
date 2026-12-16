@@ -5,13 +5,19 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import com.example.model.PlacePredictionItem
 import com.example.ui.screens.evaluateDrawerQuery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -37,7 +43,9 @@ class PlacesAutocompleteRepository(
                 "suggestions.placePrediction.structuredFormat.mainText.text," +
                 "suggestions.placePrediction.structuredFormat.secondaryText.text"
         const val MAX_RESULTS = 5
-        const val LOCATION_BIAS_RADIUS_METERS = 50_000.0
+        const val LOCATION_BIAS_RADIUS_METERS = 25_000.0
+        private const val LOCATION_STALE_THRESHOLD_MS = 15L * 60L * 1000L
+        private const val CURRENT_LOCATION_TIMEOUT_MS = 2_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val MATH_OPERATOR_CHARS = setOf('+', '*', '/', '^', '%', '=', '(', ')', '×', '÷', '−')
 
@@ -123,9 +131,23 @@ class PlacesAutocompleteRepository(
         }
     }
 
+    fun hasLocationPermission(): Boolean {
+        val appCtx = context ?: return false
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            appCtx,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasFine = ContextCompat.checkSelfPermission(
+            appCtx,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        return hasCoarse || hasFine
+    }
+
     suspend fun fetchAutocomplete(
         query: String,
         apiKey: String,
+        useLocationBias: Boolean = true,
     ): List<PlacePredictionItem> = withContext(Dispatchers.IO) {
         val trimmedKey = apiKey.trim()
         val trimmedQuery = query.trim()
@@ -133,11 +155,15 @@ class PlacesAutocompleteRepository(
             return@withContext emptyList()
         }
 
-        val lastLocation = readLastKnownLocationIfPermitted()
+        val biasLocation = if (useLocationBias) {
+            readBestAvailableLocationIfPermitted()
+        } else {
+            null
+        }
         val payload = buildRequestBodyJson(
             query = trimmedQuery,
-            latitude = lastLocation?.latitude,
-            longitude = lastLocation?.longitude,
+            latitude = biasLocation?.latitude,
+            longitude = biasLocation?.longitude,
         )
 
         val request = Request.Builder()
@@ -183,25 +209,66 @@ class PlacesAutocompleteRepository(
         }
 
     @SuppressLint("MissingPermission")
-    private fun readLastKnownLocationIfPermitted(): Location? {
+    private suspend fun readBestAvailableLocationIfPermitted(): Location? {
         val appCtx = context ?: return null
-        val hasCoarse = ContextCompat.checkSelfPermission(
-            appCtx,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        val hasFine = ContextCompat.checkSelfPermission(
-            appCtx,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasCoarse && !hasFine) return null
+        if (!hasLocationPermission()) return null
 
         val lm = appCtx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-        return listOf(
+        val lastKnown = listOf(
             LocationManager.GPS_PROVIDER,
             LocationManager.NETWORK_PROVIDER,
-            LocationManager.PASSIVE_PROVIDER,
         ).mapNotNull { provider ->
             runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
         }.maxByOrNull { it.time }
+
+        if (lastKnown != null && System.currentTimeMillis() - lastKnown.time < LOCATION_STALE_THRESHOLD_MS) {
+            return lastKnown
+        }
+
+        val activeProvider = when {
+            runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
+                LocationManager.NETWORK_PROVIDER
+            runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
+                LocationManager.GPS_PROVIDER
+            else -> return lastKnown
+        }
+
+        val freshLocation = withTimeoutOrNull(CURRENT_LOCATION_TIMEOUT_MS) {
+            suspendCancellableCoroutine<Location?> { cont ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val signal = CancellationSignal()
+                    cont.invokeOnCancellation { signal.cancel() }
+                    runCatching {
+                        lm.getCurrentLocation(
+                            activeProvider,
+                            signal,
+                            ContextCompat.getMainExecutor(appCtx),
+                        ) { location ->
+                            if (cont.isActive) cont.resume(location)
+                        }
+                    }.onFailure {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                } else {
+                    val listener = object : LocationListener {
+                        override fun onLocationChanged(location: Location) {
+                            runCatching { lm.removeUpdates(this) }
+                            if (cont.isActive) cont.resume(location)
+                        }
+
+                        @Deprecated("Deprecated in API 29")
+                        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                    }
+                    cont.invokeOnCancellation { runCatching { lm.removeUpdates(listener) } }
+                    runCatching {
+                        @Suppress("DEPRECATION")
+                        lm.requestSingleUpdate(activeProvider, listener, Looper.getMainLooper())
+                    }.onFailure {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            }
+        }
+        return freshLocation ?: lastKnown
     }
 }

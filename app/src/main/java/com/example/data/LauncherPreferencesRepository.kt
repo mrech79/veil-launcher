@@ -187,6 +187,7 @@ class LauncherPreferencesRepository(
         val HEALTH_STEP_GOAL = intPreferencesKey("health_step_goal")
         val HEALTH_CALORIE_GOAL = intPreferencesKey("health_calorie_goal")
         val GOOGLE_PLACES_API_KEY = stringPreferencesKey("google_places_api_key")
+        val PLACES_USE_LOCATION_BIAS = booleanPreferencesKey("places_use_location_bias")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -434,6 +435,7 @@ class LauncherPreferencesRepository(
                 com.example.model.HealthEdgePillDefaults.MAX_CALORIE_GOAL,
             ),
             googlePlacesApiKey = prefs[Keys.GOOGLE_PLACES_API_KEY]?.trim().orEmpty(),
+            placesUseLocationBias = prefs[Keys.PLACES_USE_LOCATION_BIAS] ?: true,
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -700,6 +702,7 @@ class LauncherPreferencesRepository(
             healthEdgePillMetrics = current.healthEdgePillMetrics,
             healthStepGoal = current.healthStepGoal,
             healthCalorieGoal = current.healthCalorieGoal,
+            placesUseLocationBias = current.placesUseLocationBias,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -870,6 +873,7 @@ class LauncherPreferencesRepository(
                 com.example.model.HealthEdgePillDefaults.MIN_CALORIE_GOAL,
                 com.example.model.HealthEdgePillDefaults.MAX_CALORIE_GOAL,
             )
+            prefs[Keys.PLACES_USE_LOCATION_BIAS] = parsed.placesUseLocationBias
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -2004,6 +2008,12 @@ class LauncherPreferencesRepository(
             } else {
                 prefs[Keys.GOOGLE_PLACES_API_KEY] = cleaned
             }
+        }
+    }
+
+    suspend fun setPlacesUseLocationBias(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.PLACES_USE_LOCATION_BIAS] = enabled
         }
     }
 }

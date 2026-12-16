@@ -182,6 +182,7 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshLiveWallpaperStatus()
         viewModel.refreshNotificationListenerStatus()
         viewModel.refreshContactsPermission()
+        viewModel.refreshLocationPermission()
         viewModel.refreshHealthMetrics()
         viewModel.refreshAdaptiveContrast()
         viewModel.syncSystemWideStatusBarPolicy()
@@ -513,6 +514,13 @@ class MainActivity : ComponentActivity() {
             val locationPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission(),
             ) { granted ->
+                viewModel.onLocationPermissionResult(granted)
+            }
+
+            val placesLocationPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions(),
+            ) { results ->
+                val granted = results.values.any { it }
                 viewModel.onLocationPermissionResult(granted)
             }
 
@@ -944,6 +952,15 @@ class MainActivity : ComponentActivity() {
                             onSetShowSystemBars = viewModel::setShowSystemBars,
                             onSetAutoOpenDrawerKeyboard = viewModel::setAutoOpenDrawerKeyboard,
                             onSetGooglePlacesApiKey = viewModel::setGooglePlacesApiKey,
+                            onSetPlacesUseLocationBias = viewModel::setPlacesUseLocationBias,
+                            onRequestPlacesLocationPermission = {
+                                placesLocationPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    ),
+                                )
+                            },
                             onSetPrimaryButtonApp = viewModel::setPrimaryButtonApp,
                             onSetSecondaryButtonApp = viewModel::setSecondaryButtonApp,
                             onSetButtonSwipeLeftApp = viewModel::setButtonSwipeLeftApp,
@@ -973,7 +990,6 @@ class MainActivity : ComponentActivity() {
                             onSetEdgePanelApps = viewModel::setEdgePanelApps,
                             onSetHomeDoubleTapAction = viewModel::setHomeDoubleTapAction,
                             onSetHealthEdgePillEnabled = viewModel::setHealthEdgePillEnabled,
-                            onConnectHealthConnect = launchHealthConnectFlow,
                             onToggleHealthMetric = viewModel::toggleHealthMetric,
                             onSetHealthStepGoal = viewModel::setHealthStepGoal,
                             onSetHealthCalorieGoal = viewModel::setHealthCalorieGoal,

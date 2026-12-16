@@ -769,6 +769,7 @@ data class LauncherPreferences(
     val healthStepGoal: Int = HealthEdgePillDefaults.DEFAULT_STEP_GOAL,
     val healthCalorieGoal: Int = HealthEdgePillDefaults.DEFAULT_CALORIE_GOAL,
     val googlePlacesApiKey: String = "",
+    val placesUseLocationBias: Boolean = true,
     val hasInitializedDefaults: Boolean = false,
 )
 
@@ -862,6 +863,7 @@ data class LauncherBackupSnapshot(
     val healthEdgePillMetrics: List<String> = HealthEdgePillDefaults.DEFAULT_METRICS,
     val healthStepGoal: Int = HealthEdgePillDefaults.DEFAULT_STEP_GOAL,
     val healthCalorieGoal: Int = HealthEdgePillDefaults.DEFAULT_CALORIE_GOAL,
+    val placesUseLocationBias: Boolean = true,
 )
 
 @Immutable
@@ -1002,5 +1004,6 @@ data class LauncherUiState(
     val bubbleReplyDrafts: Map<String, String> = emptyMap(),
     val healthMetrics: HealthMetricsSnapshot = HealthMetricsSnapshot(),
     val placePredictions: List<PlacePredictionItem> = emptyList(),
+    val hasLocationPermission: Boolean = false,
     val statusMessage: String? = null,
 )

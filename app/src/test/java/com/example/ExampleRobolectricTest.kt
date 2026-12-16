@@ -1,5 +1,7 @@
 package com.example
 
+import android.Manifest
+import android.app.Application
 import android.app.Notification
 import android.app.UiModeManager
 import android.content.ComponentName
@@ -7,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.location.Location
+import android.location.LocationManager
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Bundle
@@ -1949,6 +1953,85 @@ class ExampleRobolectricTest {
     val circle = biasedBody.getJSONObject("locationBias").getJSONObject("circle")
     assertEquals(37.7749, circle.getJSONObject("center").getDouble("latitude"), 0.0001)
     assertEquals(-122.4194, circle.getJSONObject("center").getDouble("longitude"), 0.0001)
+    assertEquals(25000.0, circle.getDouble("radius"), 0.0001)
+  }
+
+  @Test
+  fun `places location bias preference defaults true persists toggle and restores from backup`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    assertTrue(repo.preferencesFlow.first().placesUseLocationBias)
+
+    repo.setPlacesUseLocationBias(false)
+    assertFalse(repo.preferencesFlow.first().placesUseLocationBias)
+
+    val backupJson = repo.exportBackupJson()
+    repo.setPlacesUseLocationBias(true)
+    assertTrue(repo.preferencesFlow.first().placesUseLocationBias)
+
+    repo.importBackupJson(backupJson)
+    assertFalse(repo.preferencesFlow.first().placesUseLocationBias)
+  }
+
+  @Test
+  fun `places autocomplete injects 25km locationBias only when permitted and toggle enabled`() = runBlocking {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val locationManager = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    val shadowLm = Shadows.shadowOf(locationManager)
+    val recentLoc = Location(LocationManager.GPS_PROVIDER).apply {
+      latitude = 40.7128
+      longitude = -74.0060
+      time = System.currentTimeMillis()
+    }
+    shadowLm.setLastKnownLocation(LocationManager.GPS_PROVIDER, recentLoc)
+
+    var lastRequestBody = ""
+    val mockClient = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val req = chain.request()
+        val buffer = Buffer()
+        req.body?.writeTo(buffer)
+        lastRequestBody = buffer.readUtf8()
+        Response.Builder()
+          .request(req)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("""{"suggestions":[]}""".toResponseBody("application/json".toMediaType()))
+          .build()
+      }
+      .build()
+
+    val repo = PlacesAutocompleteRepository(
+      context = app,
+      endpointUrl = PlacesAutocompleteRepository.PLACES_AUTOCOMPLETE_URL,
+      httpClient = mockClient,
+    )
+
+    // Denied permission -> omit locationBias
+    Shadows.shadowOf(app).denyPermissions(
+      Manifest.permission.ACCESS_FINE_LOCATION,
+      Manifest.permission.ACCESS_COARSE_LOCATION,
+    )
+    assertFalse(repo.hasLocationPermission())
+    repo.fetchAutocomplete(query = "coffee near me", apiKey = "AIzaSyLiveKey999", useLocationBias = true)
+    assertFalse(JSONObject(lastRequestBody).has("locationBias"))
+
+    // Granted permission + toggle enabled -> include 25km locationBias circle
+    Shadows.shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+    assertTrue(repo.hasLocationPermission())
+    repo.fetchAutocomplete(query = "coffee near me", apiKey = "AIzaSyLiveKey999", useLocationBias = true)
+    val biasedJson = JSONObject(lastRequestBody)
+    assertTrue(biasedJson.has("locationBias"))
+    val circle = biasedJson.getJSONObject("locationBias").getJSONObject("circle")
+    assertEquals(40.7128, circle.getJSONObject("center").getDouble("latitude"), 0.0001)
+    assertEquals(-74.0060, circle.getJSONObject("center").getDouble("longitude"), 0.0001)
+    assertEquals(25000.0, circle.getDouble("radius"), 0.0001)
+
+    // Granted permission + toggle disabled -> omit locationBias
+    repo.fetchAutocomplete(query = "coffee near me", apiKey = "AIzaSyLiveKey999", useLocationBias = false)
+    assertFalse(JSONObject(lastRequestBody).has("locationBias"))
   }
 
   @Test

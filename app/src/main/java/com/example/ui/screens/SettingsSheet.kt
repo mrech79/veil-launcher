@@ -73,6 +73,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
@@ -226,6 +227,7 @@ private object SettingsGroupId {
     const val ICONS_THEME = "icons_theme"
     const val ACTION_BUTTON = "action_button"
     const val HEALTH_PILL = "health_pill"
+    const val MAPS_PLACES = "maps_places"
     const val NOTIFICATIONS_SYSTEM = "notifications_system"
 }
 
@@ -264,6 +266,8 @@ fun SettingsBottomSheet(
     onSetShowSystemBars: (Boolean) -> Unit,
     onSetAutoOpenDrawerKeyboard: (Boolean) -> Unit,
     onSetGooglePlacesApiKey: (String) -> Unit = {},
+    onSetPlacesUseLocationBias: (Boolean) -> Unit = {},
+    onRequestPlacesLocationPermission: () -> Unit = {},
     onSetPrimaryButtonApp: (String?) -> Unit,
     onSetSecondaryButtonApp: (String?) -> Unit,
     onSetButtonSwipeLeftApp: (String?) -> Unit,
@@ -277,7 +281,6 @@ fun SettingsBottomSheet(
     onSetEdgePanelApps: (List<String>) -> Unit = {},
     onSetHomeDoubleTapAction: (String) -> Unit = {},
     onSetHealthEdgePillEnabled: (Boolean) -> Unit = {},
-    onConnectHealthConnect: () -> Unit = {},
     onToggleHealthMetric: (String) -> Unit = {},
     onSetHealthStepGoal: (Int) -> Unit = {},
     onSetHealthCalorieGoal: (Int) -> Unit = {},
@@ -512,26 +515,60 @@ fun SettingsBottomSheet(
     val allowedContactsTitle = stringResource(R.string.settings_allowed_contacts_title)
     val statusBarTitle = stringResource(R.string.settings_show_system_bars)
     val autoKeyboardTitle = stringResource(R.string.settings_auto_open_drawer_keyboard)
-    val placesApiKeyTitle = stringResource(R.string.settings_places_api_key_title)
     val defaultHomeTitle = stringResource(R.string.settings_default_home)
     val exportBackupTitle = stringResource(R.string.settings_backup_export)
     val importBackupTitle = stringResource(R.string.settings_backup_import)
 
-    val systemHeaderMatch = matchesFilter(trimmedQuery, systemGroupTitle, "notification", "access", "listener", "system", "backup", "privacy", "keyboard", "drawer", "quick reply", "bubble", "contacts", "reply", "sms", "messages", "places", "maps", "navigation", "api key", "autocomplete")
+    val systemHeaderMatch = matchesFilter(trimmedQuery, systemGroupTitle, "notification", "access", "listener", "system", "backup", "privacy", "keyboard", "drawer", "quick reply", "bubble", "contacts", "reply", "sms", "messages")
     val dotsMatch = systemHeaderMatch || matchesFilter(trimmedQuery, dotsTitle, "notification", "access", "listener", "dot", "badge", "alert", "clear")
     val privacyMatch = systemHeaderMatch || matchesFilter(trimmedQuery, privacyTitle, "privacy", "preview", "notification", "alert")
     val quickReplyMatch = systemHeaderMatch || matchesFilter(trimmedQuery, quickReplyBubblesTitle, allowedContactsTitle, "quick reply", "quick-reply", "bubble", "bubbles", "contact", "contacts", "favorite", "selected", "reply", "sms", "messages")
     val statusBarMatch = systemHeaderMatch || matchesFilter(trimmedQuery, statusBarTitle, "status bar", "system bar", "fullscreen", "hide", "swipe")
     val autoKeyboardMatch = systemHeaderMatch || matchesFilter(trimmedQuery, autoKeyboardTitle, "keyboard", "drawer", "all apps", "search")
-    val placesApiKeyMatch = systemHeaderMatch || matchesFilter(trimmedQuery, placesApiKeyTitle, "places", "google places", "maps", "navigation", "api key", "autocomplete", "address", "search")
     val defaultHomeMatch = systemHeaderMatch || matchesFilter(trimmedQuery, defaultHomeTitle, "default", "home", "launcher")
     val backupMatch = systemHeaderMatch || matchesFilter(trimmedQuery, exportBackupTitle, importBackupTitle, "backup", "export", "import", "restore", "json")
-    val showGroupNotificationsSystem = !isSearching || dotsMatch || privacyMatch || quickReplyMatch || statusBarMatch || autoKeyboardMatch || placesApiKeyMatch || defaultHomeMatch || backupMatch
+    val showGroupNotificationsSystem = !isSearching || dotsMatch || privacyMatch || quickReplyMatch || statusBarMatch || autoKeyboardMatch || defaultHomeMatch || backupMatch
+
+    // Group 4.6 labels: Maps & Places Search
+    val mapsPlacesGroupTitle = stringResource(R.string.settings_group_maps_places)
+    val placesApiKeyTitle = stringResource(R.string.settings_places_api_key_title)
+    val placesLocationBiasTitle = stringResource(R.string.settings_places_location_bias_title)
+    val mapsPlacesHeaderMatch = matchesFilter(
+        trimmedQuery,
+        mapsPlacesGroupTitle,
+        "maps",
+        "places",
+        "navigation",
+        "search",
+        "near me",
+        "location",
+        "autocomplete",
+    )
+    val placesLocationBiasMatch = mapsPlacesHeaderMatch || matchesFilter(
+        trimmedQuery,
+        placesLocationBiasTitle,
+        "location",
+        "near me",
+        "nearby",
+        "gps",
+        "permission",
+        "bias",
+    )
+    val placesApiKeyMatch = mapsPlacesHeaderMatch || matchesFilter(
+        trimmedQuery,
+        placesApiKeyTitle,
+        "places",
+        "google places",
+        "api key",
+        "key",
+        "autocomplete",
+        "address",
+    )
+    val showGroupMapsPlaces = !isSearching || placesLocationBiasMatch || placesApiKeyMatch
 
     // Group 5 labels: Health Edge Pill
     val healthPillGroupTitle = stringResource(R.string.settings_group_health_pill)
     val healthPillEnabledTitle = stringResource(R.string.settings_health_pill_enabled_title)
-    val healthConnectTitle = stringResource(R.string.settings_health_connect_title)
     val healthMetricsTitle = stringResource(R.string.settings_health_metrics_title)
     val healthStepGoalTitle = stringResource(R.string.settings_health_step_goal_title)
     val healthCalorieGoalTitle = stringResource(R.string.settings_health_calorie_goal_title)
@@ -544,14 +581,6 @@ fun SettingsBottomSheet(
         "pill",
         "edge",
         "fitness",
-        "connect",
-    )
-    val healthConnectMatch = healthPillHeaderMatch || matchesFilter(
-        trimmedQuery,
-        healthConnectTitle,
-        "health connect",
-        "permission",
-        "sync",
     )
     val healthMetricsMatch = healthPillHeaderMatch || matchesFilter(
         trimmedQuery,
@@ -575,11 +604,11 @@ fun SettingsBottomSheet(
         "calories",
     )
     val showGroupHealthPill = !isSearching ||
-        healthConnectMatch ||
+        healthPillHeaderMatch ||
         healthMetricsMatch ||
         healthGoalsMatch
 
-    val anyGroupMatched = showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupHealthPill || showGroupNotificationsSystem
+    val anyGroupMatched = showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupHealthPill || showGroupMapsPlaces || showGroupNotificationsSystem
 
     val iconStyleSummary = when {
         state.preferences.iconPackPackage != null -> {
@@ -1365,85 +1394,6 @@ fun SettingsBottomSheet(
                             )
                         }
 
-                        if (!isSearching || healthConnectMatch) {
-                            val availability = state.healthMetrics.availability
-                            val grantedCount = state.healthMetrics.grantedPermissions.size
-                            val totalCount = 5
-                            val statusDesc = when {
-                                availability == HealthConnectAvailability.UPDATE_REQUIRED ->
-                                    stringResource(R.string.settings_health_connect_update_required)
-                                availability == HealthConnectAvailability.UNAVAILABLE ->
-                                    stringResource(R.string.settings_health_connect_unavailable)
-                                state.healthMetrics.hasAnyReadPermission ->
-                                    stringResource(R.string.settings_health_connect_connected, grantedCount, totalCount)
-                                else ->
-                                    stringResource(R.string.settings_health_connect_disconnected)
-                            }
-                            val actionLabel = when {
-                                availability != HealthConnectAvailability.AVAILABLE ->
-                                    stringResource(R.string.settings_health_connect_action_install)
-                                state.healthMetrics.hasAnyReadPermission ->
-                                    stringResource(R.string.settings_health_connect_action_manage)
-                                else ->
-                                    stringResource(R.string.settings_health_connect_action_connect)
-                            }
-
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (state.healthMetrics.hasAnyReadPermission) {
-                                    Color.White.copy(alpha = 0.04f)
-                                } else {
-                                    accentColor.copy(alpha = 0.08f)
-                                },
-                                border = BorderStroke(
-                                    0.75.dp,
-                                    if (state.healthMetrics.hasAnyReadPermission) {
-                                        VeilHairline
-                                    } else {
-                                        accentColor.copy(alpha = 0.35f)
-                                    },
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                ) {
-                                    Text(
-                                        text = healthConnectTitle,
-                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                        color = VeilSilver,
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = statusDesc,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = VeilMutedSilver,
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Button(
-                                        onClick = onConnectHealthConnect,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = accentColor,
-                                            contentColor = Color(0xFF06131A),
-                                        ),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .testTag("setting_health_connect_button"),
-                                    ) {
-                                        Text(
-                                            text = actionLabel,
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         if (!isSearching || healthMetricsMatch) {
                             HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
                             Text(
@@ -1580,6 +1530,209 @@ fun SettingsBottomSheet(
                                 ),
                                 modifier = Modifier.testTag("setting_health_calorie_goal_slider"),
                             )
+                        }
+                    }
+                }
+
+                // 4.6) Maps & Places Search
+                if (showGroupMapsPlaces) {
+                    val isExpanded = isSearching || SettingsGroupId.MAPS_PLACES in expandedGroups
+                    val keySummary = stringResource(
+                        if (state.preferences.googlePlacesApiKey.isNotBlank()) {
+                            R.string.settings_places_summary_key_set
+                        } else {
+                            R.string.settings_places_summary_key_missing
+                        },
+                    )
+                    val locSummary = stringResource(
+                        if (state.preferences.placesUseLocationBias && state.hasLocationPermission) {
+                            R.string.settings_places_summary_location_on
+                        } else {
+                            R.string.settings_places_summary_location_off
+                        },
+                    )
+                    SettingsAccordionCard(
+                        icon = Icons.Outlined.Place,
+                        title = mapsPlacesGroupTitle,
+                        summary = "$keySummary · $locSummary",
+                        expanded = isExpanded,
+                        accentColor = accentColor,
+                        onToggle = { toggleGroup(SettingsGroupId.MAPS_PLACES) },
+                        testTag = "settings_card_maps_places",
+                    ) {
+                        if (!isSearching || placesLocationBiasMatch) {
+                            SettingsSwitchRow(
+                                title = placesLocationBiasTitle,
+                                subtitle = if (state.hasLocationPermission) {
+                                    stringResource(R.string.settings_places_location_bias_desc)
+                                } else {
+                                    stringResource(R.string.settings_places_location_bias_needs_permission)
+                                },
+                                checked = state.preferences.placesUseLocationBias,
+                                onCheckedChange = { enabled ->
+                                    onSetPlacesUseLocationBias(enabled)
+                                    if (enabled && !state.hasLocationPermission) {
+                                        onRequestPlacesLocationPermission()
+                                    }
+                                },
+                                testTag = "setting_places_use_location",
+                            )
+
+                            if (!state.hasLocationPermission) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Button(
+                                    onClick = onRequestPlacesLocationPermission,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = accentColor,
+                                        contentColor = Color(0xFF06131A),
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("setting_places_grant_location_button"),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_places_location_grant),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.settings_places_location_granted),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = accentColor,
+                                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+                                )
+                            }
+                        }
+
+                        if (!isSearching || placesApiKeyMatch) {
+                            var placesKeyInput by remember {
+                                mutableStateOf(state.preferences.googlePlacesApiKey)
+                            }
+                            var showPlacesApiKey by remember { mutableStateOf(false) }
+                            val focusManager = LocalFocusManager.current
+
+                            LaunchedEffect(state.preferences.googlePlacesApiKey) {
+                                val saved = state.preferences.googlePlacesApiKey
+                                if (saved != placesKeyInput.trim()) {
+                                    placesKeyInput = saved
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color.White.copy(alpha = 0.04f),
+                                border = BorderStroke(0.75.dp, VeilHairline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = placesApiKeyTitle,
+                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                                color = VeilSilver,
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.settings_places_api_key_desc),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = VeilMutedSilver,
+                                            )
+                                        }
+                                        if (placesKeyInput.isNotEmpty()) {
+                                            TextButton(
+                                                onClick = {
+                                                    placesKeyInput = ""
+                                                    onSetGooglePlacesApiKey("")
+                                                },
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("setting_places_api_key_clear"),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.settings_places_api_key_clear),
+                                                    color = accentColor,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedTextField(
+                                        value = placesKeyInput,
+                                        onValueChange = { updated ->
+                                            placesKeyInput = updated
+                                            onSetGooglePlacesApiKey(updated)
+                                        },
+                                        singleLine = true,
+                                        placeholder = {
+                                            Text(
+                                                text = stringResource(R.string.settings_places_api_key_placeholder),
+                                                color = VeilMutedSilver,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        visualTransformation = if (showPlacesApiKey) {
+                                            VisualTransformation.None
+                                        } else {
+                                            PasswordVisualTransformation()
+                                        },
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Password,
+                                            imeAction = ImeAction.Done,
+                                        ),
+                                        keyboardActions = KeyboardActions(
+                                            onDone = { focusManager.clearFocus() },
+                                        ),
+                                        trailingIcon = {
+                                            IconButton(
+                                                onClick = { showPlacesApiKey = !showPlacesApiKey },
+                                                modifier = Modifier.testTag("setting_places_api_key_toggle_visibility"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (showPlacesApiKey) {
+                                                        Icons.Outlined.VisibilityOff
+                                                    } else {
+                                                        Icons.Outlined.Visibility
+                                                    },
+                                                    contentDescription = stringResource(
+                                                        if (showPlacesApiKey) {
+                                                            R.string.cd_places_api_key_hide
+                                                        } else {
+                                                            R.string.cd_places_api_key_show
+                                                        },
+                                                    ),
+                                                    tint = VeilMutedSilver,
+                                                )
+                                            }
+                                        },
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = VeilSilver,
+                                            unfocusedTextColor = VeilSilver,
+                                            focusedBorderColor = accentColor,
+                                            unfocusedBorderColor = VeilHairlineStrong,
+                                            cursorColor = accentColor,
+                                            focusedContainerColor = Color.Transparent,
+                                            unfocusedContainerColor = Color.Transparent,
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("setting_places_api_key_input"),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1852,134 +2005,6 @@ fun SettingsBottomSheet(
                                 onCheckedChange = onSetAutoOpenDrawerKeyboard,
                                 testTag = "setting_auto_open_drawer_keyboard",
                             )
-                        }
-
-                        if (!isSearching || placesApiKeyMatch) {
-                            var placesKeyInput by remember {
-                                mutableStateOf(state.preferences.googlePlacesApiKey)
-                            }
-                            var showPlacesApiKey by remember { mutableStateOf(false) }
-                            val focusManager = LocalFocusManager.current
-
-                            LaunchedEffect(state.preferences.googlePlacesApiKey) {
-                                val saved = state.preferences.googlePlacesApiKey
-                                if (saved != placesKeyInput.trim()) {
-                                    placesKeyInput = saved
-                                }
-                            }
-
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color.White.copy(alpha = 0.04f),
-                                border = BorderStroke(0.75.dp, VeilHairline),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = placesApiKeyTitle,
-                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                                color = VeilSilver,
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.settings_places_api_key_desc),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = VeilMutedSilver,
-                                            )
-                                        }
-                                        if (placesKeyInput.isNotEmpty()) {
-                                            TextButton(
-                                                onClick = {
-                                                    placesKeyInput = ""
-                                                    onSetGooglePlacesApiKey("")
-                                                },
-                                                modifier = Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("setting_places_api_key_clear"),
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.settings_places_api_key_clear),
-                                                    color = accentColor,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    OutlinedTextField(
-                                        value = placesKeyInput,
-                                        onValueChange = { updated ->
-                                            placesKeyInput = updated
-                                            onSetGooglePlacesApiKey(updated)
-                                        },
-                                        singleLine = true,
-                                        placeholder = {
-                                            Text(
-                                                text = stringResource(R.string.settings_places_api_key_placeholder),
-                                                color = VeilMutedSilver,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        visualTransformation = if (showPlacesApiKey) {
-                                            VisualTransformation.None
-                                        } else {
-                                            PasswordVisualTransformation()
-                                        },
-                                        keyboardOptions = KeyboardOptions(
-                                            keyboardType = KeyboardType.Password,
-                                            imeAction = ImeAction.Done,
-                                        ),
-                                        keyboardActions = KeyboardActions(
-                                            onDone = { focusManager.clearFocus() },
-                                        ),
-                                        trailingIcon = {
-                                            IconButton(
-                                                onClick = { showPlacesApiKey = !showPlacesApiKey },
-                                                modifier = Modifier.testTag("setting_places_api_key_toggle_visibility"),
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (showPlacesApiKey) {
-                                                        Icons.Outlined.VisibilityOff
-                                                    } else {
-                                                        Icons.Outlined.Visibility
-                                                    },
-                                                    contentDescription = stringResource(
-                                                        if (showPlacesApiKey) {
-                                                            R.string.cd_places_api_key_hide
-                                                        } else {
-                                                            R.string.cd_places_api_key_show
-                                                        },
-                                                    ),
-                                                    tint = VeilMutedSilver,
-                                                )
-                                            }
-                                        },
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = VeilSilver,
-                                            unfocusedTextColor = VeilSilver,
-                                            focusedBorderColor = accentColor,
-                                            unfocusedBorderColor = VeilHairlineStrong,
-                                            cursorColor = accentColor,
-                                            focusedContainerColor = Color.Transparent,
-                                            unfocusedContainerColor = Color.Transparent,
-                                        ),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("setting_places_api_key_input"),
-                                    )
-                                }
-                            }
                         }
 
                         if (!isSearching || defaultHomeMatch) {

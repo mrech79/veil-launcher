@@ -199,6 +199,9 @@ class LauncherViewModel(
     private val hasContactsPermissionFlow = MutableStateFlow(
         contactsRepository.hasContactsPermission(),
     )
+    private val hasLocationPermissionFlow = MutableStateFlow(
+        placesAutocompleteRepository.hasLocationPermission(),
+    )
     private val deviceContactsFlow = MutableStateFlow<List<DeviceContact>>(emptyList())
     private val healthMetricsFlow = MutableStateFlow(
         HealthMetricsSnapshot(availability = healthConnectRepository.getAvailability()),
@@ -444,6 +447,7 @@ class LauncherViewModel(
         quickReplyDataFlow,
         healthMetricsFlow,
         placePredictionsFlow,
+        hasLocationPermissionFlow,
     ) { values ->
         val clock = values[0] as ClockSnapshot
         val battery = values[1] as BatterySnapshot
@@ -467,6 +471,7 @@ class LauncherViewModel(
         val healthMetrics = values[15] as HealthMetricsSnapshot
         @Suppress("UNCHECKED_CAST")
         val placePredictions = values[16] as List<PlacePredictionItem>
+        val hasLocationPermission = values[17] as Boolean
         val sliderPercent = rawAdaptive.brightnessPercent
         val thresholdPercent = prefs.adaptiveContrastBrightnessThresholdPercent.coerceIn(
             MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT,
@@ -740,6 +745,7 @@ class LauncherViewModel(
             bubbleReplyDrafts = ui.bubbleReplyDrafts,
             healthMetrics = healthMetrics,
             placePredictions = placePredictions,
+            hasLocationPermission = hasLocationPermission,
             statusMessage = ui.statusMessage,
         )
     }.stateIn(
@@ -807,16 +813,25 @@ class LauncherViewModel(
         viewModelScope.launch {
             combine(
                 interactionStateFlow.map { it.isDrawerOpen to it.drawerSearchQuery }.distinctUntilChanged(),
-                prefsRepository.preferencesFlow.map { it.googlePlacesApiKey }.distinctUntilChanged(),
-            ) { (isOpen, query), apiKey ->
-                Triple(isOpen, query, apiKey)
-            }.collectLatest { (isOpen, query, apiKey) ->
+                prefsRepository.preferencesFlow.map { it.googlePlacesApiKey to it.placesUseLocationBias }.distinctUntilChanged(),
+                hasLocationPermissionFlow,
+            ) { (isOpen, query), (apiKey, useLocationBias), hasLocationPerm ->
+                listOf(isOpen, query, apiKey, useLocationBias && hasLocationPerm)
+            }.collectLatest { params ->
+                val isOpen = params[0] as Boolean
+                val query = params[1] as String
+                val apiKey = params[2] as String
+                val useLocationBias = params[3] as Boolean
                 if (!isOpen || !PlacesAutocompleteRepository.shouldQueryPlacesAutocomplete(query, apiKey)) {
                     placePredictionsFlow.value = emptyList()
                     return@collectLatest
                 }
                 delay(500L)
-                placePredictionsFlow.value = placesAutocompleteRepository.fetchAutocomplete(query, apiKey)
+                placePredictionsFlow.value = placesAutocompleteRepository.fetchAutocomplete(
+                    query = query,
+                    apiKey = apiKey,
+                    useLocationBias = useLocationBias,
+                )
             }
         }
         viewModelScope.launch {
@@ -1008,8 +1023,20 @@ class LauncherViewModel(
         }
     }
 
+    fun refreshLocationPermission() {
+        val granted = placesAutocompleteRepository.hasLocationPermission()
+        hasLocationPermissionFlow.value = granted
+        if (granted && weatherStateFlow.value is WeatherState.NeedsPermission) {
+            refreshWeather()
+        } else if (!granted && weatherStateFlow.value !is WeatherState.NeedsPermission) {
+            weatherStateFlow.value = WeatherState.NeedsPermission
+        }
+    }
+
     fun onLocationPermissionResult(granted: Boolean) {
-        if (granted) {
+        val effectiveGranted = placesAutocompleteRepository.hasLocationPermission() || granted
+        hasLocationPermissionFlow.value = effectiveGranted
+        if (effectiveGranted) {
             refreshWeather()
         } else {
             weatherStateFlow.value = WeatherState.NeedsPermission
@@ -2846,6 +2873,12 @@ class LauncherViewModel(
     fun setGooglePlacesApiKey(apiKey: String) {
         viewModelScope.launch {
             prefsRepository.setGooglePlacesApiKey(apiKey)
+        }
+    }
+
+    fun setPlacesUseLocationBias(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setPlacesUseLocationBias(enabled)
         }
     }
 }
