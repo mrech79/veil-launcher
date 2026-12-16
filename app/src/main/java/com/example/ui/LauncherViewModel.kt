@@ -2587,7 +2587,9 @@ class LauncherViewModel(
                 viewModelScope.launch { prefsRepository.setQuickReplyBubblesEnabled(true) }
             }
         } else {
-            viewModelScope.launch { prefsRepository.setQuickReplyBubblesEnabled(false) }
+            if (enableBubblesAfterGrant) {
+                viewModelScope.launch { prefsRepository.setQuickReplyBubblesEnabled(false) }
+            }
             showStatusMessage(appContext.getString(R.string.quick_reply_contacts_permission_denied))
         }
     }

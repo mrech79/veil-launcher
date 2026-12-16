@@ -512,10 +512,16 @@ class MainActivity : ComponentActivity() {
                 viewModel.onLocationPermissionResult(granted)
             }
 
+            var pendingEnableBubblesAfterContactsGrant by remember { mutableStateOf(false) }
             val contactsPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission(),
             ) { granted ->
-                viewModel.onContactsPermissionResult(granted, enableBubblesAfterGrant = true)
+                val enableBubbles = pendingEnableBubblesAfterContactsGrant
+                pendingEnableBubblesAfterContactsGrant = false
+                viewModel.onContactsPermissionResult(
+                    granted = granted,
+                    enableBubblesAfterGrant = enableBubbles,
+                )
             }
 
             var pendingSpeechThreadId by remember { mutableStateOf<String?>(null) }
@@ -851,6 +857,12 @@ class MainActivity : ComponentActivity() {
                             sectionTopOffsetDp = state.preferences.folderSectionOffsetDp,
                             appIconColorArgb = state.preferences.appIconColorArgb,
                             labelFontColorArgb = state.preferences.labelFontColorArgb,
+                            hasContactsPermission = state.hasContactsPermission,
+                            deviceContacts = state.deviceContacts,
+                            onRequestContactsPermission = {
+                                pendingEnableBubblesAfterContactsGrant = false
+                                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            },
                             onSearchQueryChange = viewModel::updateDrawerSearchQuery,
                             onProfileFilterChange = viewModel::updateDrawerProfileFilter,
                             onLaunchApp = viewModel::launchApp,
@@ -890,12 +902,14 @@ class MainActivity : ComponentActivity() {
                             onSetNotificationPreviewPrivacy = viewModel::setNotificationPreviewPrivacy,
                             onToggleQuickReplyBubbles = { enabled ->
                                 if (enabled && !state.hasContactsPermission) {
+                                    pendingEnableBubblesAfterContactsGrant = true
                                     contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
                                 } else {
                                     viewModel.setQuickReplyBubblesEnabled(enabled)
                                 }
                             },
                             onRequestContactsPermission = {
+                                pendingEnableBubblesAfterContactsGrant = true
                                 contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
                             },
                             onSetQuickReplyAllowedFilter = viewModel::setQuickReplyAllowedFilter,

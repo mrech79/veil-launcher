@@ -25,6 +25,7 @@ import com.example.data.SessionSelectionCandidate
 import com.example.data.WallpaperConfigStore
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockStyleId
+import com.example.model.DeviceContact
 import com.example.model.DualWallpaperConfig
 import com.example.model.FolderPopupDefaults
 import com.example.model.FolderPopupLayout
@@ -43,14 +44,17 @@ import com.example.service.VeilWallpaperService
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveDualActionButtonIconColor
+import com.example.ui.screens.DrawerInstantResult
 import com.example.ui.screens.HOME_ALIGNED_SCALE
 import com.example.ui.screens.HOME_DRAG_FINGER_LIFT_DP
 import com.example.ui.screens.HOME_GRID_COLUMNS
 import com.example.ui.screens.HOME_GRID_ROWS
 import com.example.ui.screens.HomeNotificationLayoutCandidate
 import com.example.ui.screens.computeNotificationPreviewPushOffsets
+import com.example.ui.screens.evaluateDrawerQuery
 import com.example.ui.screens.isHomeGridFolderItem
 import com.example.ui.screens.isHomeGridWidgetItem
+import com.example.ui.screens.matchDrawerContacts
 import com.example.ui.screens.resolveNotificationPreviewSide
 import com.example.ui.screens.snapToHomeGrid5x8
 import com.example.ui.theme.AdaptiveCharcoal
@@ -83,6 +87,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -1531,5 +1536,89 @@ class ExampleRobolectricTest {
     )
     assertEquals(66f, pushOffsets["app_under_preview"] ?: 0f, 0.01f)
     assertFalse(pushOffsets.containsKey("app_far_left"))
+  }
+
+  @Test
+  fun `drawer search evaluator computes live math and unit conversions while ignoring plain app queries`() {
+    val mul = evaluateDrawerQuery("48 * 1.07") as? DrawerInstantResult.MathResult
+    assertNotNull(mul)
+    assertEquals("51.36", mul?.formattedAnswer)
+    assertEquals("51.36", mul?.copyText)
+
+    val parens = evaluateDrawerQuery("(120 + 35) / 2") as? DrawerInstantResult.MathResult
+    assertNotNull(parens)
+    assertEquals("77.5", parens?.formattedAnswer)
+
+    val percentOf = evaluateDrawerQuery("15% of 84") as? DrawerInstantResult.MathResult
+    assertNotNull(percentOf)
+    assertEquals("12.6", percentOf?.formattedAnswer)
+
+    val temp = evaluateDrawerQuery("180C to F") as? DrawerInstantResult.UnitConversionResult
+    assertNotNull(temp)
+    assertEquals("356 °F", temp?.formattedAnswer)
+    assertEquals("356 °F", temp?.copyText)
+
+    val milesToKm = evaluateDrawerQuery("5 miles to km") as? DrawerInstantResult.UnitConversionResult
+    assertNotNull(milesToKm)
+    assertEquals("8.0467 km", milesToKm?.formattedAnswer)
+
+    val ozToLbs = evaluateDrawerQuery("72 oz to lbs") as? DrawerInstantResult.UnitConversionResult
+    assertNotNull(ozToLbs)
+    assertEquals("4.5 lbs", ozToLbs?.formattedAnswer)
+
+    assertNull(evaluateDrawerQuery("2048"))
+    assertNull(evaluateDrawerQuery("1Password"))
+    assertNull(evaluateDrawerQuery("Settings"))
+    assertNull(evaluateDrawerQuery("48 *"))
+    assertNull(evaluateDrawerQuery(""))
+  }
+
+  @Test
+  fun `drawer contact matcher ranks exact and prefix name matches and skips contacts without numbers`() {
+    val contacts = listOf(
+      DeviceContact(
+        contactId = 1L,
+        lookupKey = "k1",
+        displayName = "Alex Mercer",
+        phoneNumbers = listOf("555-0101"),
+        normalizedNumbers = setOf("5550101"),
+      ),
+      DeviceContact(
+        contactId = 2L,
+        lookupKey = "k2",
+        displayName = "Sam Carter",
+        phoneNumbers = listOf("555-0199"),
+        normalizedNumbers = setOf("5550199"),
+        isStarred = true,
+      ),
+      DeviceContact(
+        contactId = 3L,
+        lookupKey = "k3",
+        displayName = "Sam",
+        phoneNumbers = listOf("555-0142"),
+        normalizedNumbers = setOf("5550142"),
+      ),
+      DeviceContact(
+        contactId = 4L,
+        lookupKey = "k4",
+        displayName = "Sam Without Phone",
+        phoneNumbers = emptyList(),
+      ),
+      DeviceContact(
+        contactId = 5L,
+        lookupKey = "k5",
+        displayName = "Jordan Samuels",
+        phoneNumbers = listOf("555-0177"),
+        normalizedNumbers = setOf("5550177"),
+      ),
+    )
+
+    assertTrue(matchDrawerContacts("s", contacts).isEmpty())
+
+    val samMatches = matchDrawerContacts("sam", contacts)
+    assertEquals(listOf(3L, 2L, 5L), samMatches.map { it.contactId })
+
+    val digitMatches = matchDrawerContacts("0199", contacts)
+    assertEquals(listOf(2L), digitMatches.map { it.contactId })
   }
 }

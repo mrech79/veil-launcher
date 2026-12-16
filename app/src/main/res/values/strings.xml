@@ -571,4 +571,14 @@
     <string name="cd_quick_reply_send">Send message</string>
     <string name="cd_quick_reply_mark_read">Mark as read and dismiss</string>
     <string name="cd_quick_reply_dismiss">Dismiss bubble</string>
+
+    <string name="drawer_math_copied">Copied</string>
+    <string name="drawer_math_tap_to_copy">Tap to copy</string>
+    <string name="drawer_contacts_section_label">Contacts</string>
+    <string name="drawer_contacts_permission_title">Search &amp; call contacts directly</string>
+    <string name="drawer_contacts_permission_action">Allow</string>
+    <string name="cd_drawer_contacts_permission_dismiss">Dismiss contacts prompt</string>
+    <string name="cd_drawer_contact_call">Call %1$s</string>
+    <string name="cd_drawer_contact_message">Text %1$s</string>
+    <string name="drawer_contact_action_unavailable">Dialer or messaging app unavailable</string>
 </resources>

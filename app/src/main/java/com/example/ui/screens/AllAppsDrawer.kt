@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -11,18 +17,17 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,12 +36,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -47,7 +50,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -55,15 +62,21 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -90,7 +103,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -99,15 +113,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.ContactsRepository
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
+import com.example.model.DeviceContact
 import com.example.model.DrawerProfileFilter
 import com.example.model.FolderPopupDefaults
 import com.example.model.FolderPopupLayout
@@ -121,7 +138,6 @@ import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilSilver
@@ -151,6 +167,11 @@ fun AllAppsDrawer(
     sectionTopOffsetDp: Float = 12f,
     appIconColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
+    hasContactsPermission: Boolean = false,
+    deviceContacts: List<DeviceContact> = emptyList(),
+    onRequestContactsPermission: () -> Unit = {},
+    onDialContact: ((DeviceContact, String) -> Unit)? = null,
+    onMessageContact: ((DeviceContact, String) -> Unit)? = null,
     onSearchQueryChange: (String) -> Unit,
     onProfileFilterChange: (DrawerProfileFilter) -> Unit,
     onLaunchApp: (AppItem) -> Unit,
@@ -276,6 +297,8 @@ fun AllAppsDrawer(
                 else -> null
             }
         }
+        val context = LocalContext.current
+        val accentColor = LocalVeilAccent.current
         val haptics = LocalHapticFeedback.current
         val swipeUpThresholdPx = with(density) { 28.dp.toPx() }
 
@@ -302,6 +325,43 @@ fun AllAppsDrawer(
                 }
             }
         }
+
+        val instantAnswer = remember(searchQuery) {
+            evaluateDrawerQuery(searchQuery)
+        }
+        val matchedContacts = remember(searchQuery, deviceContacts, hasContactsPermission, instantAnswer) {
+            if (hasContactsPermission && instantAnswer == null) {
+                matchDrawerContacts(searchQuery, deviceContacts)
+            } else {
+                emptyList()
+            }
+        }
+        var copiedAnswerText by remember { mutableStateOf<String?>(null) }
+        var dismissedContactsPrompt by remember { mutableStateOf(false) }
+
+        LaunchedEffect(isOpen) {
+            if (!isOpen) {
+                dismissedContactsPrompt = false
+                copiedAnswerText = null
+            }
+        }
+        LaunchedEffect(searchQuery) {
+            if (searchQuery.isEmpty()) {
+                copiedAnswerText = null
+            }
+        }
+        LaunchedEffect(copiedAnswerText) {
+            if (copiedAnswerText != null) {
+                delay(1600L)
+                copiedAnswerText = null
+            }
+        }
+
+        val showContactsPermissionCard = !hasContactsPermission &&
+            !dismissedContactsPrompt &&
+            instantAnswer == null &&
+            searchQuery.trim().length >= 2 &&
+            searchQuery.any { it.isLetter() }
 
         // Allow pulling down at top OR swiping up at bottom/overscroll to return to Home screen
         val drawerNestedScroll = remember(isTileLayout, listState, gridState, swipeUpThresholdPx) {
@@ -425,7 +485,18 @@ fun AllAppsDrawer(
                                         onValueChange = onSearchQueryChange,
                                         singleLine = true,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = primaryInkColor),
-                                        cursorBrush = SolidColor(LocalVeilAccent.current),
+                                        cursorBrush = SolidColor(accentColor),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(
+                                            onSearch = {
+                                                if (instantAnswer == null) {
+                                                    filteredApps.firstOrNull()?.let { app ->
+                                                        keyboardController?.hide()
+                                                        onLaunchApp(app)
+                                                    }
+                                                }
+                                            },
+                                        ),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .focusRequester(searchFocusRequester)
@@ -490,20 +561,110 @@ fun AllAppsDrawer(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    val obsidianCardColor = VeilPopupBase.copy(alpha = maxOf(clampedOpacity, 0.88f))
+                    val obsidianBorderColor = drawerSurface.borderColor.copy(
+                        alpha = maxOf(drawerSurface.borderColor.alpha, 0.28f),
+                    )
+                    val actionUnavailableMsg = stringResource(R.string.drawer_contact_action_unavailable)
+
+                    if (instantAnswer != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        DrawerInstantAnswerCard(
+                            result = instantAnswer,
+                            isCopied = copiedAnswerText == instantAnswer.copyText,
+                            cardColor = obsidianCardColor,
+                            borderColor = obsidianBorderColor,
+                            primaryInkColor = primaryInkColor,
+                            mutedInkColor = mutedInkColor,
+                            accentColor = accentColor,
+                            onCopy = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        instantAnswer.expressionLabel,
+                                        instantAnswer.copyText,
+                                    ),
+                                )
+                                copiedAnswerText = instantAnswer.copyText
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                        )
+                    }
+
+                    if (matchedContacts.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        DrawerContactsSection(
+                            contacts = matchedContacts,
+                            cardColor = obsidianCardColor,
+                            borderColor = obsidianBorderColor,
+                            primaryInkColor = primaryInkColor,
+                            mutedInkColor = mutedInkColor,
+                            accentColor = accentColor,
+                            onDialContact = { contact, number ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (onDialContact != null) {
+                                    onDialContact(contact, number)
+                                } else {
+                                    val dialIntent = Intent(
+                                        Intent.ACTION_DIAL,
+                                        Uri.fromParts("tel", number, null),
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    runCatching {
+                                        context.startActivity(dialIntent)
+                                    }.onFailure {
+                                        Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            onMessageContact = { contact, number ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (onMessageContact != null) {
+                                    onMessageContact(contact, number)
+                                } else {
+                                    val smsIntent = Intent(
+                                        Intent.ACTION_SENDTO,
+                                        Uri.parse("smsto:${Uri.encode(number)}"),
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    runCatching {
+                                        context.startActivity(smsIntent)
+                                    }.onFailure {
+                                        Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                        )
+                    } else if (showContactsPermissionCard) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        DrawerContactsPermissionCard(
+                            cardColor = obsidianCardColor,
+                            borderColor = obsidianBorderColor,
+                            primaryInkColor = primaryInkColor,
+                            mutedInkColor = mutedInkColor,
+                            accentColor = accentColor,
+                            onAllow = onRequestContactsPermission,
+                            onDismiss = { dismissedContactsPrompt = true },
+                        )
+                    }
 
                     if (filteredApps.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.drawer_empty_results),
-                                style = MaterialTheme.typography.bodyLarge.copy(shadow = textShadow),
-                                color = mutedInkColor,
-                            )
+                        if (instantAnswer != null || matchedContacts.isNotEmpty() || showContactsPermissionCard) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.drawer_empty_results),
+                                    style = MaterialTheme.typography.bodyLarge.copy(shadow = textShadow),
+                                    color = mutedInkColor,
+                                    modifier = Modifier.testTag("drawer_empty_results"),
+                                )
+                            }
                         }
                     } else if (isTileLayout) {
                         LazyVerticalGrid(
@@ -1041,3 +1202,323 @@ private fun DrawerAppContextMenu(
         )
     }
 }
+
+@Composable
+private fun DrawerInstantAnswerCard(
+    result: DrawerInstantResult,
+    isCopied: Boolean,
+    cardColor: Color,
+    borderColor: Color,
+    primaryInkColor: Color,
+    mutedInkColor: Color,
+    accentColor: Color,
+    onCopy: () -> Unit,
+) {
+    val activeBorderColor = if (isCopied) accentColor.copy(alpha = 0.72f) else borderColor
+    val leadingIcon = when (result) {
+        is DrawerInstantResult.MathResult -> Icons.Rounded.Calculate
+        is DrawerInstantResult.UnitConversionResult -> Icons.Rounded.SwapHoriz
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onCopy)
+            .testTag("drawer_instant_result_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = cardColor,
+        border = BorderStroke(1.dp, activeBorderColor),
+        shadowElevation = 0.dp,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = 0.18f))
+                    .border(1.dp, accentColor.copy(alpha = 0.38f), CircleShape),
+            ) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${result.categoryLabel} · ${result.expressionLabel}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = mutedInkColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = result.formattedAnswer,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = primaryInkColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("drawer_instant_result_value"),
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (isCopied) accentColor.copy(alpha = 0.22f) else primaryInkColor.copy(alpha = 0.08f),
+                border = BorderStroke(
+                    1.dp,
+                    if (isCopied) accentColor.copy(alpha = 0.55f) else borderColor.copy(alpha = 0.65f),
+                ),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isCopied) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        tint = if (isCopied) accentColor else mutedInkColor,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = stringResource(
+                            if (isCopied) R.string.drawer_math_copied else R.string.drawer_math_tap_to_copy,
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (isCopied) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = if (isCopied) accentColor else mutedInkColor,
+                        modifier = Modifier.testTag(
+                            if (isCopied) "drawer_instant_result_copied" else "drawer_instant_result_copy_hint",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerContactsSection(
+    contacts: List<DeviceContact>,
+    cardColor: Color,
+    borderColor: Color,
+    primaryInkColor: Color,
+    mutedInkColor: Color,
+    accentColor: Color,
+    onDialContact: (DeviceContact, String) -> Unit,
+    onMessageContact: (DeviceContact, String) -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("drawer_contacts_section"),
+        shape = RoundedCornerShape(18.dp),
+        color = cardColor,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.drawer_contacts_section_label),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = mutedInkColor,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+
+            contacts.forEachIndexed { index, contact ->
+                val primaryNumber = contact.phoneNumbers.firstOrNull { it.isNotBlank() }.orEmpty()
+                if (primaryNumber.isNotEmpty()) {
+                    if (index > 0) {
+                        HorizontalDivider(
+                            color = borderColor.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                            .testTag("drawer_contact_row_${contact.contactId}"),
+                    ) {
+                        val photo = contact.photoBitmap
+                        if (photo != null) {
+                            Image(
+                                bitmap = photo,
+                                contentDescription = contact.displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, accentColor.copy(alpha = 0.45f), CircleShape),
+                            )
+                        } else {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(accentColor.copy(alpha = 0.20f))
+                                    .border(1.dp, accentColor.copy(alpha = 0.45f), CircleShape),
+                            ) {
+                                Text(
+                                    text = ContactsRepository.computeInitials(contact.displayName),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = accentColor,
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = contact.displayName,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = primaryInkColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = primaryNumber,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedInkColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { onDialContact(contact, primaryNumber) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("drawer_contact_call_${contact.contactId}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Phone,
+                                contentDescription = stringResource(R.string.cd_drawer_contact_call, contact.displayName),
+                                tint = accentColor,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { onMessageContact(contact, primaryNumber) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("drawer_contact_message_${contact.contactId}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ChatBubbleOutline,
+                                contentDescription = stringResource(R.string.cd_drawer_contact_message, contact.displayName),
+                                tint = primaryInkColor,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerContactsPermissionCard(
+    cardColor: Color,
+    borderColor: Color,
+    primaryInkColor: Color,
+    mutedInkColor: Color,
+    accentColor: Color,
+    onAllow: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("drawer_contacts_permission_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = cardColor,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 0.dp,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Contacts,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = stringResource(R.string.drawer_contacts_permission_title),
+                style = MaterialTheme.typography.bodyMedium,
+                color = primaryInkColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = accentColor.copy(alpha = 0.22f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .heightIn(min = 36.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onAllow)
+                    .testTag("drawer_contacts_permission_allow"),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.drawer_contacts_permission_action),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = accentColor,
+                    )
+                }
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("drawer_contacts_permission_dismiss"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.cd_drawer_contacts_permission_dismiss),
+                    tint = mutedInkColor,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
