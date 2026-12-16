@@ -51,6 +51,7 @@ import com.example.ui.screens.HomeNotificationLayoutCandidate
 import com.example.ui.screens.computeNotificationPreviewPushOffsets
 import com.example.ui.screens.isHomeGridFolderItem
 import com.example.ui.screens.isHomeGridWidgetItem
+import com.example.ui.screens.resolveNotificationPreviewSide
 import com.example.ui.screens.snapToHomeGrid5x8
 import com.example.ui.theme.AdaptiveCharcoal
 import com.example.ui.theme.AdaptiveContrastState
@@ -1445,5 +1446,90 @@ class ExampleRobolectricTest {
     assertEquals(VeilPopupBase, palette.containerBase)
     assertEquals(VeilPopupBase.copy(alpha = 0.72f), palette.cardColor)
     assertFalse(palette.isLightSurface)
+  }
+
+  @Test
+  fun `notification preview displays on side with most screen space and pushes icons below without cutoff`() {
+    // Right-aligned folder at right edge -> expands leftward (alignEnd = true)
+    val rightFolder = resolveNotificationPreviewSide(
+      anchorLeftDp = 290f,
+      anchorWidthDp = 110f,
+      canvasMaxWidthDp = 400f,
+      preferAlignEndOnTie = true,
+    )
+    assertTrue(rightFolder.alignEnd)
+    assertEquals(260f, rightFolder.maxPreviewWidthDp, 0.01f)
+
+    // Left-aligned folder dragged near right edge -> also flips preview to left side (more room)
+    val draggedRightFolder = resolveNotificationPreviewSide(
+      anchorLeftDp = 340f,
+      anchorWidthDp = 50f,
+      canvasMaxWidthDp = 400f,
+      preferAlignEndOnTie = false,
+    )
+    assertTrue(draggedRightFolder.alignEnd)
+    assertEquals(260f, draggedRightFolder.maxPreviewWidthDp, 0.01f)
+
+    // Right-aligned folder dragged to left edge -> displays preview on right side (390dp vs 110dp)
+    val draggedLeftFolder = resolveNotificationPreviewSide(
+      anchorLeftDp = 10f,
+      anchorWidthDp = 100f,
+      canvasMaxWidthDp = 400f,
+      preferAlignEndOnTie = true,
+    )
+    assertFalse(draggedLeftFolder.alignEnd)
+    assertEquals(260f, draggedLeftFolder.maxPreviewWidthDp, 0.01f)
+
+    // Near midpoint (228dp left vs 220dp right) -> caps width to available 228dp so nothing clips
+    val midpointFolder = resolveNotificationPreviewSide(
+      anchorLeftDp = 180f,
+      anchorWidthDp = 48f,
+      canvasMaxWidthDp = 400f,
+      preferAlignEndOnTie = false,
+    )
+    assertTrue(midpointFolder.alignEnd)
+    assertEquals(228f, midpointFolder.maxPreviewWidthDp, 0.01f)
+
+    // Right-aligned folder preview extending leftward pushes down icon under its left-extended span
+    val pushOffsets = computeNotificationPreviewPushOffsets(
+      candidates = listOf(
+        HomeNotificationLayoutCandidate(
+          itemId = "folder_right",
+          restingLeftDp = 290f,
+          restingTopDp = 200f,
+          baseWidthDp = 110f,
+          baseHeightDp = 48f,
+          expandedLeftDp = 140f,
+          expandedRightDp = 400f,
+          expandedHeightDp = 110f,
+          isShowingPreview = true,
+        ),
+        HomeNotificationLayoutCandidate(
+          itemId = "app_under_preview",
+          restingLeftDp = 160f,
+          restingTopDp = 250f,
+          baseWidthDp = 100f,
+          baseHeightDp = 48f,
+          expandedLeftDp = 160f,
+          expandedRightDp = 260f,
+          expandedHeightDp = 48f,
+          isShowingPreview = false,
+        ),
+        HomeNotificationLayoutCandidate(
+          itemId = "app_far_left",
+          restingLeftDp = 0f,
+          restingTopDp = 250f,
+          baseWidthDp = 120f,
+          baseHeightDp = 48f,
+          expandedLeftDp = 0f,
+          expandedRightDp = 120f,
+          expandedHeightDp = 48f,
+          isShowingPreview = false,
+        ),
+      ),
+      minVerticalGapDp = 6f,
+    )
+    assertEquals(66f, pushOffsets["app_under_preview"] ?: 0f, 0.01f)
+    assertFalse(pushOffsets.containsKey("app_far_left"))
   }
 }

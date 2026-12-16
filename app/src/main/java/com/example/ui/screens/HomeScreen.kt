@@ -2251,11 +2251,14 @@ private fun FreeformHomeAppItem(
 
     var measuredWidthDp by remember(app.componentKey) { mutableFloatStateOf(160f) }
     var measuredHeightDp by remember(app.componentKey) { mutableFloatStateOf(minRowHeightDp.value) }
+    var baseWidthWithoutPreviewDp by remember(app.componentKey, iconScale) {
+        mutableFloatStateOf(160f)
+    }
     var baseHeightWithoutPreviewDp by remember(app.componentKey, iconScale) {
         mutableFloatStateOf(minRowHeightDp.value)
     }
     val resolvedDefaultX = savedXdp ?: if (isRightAligned) {
-        (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+        (canvasMaxWidthDp - baseWidthWithoutPreviewDp).coerceAtLeast(0f)
     } else {
         0f
     }
@@ -2299,10 +2302,18 @@ private fun FreeformHomeAppItem(
     val adaptiveTextShadow = unifiedContrast.toTextShadow(density)
     val adaptiveIconTint = unifiedContrast.foregroundColor
 
-    LaunchedEffect(savedXdp, savedYdp, isRightAligned, measuredWidthDp, isDragging) {
+    val isShowingPreview = !previewText.isNullOrBlank()
+    LaunchedEffect(isShowingPreview, measuredWidthDp, measuredHeightDp, isDragging) {
+        if (!isDragging && !isShowingPreview) {
+            baseWidthWithoutPreviewDp = measuredWidthDp
+            baseHeightWithoutPreviewDp = measuredHeightDp
+        }
+    }
+
+    LaunchedEffect(savedXdp, savedYdp, isRightAligned, baseWidthWithoutPreviewDp, isDragging) {
         if (!isDragging) {
             liveXdp = savedXdp ?: if (isRightAligned) {
-                (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+                (canvasMaxWidthDp - baseWidthWithoutPreviewDp).coerceAtLeast(0f)
             } else {
                 0f
             }
@@ -2310,55 +2321,81 @@ private fun FreeformHomeAppItem(
         }
     }
 
-    val isShowingPreview = !previewText.isNullOrBlank()
-    LaunchedEffect(isShowingPreview, measuredHeightDp, isDragging) {
-        if (!isDragging && !isShowingPreview) {
-            baseHeightWithoutPreviewDp = measuredHeightDp
-        }
-    }
-
-    LaunchedEffect(
+    val previewPlacement = remember(
         liveXdp,
-        liveYdp,
-        measuredWidthDp,
-        measuredHeightDp,
-        baseHeightWithoutPreviewDp,
-        isShowingPreview,
-        isDragging,
+        baseWidthWithoutPreviewDp,
+        canvasMaxWidthDp,
+        isRightAligned,
     ) {
-        if (!isDragging) {
-            onReportRestingBounds(
-                itemId,
-                Rect(liveXdp, liveYdp, liveXdp + measuredWidthDp, liveYdp + baseHeightWithoutPreviewDp),
-            )
-            val restMaxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
-            val restMaxY = (canvasMaxHeightDp - baseHeightWithoutPreviewDp).coerceAtLeast(canvasMinYDp)
-            val restX = liveXdp.coerceIn(0f, restMaxX)
-            val restY = liveYdp.coerceIn(canvasMinYDp, restMaxY)
-            onReportLayoutCandidate(
-                HomeNotificationLayoutCandidate(
-                    itemId = itemId,
-                    restingLeftDp = restX,
-                    restingTopDp = restY,
-                    baseWidthDp = measuredWidthDp,
-                    baseHeightDp = baseHeightWithoutPreviewDp,
-                    expandedLeftDp = restX,
-                    expandedRightDp = restX + measuredWidthDp,
-                    expandedHeightDp = maxOf(baseHeightWithoutPreviewDp, measuredHeightDp),
-                    isShowingPreview = isShowingPreview,
-                ),
-            )
-        }
+        resolveNotificationPreviewSide(
+            anchorLeftDp = liveXdp,
+            anchorWidthDp = baseWidthWithoutPreviewDp,
+            canvasMaxWidthDp = canvasMaxWidthDp,
+            preferAlignEndOnTie = isRightAligned,
+            preferredMaxWidthDp = minOf(canvasMaxWidthDp, 320f),
+        )
     }
+    val effectiveRowAlignEnd = if (isShowingPreview) previewPlacement.alignEnd else isRightAligned
 
+    val restMaxX = (canvasMaxWidthDp - baseWidthWithoutPreviewDp).coerceAtLeast(0f)
+    val clampedRestX = liveXdp.coerceIn(0f, restMaxX)
     val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
     val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
-    val clampedX = liveXdp.coerceIn(0f, maxX)
+    val clampedX = if (isShowingPreview && !isDragging) {
+        if (effectiveRowAlignEnd) {
+            (clampedRestX + baseWidthWithoutPreviewDp - measuredWidthDp).coerceIn(0f, maxX)
+        } else {
+            clampedRestX.coerceIn(0f, maxX)
+        }
+    } else {
+        liveXdp.coerceIn(0f, maxX)
+    }
     val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
     val displayedY = if (isDragging) {
         clampedY
     } else {
         (clampedY + animatedPushOffsetYdp).coerceIn(canvasMinYDp, maxY)
+    }
+
+    LaunchedEffect(
+        clampedRestX,
+        clampedX,
+        liveYdp,
+        measuredWidthDp,
+        measuredHeightDp,
+        baseWidthWithoutPreviewDp,
+        baseHeightWithoutPreviewDp,
+        isShowingPreview,
+        isDragging,
+        canvasMaxWidthDp,
+        canvasMaxHeightDp,
+    ) {
+        if (!isDragging) {
+            onReportRestingBounds(
+                itemId,
+                Rect(
+                    clampedRestX,
+                    liveYdp,
+                    clampedRestX + baseWidthWithoutPreviewDp,
+                    liveYdp + baseHeightWithoutPreviewDp,
+                ),
+            )
+            val restMaxY = (canvasMaxHeightDp - baseHeightWithoutPreviewDp).coerceAtLeast(canvasMinYDp)
+            val restY = liveYdp.coerceIn(canvasMinYDp, restMaxY)
+            onReportLayoutCandidate(
+                HomeNotificationLayoutCandidate(
+                    itemId = itemId,
+                    restingLeftDp = clampedRestX,
+                    restingTopDp = restY,
+                    baseWidthDp = baseWidthWithoutPreviewDp,
+                    baseHeightDp = baseHeightWithoutPreviewDp,
+                    expandedLeftDp = clampedX,
+                    expandedRightDp = (clampedX + measuredWidthDp).coerceAtMost(canvasMaxWidthDp),
+                    expandedHeightDp = maxOf(baseHeightWithoutPreviewDp, measuredHeightDp),
+                    isShowingPreview = isShowingPreview,
+                ),
+            )
+        }
     }
     val rowBackdropColor = if (isPressed || isDragging) {
         VeilHairline.copy(alpha = 0.22f)
@@ -2386,9 +2423,16 @@ private fun FreeformHomeAppItem(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start,
+            horizontalArrangement = if (effectiveRowAlignEnd) Arrangement.End else Arrangement.Start,
             modifier = Modifier
-                .widthIn(min = 52.dp, max = minOf(canvasMaxWidthDp, 320f).dp)
+                .widthIn(
+                    min = 52.dp,
+                    max = if (isShowingPreview) {
+                        previewPlacement.maxPreviewWidthDp.coerceAtLeast(52f).dp
+                    } else {
+                        minOf(canvasMaxWidthDp, 320f).coerceAtLeast(52f).dp
+                    },
+                )
                 .heightIn(min = minRowHeightDp)
                 .clip(shape)
                 .background(rowBackdropColor)
@@ -2495,7 +2539,7 @@ private fun FreeformHomeAppItem(
                 .padding(horizontal = 8.dp, vertical = 5.dp)
                 .testTag("home_app_${app.packageName}"),
         ) {
-            if (!isRightAligned) {
+            if (!effectiveRowAlignEnd) {
                 AppIconWithUnreadDot(
                     app = app,
                     iconSize = iconSize,
@@ -2845,33 +2889,85 @@ private fun FreeformHomeFolderItem(
         }
     }
 
+    LaunchedEffect(isShowingPreview, measuredWidthDp, measuredHeightDp) {
+        if (!isShowingPreview) {
+            expandedWidthDp = measuredWidthDp
+            expandedHeightDp = measuredHeightDp
+        }
+    }
+
+    val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+    val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+    val effectiveTotalHeightDp = if (isShowingPreview) {
+        maxOf(measuredHeightDp, expandedHeightDp)
+    } else {
+        measuredHeightDp
+    }
+    val pushMaxY = (canvasMaxHeightDp - effectiveTotalHeightDp).coerceAtLeast(canvasMinYDp)
+    val clampedX = liveXdp.coerceIn(0f, maxX)
+    val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
+    val previewPlacement = remember(
+        clampedX,
+        measuredWidthDp,
+        canvasMaxWidthDp,
+        isRightAligned,
+    ) {
+        resolveNotificationPreviewSide(
+            anchorLeftDp = clampedX,
+            anchorWidthDp = measuredWidthDp,
+            canvasMaxWidthDp = canvasMaxWidthDp,
+            preferAlignEndOnTie = isRightAligned,
+            preferredMaxWidthDp = 260f,
+        )
+    }
+    val previewAlignEnd = previewPlacement.alignEnd
+    val effectiveTotalWidthDp = if (isShowingPreview) {
+        maxOf(measuredWidthDp, expandedWidthDp)
+    } else {
+        measuredWidthDp
+    }
+    val columnXdp = if (previewAlignEnd && isShowingPreview && !isDragging) {
+        (clampedX + measuredWidthDp - effectiveTotalWidthDp).coerceAtLeast(0f)
+    } else {
+        clampedX
+    }
+
     LaunchedEffect(
         liveXdp,
         liveYdp,
+        clampedX,
         measuredWidthDp,
         measuredHeightDp,
         expandedWidthDp,
         expandedHeightDp,
         isShowingPreview,
-        isRightAligned,
+        previewAlignEnd,
+        canvasMaxWidthDp,
+        canvasMaxHeightDp,
         isDragging,
     ) {
         if (!isDragging) {
             onReportRestingBounds(
                 itemId,
-                Rect(liveXdp, liveYdp, liveXdp + measuredWidthDp, liveYdp + measuredHeightDp),
+                Rect(clampedX, liveYdp, clampedX + measuredWidthDp, liveYdp + measuredHeightDp),
             )
-            val restMaxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
             val restMaxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
-            val restX = liveXdp.coerceIn(0f, restMaxX)
             val restY = liveYdp.coerceIn(canvasMinYDp, restMaxY)
-            val expW = maxOf(measuredWidthDp, expandedWidthDp)
-            val expLeft = if (isRightAligned) (restX + measuredWidthDp - expW).coerceAtLeast(0f) else restX
-            val expRight = if (isRightAligned) restX + measuredWidthDp else restX + expW
+            val expW = if (isShowingPreview) maxOf(measuredWidthDp, expandedWidthDp) else measuredWidthDp
+            val expLeft = if (previewAlignEnd && isShowingPreview) {
+                (clampedX + measuredWidthDp - expW).coerceAtLeast(0f)
+            } else {
+                clampedX
+            }
+            val expRight = if (previewAlignEnd && isShowingPreview) {
+                (clampedX + measuredWidthDp).coerceAtMost(canvasMaxWidthDp)
+            } else {
+                (clampedX + expW).coerceAtMost(canvasMaxWidthDp)
+            }
             onReportLayoutCandidate(
                 HomeNotificationLayoutCandidate(
                     itemId = itemId,
-                    restingLeftDp = restX,
+                    restingLeftDp = clampedX,
                     restingTopDp = restY,
                     baseWidthDp = measuredWidthDp,
                     baseHeightDp = measuredHeightDp,
@@ -2888,16 +2984,6 @@ private fun FreeformHomeFolderItem(
         }
     }
 
-    val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
-    val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
-    val effectiveTotalHeightDp = if (isShowingPreview) {
-        maxOf(measuredHeightDp, expandedHeightDp)
-    } else {
-        measuredHeightDp
-    }
-    val pushMaxY = (canvasMaxHeightDp - effectiveTotalHeightDp).coerceAtLeast(canvasMinYDp)
-    val clampedX = liveXdp.coerceIn(0f, maxX)
-    val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
     val folderBackdropColor = if (isPressed || isDragging) {
         VeilHairline.copy(alpha = 0.22f)
     } else {
@@ -2911,11 +2997,11 @@ private fun FreeformHomeFolderItem(
     }
 
     Column(
-        horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
+        horizontalAlignment = if (previewAlignEnd) Alignment.End else Alignment.Start,
         modifier = Modifier
             .offset {
                 IntOffset(
-                    x = with(density) { clampedX.dp.roundToPx() },
+                    x = with(density) { columnXdp.dp.roundToPx() },
                     y = with(density) { displayedYdp.dp.roundToPx() },
                 )
             }
@@ -3273,16 +3359,18 @@ private fun FreeformHomeFolderItem(
             )
         }
 
-        if (showFolderUnread &&
-            folderUi.unreadNotifications.isNotEmpty() &&
-            notificationPreviewPrivacy != NotificationPreviewPrivacy.DOT_ONLY
-        ) {
+        if (isShowingPreview) {
+            val resolvedIndentDp = if (showFolderLabels) indentDp else 4.dp
+            val startPadDp = if (!previewAlignEnd && !isRightAligned) resolvedIndentDp else 8.dp
+            val endPadDp = if (previewAlignEnd && isRightAligned) resolvedIndentDp else 8.dp
             folderUi.unreadNotifications.take(2).forEach { item ->
                 FolderNotificationPreviewRow(
                     notification = item,
                     showMessageBody = notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL,
-                    indentDp = if (showFolderLabels) indentDp else 4.dp,
-                    isRightAligned = isRightAligned,
+                    startPaddingDp = startPadDp,
+                    endPaddingDp = endPadDp,
+                    maxWidthDp = previewPlacement.maxPreviewWidthDp.dp,
+                    isRightAligned = previewAlignEnd,
                     labelColor = adaptiveLabelColor,
                     secondaryLabelColor = adaptiveSecondaryLabelColor,
                     textShadow = adaptiveTextShadow,
@@ -3400,7 +3488,9 @@ private fun FolderGlyphBox(
 private fun FolderNotificationPreviewRow(
     notification: FolderNotificationItem,
     showMessageBody: Boolean = true,
-    indentDp: Dp,
+    startPaddingDp: Dp,
+    endPaddingDp: Dp,
+    maxWidthDp: Dp = 260.dp,
     isRightAligned: Boolean,
     labelColor: Color,
     secondaryLabelColor: Color,
@@ -3412,12 +3502,12 @@ private fun FolderNotificationPreviewRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start,
         modifier = Modifier
-            .widthIn(max = 260.dp)
+            .widthIn(max = maxWidthDp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(
-                start = if (isRightAligned) 8.dp else indentDp,
-                end = if (isRightAligned) indentDp else 8.dp,
+                start = startPaddingDp,
+                end = endPaddingDp,
                 top = 2.dp,
                 bottom = 4.dp,
             )
@@ -5149,6 +5239,37 @@ private fun AppUnreadActionMenu(
             },
         )
     }
+}
+
+internal data class PreviewSidePlacement(
+    val alignEnd: Boolean,
+    val maxPreviewWidthDp: Float,
+)
+
+internal fun resolveNotificationPreviewSide(
+    anchorLeftDp: Float,
+    anchorWidthDp: Float,
+    canvasMaxWidthDp: Float,
+    preferAlignEndOnTie: Boolean,
+    preferredMaxWidthDp: Float = 260f,
+): PreviewSidePlacement {
+    val safeCanvas = canvasMaxWidthDp.coerceAtLeast(1f)
+    val safeLeft = anchorLeftDp.coerceIn(0f, safeCanvas)
+    val safeRight = (anchorLeftDp + anchorWidthDp).coerceIn(safeLeft, safeCanvas)
+    val availableLeftDp = safeRight
+    val availableRightDp = (safeCanvas - safeLeft).coerceAtLeast(0f)
+    val alignEnd = if (kotlin.math.abs(availableLeftDp - availableRightDp) <= 2f) {
+        preferAlignEndOnTie
+    } else {
+        availableLeftDp > availableRightDp
+    }
+    val availableForSide = if (alignEnd) availableLeftDp else availableRightDp
+    val minUsefulWidth = minOf(anchorWidthDp.coerceAtLeast(120f), preferredMaxWidthDp, safeCanvas)
+    val maxPreviewWidthDp = availableForSide.coerceIn(minUsefulWidth, preferredMaxWidthDp.coerceAtMost(safeCanvas))
+    return PreviewSidePlacement(
+        alignEnd = alignEnd,
+        maxPreviewWidthDp = maxPreviewWidthDp,
+    )
 }
 
 internal data class HomeNotificationLayoutCandidate(
