@@ -66,6 +66,7 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Gamepad
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -165,6 +166,9 @@ import com.example.model.DualButtonIconKey
 import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
 import com.example.model.FolderPopupDefaults
+import com.example.model.HealthConnectAvailability
+import com.example.model.HealthEdgePillDefaults
+import com.example.model.HealthMetricType
 import com.example.model.HomeDoubleTapAction
 import com.example.model.IconPackInfo
 import com.example.model.LauncherUiState
@@ -172,6 +176,8 @@ import com.example.model.NotificationPreviewPrivacy
 import com.example.model.SurfaceStyleId
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WidgetSlotConfig
+import java.text.NumberFormat
+import java.util.Locale
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.SelectedContactsPickerDialog
 import com.example.ui.components.WidgetPickerDialog
@@ -215,6 +221,7 @@ private object SettingsGroupId {
     const val HOME_FOLDERS = "home_folders"
     const val ICONS_THEME = "icons_theme"
     const val ACTION_BUTTON = "action_button"
+    const val HEALTH_PILL = "health_pill"
     const val NOTIFICATIONS_SYSTEM = "notifications_system"
 }
 
@@ -264,6 +271,11 @@ fun SettingsBottomSheet(
     onSetEdgePanelHandleOffsetYFraction: (Float) -> Unit = {},
     onSetEdgePanelApps: (List<String>) -> Unit = {},
     onSetHomeDoubleTapAction: (String) -> Unit = {},
+    onSetHealthEdgePillEnabled: (Boolean) -> Unit = {},
+    onConnectHealthConnect: () -> Unit = {},
+    onToggleHealthMetric: (String) -> Unit = {},
+    onSetHealthStepGoal: (Int) -> Unit = {},
+    onSetHealthCalorieGoal: (Int) -> Unit = {},
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
 ) {
@@ -509,7 +521,58 @@ fun SettingsBottomSheet(
     val backupMatch = systemHeaderMatch || matchesFilter(trimmedQuery, exportBackupTitle, importBackupTitle, "backup", "export", "import", "restore", "json")
     val showGroupNotificationsSystem = !isSearching || dotsMatch || privacyMatch || quickReplyMatch || statusBarMatch || autoKeyboardMatch || defaultHomeMatch || backupMatch
 
-    val anyGroupMatched = showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupNotificationsSystem
+    // Group 5 labels: Health Edge Pill
+    val healthPillGroupTitle = stringResource(R.string.settings_group_health_pill)
+    val healthPillEnabledTitle = stringResource(R.string.settings_health_pill_enabled_title)
+    val healthConnectTitle = stringResource(R.string.settings_health_connect_title)
+    val healthMetricsTitle = stringResource(R.string.settings_health_metrics_title)
+    val healthStepGoalTitle = stringResource(R.string.settings_health_step_goal_title)
+    val healthCalorieGoalTitle = stringResource(R.string.settings_health_calorie_goal_title)
+
+    val healthPillHeaderMatch = matchesFilter(
+        trimmedQuery,
+        healthPillGroupTitle,
+        healthPillEnabledTitle,
+        "health",
+        "pill",
+        "edge",
+        "fitness",
+        "connect",
+    )
+    val healthConnectMatch = healthPillHeaderMatch || matchesFilter(
+        trimmedQuery,
+        healthConnectTitle,
+        "health connect",
+        "permission",
+        "sync",
+    )
+    val healthMetricsMatch = healthPillHeaderMatch || matchesFilter(
+        trimmedQuery,
+        healthMetricsTitle,
+        "steps",
+        "heart",
+        "bpm",
+        "sleep",
+        "calories",
+        "kcal",
+        "distance",
+        "metrics",
+    )
+    val healthGoalsMatch = healthPillHeaderMatch || matchesFilter(
+        trimmedQuery,
+        healthStepGoalTitle,
+        healthCalorieGoalTitle,
+        "goal",
+        "target",
+        "steps",
+        "calories",
+    )
+    val showGroupHealthPill = !isSearching ||
+        healthConnectMatch ||
+        healthMetricsMatch ||
+        healthGoalsMatch
+
+    val anyGroupMatched = showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupHealthPill || showGroupNotificationsSystem
 
     val iconStyleSummary = when {
         state.preferences.iconPackPackage != null -> {
@@ -1254,6 +1317,262 @@ fun SettingsBottomSheet(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // 4.5) Health Edge Pill
+                if (showGroupHealthPill) {
+                    val isExpanded = isSearching || SettingsGroupId.HEALTH_PILL in expandedGroups
+                    val healthSummary = if (state.preferences.healthEdgePillEnabled) {
+                        val connStatus = if (state.healthMetrics.hasAnyReadPermission) {
+                            stringResource(R.string.settings_health_summary_connected)
+                        } else {
+                            stringResource(R.string.settings_health_summary_not_connected)
+                        }
+                        stringResource(
+                            R.string.settings_health_summary_on,
+                            state.preferences.healthEdgePillMetrics.size,
+                            connStatus,
+                        )
+                    } else {
+                        stringResource(R.string.settings_health_summary_off)
+                    }
+
+                    SettingsAccordionCard(
+                        icon = Icons.Outlined.FavoriteBorder,
+                        title = healthPillGroupTitle,
+                        summary = healthSummary,
+                        expanded = isExpanded,
+                        accentColor = accentColor,
+                        onToggle = { toggleGroup(SettingsGroupId.HEALTH_PILL) },
+                        testTag = "settings_card_health_pill",
+                    ) {
+                        if (!isSearching || healthPillHeaderMatch) {
+                            SettingsSwitchRow(
+                                title = healthPillEnabledTitle,
+                                subtitle = stringResource(R.string.settings_health_pill_enabled_desc),
+                                checked = state.preferences.healthEdgePillEnabled,
+                                onCheckedChange = onSetHealthEdgePillEnabled,
+                                testTag = "setting_health_pill_enabled",
+                            )
+                        }
+
+                        if (!isSearching || healthConnectMatch) {
+                            val availability = state.healthMetrics.availability
+                            val grantedCount = state.healthMetrics.grantedPermissions.size
+                            val totalCount = 5
+                            val statusDesc = when {
+                                availability == HealthConnectAvailability.UPDATE_REQUIRED ->
+                                    stringResource(R.string.settings_health_connect_update_required)
+                                availability == HealthConnectAvailability.UNAVAILABLE ->
+                                    stringResource(R.string.settings_health_connect_unavailable)
+                                state.healthMetrics.hasAnyReadPermission ->
+                                    stringResource(R.string.settings_health_connect_connected, grantedCount, totalCount)
+                                else ->
+                                    stringResource(R.string.settings_health_connect_disconnected)
+                            }
+                            val actionLabel = when {
+                                availability != HealthConnectAvailability.AVAILABLE ->
+                                    stringResource(R.string.settings_health_connect_action_install)
+                                state.healthMetrics.hasAnyReadPermission ->
+                                    stringResource(R.string.settings_health_connect_action_manage)
+                                else ->
+                                    stringResource(R.string.settings_health_connect_action_connect)
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (state.healthMetrics.hasAnyReadPermission) {
+                                    Color.White.copy(alpha = 0.04f)
+                                } else {
+                                    accentColor.copy(alpha = 0.08f)
+                                },
+                                border = BorderStroke(
+                                    0.75.dp,
+                                    if (state.healthMetrics.hasAnyReadPermission) {
+                                        VeilHairline
+                                    } else {
+                                        accentColor.copy(alpha = 0.35f)
+                                    },
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = healthConnectTitle,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                        color = VeilSilver,
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = statusDesc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = VeilMutedSilver,
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Button(
+                                        onClick = onConnectHealthConnect,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = accentColor,
+                                            contentColor = Color(0xFF06131A),
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("setting_health_connect_button"),
+                                    ) {
+                                        Text(
+                                            text = actionLabel,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!isSearching || healthMetricsMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
+                            Text(
+                                text = healthMetricsTitle,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = VeilSilver,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_health_metrics_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = VeilMutedSilver,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            val metricRows = listOf(
+                                Triple(HealthMetricType.STEPS, R.string.settings_health_metric_steps, Color(0xFF22C55E)),
+                                Triple(HealthMetricType.HEART_RATE, R.string.settings_health_metric_heart_rate, Color(0xFFEF4444)),
+                                Triple(HealthMetricType.SLEEP, R.string.settings_health_metric_sleep, Color(0xFF818CF8)),
+                                Triple(HealthMetricType.ACTIVE_CALORIES, R.string.settings_health_metric_calories, Color(0xFFF59E0B)),
+                                Triple(HealthMetricType.DISTANCE, R.string.settings_health_metric_distance, Color(0xFF38BDF8)),
+                            )
+                            val selectedSet = state.preferences.healthEdgePillMetrics
+                            metricRows.forEach { (metricType, labelRes, dotColor) ->
+                                val isChecked = metricType.key in selectedSet
+                                val isOnlySelected = isChecked && selectedSet.size <= 1
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(enabled = !isOnlySelected) {
+                                            onToggleHealthMetric(metricType.key)
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        .testTag("setting_health_metric_${metricType.key}"),
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = {
+                                            if (!isOnlySelected) {
+                                                onToggleHealthMetric(metricType.key)
+                                            }
+                                        },
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = dotColor,
+                                            uncheckedColor = VeilMutedSilver,
+                                            checkmarkColor = Color(0xFF06131A),
+                                        ),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor),
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = if (isChecked) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        color = if (isChecked) VeilSilver else VeilMutedSilver,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!isSearching || healthGoalsMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
+                            val intFmt = remember { NumberFormat.getIntegerInstance(Locale.getDefault()) }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = healthStepGoalTitle,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = VeilSilver,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.settings_health_goal_steps_value,
+                                        intFmt.format(state.preferences.healthStepGoal),
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFF22C55E),
+                                )
+                            }
+                            Slider(
+                                value = state.preferences.healthStepGoal.toFloat(),
+                                onValueChange = { onSetHealthStepGoal(it.roundToInt()) },
+                                valueRange = HealthEdgePillDefaults.MIN_STEP_GOAL.toFloat()..HealthEdgePillDefaults.MAX_STEP_GOAL.toFloat(),
+                                steps = 57,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color(0xFF22C55E),
+                                    activeTrackColor = Color(0xFF22C55E),
+                                    inactiveTrackColor = VeilHairlineStrong,
+                                ),
+                                modifier = Modifier.testTag("setting_health_step_goal_slider"),
+                            )
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = healthCalorieGoalTitle,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = VeilSilver,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.settings_health_goal_kcal_value,
+                                        intFmt.format(state.preferences.healthCalorieGoal),
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFFF59E0B),
+                                )
+                            }
+                            Slider(
+                                value = state.preferences.healthCalorieGoal.toFloat(),
+                                onValueChange = { onSetHealthCalorieGoal(it.roundToInt()) },
+                                valueRange = HealthEdgePillDefaults.MIN_CALORIE_GOAL.toFloat()..HealthEdgePillDefaults.MAX_CALORIE_GOAL.toFloat(),
+                                steps = 57,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color(0xFFF59E0B),
+                                    activeTrackColor = Color(0xFFF59E0B),
+                                    inactiveTrackColor = VeilHairlineStrong,
+                                ),
+                                modifier = Modifier.testTag("setting_health_calorie_goal_slider"),
+                            )
                         }
                     }
                 }

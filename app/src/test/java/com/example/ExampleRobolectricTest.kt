@@ -29,6 +29,11 @@ import com.example.model.DeviceContact
 import com.example.model.DualWallpaperConfig
 import com.example.model.FolderPopupDefaults
 import com.example.model.FolderPopupLayout
+import com.example.model.HealthConnectAvailability
+import com.example.model.HealthEdgePillDefaults
+import com.example.model.HealthEdgeSide
+import com.example.model.HealthMetricType
+import com.example.model.HealthMetricsSnapshot
 import com.example.model.LauncherPreferences
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.SeasonalWeatherCatalog
@@ -42,6 +47,7 @@ import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
 import com.example.service.VeilWallpaperService
 import com.example.ui.LauncherViewModel
+import com.example.ui.components.buildHealthPillDisplayMetrics
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveDualActionButtonIconColor
 import com.example.ui.screens.DrawerInstantResult
@@ -1620,5 +1626,152 @@ class ExampleRobolectricTest {
 
     val digitMatches = matchDrawerContacts("0199", contacts)
     assertEquals(listOf(2L), digitMatches.map { it.contactId })
+  }
+
+  @Test
+  fun `health edge pill preferences persist edge side offset metrics goals and backup round trip`() = runBlocking<Unit> {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    repo.setHealthEdgePillEnabled(false)
+    repo.setHealthEdgePillPosition(HealthEdgeSide.LEFT, 0.64f)
+    repo.setHealthEdgePillMetrics(
+      listOf(
+        HealthMetricType.STEPS.key,
+        HealthMetricType.ACTIVE_CALORIES.key,
+        HealthMetricType.DISTANCE.key,
+      ),
+    )
+    repo.setHealthStepGoal(12_500)
+    repo.setHealthCalorieGoal(750)
+
+    val loaded = repo.preferencesFlow.first()
+    assertFalse(loaded.healthEdgePillEnabled)
+    assertEquals(HealthEdgeSide.LEFT, loaded.healthEdgePillSide)
+    assertEquals(0.64f, loaded.healthEdgePillOffsetYFraction, 0.001f)
+    assertEquals(
+      listOf(
+        HealthMetricType.STEPS.key,
+        HealthMetricType.ACTIVE_CALORIES.key,
+        HealthMetricType.DISTANCE.key,
+      ),
+      loaded.healthEdgePillMetrics,
+    )
+    assertEquals(12_500, loaded.healthStepGoal)
+    assertEquals(750, loaded.healthCalorieGoal)
+
+    val backupJson = repo.exportBackupJson()
+    // Reset to defaults before importing backup
+    repo.setHealthEdgePillEnabled(true)
+    repo.setHealthEdgePillPosition(HealthEdgeSide.RIGHT, 0.22f)
+    repo.setHealthEdgePillMetrics(HealthEdgePillDefaults.DEFAULT_METRICS)
+    repo.setHealthStepGoal(10_000)
+    repo.setHealthCalorieGoal(500)
+
+    repo.importBackupJson(backupJson)
+    val restored = repo.preferencesFlow.first()
+    assertFalse(restored.healthEdgePillEnabled)
+    assertEquals(HealthEdgeSide.LEFT, restored.healthEdgePillSide)
+    assertEquals(0.64f, restored.healthEdgePillOffsetYFraction, 0.001f)
+    assertEquals(
+      listOf(
+        HealthMetricType.STEPS.key,
+        HealthMetricType.ACTIVE_CALORIES.key,
+        HealthMetricType.DISTANCE.key,
+      ),
+      restored.healthEdgePillMetrics,
+    )
+    assertEquals(12_500, restored.healthStepGoal)
+    assertEquals(750, restored.healthCalorieGoal)
+  }
+
+  @Test
+  fun `health pill metric builder formats steps heart rate sleep calories distance and empty fallbacks`() {
+    val snapshot = HealthMetricsSnapshot(
+      availability = HealthConnectAvailability.AVAILABLE,
+      hasAnyReadPermission = true,
+      stepsToday = 7_500L,
+      latestHeartRateBpm = 68L,
+      sleepDurationMinutes = 455L,
+      activeCaloriesKcal = 600.0,
+      distanceKm = 5.0,
+    )
+
+    val metricDisplay = buildHealthPillDisplayMetrics(
+      selectedMetricKeys = listOf(
+        HealthMetricType.STEPS.key,
+        HealthMetricType.HEART_RATE.key,
+        HealthMetricType.SLEEP.key,
+        HealthMetricType.ACTIVE_CALORIES.key,
+        HealthMetricType.DISTANCE.key,
+      ),
+      snapshot = snapshot,
+      stepGoal = 10_000,
+      calorieGoal = 500,
+      useImperialDistance = false,
+      unitStepsLabel = "steps",
+      unitBpmLabel = "bpm",
+      unitSleepLabel = "sleep",
+      unitKcalLabel = "kcal",
+      unitKmLabel = "km",
+      unitMiLabel = "mi",
+    )
+
+    assertEquals(5, metricDisplay.size)
+    assertEquals(HealthMetricType.STEPS, metricDisplay[0].type)
+    assertEquals(0.75f, metricDisplay[0].progressFraction, 0.001f)
+    assertEquals("steps", metricDisplay[0].secondaryText)
+
+    assertEquals(HealthMetricType.HEART_RATE, metricDisplay[1].type)
+    assertEquals("68", metricDisplay[1].primaryText)
+    assertEquals("bpm", metricDisplay[1].secondaryText)
+
+    assertEquals(HealthMetricType.SLEEP, metricDisplay[2].type)
+    assertEquals("7h", metricDisplay[2].primaryText)
+    assertEquals("35m", metricDisplay[2].secondaryText)
+
+    assertEquals(HealthMetricType.ACTIVE_CALORIES, metricDisplay[3].type)
+    assertEquals("600", metricDisplay[3].primaryText)
+    assertEquals(1.0f, metricDisplay[3].progressFraction, 0.001f)
+
+    assertEquals(HealthMetricType.DISTANCE, metricDisplay[4].type)
+    assertEquals("5.0", metricDisplay[4].primaryText)
+    assertEquals("km", metricDisplay[4].secondaryText)
+
+    val imperialAndEmpty = buildHealthPillDisplayMetrics(
+      selectedMetricKeys = emptyList(),
+      snapshot = HealthMetricsSnapshot(distanceKm = 10.0),
+      stepGoal = 10_000,
+      calorieGoal = 500,
+      useImperialDistance = true,
+      unitStepsLabel = "steps",
+      unitBpmLabel = "bpm",
+      unitSleepLabel = "sleep",
+      unitKcalLabel = "kcal",
+      unitKmLabel = "km",
+      unitMiLabel = "mi",
+    )
+    assertEquals(3, imperialAndEmpty.size)
+    assertEquals("--", imperialAndEmpty[0].primaryText)
+    assertEquals(0f, imperialAndEmpty[0].progressFraction, 0.001f)
+    assertEquals("--", imperialAndEmpty[1].primaryText)
+    assertEquals("--", imperialAndEmpty[2].primaryText)
+    assertEquals("sleep", imperialAndEmpty[2].secondaryText)
+
+    val imperialDist = buildHealthPillDisplayMetrics(
+      selectedMetricKeys = listOf(HealthMetricType.DISTANCE.key),
+      snapshot = HealthMetricsSnapshot(distanceKm = 10.0),
+      stepGoal = 10_000,
+      calorieGoal = 500,
+      useImperialDistance = true,
+      unitStepsLabel = "steps",
+      unitBpmLabel = "bpm",
+      unitSleepLabel = "sleep",
+      unitKcalLabel = "kcal",
+      unitKmLabel = "km",
+      unitMiLabel = "mi",
+    )
+    assertEquals("6.2", imperialDist.first().primaryText)
+    assertEquals("mi", imperialDist.first().secondaryText)
   }
 }

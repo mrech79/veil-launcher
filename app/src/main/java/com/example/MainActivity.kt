@@ -63,14 +63,17 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.HealthConnectRepository
 import com.example.data.SystemWidgetProviderUi
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
 import com.example.model.BuiltInWidgetId
 import com.example.model.EdgePanelDefaults
+import com.example.model.HealthConnectAvailability
 import com.example.model.HomeDoubleTapAction
 import com.example.model.LauncherPreferences
 import com.example.model.SeasonalWallpaperConfig
@@ -179,6 +182,7 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshLiveWallpaperStatus()
         viewModel.refreshNotificationListenerStatus()
         viewModel.refreshContactsPermission()
+        viewModel.refreshHealthMetrics()
         viewModel.refreshAdaptiveContrast()
         viewModel.syncSystemWideStatusBarPolicy()
         val resumeSnapshot = viewModel.uiState.value
@@ -558,6 +562,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val healthPermissionsLauncher = rememberLauncherForActivityResult(
+                contract = PermissionController.createRequestPermissionResultContract(),
+            ) { granted ->
+                viewModel.onHealthPermissionsResult(granted)
+            }
+
+            val launchHealthConnectFlow: () -> Unit = {
+                if (state.healthMetrics.availability == HealthConnectAvailability.AVAILABLE) {
+                    runCatching {
+                        healthPermissionsLauncher.launch(HealthConnectRepository.REQUIRED_PERMISSIONS)
+                    }.onFailure {
+                        runCatching { startActivity(viewModel.createHealthConnectInstallOrOpenIntent()) }
+                    }
+                } else {
+                    runCatching { startActivity(viewModel.createHealthConnectInstallOrOpenIntent()) }
+                }
+            }
+
             val hasExpandedFolder = state.homeFolders.any { it.isExpanded }
             val density = LocalDensity.current
             val folderWindowBlurPx = remember(density) { with(density) { 22.dp.toPx().roundToInt() } }
@@ -810,6 +832,9 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onSendContactBubbleReply = viewModel::sendContactBubbleReply,
+                            onPersistHealthEdgePillPosition = viewModel::setHealthEdgePillPosition,
+                            onRefreshHealthMetrics = viewModel::refreshHealthMetrics,
+                            onConnectHealthConnect = launchHealthConnectFlow,
                             modifier = Modifier.graphicsLayer { alpha = homeScreenAlpha },
                         )
 
@@ -945,6 +970,11 @@ class MainActivity : ComponentActivity() {
                             onSetEdgePanelHandleOffsetYFraction = viewModel::setEdgePanelHandleOffsetYFraction,
                             onSetEdgePanelApps = viewModel::setEdgePanelApps,
                             onSetHomeDoubleTapAction = viewModel::setHomeDoubleTapAction,
+                            onSetHealthEdgePillEnabled = viewModel::setHealthEdgePillEnabled,
+                            onConnectHealthConnect = launchHealthConnectFlow,
+                            onToggleHealthMetric = viewModel::toggleHealthMetric,
+                            onSetHealthStepGoal = viewModel::setHealthStepGoal,
+                            onSetHealthCalorieGoal = viewModel::setHealthCalorieGoal,
                             onExportBackup = {
                                 exportBackupLauncher.launch("veil-launcher-backup.json")
                             },

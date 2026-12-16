@@ -26,6 +26,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.ContactsRepository
+import com.example.data.HealthConnectRepository
 import com.example.data.IconPackRepository
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherBadgeObserver
@@ -45,6 +46,9 @@ import com.example.model.CustomAppIconOverride
 import com.example.model.DeviceContact
 import com.example.model.DrawerProfileFilter
 import com.example.model.FolderNotificationItem
+import com.example.model.HealthEdgePillDefaults
+import com.example.model.HealthMetricsSnapshot
+import com.example.model.HealthMetricType
 import com.example.model.HomeFolderUi
 import com.example.model.IconPackInfo
 import com.example.model.LauncherPreferences
@@ -172,6 +176,7 @@ class LauncherViewModel(
     private val appContext = application.applicationContext
     private val appsRepository = InstalledAppsRepository(appContext)
     private val contactsRepository = ContactsRepository(appContext)
+    private val healthConnectRepository = HealthConnectRepository(appContext)
     private val prefsRepository = LauncherPreferencesRepository(appContext)
     private val weatherRepository = WeatherRepository(appContext)
     private val mediaPlaybackRepository = MediaPlaybackRepository(appContext)
@@ -192,6 +197,9 @@ class LauncherViewModel(
         contactsRepository.hasContactsPermission(),
     )
     private val deviceContactsFlow = MutableStateFlow<List<DeviceContact>>(emptyList())
+    private val healthMetricsFlow = MutableStateFlow(
+        HealthMetricsSnapshot(availability = healthConnectRepository.getAvailability()),
+    )
     private val interactionStateFlow = MutableStateFlow(InteractionState())
     private val installedIconPacksFlow = MutableStateFlow<List<IconPackInfo>>(emptyList())
     private var lastSystemShadeExpandMs: Long = 0L
@@ -430,6 +438,7 @@ class LauncherViewModel(
         hasNotificationAccessFlow,
         adaptiveSystemContrastFlow,
         quickReplyDataFlow,
+        healthMetricsFlow,
     ) { values ->
         val clock = values[0] as ClockSnapshot
         val battery = values[1] as BatterySnapshot
@@ -450,6 +459,7 @@ class LauncherViewModel(
         val hasNotificationAccess = values[12] as Boolean
         val rawAdaptive = values[13] as AdaptiveContrastState
         val quickReplyData = values[14] as QuickReplyDataBundle
+        val healthMetrics = values[15] as HealthMetricsSnapshot
         val sliderPercent = rawAdaptive.brightnessPercent
         val thresholdPercent = prefs.adaptiveContrastBrightnessThresholdPercent.coerceIn(
             MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT,
@@ -721,6 +731,7 @@ class LauncherViewModel(
             contactBubbles = contactBubbles,
             expandedContactBubbleId = activeExpandedBubbleId,
             bubbleReplyDrafts = ui.bubbleReplyDrafts,
+            healthMetrics = healthMetrics,
             statusMessage = ui.statusMessage,
         )
     }.stateIn(
@@ -784,6 +795,7 @@ class LauncherViewModel(
         if (contactsRepository.hasContactsPermission()) {
             refreshContacts()
         }
+        refreshHealthMetrics()
         viewModelScope.launch {
             while (true) {
                 delay(WEATHER_REFRESH_INTERVAL_MS)
@@ -2620,6 +2632,92 @@ class LauncherViewModel(
     fun setQuickReplyAnchorPosition(xFraction: Float, yFraction: Float) {
         viewModelScope.launch {
             prefsRepository.setQuickReplyAnchorPosition(xFraction, yFraction)
+        }
+    }
+
+    fun refreshHealthMetrics() {
+        viewModelScope.launch {
+            healthMetricsFlow.update { current ->
+                current.copy(
+                    availability = healthConnectRepository.getAvailability(),
+                    isLoading = true,
+                )
+            }
+            val snapshot = runCatching {
+                healthConnectRepository.readTodayMetrics()
+            }.getOrElse {
+                HealthMetricsSnapshot(
+                    availability = healthConnectRepository.getAvailability(),
+                    lastUpdatedMs = System.currentTimeMillis(),
+                )
+            }
+            healthMetricsFlow.value = snapshot
+        }
+    }
+
+    fun onHealthPermissionsResult(grantedPermissions: Set<String>) {
+        if (grantedPermissions.isNotEmpty()) {
+            refreshHealthMetrics()
+        } else {
+            healthMetricsFlow.update {
+                it.copy(
+                    availability = healthConnectRepository.getAvailability(),
+                    grantedPermissions = emptySet(),
+                    hasAnyReadPermission = false,
+                )
+            }
+        }
+    }
+
+    fun createHealthConnectInstallOrOpenIntent(): Intent {
+        return healthConnectRepository.createInstallOrOpenIntent()
+    }
+
+    fun setHealthEdgePillEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setHealthEdgePillEnabled(enabled)
+            if (enabled) {
+                refreshHealthMetrics()
+            }
+        }
+    }
+
+    fun setHealthEdgePillPosition(side: String, offsetYFraction: Float) {
+        viewModelScope.launch {
+            prefsRepository.setHealthEdgePillPosition(side, offsetYFraction)
+        }
+    }
+
+    fun toggleHealthMetric(metricKey: String) {
+        if (metricKey !in HealthMetricType.allKeys) return
+        val current = uiState.value.preferences.healthEdgePillMetrics
+        val updated = if (metricKey in current) {
+            if (current.size <= 1) current else current - metricKey
+        } else {
+            HealthMetricType.allKeys.filter { it in current || it == metricKey }
+        }
+        viewModelScope.launch {
+            prefsRepository.setHealthEdgePillMetrics(updated)
+        }
+    }
+
+    fun setHealthStepGoal(goal: Int) {
+        val stepped = ((goal + 250) / 500 * 500).coerceIn(
+            HealthEdgePillDefaults.MIN_STEP_GOAL,
+            HealthEdgePillDefaults.MAX_STEP_GOAL,
+        )
+        viewModelScope.launch {
+            prefsRepository.setHealthStepGoal(stepped)
+        }
+    }
+
+    fun setHealthCalorieGoal(goal: Int) {
+        val stepped = ((goal + 25) / 50 * 50).coerceIn(
+            HealthEdgePillDefaults.MIN_CALORIE_GOAL,
+            HealthEdgePillDefaults.MAX_CALORIE_GOAL,
+        )
+        viewModelScope.launch {
+            prefsRepository.setHealthCalorieGoal(stepped)
         }
     }
 

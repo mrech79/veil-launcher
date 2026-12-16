@@ -581,6 +581,65 @@ object QuickReplyBubbleDefaults {
     const val DEFAULT_ANCHOR_Y_FRACTION = 0.57f
 }
 
+object HealthEdgeSide {
+    const val LEFT = "LEFT"
+    const val RIGHT = "RIGHT"
+
+    val allSides = listOf(LEFT, RIGHT)
+}
+
+enum class HealthMetricType(val key: String) {
+    STEPS("steps"),
+    HEART_RATE("heart_rate"),
+    SLEEP("sleep"),
+    ACTIVE_CALORIES("active_calories"),
+    DISTANCE("distance");
+
+    companion object {
+        val allKeys: List<String> = entries.map { it.key }
+        fun fromKey(key: String): HealthMetricType? = entries.firstOrNull { it.key == key }
+    }
+}
+
+object HealthEdgePillDefaults {
+    const val DEFAULT_ENABLED = true
+    const val DEFAULT_SIDE = HealthEdgeSide.RIGHT
+    const val DEFAULT_OFFSET_Y_FRACTION = 0.22f
+    const val MIN_OFFSET_Y_FRACTION = 0.05f
+    const val MAX_OFFSET_Y_FRACTION = 0.88f
+    const val DEFAULT_STEP_GOAL = 10_000
+    const val MIN_STEP_GOAL = 1_000
+    const val MAX_STEP_GOAL = 30_000
+    const val DEFAULT_CALORIE_GOAL = 500
+    const val MIN_CALORIE_GOAL = 100
+    const val MAX_CALORIE_GOAL = 3_000
+    val DEFAULT_METRICS: List<String> = listOf(
+        HealthMetricType.STEPS.key,
+        HealthMetricType.HEART_RATE.key,
+        HealthMetricType.SLEEP.key,
+    )
+}
+
+enum class HealthConnectAvailability {
+    AVAILABLE,
+    UPDATE_REQUIRED,
+    UNAVAILABLE,
+}
+
+@Immutable
+data class HealthMetricsSnapshot(
+    val availability: HealthConnectAvailability = HealthConnectAvailability.UNAVAILABLE,
+    val grantedPermissions: Set<String> = emptySet(),
+    val hasAnyReadPermission: Boolean = false,
+    val stepsToday: Long? = null,
+    val latestHeartRateBpm: Long? = null,
+    val sleepDurationMinutes: Long? = null,
+    val activeCaloriesKcal: Double? = null,
+    val distanceKm: Double? = null,
+    val isLoading: Boolean = false,
+    val lastUpdatedMs: Long = 0L,
+)
+
 @Immutable
 data class DeviceContact(
     val contactId: Long,
@@ -695,12 +754,18 @@ data class LauncherPreferences(
     val quickReplySelectedContactKeys: List<String> = emptyList(),
     val quickReplyAnchorXFraction: Float? = null,
     val quickReplyAnchorYFraction: Float? = null,
+    val healthEdgePillEnabled: Boolean = HealthEdgePillDefaults.DEFAULT_ENABLED,
+    val healthEdgePillSide: String = HealthEdgePillDefaults.DEFAULT_SIDE,
+    val healthEdgePillOffsetYFraction: Float = HealthEdgePillDefaults.DEFAULT_OFFSET_Y_FRACTION,
+    val healthEdgePillMetrics: List<String> = HealthEdgePillDefaults.DEFAULT_METRICS,
+    val healthStepGoal: Int = HealthEdgePillDefaults.DEFAULT_STEP_GOAL,
+    val healthCalorieGoal: Int = HealthEdgePillDefaults.DEFAULT_CALORIE_GOAL,
     val hasInitializedDefaults: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
 data class LauncherBackupSnapshot(
-    val schemaVersion: Int = 15,
+    val schemaVersion: Int = 16,
     val favoriteAppKeys: List<String> = emptyList(),
     val folders: List<AppFolder> = emptyList(),
     val headerWidgets: List<WidgetSlotConfig> = emptyList(),
@@ -782,6 +847,12 @@ data class LauncherBackupSnapshot(
     val quickReplySelectedContactKeys: List<String> = emptyList(),
     val quickReplyAnchorXFraction: Float? = null,
     val quickReplyAnchorYFraction: Float? = null,
+    val healthEdgePillEnabled: Boolean = HealthEdgePillDefaults.DEFAULT_ENABLED,
+    val healthEdgePillSide: String = HealthEdgePillDefaults.DEFAULT_SIDE,
+    val healthEdgePillOffsetYFraction: Float = HealthEdgePillDefaults.DEFAULT_OFFSET_Y_FRACTION,
+    val healthEdgePillMetrics: List<String> = HealthEdgePillDefaults.DEFAULT_METRICS,
+    val healthStepGoal: Int = HealthEdgePillDefaults.DEFAULT_STEP_GOAL,
+    val healthCalorieGoal: Int = HealthEdgePillDefaults.DEFAULT_CALORIE_GOAL,
 )
 
 @Immutable
@@ -920,5 +991,6 @@ data class LauncherUiState(
     val contactBubbles: List<ContactBubbleThread> = emptyList(),
     val expandedContactBubbleId: String? = null,
     val bubbleReplyDrafts: Map<String, String> = emptyMap(),
+    val healthMetrics: HealthMetricsSnapshot = HealthMetricsSnapshot(),
     val statusMessage: String? = null,
 )

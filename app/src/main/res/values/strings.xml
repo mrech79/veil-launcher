@@ -581,4 +581,50 @@
     <string name="cd_drawer_contact_call">Call %1$s</string>
     <string name="cd_drawer_contact_message">Text %1$s</string>
     <string name="drawer_contact_action_unavailable">Dialer or messaging app unavailable</string>
+
+    <string name="health_pill_cd_handle">Health Edge Pill handle. Tap to toggle, long-press to move.</string>
+    <string name="health_pill_cd_steps">Steps</string>
+    <string name="health_pill_cd_heart_rate">Heart rate</string>
+    <string name="health_pill_cd_sleep">Sleep duration</string>
+    <string name="health_pill_cd_calories">Active calories</string>
+    <string name="health_pill_cd_distance">Distance</string>
+    <string name="health_pill_unit_steps">steps</string>
+    <string name="health_pill_unit_bpm">bpm</string>
+    <string name="health_pill_unit_sleep">sleep</string>
+    <string name="health_pill_unit_kcal">kcal</string>
+    <string name="health_pill_unit_km">km</string>
+    <string name="health_pill_unit_mi">mi</string>
+    <string name="health_pill_connect_short">Connect</string>
+    <string name="health_pill_update_short">Update</string>
+
+    <string name="settings_group_health_pill">Health Edge Pill</string>
+    <string name="settings_health_pill_enabled_title">Show Health Edge Pill</string>
+    <string name="settings_health_pill_enabled_desc">Slide-out edge tab on Home displaying live Health Connect metrics</string>
+    <string name="settings_health_connect_title">Health Connect</string>
+    <string name="settings_health_connect_connected">Connected · %1$d of %2$d metrics allowed</string>
+    <string name="settings_health_connect_disconnected">Grant read access for Steps, Heart Rate, Sleep, Calories, and Distance</string>
+    <string name="settings_health_connect_update_required">Health Connect requires an update or installation on this device</string>
+    <string name="settings_health_connect_unavailable">Health Connect is unavailable on this Android version</string>
+    <string name="settings_health_connect_action_connect">Connect Health Connect</string>
+    <string name="settings_health_connect_action_manage">Manage Permissions</string>
+    <string name="settings_health_connect_action_install">Open Health Connect</string>
+    <string name="settings_health_metrics_title">Displayed Metrics</string>
+    <string name="settings_health_metrics_desc">Choose which Health Connect metrics appear inside the slide-out pill</string>
+    <string name="settings_health_metric_steps">Steps</string>
+    <string name="settings_health_metric_heart_rate">Heart Rate (BPM)</string>
+    <string name="settings_health_metric_sleep">Sleep Duration</string>
+    <string name="settings_health_metric_calories">Active Calories</string>
+    <string name="settings_health_metric_distance">Distance</string>
+    <string name="settings_health_step_goal_title">Daily Step Goal</string>
+    <string name="settings_health_calorie_goal_title">Daily Active Calorie Goal</string>
+    <string name="settings_health_goal_steps_value">%1$s steps</string>
+    <string name="settings_health_goal_kcal_value">%1$s kcal</string>
+    <string name="settings_health_summary_on">%1$d metrics · %2$s</string>
+    <string name="settings_health_summary_connected">Connected</string>
+    <string name="settings_health_summary_not_connected">Not connected</string>
+    <string name="settings_health_summary_off">Off</string>
+
+    <string name="health_rationale_title">Veil Health Edge Pill</string>
+    <string name="health_rationale_body">Veil Launcher uses read-only access to Health Connect (Steps, Heart Rate, Sleep Duration, Active Calories, and Distance) solely to display your daily progress inside the Home screen Health Edge Pill.\n\nYour health data stays strictly on your device and is never uploaded, shared, or sold.</string>
+    <string name="health_rationale_close">Close</string>
 </resources>

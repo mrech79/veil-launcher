@@ -51,7 +51,7 @@ class LauncherPreferencesRepository(
     private val context: Context,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 15
+        const val CURRENT_SCHEMA_VERSION = 16
         const val PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS = 20L * 60L * 1000L
 
         @Volatile
@@ -180,6 +180,12 @@ class LauncherPreferencesRepository(
         val QUICK_REPLY_SELECTED_CONTACT_KEYS_JSON = stringPreferencesKey("quick_reply_selected_contact_keys_json")
         val QUICK_REPLY_ANCHOR_X_FRACTION = floatPreferencesKey("quick_reply_anchor_x_fraction")
         val QUICK_REPLY_ANCHOR_Y_FRACTION = floatPreferencesKey("quick_reply_anchor_y_fraction")
+        val HEALTH_EDGE_PILL_ENABLED = booleanPreferencesKey("health_edge_pill_enabled")
+        val HEALTH_EDGE_PILL_SIDE = stringPreferencesKey("health_edge_pill_side")
+        val HEALTH_EDGE_PILL_OFFSET_Y_FRACTION = floatPreferencesKey("health_edge_pill_offset_y_fraction")
+        val HEALTH_EDGE_PILL_METRICS_JSON = stringPreferencesKey("health_edge_pill_metrics_json")
+        val HEALTH_STEP_GOAL = intPreferencesKey("health_step_goal")
+        val HEALTH_CALORIE_GOAL = intPreferencesKey("health_calorie_goal")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -397,6 +403,35 @@ class LauncherPreferencesRepository(
             }.orEmpty().distinct(),
             quickReplyAnchorXFraction = prefs[Keys.QUICK_REPLY_ANCHOR_X_FRACTION]?.coerceIn(0f, 1f),
             quickReplyAnchorYFraction = prefs[Keys.QUICK_REPLY_ANCHOR_Y_FRACTION]?.coerceIn(0f, 1f),
+            healthEdgePillEnabled = prefs[Keys.HEALTH_EDGE_PILL_ENABLED]
+                ?: com.example.model.HealthEdgePillDefaults.DEFAULT_ENABLED,
+            healthEdgePillSide = prefs[Keys.HEALTH_EDGE_PILL_SIDE]
+                ?.takeIf { it in com.example.model.HealthEdgeSide.allSides }
+                ?: com.example.model.HealthEdgePillDefaults.DEFAULT_SIDE,
+            healthEdgePillOffsetYFraction = (
+                prefs[Keys.HEALTH_EDGE_PILL_OFFSET_Y_FRACTION]
+                    ?: com.example.model.HealthEdgePillDefaults.DEFAULT_OFFSET_Y_FRACTION
+                ).coerceIn(
+                com.example.model.HealthEdgePillDefaults.MIN_OFFSET_Y_FRACTION,
+                com.example.model.HealthEdgePillDefaults.MAX_OFFSET_Y_FRACTION,
+            ),
+            healthEdgePillMetrics = prefs[Keys.HEALTH_EDGE_PILL_METRICS_JSON]?.let { json ->
+                runCatching { stringListAdapter.fromJson(json) }.getOrNull()
+                    ?.filter { it in com.example.model.HealthMetricType.allKeys }
+                    ?.distinct()
+            } ?: com.example.model.HealthEdgePillDefaults.DEFAULT_METRICS,
+            healthStepGoal = (
+                prefs[Keys.HEALTH_STEP_GOAL] ?: com.example.model.HealthEdgePillDefaults.DEFAULT_STEP_GOAL
+                ).coerceIn(
+                com.example.model.HealthEdgePillDefaults.MIN_STEP_GOAL,
+                com.example.model.HealthEdgePillDefaults.MAX_STEP_GOAL,
+            ),
+            healthCalorieGoal = (
+                prefs[Keys.HEALTH_CALORIE_GOAL] ?: com.example.model.HealthEdgePillDefaults.DEFAULT_CALORIE_GOAL
+                ).coerceIn(
+                com.example.model.HealthEdgePillDefaults.MIN_CALORIE_GOAL,
+                com.example.model.HealthEdgePillDefaults.MAX_CALORIE_GOAL,
+            ),
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -657,6 +692,12 @@ class LauncherPreferencesRepository(
             quickReplySelectedContactKeys = current.quickReplySelectedContactKeys,
             quickReplyAnchorXFraction = current.quickReplyAnchorXFraction,
             quickReplyAnchorYFraction = current.quickReplyAnchorYFraction,
+            healthEdgePillEnabled = current.healthEdgePillEnabled,
+            healthEdgePillSide = current.healthEdgePillSide,
+            healthEdgePillOffsetYFraction = current.healthEdgePillOffsetYFraction,
+            healthEdgePillMetrics = current.healthEdgePillMetrics,
+            healthStepGoal = current.healthStepGoal,
+            healthCalorieGoal = current.healthCalorieGoal,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -805,6 +846,28 @@ class LauncherPreferencesRepository(
             else prefs[Keys.QUICK_REPLY_ANCHOR_X_FRACTION] = parsed.quickReplyAnchorXFraction.coerceIn(0f, 1f)
             if (parsed.quickReplyAnchorYFraction == null) prefs.remove(Keys.QUICK_REPLY_ANCHOR_Y_FRACTION)
             else prefs[Keys.QUICK_REPLY_ANCHOR_Y_FRACTION] = parsed.quickReplyAnchorYFraction.coerceIn(0f, 1f)
+            prefs[Keys.HEALTH_EDGE_PILL_ENABLED] = parsed.healthEdgePillEnabled
+            prefs[Keys.HEALTH_EDGE_PILL_SIDE] = parsed.healthEdgePillSide
+                .takeIf { it in com.example.model.HealthEdgeSide.allSides }
+                ?: com.example.model.HealthEdgePillDefaults.DEFAULT_SIDE
+            prefs[Keys.HEALTH_EDGE_PILL_OFFSET_Y_FRACTION] = parsed.healthEdgePillOffsetYFraction.coerceIn(
+                com.example.model.HealthEdgePillDefaults.MIN_OFFSET_Y_FRACTION,
+                com.example.model.HealthEdgePillDefaults.MAX_OFFSET_Y_FRACTION,
+            )
+            prefs[Keys.HEALTH_EDGE_PILL_METRICS_JSON] = stringListAdapter.toJson(
+                parsed.healthEdgePillMetrics
+                    .filter { it in com.example.model.HealthMetricType.allKeys }
+                    .distinct()
+                    .ifEmpty { com.example.model.HealthEdgePillDefaults.DEFAULT_METRICS },
+            )
+            prefs[Keys.HEALTH_STEP_GOAL] = parsed.healthStepGoal.coerceIn(
+                com.example.model.HealthEdgePillDefaults.MIN_STEP_GOAL,
+                com.example.model.HealthEdgePillDefaults.MAX_STEP_GOAL,
+            )
+            prefs[Keys.HEALTH_CALORIE_GOAL] = parsed.healthCalorieGoal.coerceIn(
+                com.example.model.HealthEdgePillDefaults.MIN_CALORIE_GOAL,
+                com.example.model.HealthEdgePillDefaults.MAX_CALORIE_GOAL,
+            )
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -1884,6 +1947,50 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit {
             it[Keys.QUICK_REPLY_ANCHOR_X_FRACTION] = xFraction.coerceIn(0f, 1f)
             it[Keys.QUICK_REPLY_ANCHOR_Y_FRACTION] = yFraction.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun setHealthEdgePillEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.HEALTH_EDGE_PILL_ENABLED] = enabled }
+    }
+
+    suspend fun setHealthEdgePillPosition(side: String, offsetYFraction: Float) {
+        val normalizedSide = side.takeIf { it in com.example.model.HealthEdgeSide.allSides }
+            ?: com.example.model.HealthEdgePillDefaults.DEFAULT_SIDE
+        val clampedY = offsetYFraction.coerceIn(
+            com.example.model.HealthEdgePillDefaults.MIN_OFFSET_Y_FRACTION,
+            com.example.model.HealthEdgePillDefaults.MAX_OFFSET_Y_FRACTION,
+        )
+        context.launcherDataStore.edit {
+            it[Keys.HEALTH_EDGE_PILL_SIDE] = normalizedSide
+            it[Keys.HEALTH_EDGE_PILL_OFFSET_Y_FRACTION] = clampedY
+        }
+    }
+
+    suspend fun setHealthEdgePillMetrics(metrics: List<String>) {
+        val valid = metrics
+            .filter { it in com.example.model.HealthMetricType.allKeys }
+            .distinct()
+        context.launcherDataStore.edit {
+            it[Keys.HEALTH_EDGE_PILL_METRICS_JSON] = stringListAdapter.toJson(valid)
+        }
+    }
+
+    suspend fun setHealthStepGoal(goal: Int) {
+        context.launcherDataStore.edit {
+            it[Keys.HEALTH_STEP_GOAL] = goal.coerceIn(
+                com.example.model.HealthEdgePillDefaults.MIN_STEP_GOAL,
+                com.example.model.HealthEdgePillDefaults.MAX_STEP_GOAL,
+            )
+        }
+    }
+
+    suspend fun setHealthCalorieGoal(goal: Int) {
+        context.launcherDataStore.edit {
+            it[Keys.HEALTH_CALORIE_GOAL] = goal.coerceIn(
+                com.example.model.HealthEdgePillDefaults.MIN_CALORIE_GOAL,
+                com.example.model.HealthEdgePillDefaults.MAX_CALORIE_GOAL,
+            )
         }
     }
 }

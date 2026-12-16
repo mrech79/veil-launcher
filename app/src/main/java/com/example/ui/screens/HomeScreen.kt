@@ -186,6 +186,7 @@ import com.example.ui.components.EdgePanelOverlay
 import com.example.ui.components.EdgePanelTriggerHandle
 import com.example.ui.components.FloatingGlassActionMenuPopup
 import com.example.ui.components.FloatingMenuAction
+import com.example.ui.components.HealthEdgePillOverlay
 import com.example.ui.components.HomeMusicPlayerCard
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.QuickReplyContactBubblesOverlay
@@ -326,6 +327,9 @@ fun HomeScreen(
     onContactBubbleDraftChange: (String, String) -> Unit = { _, _ -> },
     onLaunchContactBubbleVoice: (ContactBubbleThread) -> Unit = {},
     onSendContactBubbleReply: (ContactBubbleThread, String) -> Unit = { _, _ -> },
+    onPersistHealthEdgePillPosition: (side: String, offsetYFraction: Float) -> Unit = { _, _ -> },
+    onRefreshHealthMetrics: () -> Unit = {},
+    onConnectHealthConnect: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -358,6 +362,8 @@ fun HomeScreen(
     var dualButtonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var edgeHandleBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var quickReplyBoundsInRoot by remember { mutableStateOf<List<Rect>>(emptyList()) }
+    var healthEdgePillBoundsInRoot by remember { mutableStateOf<List<Rect>>(emptyList()) }
+    var isHealthPillExpanded by remember { mutableStateOf(false) }
     var edgeHandleActivityTick by remember { mutableIntStateOf(0) }
     val folderIconCentersInRoot = remember { mutableStateMapOf<String, Offset>() }
     val restingBoundsByItem = remember { mutableStateMapOf<String, Rect>() }
@@ -369,6 +375,7 @@ fun HomeScreen(
     val latestDualButtonBounds by rememberUpdatedState(dualButtonBoundsInRoot)
     val latestEdgeHandleBounds by rememberUpdatedState(edgeHandleBoundsInRoot)
     val latestQuickReplyBounds by rememberUpdatedState(quickReplyBoundsInRoot)
+    val latestHealthPillBounds by rememberUpdatedState(healthEdgePillBoundsInRoot)
     val latestHomeCoords by rememberUpdatedState(homeRootCoords)
     val latestCanvasBounds by rememberUpdatedState(canvasBoundsInRoot)
     val latestOnOpenDrawer by rememberUpdatedState(onOpenDrawer)
@@ -425,18 +432,27 @@ fun HomeScreen(
         state.isDrawerOpen,
         state.isSettingsOpen,
         state.isClockSettingsOpen,
+        state.isWallpaperStyleOpen,
+        state.isSeasonalStudioOpen,
         hasExpandedFolder,
         state.shadeStage,
         state.isEdgePanelOpen,
+        state.expandedContactBubbleId,
+        state.preferences.healthEdgePillEnabled,
     ) {
         if (state.isDrawerOpen ||
             state.isSettingsOpen ||
             state.isClockSettingsOpen ||
+            state.isWallpaperStyleOpen ||
+            state.isSeasonalStudioOpen ||
             hasExpandedFolder ||
             state.shadeStage > 0 ||
             state.isEdgePanelOpen
         ) {
             emptySpaceMenuExpanded = false
+            isHealthPillExpanded = false
+        } else if (state.expandedContactBubbleId != null || !state.preferences.healthEdgePillEnabled) {
+            isHealthPillExpanded = false
         }
     }
 
@@ -633,6 +649,7 @@ fun HomeScreen(
                 state.isEdgePanelOpen,
                 state.expandedContactBubbleId,
                 emptySpaceMenuExpanded,
+                isHealthPillExpanded,
             ) {
                 if (state.editingWidgetKey != null ||
                     state.shadeStage > 0 ||
@@ -642,7 +659,8 @@ fun HomeScreen(
                     hasExpandedFolder ||
                     state.isEdgePanelOpen ||
                     state.expandedContactBubbleId != null ||
-                    emptySpaceMenuExpanded
+                    emptySpaceMenuExpanded ||
+                    isHealthPillExpanded
                 ) {
                     return@pointerInput
                 }
@@ -655,6 +673,9 @@ fun HomeScreen(
                         return@awaitEachGesture
                     }
                     if (latestQuickReplyBounds.any { it.contains(rootPos) }) {
+                        return@awaitEachGesture
+                    }
+                    if (latestHealthPillBounds.any { it.contains(rootPos) }) {
                         return@awaitEachGesture
                     }
                     edgeHandleActivityTick++
@@ -1724,6 +1745,40 @@ fun HomeScreen(
         } else if (quickReplyBoundsInRoot.isNotEmpty()) {
             quickReplyBoundsInRoot = emptyList()
         }
+
+        val showHealthEdgePill = state.preferences.healthEdgePillEnabled &&
+            !state.isDrawerOpen &&
+            !state.isSettingsOpen &&
+            !state.isClockSettingsOpen &&
+            !state.isWallpaperStyleOpen &&
+            !state.isSeasonalStudioOpen &&
+            !hasExpandedFolder &&
+            state.shadeStage == 0 &&
+            !state.isEdgePanelOpen
+        HealthEdgePillOverlay(
+            visible = showHealthEdgePill,
+            isExpanded = isHealthPillExpanded,
+            side = state.preferences.healthEdgePillSide,
+            offsetYFraction = state.preferences.healthEdgePillOffsetYFraction,
+            selectedMetricKeys = state.preferences.healthEdgePillMetrics,
+            stepGoal = state.preferences.healthStepGoal,
+            calorieGoal = state.preferences.healthCalorieGoal,
+            useImperialDistance = state.preferences.useFahrenheit,
+            surfaceOpacity = state.preferences.folderPopupOpacity,
+            healthMetrics = state.healthMetrics,
+            onToggleExpanded = {
+                val nextExpanded = !isHealthPillExpanded
+                if (nextExpanded) {
+                    emptySpaceMenuExpanded = false
+                    onRefreshHealthMetrics()
+                }
+                isHealthPillExpanded = nextExpanded
+            },
+            onCollapse = { isHealthPillExpanded = false },
+            onPersistPosition = onPersistHealthEdgePillPosition,
+            onConnectHealthConnect = onConnectHealthConnect,
+            onOverlayBoundsChanged = { bounds -> healthEdgePillBoundsInRoot = bounds },
+        )
 
         val showEdgeHandle = state.preferences.edgePanelEnabled &&
             !isSystemEdgeOverlayActive &&
