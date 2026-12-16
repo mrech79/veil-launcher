@@ -16,6 +16,7 @@ import com.example.model.AppItem
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
+import com.example.model.ContactBubbleFilterMode
 import com.example.model.CustomAppIconOverride
 import com.example.model.DualButtonIconKey
 import com.example.model.EdgePanelDefaults
@@ -174,6 +175,11 @@ class LauncherPreferencesRepository(
         val HOME_WALLPAPER_SPEC_JSON = stringPreferencesKey("home_wallpaper_spec_json")
         val LOCK_WALLPAPER_SPEC_JSON = stringPreferencesKey("lock_wallpaper_spec_json")
         val HOME_DOUBLE_TAP_ACTION = stringPreferencesKey("home_double_tap_action")
+        val QUICK_REPLY_BUBBLES_ENABLED = booleanPreferencesKey("quick_reply_bubbles_enabled")
+        val QUICK_REPLY_ALLOWED_FILTER = stringPreferencesKey("quick_reply_allowed_filter")
+        val QUICK_REPLY_SELECTED_CONTACT_KEYS_JSON = stringPreferencesKey("quick_reply_selected_contact_keys_json")
+        val QUICK_REPLY_ANCHOR_X_FRACTION = floatPreferencesKey("quick_reply_anchor_x_fraction")
+        val QUICK_REPLY_ANCHOR_Y_FRACTION = floatPreferencesKey("quick_reply_anchor_y_fraction")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -382,6 +388,15 @@ class LauncherPreferencesRepository(
             homeDoubleTapAction = prefs[Keys.HOME_DOUBLE_TAP_ACTION]
                 ?.takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN,
+            quickReplyBubblesEnabled = prefs[Keys.QUICK_REPLY_BUBBLES_ENABLED] ?: false,
+            quickReplyAllowedFilter = prefs[Keys.QUICK_REPLY_ALLOWED_FILTER]
+                ?.takeIf { it in ContactBubbleFilterMode.allModes }
+                ?: ContactBubbleFilterMode.FAVORITES,
+            quickReplySelectedContactKeys = prefs[Keys.QUICK_REPLY_SELECTED_CONTACT_KEYS_JSON]?.let { json ->
+                runCatching { stringListAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty().distinct(),
+            quickReplyAnchorXFraction = prefs[Keys.QUICK_REPLY_ANCHOR_X_FRACTION]?.coerceIn(0f, 1f),
+            quickReplyAnchorYFraction = prefs[Keys.QUICK_REPLY_ANCHOR_Y_FRACTION]?.coerceIn(0f, 1f),
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -637,6 +652,11 @@ class LauncherPreferencesRepository(
             homeWallpaperSpec = current.homeWallpaperSpec,
             lockWallpaperSpec = current.lockWallpaperSpec,
             homeDoubleTapAction = current.homeDoubleTapAction,
+            quickReplyBubblesEnabled = current.quickReplyBubblesEnabled,
+            quickReplyAllowedFilter = current.quickReplyAllowedFilter,
+            quickReplySelectedContactKeys = current.quickReplySelectedContactKeys,
+            quickReplyAnchorXFraction = current.quickReplyAnchorXFraction,
+            quickReplyAnchorYFraction = current.quickReplyAnchorYFraction,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -774,6 +794,17 @@ class LauncherPreferencesRepository(
             prefs[Keys.HOME_DOUBLE_TAP_ACTION] = parsed.homeDoubleTapAction
                 .takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN
+            prefs[Keys.QUICK_REPLY_BUBBLES_ENABLED] = parsed.quickReplyBubblesEnabled
+            prefs[Keys.QUICK_REPLY_ALLOWED_FILTER] = parsed.quickReplyAllowedFilter
+                .takeIf { it in ContactBubbleFilterMode.allModes }
+                ?: ContactBubbleFilterMode.FAVORITES
+            prefs[Keys.QUICK_REPLY_SELECTED_CONTACT_KEYS_JSON] = stringListAdapter.toJson(
+                parsed.quickReplySelectedContactKeys.distinct(),
+            )
+            if (parsed.quickReplyAnchorXFraction == null) prefs.remove(Keys.QUICK_REPLY_ANCHOR_X_FRACTION)
+            else prefs[Keys.QUICK_REPLY_ANCHOR_X_FRACTION] = parsed.quickReplyAnchorXFraction.coerceIn(0f, 1f)
+            if (parsed.quickReplyAnchorYFraction == null) prefs.remove(Keys.QUICK_REPLY_ANCHOR_Y_FRACTION)
+            else prefs[Keys.QUICK_REPLY_ANCHOR_Y_FRACTION] = parsed.quickReplyAnchorYFraction.coerceIn(0f, 1f)
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -1831,5 +1862,28 @@ class LauncherPreferencesRepository(
         val normalized = action.takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
             ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN
         context.launcherDataStore.edit { it[Keys.HOME_DOUBLE_TAP_ACTION] = normalized }
+    }
+
+    suspend fun setQuickReplyBubblesEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.QUICK_REPLY_BUBBLES_ENABLED] = enabled }
+    }
+
+    suspend fun setQuickReplyAllowedFilter(filterMode: String) {
+        val normalized = filterMode.takeIf { it in ContactBubbleFilterMode.allModes }
+            ?: ContactBubbleFilterMode.FAVORITES
+        context.launcherDataStore.edit { it[Keys.QUICK_REPLY_ALLOWED_FILTER] = normalized }
+    }
+
+    suspend fun setQuickReplySelectedContactKeys(keys: List<String>) {
+        context.launcherDataStore.edit {
+            it[Keys.QUICK_REPLY_SELECTED_CONTACT_KEYS_JSON] = stringListAdapter.toJson(keys.distinct())
+        }
+    }
+
+    suspend fun setQuickReplyAnchorPosition(xFraction: Float, yFraction: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.QUICK_REPLY_ANCHOR_X_FRACTION] = xFraction.coerceIn(0f, 1f)
+            it[Keys.QUICK_REPLY_ANCHOR_Y_FRACTION] = yFraction.coerceIn(0f, 1f)
+        }
     }
 }

@@ -536,4 +536,34 @@
     <string name="settings_adaptive_status_bedtime_off">Bedtime/Night: Off</string>
     <string name="settings_adaptive_status_wallpaper_light">Wallpaper: Light (%1$d%%)</string>
     <string name="settings_adaptive_status_wallpaper_dark">Wallpaper: Dark (%1$d%%)</string>
+
+    <string name="settings_quick_reply_bubbles_title">Quick-Reply Contact Bubbles</string>
+    <string name="settings_quick_reply_bubbles_desc">Show floating contact bubbles on the Home Screen for incoming messages</string>
+    <string name="settings_quick_reply_permission_needed">Contacts permission is required to match incoming senders</string>
+    <string name="settings_quick_reply_grant_permission">Grant Contacts Access</string>
+    <string name="settings_allowed_contacts_title">Allowed Contacts</string>
+    <string name="settings_allowed_contacts_desc">Choose which contacts appear as Home Screen bubbles</string>
+    <string name="settings_allowed_contacts_favorites">Favorite Contacts</string>
+    <string name="settings_allowed_contacts_favorites_desc">Automatically match starred contacts in your address book</string>
+    <string name="settings_allowed_contacts_all">All Contacts</string>
+    <string name="settings_allowed_contacts_all_desc">Match any saved contact in your address book</string>
+    <string name="settings_allowed_contacts_selected">Selected Contacts</string>
+    <string name="settings_allowed_contacts_selected_desc">Pick specific contacts from your address book</string>
+    <string name="settings_allowed_contacts_selected_count">%1$d contacts selected</string>
+    <string name="settings_allowed_contacts_edit">Choose</string>
+    <string name="picker_contacts_title">Select Allowed Contacts</string>
+    <string name="picker_contacts_search">Search name or number…</string>
+    <string name="picker_contacts_empty">No contacts found</string>
+    <string name="picker_contacts_no_phone">Saved contact</string>
+    <string name="quick_reply_type_message">Type a message…</string>
+    <string name="quick_reply_time_now">Now</string>
+    <string name="quick_reply_speech_prompt">Dictate your reply</string>
+    <string name="quick_reply_speech_unavailable">Speech recognition is unavailable on this device</string>
+    <string name="quick_reply_send_failed">Could not send reply</string>
+    <string name="quick_reply_contacts_permission_denied">Contacts permission denied</string>
+    <string name="cd_quick_reply_bubble">Quick reply bubble for %1$s, %2$d unread</string>
+    <string name="cd_quick_reply_mic">Dictate message with voice</string>
+    <string name="cd_quick_reply_send">Send message</string>
+    <string name="cd_quick_reply_mark_read">Mark as read and dismiss</string>
+    <string name="cd_quick_reply_dismiss">Dismiss bubble</string>
 </resources>

@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.example.data.ContactsRepository
 import com.example.data.IconPackRepository
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherBadgeObserver
@@ -38,7 +39,10 @@ import com.example.model.AdaptiveNightContrastStatus
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
+import com.example.model.ContactBubbleFilterMode
+import com.example.model.ContactBubbleThread
 import com.example.model.CustomAppIconOverride
+import com.example.model.DeviceContact
 import com.example.model.DrawerProfileFilter
 import com.example.model.FolderNotificationItem
 import com.example.model.HomeFolderUi
@@ -55,6 +59,7 @@ import com.example.model.WallpaperTarget
 import com.example.model.WeatherState
 import com.example.model.WidgetSlotConfig
 import com.example.service.NotificationListenerSnapshot
+import com.example.service.ReplyableMessagingNotification
 import com.example.service.VeilNotificationListener
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
 import com.example.ui.theme.ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD
@@ -124,7 +129,15 @@ private data class InteractionState(
     val isNotificationAccessPromptDismissed: Boolean = false,
     val dismissedMediaSignature: String? = null,
     val dismissedMediaWasPaused: Boolean = false,
+    val expandedContactBubbleId: String? = null,
+    val bubbleReplyDrafts: Map<String, String> = emptyMap(),
     val statusMessage: String? = null,
+)
+
+private data class QuickReplyDataBundle(
+    val hasContactsPermission: Boolean,
+    val deviceContacts: List<DeviceContact>,
+    val replyableMessages: List<ReplyableMessagingNotification>,
 )
 
 class LauncherViewModel(
@@ -158,6 +171,7 @@ class LauncherViewModel(
 
     private val appContext = application.applicationContext
     private val appsRepository = InstalledAppsRepository(appContext)
+    private val contactsRepository = ContactsRepository(appContext)
     private val prefsRepository = LauncherPreferencesRepository(appContext)
     private val weatherRepository = WeatherRepository(appContext)
     private val mediaPlaybackRepository = MediaPlaybackRepository(appContext)
@@ -174,9 +188,25 @@ class LauncherViewModel(
     private val hasNotificationAccessFlow = MutableStateFlow(
         VeilNotificationListener.hasNotificationAccess(appContext),
     )
+    private val hasContactsPermissionFlow = MutableStateFlow(
+        contactsRepository.hasContactsPermission(),
+    )
+    private val deviceContactsFlow = MutableStateFlow<List<DeviceContact>>(emptyList())
     private val interactionStateFlow = MutableStateFlow(InteractionState())
     private val installedIconPacksFlow = MutableStateFlow<List<IconPackInfo>>(emptyList())
     private var lastSystemShadeExpandMs: Long = 0L
+
+    private val quickReplyDataFlow: Flow<QuickReplyDataBundle> = combine(
+        hasContactsPermissionFlow,
+        deviceContactsFlow,
+        VeilNotificationListener.replyableMessagesFlow,
+    ) { hasPerm, contacts, replyables ->
+        QuickReplyDataBundle(
+            hasContactsPermission = hasPerm,
+            deviceContacts = contacts,
+            replyableMessages = replyables,
+        )
+    }
 
     private val installedAppsFlow = appsRepository.observeInstalledApps()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -399,6 +429,7 @@ class LauncherViewModel(
         VeilNotificationListener.snapshotFlow,
         hasNotificationAccessFlow,
         adaptiveSystemContrastFlow,
+        quickReplyDataFlow,
     ) { values ->
         val clock = values[0] as ClockSnapshot
         val battery = values[1] as BatterySnapshot
@@ -418,6 +449,7 @@ class LauncherViewModel(
         val notificationSnapshot = values[11] as NotificationListenerSnapshot
         val hasNotificationAccess = values[12] as Boolean
         val rawAdaptive = values[13] as AdaptiveContrastState
+        val quickReplyData = values[14] as QuickReplyDataBundle
         val sliderPercent = rawAdaptive.brightnessPercent
         val thresholdPercent = prefs.adaptiveContrastBrightnessThresholdPercent.coerceIn(
             MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT,
@@ -579,6 +611,58 @@ class LauncherViewModel(
         val musicApp = activeMediaApp ?: prefs.musicAppKey?.let { appByKey[it] }
         val hasWorkProfile = labeledApps.any { it.isWorkProfile } || appsRepository.hasMultipleProfiles()
 
+        val contactBubbles = if (
+            prefs.quickReplyBubblesEnabled &&
+            quickReplyData.hasContactsPermission &&
+            quickReplyData.replyableMessages.isNotEmpty() &&
+            quickReplyData.deviceContacts.isNotEmpty()
+        ) {
+            val selectedKeySet = prefs.quickReplySelectedContactKeys.toSet()
+            val grouped = linkedMapOf<String, MutableList<Pair<DeviceContact, ReplyableMessagingNotification>>>()
+            quickReplyData.replyableMessages.forEach { msg ->
+                val matched = ContactsRepository.matchAllowedContact(
+                    contacts = quickReplyData.deviceContacts,
+                    filterMode = prefs.quickReplyAllowedFilter,
+                    selectedKeys = selectedKeySet,
+                    senderName = msg.senderName,
+                    conversationTitle = msg.conversationTitle,
+                    senderPhoneHints = msg.senderPhoneHints,
+                    senderUriHints = msg.senderUriHints,
+                )
+                if (matched != null) {
+                    val bucket = grouped.getOrPut(matched.lookupKey) { mutableListOf() }
+                    bucket.add(matched to msg)
+                }
+            }
+            grouped.map { (contactKey, pairs) ->
+                val ordered = pairs.sortedByDescending { it.second.timestampMs }
+                val latestPair = ordered.first()
+                val contact = latestPair.first
+                val latestMsg = latestPair.second
+                val displayName = contact.displayName.ifBlank { latestMsg.senderName }
+                val totalUnread = ordered.sumOf { it.second.messageCount }.coerceAtLeast(ordered.size)
+                ContactBubbleThread(
+                    threadId = contactKey,
+                    contactKey = contactKey,
+                    senderName = displayName,
+                    initials = ContactsRepository.computeInitials(displayName),
+                    photoBitmap = contact.photoBitmap ?: ordered.firstNotNullOfOrNull { it.second.avatarBitmap },
+                    messageText = latestMsg.messageText,
+                    timestampMs = latestMsg.timestampMs,
+                    unreadCount = totalUnread,
+                    latestSbnKey = latestMsg.sbnKey,
+                    sbnKeys = ordered.map { it.second.sbnKey }.distinct(),
+                    packageName = latestMsg.packageName,
+                    hasMarkAsReadAction = ordered.any { it.second.markAsReadAction != null },
+                )
+            }.sortedByDescending { it.timestampMs }
+        } else {
+            emptyList()
+        }
+        val activeExpandedBubbleId = ui.expandedContactBubbleId?.takeIf { expandedId ->
+            contactBubbles.any { it.threadId == expandedId }
+        }
+
         LauncherUiState(
             timeText = clock.timeText,
             dateText = clock.dateText,
@@ -632,6 +716,11 @@ class LauncherViewModel(
             isReorderingFolders = ui.isReorderingFolders,
             isReorderingFavorites = ui.isReorderingFavorites,
             shadeStage = ui.shadeStage,
+            hasContactsPermission = quickReplyData.hasContactsPermission,
+            deviceContacts = quickReplyData.deviceContacts,
+            contactBubbles = contactBubbles,
+            expandedContactBubbleId = activeExpandedBubbleId,
+            bubbleReplyDrafts = ui.bubbleReplyDrafts,
             statusMessage = ui.statusMessage,
         )
     }.stateIn(
@@ -691,6 +780,9 @@ class LauncherViewModel(
         refreshAdaptiveContrast()
         if (weatherRepository.hasLocationPermission()) {
             refreshWeather()
+        }
+        if (contactsRepository.hasContactsPermission()) {
+            refreshContacts()
         }
         viewModelScope.launch {
             while (true) {
@@ -2462,6 +2554,159 @@ class LauncherViewModel(
                     if (restored) R.string.status_backup_restored else R.string.status_backup_error,
                 ),
             )
+        }
+    }
+
+    fun refreshContactsPermission() {
+        val granted = contactsRepository.hasContactsPermission()
+        hasContactsPermissionFlow.value = granted
+        if (granted) {
+            refreshContacts()
+        } else {
+            deviceContactsFlow.value = emptyList()
+        }
+    }
+
+    fun refreshContacts() {
+        if (!contactsRepository.hasContactsPermission()) {
+            hasContactsPermissionFlow.value = false
+            deviceContactsFlow.value = emptyList()
+            return
+        }
+        hasContactsPermissionFlow.value = true
+        viewModelScope.launch {
+            deviceContactsFlow.value = contactsRepository.loadDeviceContacts()
+        }
+    }
+
+    fun onContactsPermissionResult(granted: Boolean, enableBubblesAfterGrant: Boolean = true) {
+        hasContactsPermissionFlow.value = granted
+        if (granted) {
+            refreshContacts()
+            if (enableBubblesAfterGrant) {
+                viewModelScope.launch { prefsRepository.setQuickReplyBubblesEnabled(true) }
+            }
+        } else {
+            viewModelScope.launch { prefsRepository.setQuickReplyBubblesEnabled(false) }
+            showStatusMessage(appContext.getString(R.string.quick_reply_contacts_permission_denied))
+        }
+    }
+
+    fun setQuickReplyBubblesEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setQuickReplyBubblesEnabled(enabled)
+            if (enabled) {
+                refreshContactsPermission()
+            } else {
+                interactionStateFlow.update { it.copy(expandedContactBubbleId = null) }
+            }
+        }
+    }
+
+    fun setQuickReplyAllowedFilter(filterMode: String) {
+        viewModelScope.launch {
+            prefsRepository.setQuickReplyAllowedFilter(filterMode)
+        }
+    }
+
+    fun setQuickReplySelectedContactKeys(keys: List<String>) {
+        viewModelScope.launch {
+            prefsRepository.setQuickReplySelectedContactKeys(keys)
+        }
+    }
+
+    fun setQuickReplyAnchorPosition(xFraction: Float, yFraction: Float) {
+        viewModelScope.launch {
+            prefsRepository.setQuickReplyAnchorPosition(xFraction, yFraction)
+        }
+    }
+
+    fun toggleExpandContactBubble(threadId: String) {
+        interactionStateFlow.update { current ->
+            current.copy(
+                expandedContactBubbleId = if (current.expandedContactBubbleId == threadId) null else threadId,
+            )
+        }
+    }
+
+    fun collapseContactBubble() {
+        interactionStateFlow.update { current ->
+            if (current.expandedContactBubbleId != null) {
+                current.copy(expandedContactBubbleId = null)
+            } else {
+                current
+            }
+        }
+    }
+
+    fun updateBubbleReplyDraft(threadId: String, text: String) {
+        interactionStateFlow.update { current ->
+            val updated = current.bubbleReplyDrafts.toMutableMap()
+            if (text.isEmpty()) updated.remove(threadId) else updated[threadId] = text
+            current.copy(bubbleReplyDrafts = updated)
+        }
+    }
+
+    fun appendSpeechResultToBubbleDraft(threadId: String, spokenText: String) {
+        val clean = spokenText.trim()
+        if (clean.isEmpty()) return
+        interactionStateFlow.update { current ->
+            val updated = current.bubbleReplyDrafts.toMutableMap()
+            val existing = updated[threadId].orEmpty().trim()
+            updated[threadId] = if (existing.isEmpty()) clean else "$existing $clean"
+            current.copy(bubbleReplyDrafts = updated)
+        }
+    }
+
+    fun swipeRightContactBubble(bubble: ContactBubbleThread) {
+        VeilNotificationListener.markAsReadAndDismiss(appContext, bubble.sbnKeys)
+        interactionStateFlow.update { current ->
+            val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
+            current.copy(
+                expandedContactBubbleId = if (current.expandedContactBubbleId == bubble.threadId) {
+                    null
+                } else {
+                    current.expandedContactBubbleId
+                },
+                bubbleReplyDrafts = updatedDrafts,
+            )
+        }
+    }
+
+    fun swipeLeftContactBubble(bubble: ContactBubbleThread) {
+        VeilNotificationListener.dismissMessagingWithoutRead(bubble.sbnKeys)
+        interactionStateFlow.update { current ->
+            val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
+            current.copy(
+                expandedContactBubbleId = if (current.expandedContactBubbleId == bubble.threadId) {
+                    null
+                } else {
+                    current.expandedContactBubbleId
+                },
+                bubbleReplyDrafts = updatedDrafts,
+            )
+        }
+    }
+
+    fun sendContactBubbleReply(bubble: ContactBubbleThread, rawMessage: String) {
+        val trimmed = rawMessage.trim()
+        if (trimmed.isEmpty()) return
+        val sent = VeilNotificationListener.sendDirectReply(
+            context = appContext,
+            primarySbnKey = bubble.latestSbnKey,
+            sbnKeysToClear = bubble.sbnKeys,
+            replyText = trimmed,
+        )
+        if (sent) {
+            interactionStateFlow.update { current ->
+                val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
+                current.copy(
+                    expandedContactBubbleId = null,
+                    bubbleReplyDrafts = updatedDrafts,
+                )
+            }
+        } else {
+            showStatusMessage(appContext.getString(R.string.quick_reply_send_failed))
         }
     }
 }

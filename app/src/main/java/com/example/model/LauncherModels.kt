@@ -480,6 +480,47 @@ object HomeDoubleTapAction {
     val allModes = listOf(LOCK_SCREEN, APP_DRAWER, QUICK_SETTINGS, NONE)
 }
 
+object ContactBubbleFilterMode {
+    const val FAVORITES = "favorites"
+    const val ALL = "all"
+    const val SELECTED = "selected"
+
+    val allModes = listOf(FAVORITES, ALL, SELECTED)
+}
+
+object QuickReplyBubbleDefaults {
+    const val DEFAULT_ANCHOR_X_FRACTION = 1.0f
+    const val DEFAULT_ANCHOR_Y_FRACTION = 0.57f
+}
+
+@Immutable
+data class DeviceContact(
+    val contactId: Long,
+    val lookupKey: String,
+    val displayName: String,
+    val phoneNumbers: List<String> = emptyList(),
+    val normalizedNumbers: Set<String> = emptySet(),
+    val isStarred: Boolean = false,
+    val photoUri: String? = null,
+    val photoBitmap: ImageBitmap? = null,
+)
+
+@Immutable
+data class ContactBubbleThread(
+    val threadId: String,
+    val contactKey: String,
+    val senderName: String,
+    val initials: String,
+    val photoBitmap: ImageBitmap? = null,
+    val messageText: String,
+    val timestampMs: Long,
+    val unreadCount: Int,
+    val latestSbnKey: String,
+    val sbnKeys: List<String>,
+    val packageName: String,
+    val hasMarkAsReadAction: Boolean = false,
+)
+
 @Immutable
 data class LauncherPreferences(
     val favoriteAppKeys: List<String> = emptyList(),
@@ -561,6 +602,11 @@ data class LauncherPreferences(
     val homeWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val lockWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
+    val quickReplyBubblesEnabled: Boolean = false,
+    val quickReplyAllowedFilter: String = ContactBubbleFilterMode.FAVORITES,
+    val quickReplySelectedContactKeys: List<String> = emptyList(),
+    val quickReplyAnchorXFraction: Float? = null,
+    val quickReplyAnchorYFraction: Float? = null,
     val hasInitializedDefaults: Boolean = false,
 )
 
@@ -643,6 +689,11 @@ data class LauncherBackupSnapshot(
     val homeWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val lockWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
+    val quickReplyBubblesEnabled: Boolean = false,
+    val quickReplyAllowedFilter: String = ContactBubbleFilterMode.FAVORITES,
+    val quickReplySelectedContactKeys: List<String> = emptyList(),
+    val quickReplyAnchorXFraction: Float? = null,
+    val quickReplyAnchorYFraction: Float? = null,
 )
 
 @Immutable
@@ -776,5 +827,10 @@ data class LauncherUiState(
     val isReorderingFolders: Boolean = false,
     val isReorderingFavorites: Boolean = false,
     val shadeStage: Int = 0,
+    val hasContactsPermission: Boolean = false,
+    val deviceContacts: List<DeviceContact> = emptyList(),
+    val contactBubbles: List<ContactBubbleThread> = emptyList(),
+    val expandedContactBubbleId: String? = null,
+    val bubbleReplyDrafts: Map<String, String> = emptyMap(),
     val statusMessage: String? = null,
 )

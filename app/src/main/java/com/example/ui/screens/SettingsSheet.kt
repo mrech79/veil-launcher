@@ -95,6 +95,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -144,6 +146,7 @@ import com.example.data.SystemWidgetProviderUi
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
+import com.example.model.ContactBubbleFilterMode
 import com.example.model.DualButtonIconKey
 import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
@@ -156,6 +159,7 @@ import com.example.model.SurfaceStyleId
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WidgetSlotConfig
 import com.example.ui.components.MonochromeAppIcon
+import com.example.ui.components.SelectedContactsPickerDialog
 import com.example.ui.components.WidgetPickerDialog
 import com.example.ui.components.dualButtonVectorForKey
 import com.example.ui.components.folderIconForKey
@@ -182,6 +186,7 @@ private sealed interface SettingsSubDialog {
     data object PickSwipeRightButton : SettingsSubDialog
     data object PickIconStyle : SettingsSubDialog
     data object PickEdgePanelApps : SettingsSubDialog
+    data object PickSelectedContacts : SettingsSubDialog
 }
 
 data class PendingFolderWidgetReplace(
@@ -225,6 +230,11 @@ fun SettingsBottomSheet(
     onSetAdaptiveContrastBrightnessThresholdPercent: (Int) -> Unit = {},
     onSetShowNotificationDots: (Boolean) -> Unit,
     onSetNotificationPreviewPrivacy: (String) -> Unit,
+    onToggleQuickReplyBubbles: (Boolean) -> Unit = {},
+    onRequestContactsPermission: () -> Unit = {},
+    onSetQuickReplyAllowedFilter: (String) -> Unit = {},
+    onSetQuickReplySelectedContactKeys: (List<String>) -> Unit = {},
+    onRefreshContacts: () -> Unit = {},
     onSetShowSystemBars: (Boolean) -> Unit,
     onSetAutoOpenDrawerKeyboard: (Boolean) -> Unit,
     onSetPrimaryButtonApp: (String?) -> Unit,
@@ -466,20 +476,23 @@ fun SettingsBottomSheet(
     val systemGroupTitle = stringResource(R.string.settings_group_notifications_system)
     val dotsTitle = stringResource(R.string.settings_show_notification_dots)
     val privacyTitle = stringResource(R.string.settings_notification_privacy_title)
+    val quickReplyBubblesTitle = stringResource(R.string.settings_quick_reply_bubbles_title)
+    val allowedContactsTitle = stringResource(R.string.settings_allowed_contacts_title)
     val statusBarTitle = stringResource(R.string.settings_show_system_bars)
     val autoKeyboardTitle = stringResource(R.string.settings_auto_open_drawer_keyboard)
     val defaultHomeTitle = stringResource(R.string.settings_default_home)
     val exportBackupTitle = stringResource(R.string.settings_backup_export)
     val importBackupTitle = stringResource(R.string.settings_backup_import)
 
-    val systemHeaderMatch = matchesFilter(trimmedQuery, systemGroupTitle, "notification", "access", "listener", "system", "backup", "privacy", "keyboard", "drawer")
+    val systemHeaderMatch = matchesFilter(trimmedQuery, systemGroupTitle, "notification", "access", "listener", "system", "backup", "privacy", "keyboard", "drawer", "quick reply", "bubble", "contacts", "reply", "sms", "messages")
     val dotsMatch = systemHeaderMatch || matchesFilter(trimmedQuery, dotsTitle, "notification", "access", "listener", "dot", "badge", "alert", "clear")
     val privacyMatch = systemHeaderMatch || matchesFilter(trimmedQuery, privacyTitle, "privacy", "preview", "notification", "alert")
+    val quickReplyMatch = systemHeaderMatch || matchesFilter(trimmedQuery, quickReplyBubblesTitle, allowedContactsTitle, "quick reply", "quick-reply", "bubble", "bubbles", "contact", "contacts", "favorite", "selected", "reply", "sms", "messages")
     val statusBarMatch = systemHeaderMatch || matchesFilter(trimmedQuery, statusBarTitle, "status bar", "system bar", "fullscreen", "hide", "swipe")
     val autoKeyboardMatch = systemHeaderMatch || matchesFilter(trimmedQuery, autoKeyboardTitle, "keyboard", "drawer", "all apps", "search")
     val defaultHomeMatch = systemHeaderMatch || matchesFilter(trimmedQuery, defaultHomeTitle, "default", "home", "launcher")
     val backupMatch = systemHeaderMatch || matchesFilter(trimmedQuery, exportBackupTitle, importBackupTitle, "backup", "export", "import", "restore", "json")
-    val showGroupNotificationsSystem = !isSearching || dotsMatch || privacyMatch || statusBarMatch || autoKeyboardMatch || defaultHomeMatch || backupMatch
+    val showGroupNotificationsSystem = !isSearching || dotsMatch || privacyMatch || quickReplyMatch || statusBarMatch || autoKeyboardMatch || defaultHomeMatch || backupMatch
 
     val anyGroupMatched = showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupNotificationsSystem
 
@@ -1311,7 +1324,135 @@ fun SettingsBottomSheet(
                             }
                         }
 
-                        if (!isSearching || dotsMatch) {
+                        if (!isSearching || quickReplyMatch) {
+                            SettingsSwitchRow(
+                                title = quickReplyBubblesTitle,
+                                subtitle = stringResource(R.string.settings_quick_reply_bubbles_desc),
+                                checked = state.preferences.quickReplyBubblesEnabled,
+                                onCheckedChange = onToggleQuickReplyBubbles,
+                                testTag = "setting_quick_reply_bubbles",
+                            )
+
+                            AnimatedVisibility(
+                                visible = state.preferences.quickReplyBubblesEnabled,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 6.dp, top = 4.dp, bottom = 8.dp),
+                                ) {
+                                    if (!state.hasContactsPermission) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = accentColor.copy(alpha = 0.08f),
+                                            border = BorderStroke(0.75.dp, accentColor.copy(alpha = 0.35f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 8.dp),
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.settings_quick_reply_permission_needed),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = VeilSilver,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                TextButton(
+                                                    onClick = onRequestContactsPermission,
+                                                    modifier = Modifier.testTag("setting_grant_contacts_permission"),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.settings_quick_reply_grant_permission),
+                                                        color = accentColor,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = Color.White.copy(alpha = 0.04f),
+                                        border = BorderStroke(0.75.dp, VeilHairline),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        ) {
+                                            Text(
+                                                text = allowedContactsTitle,
+                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                                color = VeilSilver,
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.settings_allowed_contacts_desc),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = VeilMutedSilver,
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+
+                                            val currentFilter = state.preferences.quickReplyAllowedFilter
+                                            AllowedContactsRadioRow(
+                                                selected = currentFilter == ContactBubbleFilterMode.FAVORITES,
+                                                title = stringResource(R.string.settings_allowed_contacts_favorites),
+                                                subtitle = stringResource(R.string.settings_allowed_contacts_favorites_desc),
+                                                accentColor = accentColor,
+                                                onClick = {
+                                                    onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.FAVORITES)
+                                                },
+                                                testTag = "setting_allowed_contacts_favorites",
+                                            )
+                                            AllowedContactsRadioRow(
+                                                selected = currentFilter == ContactBubbleFilterMode.ALL,
+                                                title = stringResource(R.string.settings_allowed_contacts_all),
+                                                subtitle = stringResource(R.string.settings_allowed_contacts_all_desc),
+                                                accentColor = accentColor,
+                                                onClick = {
+                                                    onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.ALL)
+                                                },
+                                                testTag = "setting_allowed_contacts_all",
+                                            )
+                                            AllowedContactsRadioRow(
+                                                selected = currentFilter == ContactBubbleFilterMode.SELECTED,
+                                                title = stringResource(R.string.settings_allowed_contacts_selected),
+                                                subtitle = if (state.preferences.quickReplySelectedContactKeys.isEmpty()) {
+                                                    stringResource(R.string.settings_allowed_contacts_selected_desc)
+                                                } else {
+                                                    stringResource(
+                                                        R.string.settings_allowed_contacts_selected_count,
+                                                        state.preferences.quickReplySelectedContactKeys.size,
+                                                    )
+                                                },
+                                                accentColor = accentColor,
+                                                trailingActionLabel = stringResource(R.string.settings_allowed_contacts_edit),
+                                                onClick = {
+                                                    onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.SELECTED)
+                                                    if (state.hasContactsPermission) {
+                                                        onRefreshContacts()
+                                                        subDialog = SettingsSubDialog.PickSelectedContacts
+                                                    } else {
+                                                        onRequestContactsPermission()
+                                                    }
+                                                },
+                                                testTag = "setting_allowed_contacts_selected",
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!isSearching || dotsMatch || quickReplyMatch) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = Color.White.copy(alpha = 0.04f),
@@ -1674,7 +1815,74 @@ fun SettingsBottomSheet(
                 onDismiss = { subDialog = null },
             )
         }
+        SettingsSubDialog.PickSelectedContacts -> {
+            SelectedContactsPickerDialog(
+                contacts = state.deviceContacts,
+                initialSelectedKeys = state.preferences.quickReplySelectedContactKeys,
+                onDismiss = { subDialog = null },
+                onSave = { keys ->
+                    onSetQuickReplyAllowedFilter(ContactBubbleFilterMode.SELECTED)
+                    onSetQuickReplySelectedContactKeys(keys)
+                    subDialog = null
+                },
+            )
+        }
         null -> Unit
+    }
+}
+
+@Composable
+private fun AllowedContactsRadioRow(
+    selected: Boolean,
+    title: String,
+    subtitle: String,
+    accentColor: Color,
+    trailingActionLabel: String? = null,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) accentColor.copy(alpha = 0.10f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .testTag(testTag),
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = onClick,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = accentColor,
+                unselectedColor = VeilMutedSilver,
+            ),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                color = if (selected) VeilSilver else VeilSilver.copy(alpha = 0.9f),
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = VeilMutedSilver,
+            )
+        }
+        if (trailingActionLabel != null) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = trailingActionLabel,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = accentColor,
+                modifier = Modifier.padding(end = 8.dp),
+            )
+        }
     }
 }
 

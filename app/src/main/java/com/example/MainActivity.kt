@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -177,6 +178,7 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshWeatherIfStale()
         viewModel.refreshLiveWallpaperStatus()
         viewModel.refreshNotificationListenerStatus()
+        viewModel.refreshContactsPermission()
         viewModel.refreshAdaptiveContrast()
         viewModel.syncSystemWideStatusBarPolicy()
         val resumeSnapshot = viewModel.uiState.value
@@ -493,10 +495,45 @@ class MainActivity : ComponentActivity() {
                 viewModel.collapseAllFolders()
             }
 
+            BackHandler(
+                enabled = state.expandedContactBubbleId != null &&
+                    !state.isDrawerOpen &&
+                    !state.isSettingsOpen &&
+                    state.editingWidgetKey == null &&
+                    state.homeFolders.none { it.isExpanded } &&
+                    !state.isEdgePanelOpen,
+            ) {
+                viewModel.collapseContactBubble()
+            }
+
             val locationPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission(),
             ) { granted ->
                 viewModel.onLocationPermissionResult(granted)
+            }
+
+            val contactsPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                viewModel.onContactsPermissionResult(granted, enableBubblesAfterGrant = true)
+            }
+
+            var pendingSpeechThreadId by remember { mutableStateOf<String?>(null) }
+            val speechRecognizerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                val targetThreadId = pendingSpeechThreadId
+                pendingSpeechThreadId = null
+                if (targetThreadId != null && result.resultCode == Activity.RESULT_OK) {
+                    val spoken = result.data
+                        ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    if (spoken.isNotEmpty()) {
+                        viewModel.appendSpeechResultToBubbleDraft(targetThreadId, spoken)
+                    }
+                }
             }
 
             val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -737,6 +774,36 @@ class MainActivity : ComponentActivity() {
                             onRemoveEdgePanelApp = viewModel::removeEdgePanelApp,
                             onReorderEdgePanelApps = viewModel::reorderEdgePanelApps,
                             onClearEdgePanelApps = viewModel::clearEdgePanelApps,
+                            onTapContactBubble = { bubble ->
+                                viewModel.toggleExpandContactBubble(bubble.threadId)
+                            },
+                            onCollapseContactBubble = viewModel::collapseContactBubble,
+                            onSwipeLeftContactBubble = viewModel::swipeLeftContactBubble,
+                            onSwipeRightContactBubble = viewModel::swipeRightContactBubble,
+                            onPersistContactBubbleAnchor = viewModel::setQuickReplyAnchorPosition,
+                            onContactBubbleDraftChange = viewModel::updateBubbleReplyDraft,
+                            onLaunchContactBubbleVoice = { bubble ->
+                                pendingSpeechThreadId = bubble.threadId
+                                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(
+                                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                    )
+                                    putExtra(
+                                        RecognizerIntent.EXTRA_PROMPT,
+                                        getString(R.string.quick_reply_speech_prompt),
+                                    )
+                                }
+                                runCatching {
+                                    speechRecognizerLauncher.launch(speechIntent)
+                                }.onFailure {
+                                    pendingSpeechThreadId = null
+                                    viewModel.showStatusMessage(
+                                        getString(R.string.quick_reply_speech_unavailable),
+                                    )
+                                }
+                            },
+                            onSendContactBubbleReply = viewModel::sendContactBubbleReply,
                             modifier = Modifier.graphicsLayer { alpha = homeScreenAlpha },
                         )
 
@@ -821,6 +888,19 @@ class MainActivity : ComponentActivity() {
                             onSetAdaptiveContrastBrightnessThresholdPercent = viewModel::setAdaptiveContrastBrightnessThresholdPercent,
                             onSetShowNotificationDots = viewModel::setShowNotificationDots,
                             onSetNotificationPreviewPrivacy = viewModel::setNotificationPreviewPrivacy,
+                            onToggleQuickReplyBubbles = { enabled ->
+                                if (enabled && !state.hasContactsPermission) {
+                                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                } else {
+                                    viewModel.setQuickReplyBubblesEnabled(enabled)
+                                }
+                            },
+                            onRequestContactsPermission = {
+                                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            },
+                            onSetQuickReplyAllowedFilter = viewModel::setQuickReplyAllowedFilter,
+                            onSetQuickReplySelectedContactKeys = viewModel::setQuickReplySelectedContactKeys,
+                            onRefreshContacts = viewModel::refreshContacts,
                             onSetShowSystemBars = viewModel::setShowSystemBars,
                             onSetAutoOpenDrawerKeyboard = viewModel::setAutoOpenDrawerKeyboard,
                             onSetPrimaryButtonApp = viewModel::setPrimaryButtonApp,

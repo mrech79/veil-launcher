@@ -1,13 +1,25 @@
 package com.example.service
 
 import android.app.Notification
+import android.app.PendingIntent
+import android.app.Person
+import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Bundle
+import android.os.Parcelable
 import android.os.UserManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import com.example.model.UnreadPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +34,22 @@ data class ActiveNotificationEntry(
     val text: String,
     val previewText: String,
     val timestampMs: Long,
+)
+
+data class ReplyableMessagingNotification(
+    val sbnKey: String,
+    val packageName: String,
+    val userSerial: Long,
+    val senderName: String,
+    val conversationTitle: String,
+    val senderPhoneHints: Set<String>,
+    val senderUriHints: Set<String>,
+    val messageText: String,
+    val messageCount: Int,
+    val timestampMs: Long,
+    val avatarBitmap: ImageBitmap?,
+    val replyAction: Notification.Action,
+    val markAsReadAction: Notification.Action?,
 )
 
 data class NotificationListenerSnapshot(
@@ -42,15 +70,30 @@ class VeilNotificationListener : NotificationListenerService() {
             "com.android.systemui",
         )
 
+        private val EXCLUDED_NON_MESSAGING_CATEGORIES = setOf(
+            Notification.CATEGORY_ALARM,
+            Notification.CATEGORY_CALL,
+            Notification.CATEGORY_ERROR,
+            Notification.CATEGORY_EVENT,
+            Notification.CATEGORY_PROGRESS,
+            Notification.CATEGORY_SERVICE,
+            Notification.CATEGORY_SYSTEM,
+            Notification.CATEGORY_TRANSPORT,
+        )
+
         private val lock = Any()
         @Volatile
         private var activeInstance: VeilNotificationListener? = null
         private val activeEntriesByKey = linkedMapOf<String, ActiveNotificationEntry>()
+        private val activeReplyableByKey = linkedMapOf<String, ReplyableMessagingNotification>()
         private val activeRawPackagesByKey = linkedMapOf<String, String>()
         private val locallyDismissedKeys = mutableSetOf<String>()
 
         private val _snapshotFlow = MutableStateFlow(NotificationListenerSnapshot())
         val snapshotFlow: StateFlow<NotificationListenerSnapshot> = _snapshotFlow.asStateFlow()
+
+        private val _replyableMessagesFlow = MutableStateFlow<List<ReplyableMessagingNotification>>(emptyList())
+        val replyableMessagesFlow: StateFlow<List<ReplyableMessagingNotification>> = _replyableMessagesFlow.asStateFlow()
 
         private val _listenerConnectionTick = MutableStateFlow(0)
         val listenerConnectionTick: StateFlow<Int> = _listenerConnectionTick.asStateFlow()
@@ -110,13 +153,84 @@ class VeilNotificationListener : NotificationListenerService() {
         fun dismissAll() {
             val keysToCancel: List<String>
             synchronized(lock) {
-                keysToCancel = activeEntriesByKey.keys.toList()
+                keysToCancel = (activeEntriesByKey.keys + activeReplyableByKey.keys).distinct()
                 locallyDismissedKeys.addAll(keysToCancel)
                 publishSnapshotLocked(isConnected = activeInstance != null)
             }
             if (keysToCancel.isNotEmpty()) {
                 cancelOnService(keysToCancel)
             }
+        }
+
+        fun sendDirectReply(
+            context: Context,
+            primarySbnKey: String,
+            sbnKeysToClear: List<String>,
+            replyText: String,
+        ): Boolean {
+            val trimmed = replyText.trim()
+            if (trimmed.isEmpty()) return false
+
+            val entry = synchronized(lock) {
+                activeReplyableByKey[primarySbnKey]
+            } ?: return false
+
+            val replyAction = entry.replyAction
+            val remoteInputs = replyAction.remoteInputs ?: return false
+            val actionIntent = replyAction.actionIntent ?: return false
+
+            val resultIntent = Intent()
+            val resultsBundle = Bundle()
+            remoteInputs.forEach { remoteInput ->
+                resultsBundle.putCharSequence(remoteInput.resultKey, trimmed)
+            }
+            RemoteInput.addResultsToIntent(remoteInputs, resultIntent, resultsBundle)
+
+            val sent = runCatching {
+                actionIntent.send(context.applicationContext, 0, resultIntent)
+                true
+            }.getOrDefault(false)
+
+            if (sent) {
+                val keys = (sbnKeysToClear + primarySbnKey).distinct()
+                synchronized(lock) {
+                    locallyDismissedKeys.addAll(keys)
+                    publishSnapshotLocked(isConnected = activeInstance != null)
+                }
+                cancelOnService(keys)
+            }
+            return sent
+        }
+
+        fun markAsReadAndDismiss(
+            context: Context,
+            sbnKeys: List<String>,
+        ) {
+            if (sbnKeys.isEmpty()) return
+            val actions = synchronized(lock) {
+                sbnKeys.mapNotNull { key ->
+                    activeReplyableByKey[key]?.markAsReadAction?.actionIntent
+                }.distinct()
+            }
+            actions.forEach { pendingIntent: PendingIntent ->
+                runCatching {
+                    pendingIntent.send(context.applicationContext, 0, null)
+                }
+            }
+            synchronized(lock) {
+                locallyDismissedKeys.addAll(sbnKeys)
+                publishSnapshotLocked(isConnected = activeInstance != null)
+            }
+            cancelOnService(sbnKeys)
+        }
+
+        fun dismissMessagingWithoutRead(sbnKeys: List<String>) {
+            if (sbnKeys.isEmpty()) return
+            synchronized(lock) {
+                locallyDismissedKeys.addAll(sbnKeys)
+                publishSnapshotLocked(isConnected = activeInstance != null)
+            }
+            cancelOnService(sbnKeys)
         }
 
         private fun cancelOnService(sbnKeys: List<String>) {
@@ -215,6 +329,205 @@ class VeilNotificationListener : NotificationListenerService() {
             )
         }
 
+        fun toReplyableMessagingEntry(
+            context: Context,
+            sbn: StatusBarNotification,
+        ): ReplyableMessagingNotification? {
+            if (!isNotificationEligible(context, sbn)) return null
+            val notification = sbn.notification ?: return null
+            val key = sbn.key?.takeIf { it.isNotBlank() } ?: return null
+            val pkg = sbn.packageName?.takeIf { it.isNotBlank() } ?: return null
+
+            if (notification.category in EXCLUDED_NON_MESSAGING_CATEGORIES) {
+                return null
+            }
+
+            val actions = notification.actions ?: return null
+            val replyAction = actions.firstOrNull { action ->
+                action.actionIntent != null && !action.remoteInputs.isNullOrEmpty()
+            } ?: return null
+
+            val markAsReadAction = actions.firstOrNull { action ->
+                action.actionIntent != null && (
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                        action.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ) ||
+                        action.title?.toString()?.contains("read", ignoreCase = true) == true
+                    )
+            }
+
+            val extras = notification.extras ?: Bundle.EMPTY
+            val template = extras.getString(Notification.EXTRA_TEMPLATE)
+            val hasMessagingSignals = notification.category == Notification.CATEGORY_MESSAGE ||
+                template == Notification.MessagingStyle::class.java.name ||
+                template?.endsWith(".MessagingStyle") == true ||
+                extras.containsKey(Notification.EXTRA_MESSAGES) ||
+                replyAction.title?.toString()?.contains("reply", ignoreCase = true) == true
+            if (!hasMessagingSignals) return null
+
+            val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
+            val userSerial = runCatching {
+                userManager?.getSerialNumberForUser(sbn.user)
+            }.getOrNull()?.takeIf { it >= 0L } ?: 0L
+
+            val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+                ?.toString()
+                ?.trim()
+                .orEmpty()
+            val extraTitle = extras.getCharSequence(Notification.EXTRA_TITLE)
+                ?.toString()
+                ?.trim()
+                .orEmpty()
+            val selfName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                @Suppress("DEPRECATION")
+                extras.getParcelable<Person>(Notification.EXTRA_MESSAGING_PERSON)?.name?.toString()?.trim()
+                    ?: extras.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)?.toString()?.trim()
+            } else {
+                extras.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)?.toString()?.trim()
+            }
+
+            val phoneHints = linkedSetOf<String>()
+            val uriHints = linkedSetOf<String>()
+
+            // Parse EXTRA_PEOPLE_LIST (API 28+) and EXTRA_PEOPLE (legacy)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                @Suppress("DEPRECATION")
+                val peopleList = extras.getParcelableArrayList<Person>(Notification.EXTRA_PEOPLE_LIST)
+                peopleList?.forEach { person ->
+                    val uri = person.uri?.trim().orEmpty()
+                    if (uri.isNotEmpty()) {
+                        uriHints.add(uri)
+                        if (uri.startsWith("tel:", ignoreCase = true) || uri.count { it.isDigit() } >= 6) {
+                            phoneHints.add(uri)
+                        }
+                    }
+                    person.key?.trim()?.takeIf { it.isNotEmpty() }?.let { uriHints.add(it) }
+                }
+            }
+            @Suppress("DEPRECATION")
+            val legacyPeople = extras.getStringArrayList(Notification.EXTRA_PEOPLE)
+            legacyPeople?.forEach { token ->
+                val trimmed = token.trim()
+                if (trimmed.isNotEmpty()) {
+                    uriHints.add(trimmed)
+                    if (trimmed.startsWith("tel:", ignoreCase = true) || trimmed.count { it.isDigit() } >= 6) {
+                        phoneHints.add(trimmed)
+                    }
+                }
+            }
+
+            var messageText = ""
+            var senderNameFromMsg = ""
+            var messageCount = 1
+            var latestTimestampMs = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
+            var personIconBitmap: ImageBitmap? = null
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                @Suppress("DEPRECATION")
+                val rawMessages: Array<Parcelable>? = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+                if (!rawMessages.isNullOrEmpty()) {
+                    val parsedBundles = rawMessages.mapNotNull { it as? Bundle }
+                    val incomingBundles = parsedBundles.filter { msgBundle ->
+                        val sender = extractMessageSenderName(msgBundle)
+                        selfName.isNullOrBlank() || !sender.equals(selfName, ignoreCase = true)
+                    }.ifEmpty { parsedBundles }
+
+                    messageCount = incomingBundles.size.coerceAtLeast(1)
+                    val latest = incomingBundles.lastOrNull()
+                    if (latest != null) {
+                        messageText = latest.getCharSequence("text")?.toString()?.trim().orEmpty()
+                        val msgTime = latest.getLong("time", 0L)
+                        if (msgTime > 0L) {
+                            latestTimestampMs = msgTime
+                        }
+                        senderNameFromMsg = extractMessageSenderName(latest)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            @Suppress("DEPRECATION")
+                            val senderPerson = latest.getParcelable<Person>("sender_person")
+                            if (senderPerson != null) {
+                                senderPerson.uri?.trim()?.takeIf { it.isNotEmpty() }?.let { uri ->
+                                    uriHints.add(uri)
+                                    if (uri.startsWith("tel:", ignoreCase = true) || uri.count { it.isDigit() } >= 6) {
+                                        phoneHints.add(uri)
+                                    }
+                                }
+                                senderPerson.key?.trim()?.takeIf { it.isNotEmpty() }?.let { uriHints.add(it) }
+                                personIconBitmap = decodeNotificationIcon(context, senderPerson.icon)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (messageText.isEmpty()) {
+                messageText = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                    ?: extras.getCharSequence(Notification.EXTRA_TEXT))
+                    ?.toString()
+                    ?.trim()
+                    .orEmpty()
+            }
+            if (messageText.isEmpty()) return null
+
+            val resolvedSenderName = senderNameFromMsg.ifBlank {
+                extraTitle.ifBlank { conversationTitle }
+            }
+            if (resolvedSenderName.isBlank() && phoneHints.isEmpty() && uriHints.isEmpty()) {
+                return null
+            }
+
+            val avatarBitmap = personIconBitmap
+                ?: decodeNotificationIcon(context, notification.getLargeIcon())
+
+            return ReplyableMessagingNotification(
+                sbnKey = key,
+                packageName = pkg,
+                userSerial = userSerial,
+                senderName = resolvedSenderName,
+                conversationTitle = conversationTitle.ifBlank { extraTitle },
+                senderPhoneHints = phoneHints,
+                senderUriHints = uriHints,
+                messageText = messageText,
+                messageCount = messageCount,
+                timestampMs = latestTimestampMs,
+                avatarBitmap = avatarBitmap,
+                replyAction = replyAction,
+                markAsReadAction = markAsReadAction,
+            )
+        }
+
+        private fun extractMessageSenderName(bundle: Bundle): String {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                @Suppress("DEPRECATION")
+                val person = bundle.getParcelable<Person>("sender_person")
+                val personName = person?.name?.toString()?.trim()
+                if (!personName.isNullOrBlank()) return personName
+            }
+            return bundle.getCharSequence("sender")?.toString()?.trim().orEmpty()
+        }
+
+        private fun decodeNotificationIcon(context: Context, icon: Icon?): ImageBitmap? {
+            if (icon == null) return null
+            return runCatching {
+                val drawable = icon.loadDrawable(context) ?: return@runCatching null
+                val rawBmp = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+                    drawable.bitmap
+                } else {
+                    val w = drawable.intrinsicWidth.coerceIn(48, 192)
+                    val h = drawable.intrinsicHeight.coerceIn(48, 192)
+                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(bmp)
+                    drawable.setBounds(0, 0, w, h)
+                    drawable.draw(canvas)
+                    bmp
+                }
+                val scaled = if (rawBmp.width > 192 || rawBmp.height > 192) {
+                    Bitmap.createScaledBitmap(rawBmp, 192, 192, true)
+                } else {
+                    rawBmp
+                }
+                scaled.asImageBitmap()
+            }.getOrNull()
+        }
+
         fun buildSnapshot(
             entries: List<ActiveNotificationEntry>,
             isConnected: Boolean,
@@ -256,6 +569,9 @@ class VeilNotificationListener : NotificationListenerService() {
                 isConnected = isConnected,
                 activeNotificationPackages = activeRawPackagesByKey.values.toSet(),
             )
+            _replyableMessagesFlow.value = activeReplyableByKey.values
+                .filter { it.sbnKey !in locallyDismissedKeys }
+                .sortedByDescending { it.timestampMs }
         }
     }
 
@@ -273,6 +589,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 activeInstance = null
             }
             activeEntriesByKey.clear()
+            activeReplyableByKey.clear()
             activeRawPackagesByKey.clear()
             locallyDismissedKeys.clear()
             publishSnapshotLocked(isConnected = false)
@@ -298,6 +615,12 @@ class VeilNotificationListener : NotificationListenerService() {
                 } else if (!key.isNullOrBlank()) {
                     activeEntriesByKey.remove(key)
                 }
+                val replyable = toReplyableMessagingEntry(applicationContext, sbn)
+                if (replyable != null) {
+                    activeReplyableByKey[replyable.sbnKey] = replyable
+                } else if (!key.isNullOrBlank()) {
+                    activeReplyableByKey.remove(key)
+                }
             }
         }
         syncFromActiveNotifications(preserveIfUnavailable = true)
@@ -311,6 +634,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 if (!key.isNullOrBlank()) {
                     locallyDismissedKeys.remove(key)
                     activeEntriesByKey.remove(key)
+                    activeReplyableByKey.remove(key)
                     activeRawPackagesByKey.remove(key)
                 }
             }
@@ -323,6 +647,7 @@ class VeilNotificationListener : NotificationListenerService() {
         synchronized(lock) {
             if (currentActive != null) {
                 activeEntriesByKey.clear()
+                activeReplyableByKey.clear()
                 activeRawPackagesByKey.clear()
                 val activeKeys = HashSet<String>(currentActive.size)
                 currentActive.forEach { sbn ->
@@ -338,10 +663,15 @@ class VeilNotificationListener : NotificationListenerService() {
                     if (entry != null) {
                         activeEntriesByKey[entry.sbnKey] = entry
                     }
+                    val replyable = toReplyableMessagingEntry(applicationContext, sbn)
+                    if (replyable != null) {
+                        activeReplyableByKey[replyable.sbnKey] = replyable
+                    }
                 }
                 locallyDismissedKeys.retainAll(activeKeys)
             } else if (!preserveIfUnavailable) {
                 activeEntriesByKey.clear()
+                activeReplyableByKey.clear()
                 activeRawPackagesByKey.clear()
             }
             publishSnapshotLocked(isConnected = activeInstance != null)

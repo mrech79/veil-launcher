@@ -168,6 +168,7 @@ import com.example.R
 import com.example.data.LauncherWidgetHost
 import com.example.model.AppFolder
 import com.example.model.AppItem
+import com.example.model.ContactBubbleThread
 import com.example.model.FolderNotificationItem
 import com.example.model.FolderPopupLayout
 import com.example.model.HomeDoubleTapAction
@@ -187,6 +188,7 @@ import com.example.ui.components.FloatingGlassActionMenuPopup
 import com.example.ui.components.FloatingMenuAction
 import com.example.ui.components.HomeMusicPlayerCard
 import com.example.ui.components.MonochromeAppIcon
+import com.example.ui.components.QuickReplyContactBubblesOverlay
 import com.example.ui.components.WidgetSlotView
 import com.example.ui.components.folderIconForKey
 import com.example.ui.components.monochromeTintColorFilter
@@ -316,6 +318,14 @@ fun HomeScreen(
     onRemoveEdgePanelApp: (String) -> Unit = {},
     onReorderEdgePanelApps: (List<String>) -> Unit = {},
     onClearEdgePanelApps: () -> Unit = {},
+    onTapContactBubble: (ContactBubbleThread) -> Unit = {},
+    onCollapseContactBubble: () -> Unit = {},
+    onSwipeLeftContactBubble: (ContactBubbleThread) -> Unit = {},
+    onSwipeRightContactBubble: (ContactBubbleThread) -> Unit = {},
+    onPersistContactBubbleAnchor: (Float, Float) -> Unit = { _, _ -> },
+    onContactBubbleDraftChange: (String, String) -> Unit = { _, _ -> },
+    onLaunchContactBubbleVoice: (ContactBubbleThread) -> Unit = {},
+    onSendContactBubbleReply: (ContactBubbleThread, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -347,6 +357,7 @@ fun HomeScreen(
     }
     var dualButtonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var edgeHandleBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var quickReplyBoundsInRoot by remember { mutableStateOf<List<Rect>>(emptyList()) }
     var edgeHandleActivityTick by remember { mutableIntStateOf(0) }
     val folderIconCentersInRoot = remember { mutableStateMapOf<String, Offset>() }
     val restingBoundsByItem = remember { mutableStateMapOf<String, Rect>() }
@@ -356,6 +367,7 @@ fun HomeScreen(
 
     val latestDualButtonBounds by rememberUpdatedState(dualButtonBoundsInRoot)
     val latestEdgeHandleBounds by rememberUpdatedState(edgeHandleBoundsInRoot)
+    val latestQuickReplyBounds by rememberUpdatedState(quickReplyBoundsInRoot)
     val latestHomeCoords by rememberUpdatedState(homeRootCoords)
     val latestCanvasBounds by rememberUpdatedState(canvasBoundsInRoot)
     val latestOnOpenDrawer by rememberUpdatedState(onOpenDrawer)
@@ -515,6 +527,7 @@ fun HomeScreen(
                 state.reorderingFolderId,
                 hasExpandedFolder,
                 state.isEdgePanelOpen,
+                state.expandedContactBubbleId,
                 state.isDrawerOpen,
                 state.isSettingsOpen,
                 state.isClockSettingsOpen,
@@ -528,7 +541,8 @@ fun HomeScreen(
             ) {
                 if (state.reorderingFolderId != null ||
                     hasExpandedFolder ||
-                    state.isEdgePanelOpen
+                    state.isEdgePanelOpen ||
+                    state.expandedContactBubbleId != null
                 ) {
                     return@pointerInput
                 }
@@ -542,6 +556,9 @@ fun HomeScreen(
                         return false to rootPos
                     }
                     if (latestEdgeHandleBounds != Rect.Zero && latestEdgeHandleBounds.contains(rootPos)) {
+                        return false to rootPos
+                    }
+                    if (latestQuickReplyBounds.any { it.contains(rootPos) }) {
                         return false to rootPos
                     }
                     val cBounds = latestCanvasBounds
@@ -613,6 +630,7 @@ fun HomeScreen(
                 state.reorderingFolderId,
                 hasExpandedFolder,
                 state.isEdgePanelOpen,
+                state.expandedContactBubbleId,
                 emptySpaceMenuExpanded,
             ) {
                 if (state.editingWidgetKey != null ||
@@ -622,6 +640,7 @@ fun HomeScreen(
                     state.reorderingFolderId != null ||
                     hasExpandedFolder ||
                     state.isEdgePanelOpen ||
+                    state.expandedContactBubbleId != null ||
                     emptySpaceMenuExpanded
                 ) {
                     return@pointerInput
@@ -632,6 +651,9 @@ fun HomeScreen(
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val rootPos = latestHomeCoords?.localToRoot(down.position) ?: down.position
                     if (latestEdgeHandleBounds != Rect.Zero && latestEdgeHandleBounds.contains(rootPos)) {
+                        return@awaitEachGesture
+                    }
+                    if (latestQuickReplyBounds.any { it.contains(rootPos) }) {
                         return@awaitEachGesture
                     }
                     edgeHandleActivityTick++
@@ -1646,6 +1668,38 @@ fun HomeScreen(
                 onRequestWeatherPermission = onRequestWeatherPermission,
                 onOpenWeatherApp = onOpenWeatherApp,
             )
+        }
+
+        val showQuickReplyBubbles = state.preferences.quickReplyBubblesEnabled &&
+            state.contactBubbles.isNotEmpty() &&
+            !state.isDrawerOpen &&
+            !state.isSettingsOpen &&
+            !state.isClockSettingsOpen &&
+            !state.isWallpaperStyleOpen &&
+            !state.isSeasonalStudioOpen &&
+            !hasExpandedFolder &&
+            state.shadeStage == 0 &&
+            !state.isEdgePanelOpen
+        if (showQuickReplyBubbles) {
+            QuickReplyContactBubblesOverlay(
+                bubbles = state.contactBubbles,
+                expandedBubbleId = state.expandedContactBubbleId,
+                draftsByThreadId = state.bubbleReplyDrafts,
+                anchorXFraction = state.preferences.quickReplyAnchorXFraction,
+                anchorYFraction = state.preferences.quickReplyAnchorYFraction,
+                surfaceOpacity = state.preferences.folderPopupOpacity,
+                onTapBubble = onTapContactBubble,
+                onCollapseBubble = onCollapseContactBubble,
+                onSwipeLeftBubble = onSwipeLeftContactBubble,
+                onSwipeRightBubble = onSwipeRightContactBubble,
+                onPersistAnchorPosition = onPersistContactBubbleAnchor,
+                onDraftChange = onContactBubbleDraftChange,
+                onLaunchVoiceInput = onLaunchContactBubbleVoice,
+                onSendReply = onSendContactBubbleReply,
+                onOverlayBoundsChanged = { bounds -> quickReplyBoundsInRoot = bounds },
+            )
+        } else if (quickReplyBoundsInRoot.isNotEmpty()) {
+            quickReplyBoundsInRoot = emptyList()
         }
 
         val showEdgeHandle = state.preferences.edgePanelEnabled &&
