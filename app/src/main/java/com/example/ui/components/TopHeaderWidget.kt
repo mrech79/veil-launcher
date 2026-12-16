@@ -384,6 +384,7 @@ fun BuiltInHeaderCard(
 
     var showHoldMenu by remember { mutableStateOf(false) }
     var holdMenuFocusable by remember { mutableStateOf(false) }
+    var suppressChildClicks by remember { mutableStateOf(false) }
 
     LaunchedEffect(topOffsetDp, builtInOffsetXDp, fontScale, builtInWidthFraction, isBuiltInDragging, canvasMinYDp) {
         if (!isBuiltInDragging) {
@@ -427,6 +428,7 @@ fun BuiltInHeaderCard(
     val clampedScale = liveFontScale.coerceIn(0.75f, 1.45f)
     val totalBuiltInPages = 1 + builtInStackedPages.size
     val showAsStack = builtInStackable || builtInStackedPages.isNotEmpty()
+    val latestHasMultiPageStack by rememberUpdatedState(showAsStack && builtInStackedPages.isNotEmpty())
     val pagerState = rememberPagerState(pageCount = { totalBuiltInPages })
     val currentPageIndex = pagerState.currentPage.coerceIn(0, (totalBuiltInPages - 1).coerceAtLeast(0))
     val currentExtraPage = if (currentPageIndex > 0) {
@@ -470,19 +472,41 @@ fun BuiltInHeaderCard(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (latestBuiltInEditing) return@awaitEachGesture
+                    suppressChildClicks = false
 
                     val touchSlop = viewConfiguration.touchSlop
+                    val holdJitterSlop = (touchSlop * 1.5f).coerceAtLeast(22f)
                     val dragBreakSlop = (touchSlop * 0.5f).coerceAtLeast(6f)
-                    val longPressMs = viewConfiguration.longPressTimeoutMillis
+                    val longPressMs = minOf(viewConfiguration.longPressTimeoutMillis, 260L)
+                    val downUptimeMs = down.uptimeMillis
                     val anchorRootPos = toRoot(down.position)
                     var movedBeforeTimeout = false
+                    var consumedByOther = false
+                    var releasedBeforeTimeout = false
+                    var heldDurationMs = 0L
 
                     val earlyExit = withTimeoutOrNull(longPressMs) {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            if ((toRoot(change.position) - anchorRootPos).getDistance() > touchSlop) {
+                            if (!change.pressed) {
+                                releasedBeforeTimeout = true
+                                heldDurationMs = change.uptimeMillis - downUptimeMs
+                                if (heldDurationMs >= longPressMs) {
+                                    event.changes.forEach { it.consume() }
+                                }
+                                break
+                            }
+                            if (change.isConsumed) {
+                                consumedByOther = true
+                                movedBeforeTimeout = true
+                                break
+                            }
+                            val delta = toRoot(change.position) - anchorRootPos
+                            val isPagerSwipe = latestHasMultiPageStack &&
+                                abs(delta.x) > touchSlop &&
+                                abs(delta.x) > abs(delta.y)
+                            if (isPagerSwipe || delta.getDistance() > holdJitterSlop) {
                                 movedBeforeTimeout = true
                                 break
                             }
@@ -490,10 +514,32 @@ fun BuiltInHeaderCard(
                         true
                     }
 
-                    if (earlyExit == null && !movedBeforeTimeout) {
+                    if (movedBeforeTimeout && !consumedByOther && !latestHasMultiPageStack) {
+                        suppressChildClicks = true
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) break
+                            if (!change.pressed) {
+                                event.changes.forEach { it.consume() }
+                                break
+                            }
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    val timedOutOnHold = earlyExit == null && !movedBeforeTimeout
+                    val releasedRightAtLongPress = releasedBeforeTimeout && heldDurationMs >= longPressMs
+
+                    if (timedOutOnHold || releasedRightAtLongPress) {
+                        suppressChildClicks = true
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         showHoldMenu = true
-                        holdMenuFocusable = false
+                        holdMenuFocusable = releasedRightAtLongPress
+
+                        if (releasedRightAtLongPress) {
+                            return@awaitEachGesture
+                        }
 
                         var hasStartedDrag = false
                         val dragStartX = liveOffsetXDp
@@ -502,7 +548,12 @@ fun BuiltInHeaderCard(
 
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null) {
+                                event.changes.forEach { it.consume() }
+                                break
+                            }
+                            event.changes.forEach { it.consume() }
                             if (!change.pressed) {
                                 if (hasStartedDrag) {
                                     isBuiltInDragging = false
@@ -545,7 +596,6 @@ fun BuiltInHeaderCard(
                                 liveOffsetXDp = snapped.x.coerceIn(0f, maxX)
                                 liveTopOffsetDp = snapped.y.coerceIn(canvasMinYDp, maxY)
                             }
-                            event.changes.forEach { it.consume() }
                         }
                     }
                 }
@@ -617,13 +667,13 @@ fun BuiltInHeaderCard(
                             animateSeconds = true,
                             textShadow = effectiveTextShadow,
                             onClick = {
-                                if (!isBuiltInEditing) onOpenClockSettings()
+                                if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onOpenClockSettings()
                             },
                             onRequestWeatherPermission = {
-                                if (!isBuiltInEditing) onRequestWeatherPermission()
+                                if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onRequestWeatherPermission()
                             },
                             onOpenWeatherApp = {
-                                if (!isBuiltInEditing) onOpenWeatherApp()
+                                if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onOpenWeatherApp()
                             },
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -657,7 +707,7 @@ fun BuiltInHeaderCard(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                 ) {
-                                    if (!isBuiltInEditing) {
+                                    if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) {
                                         when (weatherState) {
                                             is WeatherState.NeedsPermission -> onRequestWeatherPermission()
                                             else -> onOpenWeatherApp()
@@ -771,9 +821,16 @@ fun BuiltInHeaderCard(
                             clockPrimaryFontScale = clockPrimaryFontScale,
                             clockSecondaryFontScale = clockSecondaryFontScale,
                             compact = false,
-                            onOpenClockSettings = onOpenClockSettings,
-                            onRequestWeatherPermission = onRequestWeatherPermission,
-                            onOpenWeatherApp = onOpenWeatherApp,
+                            suppressChildTouches = isBuiltInEditing || isBuiltInDragging || showHoldMenu || suppressChildClicks,
+                            onOpenClockSettings = {
+                                if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onOpenClockSettings()
+                            },
+                            onRequestWeatherPermission = {
+                                if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onRequestWeatherPermission()
+                            },
+                            onOpenWeatherApp = {
+                                if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onOpenWeatherApp()
+                            },
                         )
                     }
                 }
@@ -862,6 +919,7 @@ fun BuiltInHeaderCard(
             onDismiss = {
                 showHoldMenu = false
                 holdMenuFocusable = false
+                suppressChildClicks = false
             },
             alignment = if (showMenuBelow) Alignment.BottomCenter else Alignment.TopCenter,
             offset = IntOffset(

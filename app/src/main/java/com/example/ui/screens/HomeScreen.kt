@@ -2529,7 +2529,12 @@ private fun FreeformMusicPlayerItem(
 
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null) {
+                                event.changes.forEach { it.consume() }
+                                break
+                            }
+                            event.changes.forEach { it.consume() }
                             if (!change.pressed) {
                                 isDragging = false
                                 latestDragFinished()

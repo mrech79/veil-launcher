@@ -139,6 +139,10 @@ private class InterceptableWidgetFrame(context: Context) : FrameLayout(context) 
     override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
         return interceptTouches || super.onInterceptTouchEvent(ev)
     }
+
+    override fun onTouchEvent(event: MotionEvent?): Boolean {
+        return if (interceptTouches) true else super.onTouchEvent(event)
+    }
 }
 
 @Composable
@@ -225,6 +229,7 @@ fun WidgetSlotView(
     var measuredHeightDp by remember(slot.id) { mutableFloatStateOf(slot.effectiveHeightDp().toFloat()) }
     var showHoldMenu by remember(slot.id) { mutableStateOf(false) }
     var holdMenuFocusable by remember(slot.id) { mutableStateOf(false) }
+    var suppressChildClicks by remember(slot.id) { mutableStateOf(false) }
 
     LaunchedEffect(slot.widthFraction, slot.customHeightDp, slot.minHeightDp, slot.offsetXdp, slot.offsetYdp, isActivelyDragging) {
         if (!isActivelyDragging) {
@@ -259,6 +264,7 @@ fun WidgetSlotView(
     val latestOnCommit by rememberUpdatedState(onCommitLayout)
     val latestOnSnapDrag by rememberUpdatedState(onSnapDragPosition)
     val latestOnDragFinished by rememberUpdatedState(onItemDragFinished)
+    val latestHasMultiPageStack by rememberUpdatedState(showAsStack && pages.size > 1)
 
     val editScale by animateFloatAsState(
         targetValue = if (isEditing || isActivelyDragging) 1.015f else 1f,
@@ -315,19 +321,41 @@ fun WidgetSlotView(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         if (latestIsEditing) return@awaitEachGesture
+                        suppressChildClicks = false
 
                         val touchSlop = viewConfiguration.touchSlop
+                        val holdJitterSlop = (touchSlop * 1.5f).coerceAtLeast(22f)
                         val dragBreakSlop = (touchSlop * 0.5f).coerceAtLeast(6f)
-                        val longPressMs = viewConfiguration.longPressTimeoutMillis
+                        val longPressMs = minOf(viewConfiguration.longPressTimeoutMillis, 260L)
+                        val downUptimeMs = down.uptimeMillis
                         val anchorRootPos = toRoot(down.position)
                         var movedTooFar = false
+                        var consumedByOther = false
+                        var releasedBeforeTimeout = false
+                        var heldDurationMs = 0L
 
                         val earlyExit = withTimeoutOrNull(longPressMs) {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                if ((toRoot(change.position) - anchorRootPos).getDistance() > touchSlop) {
+                                if (!change.pressed) {
+                                    releasedBeforeTimeout = true
+                                    heldDurationMs = change.uptimeMillis - downUptimeMs
+                                    if (heldDurationMs >= longPressMs) {
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                    break
+                                }
+                                if (change.isConsumed) {
+                                    consumedByOther = true
+                                    movedTooFar = true
+                                    break
+                                }
+                                val delta = toRoot(change.position) - anchorRootPos
+                                val isPagerSwipe = latestHasMultiPageStack &&
+                                    kotlin.math.abs(delta.x) > touchSlop &&
+                                    kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y)
+                                if (isPagerSwipe || delta.getDistance() > holdJitterSlop) {
                                     movedTooFar = true
                                     break
                                 }
@@ -335,10 +363,32 @@ fun WidgetSlotView(
                             true
                         }
 
-                        if (earlyExit == null && !movedTooFar) {
+                        if (movedTooFar && !consumedByOther && !latestHasMultiPageStack) {
+                            suppressChildClicks = true
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.isConsumed) break
+                                if (!change.pressed) {
+                                    event.changes.forEach { it.consume() }
+                                    break
+                                }
+                            }
+                            return@awaitEachGesture
+                        }
+
+                        val timedOutOnHold = earlyExit == null && !movedTooFar
+                        val releasedRightAtLongPress = releasedBeforeTimeout && heldDurationMs >= longPressMs
+
+                        if (timedOutOnHold || releasedRightAtLongPress) {
+                            suppressChildClicks = true
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             showHoldMenu = true
-                            holdMenuFocusable = false
+                            holdMenuFocusable = releasedRightAtLongPress
+
+                            if (releasedRightAtLongPress) {
+                                return@awaitEachGesture
+                            }
 
                             var hasStartedDrag = false
                             val dragStartX = liveOffsetXDp
@@ -347,7 +397,12 @@ fun WidgetSlotView(
 
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    event.changes.forEach { it.consume() }
+                                    break
+                                }
+                                event.changes.forEach { it.consume() }
                                 if (!change.pressed) {
                                     if (hasStartedDrag) {
                                         val dropCenter = currentRootBounds.center
@@ -408,7 +463,6 @@ fun WidgetSlotView(
                                     }
                                     latestOnDragCenterChanged(currentRootBounds.center)
                                 }
-                                event.changes.forEach { it.consume() }
                             }
                         }
                     }
@@ -439,6 +493,16 @@ fun WidgetSlotView(
                         },
                     ),
             ) {
+                val suppressContentClicks = isEditing || isActivelyDragging || showHoldMenu || suppressChildClicks
+                val guardedOpenClockSettings = {
+                    if (!suppressContentClicks) onOpenClockSettings()
+                }
+                val guardedRequestWeatherPermission = {
+                    if (!suppressContentClicks) onRequestWeatherPermission()
+                }
+                val guardedOpenWeatherApp = {
+                    if (!suppressContentClicks) onOpenWeatherApp()
+                }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (showAsStack) {
                         HorizontalPager(
@@ -455,6 +519,7 @@ fun WidgetSlotView(
                                 useExplicitHeight = slot.customHeightDp != null || isActivelyDragging,
                                 explicitHeightDp = liveHeightDp,
                                 isEditing = isEditing,
+                                suppressChildTouches = suppressContentClicks,
                                 widgetHost = widgetHost,
                                 timeText = timeText,
                                 dateText = dateText,
@@ -481,9 +546,9 @@ fun WidgetSlotView(
                                 clockPrimaryFontScale = clockPrimaryFontScale,
                                 clockSecondaryFontScale = clockSecondaryFontScale,
                                 compact = compact,
-                                onOpenClockSettings = onOpenClockSettings,
-                                onRequestWeatherPermission = onRequestWeatherPermission,
-                                onOpenWeatherApp = onOpenWeatherApp,
+                                onOpenClockSettings = guardedOpenClockSettings,
+                                onRequestWeatherPermission = guardedRequestWeatherPermission,
+                                onOpenWeatherApp = guardedOpenWeatherApp,
                             )
                         }
                     } else {
@@ -494,6 +559,7 @@ fun WidgetSlotView(
                             useExplicitHeight = slot.customHeightDp != null || isActivelyDragging,
                             explicitHeightDp = liveHeightDp,
                             isEditing = isEditing,
+                            suppressChildTouches = suppressContentClicks,
                             widgetHost = widgetHost,
                             timeText = timeText,
                             dateText = dateText,
@@ -520,9 +586,9 @@ fun WidgetSlotView(
                             clockPrimaryFontScale = clockPrimaryFontScale,
                             clockSecondaryFontScale = clockSecondaryFontScale,
                             compact = compact,
-                            onOpenClockSettings = onOpenClockSettings,
-                            onRequestWeatherPermission = onRequestWeatherPermission,
-                            onOpenWeatherApp = onOpenWeatherApp,
+                            onOpenClockSettings = guardedOpenClockSettings,
+                            onRequestWeatherPermission = guardedRequestWeatherPermission,
+                            onOpenWeatherApp = guardedOpenWeatherApp,
                         )
                     }
 
@@ -630,6 +696,7 @@ fun WidgetSlotView(
                     onDismiss = {
                         showHoldMenu = false
                         holdMenuFocusable = false
+                        suppressChildClicks = false
                     },
                     alignment = if (showMenuBelow) Alignment.BottomCenter else Alignment.TopCenter,
                     offset = IntOffset(
@@ -994,12 +1061,14 @@ fun SingleWidgetPageContent(
     onOpenClockSettings: () -> Unit = {},
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
+    suppressChildTouches: Boolean = false,
 ) {
     if (page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0) {
         SystemAppWidgetContainer(
             appWidgetId = page.appWidgetId,
             minHeightDp = targetHeightDp,
             isEditing = isEditing,
+            suppressChildTouches = suppressChildTouches,
             widgetHost = widgetHost,
             compact = compact,
             clockDarkTranslucent = clockDarkTranslucent,
@@ -1052,6 +1121,7 @@ private fun SystemAppWidgetContainer(
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockWidgetColorArgb: Long? = null,
+    suppressChildTouches: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -1118,7 +1188,7 @@ private fun SystemAppWidgetContainer(
                 AndroidView(
                     factory = { ctx ->
                         InterceptableWidgetFrame(ctx).apply {
-                            interceptTouches = isEditing
+                            interceptTouches = isEditing || suppressChildTouches
                             val created = widgetHost.createHostView(
                                 appWidgetId = appWidgetId,
                                 widthDp = widthDp,
@@ -1138,7 +1208,12 @@ private fun SystemAppWidgetContainer(
                         }
                     },
                     update = { frame ->
-                        frame.interceptTouches = isEditing
+                        val shouldIntercept = isEditing || suppressChildTouches
+                        if (shouldIntercept && !frame.interceptTouches) {
+                            frame.hostView?.cancelLongPress()
+                            frame.cancelPendingInputEvents()
+                        }
+                        frame.interceptTouches = shouldIntercept
                         if (frame.attachedAppWidgetId != appWidgetId) {
                             frame.removeAllViews()
                             val created = widgetHost.createHostView(
