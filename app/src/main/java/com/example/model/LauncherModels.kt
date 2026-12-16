@@ -359,7 +359,7 @@ object UnifiedVeilColorScale {
         val target = argb?.let { Color(it.toInt()) } ?: return null
         var bestT = 0f
         var bestDistSq = Float.MAX_VALUE
-        val steps = 160
+        val steps = 400
         for (i in 0..steps) {
             val t = i / steps.toFloat()
             val c = sampleColor(t)
@@ -377,6 +377,94 @@ object UnifiedVeilColorScale {
 
     fun colorFromArgb(argb: Long?): Color? =
         argb?.let { Color(it.toInt()) }
+
+    fun formatHexRgb(color: Color): String {
+        val rgb = color.toArgb() and 0xFFFFFF
+        return "#%06X".format(rgb)
+    }
+
+    fun parseHexColorArgb(input: String): Long? {
+        val cleaned = input.trim().removePrefix("#").uppercase()
+        if (cleaned.length != 6) return null
+        if (!cleaned.all { it in '0'..'9' || it in 'A'..'F' }) return null
+        val rgb = cleaned.toLongOrNull(16) ?: return null
+        return 0xFF000000L or rgb
+    }
+
+    private val anchorNames: List<Pair<Color, String>> = listOf(
+        Color(0xFFFFFFFF) to "Pure White",
+        Color(0xFF9CE7FF) to "Ice Cyan",
+        Color(0xFF76A9FF) to "Sky Blue",
+        Color(0xFFB388FF) to "Lavender",
+        Color(0xFFFF80B5) to "Rose Pink",
+        Color(0xFFFF6B6B) to "Coral Red",
+        Color(0xFFFFB84D) to "Warm Amber",
+        Color(0xFFFFEC6E) to "Soft Yellow",
+        Color(0xFF7BE8A6) to "Mint Green",
+        Color(0xFF2B313C) to "Deep Slate",
+        Color(0xFF000000) to "Pure Black",
+    )
+
+    fun describeColorName(color: Color): String {
+        var nearestName: String? = null
+        var nearestDistSq = Float.MAX_VALUE
+        for ((anchor, name) in anchorNames) {
+            val dr = color.red - anchor.red
+            val dg = color.green - anchor.green
+            val db = color.blue - anchor.blue
+            val d2 = dr * dr + dg * dg + db * db
+            if (d2 < nearestDistSq) {
+                nearestDistSq = d2
+                nearestName = name
+            }
+        }
+        if (nearestName != null && nearestDistSq < 0.012f) {
+            return nearestName
+        }
+
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(color.toArgb(), hsv)
+        val hue = hsv[0]
+        val sat = hsv[1]
+        val value = hsv[2]
+
+        if (value <= 0.06f) return "Pure Black"
+        if (sat <= 0.10f) {
+            return when {
+                value >= 0.94f -> "Off White"
+                value >= 0.72f -> "Silver Gray"
+                value >= 0.42f -> "Slate Gray"
+                value >= 0.18f -> "Charcoal"
+                else -> "Obsidian"
+            }
+        }
+        if (sat <= 0.28f && value < 0.35f) {
+            return if (hue in 110f..195f) "Dark Sage" else "Deep Slate"
+        }
+
+        val baseHue = when {
+            hue < 15f || hue >= 345f -> "Red"
+            hue < 38f -> "Amber"
+            hue < 62f -> "Yellow"
+            hue < 100f -> "Lime"
+            hue < 155f -> "Green"
+            hue < 195f -> "Cyan"
+            hue < 245f -> "Blue"
+            hue < 285f -> "Violet"
+            hue < 325f -> "Magenta"
+            else -> "Rose"
+        }
+
+        return when {
+            value < 0.35f -> "Dark $baseHue"
+            value < 0.55f && sat < 0.55f -> "Muted $baseHue"
+            sat < 0.38f && value > 0.78f -> "Soft $baseHue"
+            baseHue == "Green" && sat in 0.35f..0.65f && value > 0.65f -> "Mint Green"
+            baseHue == "Cyan" && value > 0.78f -> "Ice Cyan"
+            baseHue == "Red" && value > 0.80f -> "Coral Red"
+            else -> baseHue
+        }
+    }
 }
 
 object FolderIconPalette {

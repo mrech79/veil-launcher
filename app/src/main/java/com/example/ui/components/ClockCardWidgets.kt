@@ -140,36 +140,6 @@ fun resolveClockPalette(
         )
     }
 
-    if (adaptiveContrast.isOverrideActive && (effectiveMode == WidgetAppearanceMode.FOLLOW_THEME || effectiveMode == WidgetAppearanceMode.TRANSLUCENT_GLASS || effectiveMode == WidgetAppearanceMode.CUSTOM_TINT)) {
-        val cardBg = Color.White.copy(alpha = 0.22f)
-        val masterTint = UnifiedVeilColorScale.colorFromArgb(masterAccentColorArgb)
-        val secondAccent = resolveAdaptiveColor(
-            baseColor = masterTint ?: Color(0xFFFF6B6B),
-            backgroundLuminance = 0.20f,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = false,
-        )
-        return ResolvedClockPalette(
-            cardBackground = cardBg,
-            cardHighlightTop = Color.White.copy(alpha = 0.28f),
-            cardHighlightRim = Color.White.copy(alpha = 0.48f),
-            cardShadowBottom = Color.Black.copy(alpha = 0.28f),
-            cardBorder = Color.White.copy(alpha = 0.34f),
-            openTextForeground = Color.White,
-            cardForeground = Color.White,
-            dialFace = Color.White.copy(alpha = 0.18f),
-            dialInnerRing = Color.White.copy(alpha = 0.42f),
-            dialBezelLight = Color.White.copy(alpha = 0.56f),
-            dialBezelMid = Color.White.copy(alpha = 0.26f),
-            dialBezelDark = Color.Black.copy(alpha = 0.44f),
-            dialTickAndHands = Color.White,
-            secondHandAccent = secondAccent,
-            dividerColor = Color.White.copy(alpha = 0.34f),
-            isLightCard = false,
-            isDarkTranslucent = false,
-        )
-    }
-
     if (effectiveMode == WidgetAppearanceMode.FOLLOW_THEME) {
         val surface = resolveSurfacePalette(
             surfaceStyle = surfaceStyle,

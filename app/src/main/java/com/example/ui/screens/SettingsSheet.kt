@@ -17,6 +17,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,6 +56,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -116,10 +119,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -128,11 +136,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -140,6 +152,8 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.SystemWidgetProviderUi
@@ -163,6 +177,7 @@ import com.example.ui.components.SelectedContactsPickerDialog
 import com.example.ui.components.WidgetPickerDialog
 import com.example.ui.components.dualButtonVectorForKey
 import com.example.ui.components.folderIconForKey
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
@@ -946,24 +961,36 @@ fun SettingsBottomSheet(
                                 onSelectArgb = onSetGlobalFolderColorArgb,
                                 defaultTestTag = "setting_global_folder_color_default",
                                 scaleTestTag = "setting_global_folder_color_scale",
+                                hexInputTestTag = "setting_global_folder_color_hex_input",
                                 previewContent = { previewColor ->
                                     val resolved = resolveAdaptiveContrastColor(
                                         previewColor ?: accentColor,
                                         adaptiveContrast,
                                     )
+                                    val previewCd = stringResource(R.string.cd_global_folder_color_preview)
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .size(30.dp)
+                                            .size(44.dp)
                                             .clip(CircleShape)
                                             .background(VeilCardGlass)
-                                            .border(1.dp, VeilHairlineStrong, CircleShape),
+                                            .border(
+                                                width = 1.25.dp,
+                                                color = if (previewColor != null) {
+                                                    resolved.copy(alpha = 0.65f)
+                                                } else {
+                                                    VeilHairlineStrong
+                                                },
+                                                shape = CircleShape,
+                                            )
+                                            .semantics { contentDescription = previewCd }
+                                            .testTag("setting_global_folder_color_preview"),
                                     ) {
                                         Icon(
                                             imageVector = folderIconForKey(FolderIconKey.DEFAULT),
                                             contentDescription = null,
                                             tint = resolved,
-                                            modifier = Modifier.size(17.dp),
+                                            modifier = Modifier.size(24.dp),
                                         )
                                     }
                                 },
@@ -1463,16 +1490,6 @@ fun SettingsBottomSheet(
                             ) {
                                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                     Text(
-                                        text = if (state.hasNotificationListenerAccess) {
-                                            stringResource(R.string.settings_notification_access_granted)
-                                        } else {
-                                            stringResource(R.string.settings_notification_access_needed)
-                                        },
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (state.hasNotificationListenerAccess) accentColor else VeilSilver,
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(
                                         text = if (state.isDefaultHomeApp) {
                                             stringResource(R.string.settings_alerts_status_default_home)
                                         } else {
@@ -1487,29 +1504,6 @@ fun SettingsBottomSheet(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = VeilMutedSilver,
                                     )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    TextButton(
-                                        onClick = {
-                                            val notifIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                            runCatching { context.startActivity(notifIntent) }
-                                                .onFailure {
-                                                    runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
-                                                }
-                                        },
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("setting_open_notification_listener_settings"),
-                                    ) {
-                                        Text(
-                                            text = if (state.hasNotificationListenerAccess) {
-                                                stringResource(R.string.settings_notification_access_manage)
-                                            } else {
-                                                stringResource(R.string.settings_notification_access_enable)
-                                            },
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = accentColor,
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -2265,20 +2259,58 @@ internal fun UnifiedColorScaleControl(
     subtitle: String? = null,
     isDefaultSelected: Boolean = selectedArgb == null,
     dimmed: Boolean = false,
+    hexInputTestTag: String = "setting_color_hex_input",
     previewContent: (@Composable (Color?) -> Unit)? = null,
 ) {
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
     val scaleDescription = stringResource(R.string.cd_unified_color_scale)
-    val rawSelectedColor = remember(selectedArgb) {
-        UnifiedVeilColorScale.colorFromArgb(selectedArgb)
+
+    var isDragging by remember { mutableStateOf(false) }
+    var activeDragFraction by remember { mutableStateOf<Float?>(null) }
+
+    val rawSelectedColor = remember(selectedArgb, isDragging, activeDragFraction) {
+        val dragFrac = activeDragFraction
+        if (isDragging && dragFrac != null) {
+            UnifiedVeilColorScale.sampleColor(dragFrac)
+        } else {
+            UnifiedVeilColorScale.colorFromArgb(selectedArgb)
+        }
     }
-    val selectedFraction = remember(selectedArgb, isDefaultSelected) {
-        if (isDefaultSelected) null else UnifiedVeilColorScale.fractionForArgb(selectedArgb)
+    val selectedFraction = remember(selectedArgb, isDefaultSelected, isDragging, activeDragFraction) {
+        val dragFrac = activeDragFraction
+        when {
+            isDragging && dragFrac != null -> dragFrac
+            isDefaultSelected -> null
+            else -> UnifiedVeilColorScale.fractionForArgb(selectedArgb)
+        }
     }
     val thumbColor = remember(rawSelectedColor, adaptiveContrast) {
         rawSelectedColor?.let { resolveAdaptiveContrastColor(it, adaptiveContrast) } ?: VeilSilver
+    }
+
+    var isHexFocused by remember { mutableStateOf(false) }
+    var hexInput by remember(selectedArgb) {
+        mutableStateOf(
+            if (isDefaultSelected || selectedArgb == null) {
+                ""
+            } else {
+                UnifiedVeilColorScale.formatHexRgb(Color(selectedArgb.toInt()))
+            },
+        )
+    }
+    LaunchedEffect(isDragging, activeDragFraction) {
+        val dragFrac = activeDragFraction
+        if (isDragging && dragFrac != null) {
+            hexInput = UnifiedVeilColorScale.formatHexRgb(UnifiedVeilColorScale.sampleColor(dragFrac))
+        }
+    }
+
+    val isIncompleteHex = hexInput.isNotEmpty() && UnifiedVeilColorScale.parseHexColorArgb(hexInput) == null
+    val liveColorName = remember(rawSelectedColor) {
+        rawSelectedColor?.let { UnifiedVeilColorScale.describeColorName(it) }
     }
 
     Column(
@@ -2293,32 +2325,29 @@ internal fun UnifiedColorScaleControl(
                 .fillMaxWidth()
                 .padding(bottom = 8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
-            ) {
-                Column(modifier = Modifier.weight(1f, fill = false)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = VeilSilver,
+                )
+                if (!subtitle.isNullOrBlank()) {
                     Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = VeilSilver,
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VeilMutedSilver,
                     )
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VeilMutedSilver,
-                        )
-                    }
-                }
-                if (previewContent != null) {
-                    Spacer(modifier = Modifier.width(10.dp))
-                    previewContent(rawSelectedColor)
                 }
             }
             Spacer(modifier = Modifier.width(10.dp))
             Surface(
-                onClick = { onSelectArgb(null) },
+                onClick = {
+                    focusManager.clearFocus()
+                    activeDragFraction = null
+                    isDragging = false
+                    hexInput = ""
+                    onSelectArgb(null)
+                },
                 shape = RoundedCornerShape(24.dp),
                 color = if (isDefaultSelected) accentColor.copy(alpha = 0.22f) else VeilCardGlass,
                 border = BorderStroke(
@@ -2352,26 +2381,42 @@ internal fun UnifiedColorScaleControl(
                 .testTag(scaleTestTag),
         ) {
             val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+            val thumbSize = 24.dp
+            val thumbSizePx = with(density) { thumbSize.toPx() }
+            val usableWidthPx = (widthPx - thumbSizePx).coerceAtLeast(1f)
+
+            fun xToFraction(xPx: Float): Float =
+                ((xPx - thumbSizePx / 2f) / usableWidthPx).coerceIn(0f, 1f)
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .pointerInput(widthPx) {
+                    .pointerInput(widthPx, thumbSizePx) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             down.consume()
-                            val initialFraction = (down.position.x / widthPx).coerceIn(0f, 1f)
+                            focusManager.clearFocus()
+                            val initialFraction = xToFraction(down.position.x)
+                            isDragging = true
+                            activeDragFraction = initialFraction
                             onSelectArgb(UnifiedVeilColorScale.sampleArgb(initialFraction))
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        break
+                                    }
                                     change.consume()
-                                    break
+                                    val dragFrac = xToFraction(change.position.x)
+                                    activeDragFraction = dragFrac
+                                    onSelectArgb(UnifiedVeilColorScale.sampleArgb(dragFrac))
                                 }
-                                change.consume()
-                                val dragFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
-                                onSelectArgb(UnifiedVeilColorScale.sampleArgb(dragFraction))
+                            } finally {
+                                isDragging = false
+                                activeDragFraction = null
                             }
                         }
                     },
@@ -2387,25 +2432,396 @@ internal fun UnifiedColorScaleControl(
                 )
 
                 if (selectedFraction != null) {
-                    val thumbSize = 24.dp
-                    val thumbSizePx = with(density) { thumbSize.toPx() }
-                    val usableWidthPx = (widthPx - thumbSizePx).coerceAtLeast(0f)
+                    val thumbLeftPx = (usableWidthPx * selectedFraction).roundToInt()
+                    val thumbCenterPx = thumbLeftPx + (thumbSizePx / 2f).roundToInt()
+
                     Box(
                         modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    x = (usableWidthPx * selectedFraction).roundToInt(),
-                                    y = 0,
-                                )
-                            }
+                            .offset { IntOffset(x = thumbLeftPx, y = 0) }
                             .size(thumbSize)
                             .clip(CircleShape)
                             .background(thumbColor)
                             .border(2.5.dp, VeilSilver, CircleShape)
                             .border(1.dp, VeilDarkGlassDeep.copy(alpha = 0.7f), CircleShape),
                     )
+
+                    val loupeFraction = activeDragFraction ?: selectedFraction
+                    if (isDragging) {
+                        val loupeColor = UnifiedVeilColorScale.sampleColor(loupeFraction)
+                        val loupeWidthPx = with(density) { 176.dp.toPx() }
+                        val loupeHeightPx = with(density) { 134.dp.toPx() }
+                        val gapPx = with(density) { 10.dp.toPx() }
+                        val clampedCenterX = thumbCenterPx.toFloat()
+                            .coerceIn(loupeWidthPx * 0.34f, widthPx - loupeWidthPx * 0.34f)
+                        Popup(
+                            alignment = Alignment.TopStart,
+                            offset = IntOffset(
+                                x = (clampedCenterX - loupeWidthPx / 2f).roundToInt(),
+                                y = -(loupeHeightPx + gapPx).roundToInt(),
+                            ),
+                            properties = PopupProperties(
+                                focusable = false,
+                                clippingEnabled = false,
+                            ),
+                        ) {
+                            ColorSliderMagnifyingLoupe(
+                                fraction = loupeFraction,
+                                sampledColor = loupeColor,
+                            )
+                        }
+                    }
                 }
             }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (previewContent != null) {
+                previewContent(rawSelectedColor)
+            }
+
+            val hexInputCd = stringResource(R.string.cd_color_hex_input)
+            OutlinedTextField(
+                value = hexInput,
+                onValueChange = { raw ->
+                    val cleaned = raw
+                        .removePrefix("#")
+                        .filter { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+                        .uppercase()
+                        .take(6)
+                    val formatted = if (cleaned.isEmpty()) "" else "#$cleaned"
+                    hexInput = formatted
+                    val parsed = UnifiedVeilColorScale.parseHexColorArgb(formatted)
+                    if (parsed != null) {
+                        onSelectArgb(parsed)
+                    } else if (cleaned.isEmpty()) {
+                        onSelectArgb(null)
+                    }
+                },
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.settings_color_hex_placeholder),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                        ),
+                        color = VeilMutedSilver,
+                    )
+                },
+                trailingIcon = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 4.dp),
+                    ) {
+                        if (liveColorName != null && !isIncompleteHex) {
+                            Text(
+                                text = liveColorName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VeilMutedSilver,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .widthIn(max = 92.dp)
+                                    .padding(end = if (hexInput.isNotEmpty()) 2.dp else 8.dp),
+                            )
+                        }
+                        if (hexInput.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    hexInput = ""
+                                    onSelectArgb(null)
+                                    focusManager.clearFocus()
+                                },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.cd_color_hex_clear),
+                                    tint = VeilMutedSilver,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                },
+                singleLine = true,
+                isError = isIncompleteHex && !isHexFocused,
+                supportingText = if (isIncompleteHex && !isHexFocused) {
+                    {
+                        Text(
+                            text = stringResource(R.string.settings_color_hex_invalid),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VeilErrorSoft,
+                        )
+                    }
+                } else {
+                    null
+                },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    color = VeilSilver,
+                ),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Characters,
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Done,
+                    autoCorrectEnabled = false,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        val parsed = UnifiedVeilColorScale.parseHexColorArgb(hexInput)
+                        if (parsed != null) {
+                            onSelectArgb(parsed)
+                        } else {
+                            hexInput = if (isDefaultSelected || selectedArgb == null) {
+                                ""
+                            } else {
+                                UnifiedVeilColorScale.formatHexRgb(Color(selectedArgb.toInt()))
+                            }
+                        }
+                        focusManager.clearFocus()
+                    },
+                ),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accentColor,
+                    unfocusedBorderColor = VeilHairlineStrong,
+                    errorBorderColor = VeilErrorSoft,
+                    focusedContainerColor = VeilCardGlass,
+                    unfocusedContainerColor = VeilCardGlass,
+                    focusedTextColor = VeilSilver,
+                    unfocusedTextColor = VeilSilver,
+                    cursorColor = accentColor,
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .onFocusChanged { focusState ->
+                        isHexFocused = focusState.isFocused
+                        if (!focusState.isFocused && isIncompleteHex) {
+                            hexInput = if (isDefaultSelected || selectedArgb == null) {
+                                ""
+                            } else {
+                                UnifiedVeilColorScale.formatHexRgb(Color(selectedArgb.toInt()))
+                            }
+                        }
+                    }
+                    .semantics { contentDescription = hexInputCd }
+                    .testTag(hexInputTestTag),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColorSliderMagnifyingLoupe(
+    fraction: Float,
+    sampledColor: Color,
+) {
+    val colorName = remember(sampledColor) { UnifiedVeilColorScale.describeColorName(sampledColor) }
+    val hexText = remember(sampledColor) { UnifiedVeilColorScale.formatHexRgb(sampledColor) }
+    val zoomHalfSpan = 0.10f // 5x zoom: spans e.g. Mint Green (0.8) -> Deep Slate (0.9) -> Pure Black (1.0)
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(176.dp)
+            .testTag("color_slider_magnifying_loupe"),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xF50B0F17),
+            border = BorderStroke(1.dp, VeilHairlineStrong),
+            shadowElevation = 8.dp,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(sampledColor)
+                        .border(0.75.dp, VeilSilver.copy(alpha = 0.7f), CircleShape),
+                )
+                Text(
+                    text = "$colorName • $hexText",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = VeilSilver,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(88.dp),
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(Color(0xFF0A0D14)),
+            ) {
+                val w = size.width
+                val h = size.height
+                val cx = w / 2f
+                val cy = h / 2f
+                val sampleCols = 64
+                val colWidth = w / sampleCols
+
+                // 1) Magnified horizontal spectrum slice around current fraction
+                for (i in 0 until sampleCols) {
+                    val norm = (i + 0.5f) / sampleCols - 0.5f // -0.5 .. +0.5
+                    val sampleFrac = fraction + norm * (zoomHalfSpan * 2f)
+                    val xLeft = i * colWidth
+                    val sliceColor = if (sampleFrac in 0f..1f) {
+                        UnifiedVeilColorScale.sampleColor(sampleFrac)
+                    } else {
+                        Color(0xFF0A0D14)
+                    }
+                    drawRect(
+                        color = sliceColor,
+                        topLeft = Offset(xLeft, 0f),
+                        size = Size(colWidth + 0.75f, h),
+                    )
+                }
+
+                // End-cap markers if 0f or 1f is visible inside the loupe window
+                val minVisible = fraction - zoomHalfSpan
+                val maxVisible = fraction + zoomHalfSpan
+                listOf(0f, 1f).forEach { edgeFrac ->
+                    if (edgeFrac in minVisible..maxVisible) {
+                        val edgeX = ((edgeFrac - minVisible) / (zoomHalfSpan * 2f)) * w
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.7f),
+                            start = Offset(edgeX, 0f),
+                            end = Offset(edgeX, h),
+                            strokeWidth = 1.5.dp.toPx(),
+                        )
+                    }
+                }
+
+                // 2) Fine tick marks (every 0.01f) and major stop ticks (every 0.05f)
+                val firstTickIndex = kotlin.math.ceil((minVisible.coerceAtLeast(0f) * 100f).toDouble()).toInt()
+                val lastTickIndex = kotlin.math.floor((maxVisible.coerceAtMost(1f) * 100f).toDouble()).toInt()
+                for (tickIdx in firstTickIndex..lastTickIndex) {
+                    val tickFrac = tickIdx / 100f
+                    val tickX = ((tickFrac - minVisible) / (zoomHalfSpan * 2f)) * w
+                    val isMajor = tickIdx % 5 == 0
+                    val tickLen = if (isMajor) 14.dp.toPx() else 8.dp.toPx()
+                    val strokeW = if (isMajor) 1.6.dp.toPx() else 1.dp.toPx()
+
+                    // Bottom & top ticks with dark outline + crisp light inner line
+                    listOf(0f to tickLen, (h - tickLen) to h).forEach { (y1, y2) ->
+                        drawLine(
+                            color = Color.Black.copy(alpha = 0.55f),
+                            start = Offset(tickX, y1),
+                            end = Offset(tickX, y2),
+                            strokeWidth = strokeW + 1.4.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = Color.White.copy(alpha = if (isMajor) 0.92f else 0.65f),
+                            start = Offset(tickX, y1),
+                            end = Offset(tickX, y2),
+                            strokeWidth = strokeW,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
+
+                // 3) Subtle magnifying glass rim glare
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.14f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(w * 0.30f, h * 0.25f),
+                        radius = w * 0.48f,
+                    ),
+                )
+
+                // 4) Precision center crosshair with dual-contrast strokes
+                val reticleRadius = 7.dp.toPx()
+                val armOuter = w * 0.34f
+                val armInner = reticleRadius + 3.dp.toPx()
+
+                val crosshairArms = listOf(
+                    Offset(cx - armOuter, cy) to Offset(cx - armInner, cy),
+                    Offset(cx + armInner, cy) to Offset(cx + armOuter, cy),
+                    Offset(cx, cy - armOuter) to Offset(cx, cy - armInner),
+                    Offset(cx, cy + armInner) to Offset(cx, cy + armOuter),
+                )
+                crosshairArms.forEach { (p1, p2) ->
+                    drawLine(
+                        color = Color.Black.copy(alpha = 0.65f),
+                        start = p1,
+                        end = p2,
+                        strokeWidth = 2.8.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.96f),
+                        start = p1,
+                        end = p2,
+                        strokeWidth = 1.3.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                // Center reticle ring around sampled color
+                drawCircle(
+                    color = sampledColor,
+                    radius = reticleRadius,
+                    center = Offset(cx, cy),
+                )
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    radius = reticleRadius + 1.dp.toPx(),
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 2.4.dp.toPx()),
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = reticleRadius,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.4.dp.toPx()),
+                )
+            }
+
+            // Outer glass/metal lens frame
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(2.5.dp, VeilSilver, CircleShape)
+                    .border(1.dp, VeilDarkGlassDeep.copy(alpha = 0.85f), CircleShape),
+            )
+        }
+
+        // Pointer stem pointing down toward the slider thumb
+        Canvas(modifier = Modifier.size(width = 14.dp, height = 7.dp)) {
+            val path = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(size.width, 0f)
+                lineTo(size.width / 2f, size.height)
+                close()
+            }
+            drawPath(path = path, color = VeilSilver)
         }
     }
 }

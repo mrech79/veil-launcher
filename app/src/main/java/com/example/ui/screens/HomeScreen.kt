@@ -212,7 +212,7 @@ import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
-import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -361,6 +361,7 @@ fun HomeScreen(
     var edgeHandleActivityTick by remember { mutableIntStateOf(0) }
     val folderIconCentersInRoot = remember { mutableStateMapOf<String, Offset>() }
     val restingBoundsByItem = remember { mutableStateMapOf<String, Rect>() }
+    val itemLayoutCandidates = remember { mutableStateMapOf<String, HomeNotificationLayoutCandidate>() }
 
     var emptySpaceMenuExpanded by remember { mutableStateOf(false) }
     var emptySpaceMenuTouchRootPx by remember { mutableStateOf(Offset.Zero) }
@@ -792,6 +793,22 @@ fun HomeScreen(
                 }
                 LaunchedEffect(activeItemIds) {
                     restingBoundsByItem.keys.retainAll(activeItemIds)
+                    itemLayoutCandidates.keys.retainAll(activeItemIds)
+                }
+                val onReportLayoutCandidate: (HomeNotificationLayoutCandidate) -> Unit = remember {
+                    { candidate ->
+                        if (itemLayoutCandidates[candidate.itemId] != candidate) {
+                            itemLayoutCandidates[candidate.itemId] = candidate
+                        }
+                    }
+                }
+                val notificationPushOffsets by remember {
+                    derivedStateOf {
+                        computeNotificationPreviewPushOffsets(
+                            candidates = itemLayoutCandidates.values.toList(),
+                            minVerticalGapDp = 6f,
+                        )
+                    }
                 }
 
                 val widgetBoundsInRoot = remember { mutableStateMapOf<String, Rect>() }
@@ -1191,6 +1208,7 @@ fun HomeScreen(
                         musicApp = state.musicApp,
                         savedXdp = resolvedMusicXdp,
                         savedYdp = resolvedMusicYdp,
+                        pushOffsetYdp = notificationPushOffsets["music_player"] ?: 0f,
                         canvasMaxWidthDp = canvasMaxWidthDp,
                         canvasMaxHeightDp = canvasMaxHeightDp,
                         canvasMinYDp = canvasMinYDp,
@@ -1199,6 +1217,7 @@ fun HomeScreen(
                         onSnapDragPosition = snapDragPosition,
                         onItemDragFinished = onItemDragFinished,
                         onReportRestingBounds = onReportRestingBounds,
+                        onReportLayoutCandidate = onReportLayoutCandidate,
                         onCommitPosition = onSetMusicPlayerPosition,
                         onOpenMusicApp = onOpenMusicApp,
                         onRewind15 = onMediaRewind15,
@@ -1264,12 +1283,14 @@ fun HomeScreen(
                         textShadow = textShadow,
                         savedXdp = savedPos?.xDp,
                         savedYdp = resolvedY,
+                        pushOffsetYdp = notificationPushOffsets["fav_${app.componentKey}"] ?: 0f,
                         canvasMaxWidthDp = canvasMaxWidthDp,
                         canvasMaxHeightDp = canvasMaxHeightDp,
                         canvasMinYDp = canvasMinYDp,
                         onSnapDragPosition = snapDragPosition,
                         onItemDragFinished = onItemDragFinished,
                         onReportRestingBounds = onReportRestingBounds,
+                        onReportLayoutCandidate = onReportLayoutCandidate,
                         onCommitPosition = { xDp, yDp ->
                             onSetFavoriteAppPosition(app.componentKey, xDp, yDp)
                         },
@@ -1302,6 +1323,7 @@ fun HomeScreen(
                         textShadow = textShadow,
                         savedXdp = folderUi.folder.offsetXdp,
                         savedYdp = resolvedY,
+                        pushOffsetYdp = notificationPushOffsets["folder_${folderUi.folder.id}"] ?: 0f,
                         canvasMaxWidthDp = canvasMaxWidthDp,
                         canvasMaxHeightDp = canvasMaxHeightDp,
                         canvasMinYDp = canvasMinYDp,
@@ -1310,6 +1332,7 @@ fun HomeScreen(
                         onSnapDragPosition = snapDragPosition,
                         onItemDragFinished = onItemDragFinished,
                         onReportRestingBounds = onReportRestingBounds,
+                        onReportLayoutCandidate = onReportLayoutCandidate,
                         onIconPositioned = { center ->
                             folderIconCentersInRoot[folderUi.folder.id] = center
                         },
@@ -1945,6 +1968,7 @@ private fun FreeformMusicPlayerItem(
     musicApp: AppItem?,
     savedXdp: Float,
     savedYdp: Float,
+    pushOffsetYdp: Float = 0f,
     canvasMaxWidthDp: Float,
     canvasMaxHeightDp: Float,
     canvasMinYDp: Float = 0f,
@@ -1952,6 +1976,7 @@ private fun FreeformMusicPlayerItem(
     onSnapDragPosition: (String, Float, Float, Float, Float) -> Offset,
     onItemDragFinished: () -> Unit,
     onReportRestingBounds: (String, Rect) -> Unit,
+    onReportLayoutCandidate: (HomeNotificationLayoutCandidate) -> Unit,
     onCommitPosition: (Float, Float) -> Unit,
     onOpenMusicApp: () -> Unit,
     onRewind15: () -> Unit,
@@ -1971,6 +1996,15 @@ private fun FreeformMusicPlayerItem(
     var measuredHeightDp by remember { mutableFloatStateOf(72f) }
     val swipeOffsetX = remember { Animatable(0f) }
     val dismissThresholdPx = with(density) { 96.dp.toPx() }
+    val animatedPushOffsetYdp by animateFloatAsState(
+        targetValue = if (isDragging) 0f else pushOffsetYdp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "music_player_push_y",
+    )
+    val latestPushOffset by rememberUpdatedState(animatedPushOffsetYdp)
     val dragScale by animateFloatAsState(
         targetValue = when {
             isDragging && isGridAligned -> 1.035f
@@ -2005,11 +2039,31 @@ private fun FreeformMusicPlayerItem(
                 itemId,
                 Rect(liveXdp, liveYdp, liveXdp + measuredWidthDp, liveYdp + measuredHeightDp),
             )
+            val restX = liveXdp.coerceIn(0f, (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f))
+            val restY = liveYdp.coerceIn(canvasMinYDp, (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp))
+            onReportLayoutCandidate(
+                HomeNotificationLayoutCandidate(
+                    itemId = itemId,
+                    restingLeftDp = restX,
+                    restingTopDp = restY,
+                    baseWidthDp = measuredWidthDp,
+                    baseHeightDp = measuredHeightDp,
+                    expandedLeftDp = restX,
+                    expandedRightDp = restX + measuredWidthDp,
+                    expandedHeightDp = measuredHeightDp,
+                    isShowingPreview = false,
+                ),
+            )
         }
     }
 
     val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
     val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+    val displayedYdp = if (isDragging) {
+        liveYdp.coerceIn(canvasMinYDp, maxY)
+    } else {
+        (liveYdp + animatedPushOffsetYdp).coerceIn(canvasMinYDp, maxY)
+    }
 
     Box(
         modifier = Modifier
@@ -2017,7 +2071,7 @@ private fun FreeformMusicPlayerItem(
                 IntOffset(
                     x = with(density) { liveXdp.coerceIn(0f, maxX).dp.roundToPx() } +
                         swipeOffsetX.value.roundToInt(),
-                    y = with(density) { liveYdp.coerceIn(canvasMinYDp, maxY).dp.roundToPx() },
+                    y = with(density) { displayedYdp.dp.roundToPx() },
                 )
             }
             .graphicsLayer {
@@ -2101,10 +2155,11 @@ private fun FreeformMusicPlayerItem(
 
                     if (earlyExit == null && !movedBeforeTimeout) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val dragStartX = liveXdp.coerceIn(0f, maxX)
+                        val dragStartY = (liveYdp + latestPushOffset).coerceIn(canvasMinYDp, maxY)
+                        liveYdp = dragStartY
                         isDragging = true
                         var hasMoved = false
-                        val dragStartX = liveXdp.coerceIn(0f, maxX)
-                        val dragStartY = liveYdp.coerceIn(canvasMinYDp, maxY)
                         val dragStartRootPos = anchorRootPos
 
                         while (true) {
@@ -2170,12 +2225,14 @@ private fun FreeformHomeAppItem(
     textShadow: Shadow,
     savedXdp: Float?,
     savedYdp: Float,
+    pushOffsetYdp: Float = 0f,
     canvasMaxWidthDp: Float,
     canvasMaxHeightDp: Float,
     canvasMinYDp: Float = 0f,
     onSnapDragPosition: (String, Float, Float, Float, Float) -> Offset,
     onItemDragFinished: () -> Unit,
     onReportRestingBounds: (String, Rect) -> Unit,
+    onReportLayoutCandidate: (HomeNotificationLayoutCandidate) -> Unit,
     onCommitPosition: (Float, Float) -> Unit,
     onClick: () -> Unit,
     onRenameApp: () -> Unit,
@@ -2194,6 +2251,9 @@ private fun FreeformHomeAppItem(
 
     var measuredWidthDp by remember(app.componentKey) { mutableFloatStateOf(160f) }
     var measuredHeightDp by remember(app.componentKey) { mutableFloatStateOf(minRowHeightDp.value) }
+    var baseHeightWithoutPreviewDp by remember(app.componentKey, iconScale) {
+        mutableFloatStateOf(minRowHeightDp.value)
+    }
     val resolvedDefaultX = savedXdp ?: if (isRightAligned) {
         (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
     } else {
@@ -2203,6 +2263,15 @@ private fun FreeformHomeAppItem(
     var liveXdp by remember(app.componentKey) { mutableFloatStateOf(resolvedDefaultX) }
     var liveYdp by remember(app.componentKey) { mutableFloatStateOf(savedYdp) }
     var isDragging by remember(app.componentKey) { mutableStateOf(false) }
+    val animatedPushOffsetYdp by animateFloatAsState(
+        targetValue = if (isDragging) 0f else pushOffsetYdp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "freeform_app_push_y",
+    )
+    val latestPushOffset by rememberUpdatedState(animatedPushOffsetYdp)
     var showHoldMenu by remember(app.componentKey) { mutableStateOf(false) }
     var holdMenuFocusable by remember(app.componentKey) { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
@@ -2241,11 +2310,43 @@ private fun FreeformHomeAppItem(
         }
     }
 
-    LaunchedEffect(liveXdp, liveYdp, measuredWidthDp, measuredHeightDp, isDragging) {
+    val isShowingPreview = !previewText.isNullOrBlank()
+    LaunchedEffect(isShowingPreview, measuredHeightDp, isDragging) {
+        if (!isDragging && !isShowingPreview) {
+            baseHeightWithoutPreviewDp = measuredHeightDp
+        }
+    }
+
+    LaunchedEffect(
+        liveXdp,
+        liveYdp,
+        measuredWidthDp,
+        measuredHeightDp,
+        baseHeightWithoutPreviewDp,
+        isShowingPreview,
+        isDragging,
+    ) {
         if (!isDragging) {
             onReportRestingBounds(
                 itemId,
-                Rect(liveXdp, liveYdp, liveXdp + measuredWidthDp, liveYdp + measuredHeightDp),
+                Rect(liveXdp, liveYdp, liveXdp + measuredWidthDp, liveYdp + baseHeightWithoutPreviewDp),
+            )
+            val restMaxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+            val restMaxY = (canvasMaxHeightDp - baseHeightWithoutPreviewDp).coerceAtLeast(canvasMinYDp)
+            val restX = liveXdp.coerceIn(0f, restMaxX)
+            val restY = liveYdp.coerceIn(canvasMinYDp, restMaxY)
+            onReportLayoutCandidate(
+                HomeNotificationLayoutCandidate(
+                    itemId = itemId,
+                    restingLeftDp = restX,
+                    restingTopDp = restY,
+                    baseWidthDp = measuredWidthDp,
+                    baseHeightDp = baseHeightWithoutPreviewDp,
+                    expandedLeftDp = restX,
+                    expandedRightDp = restX + measuredWidthDp,
+                    expandedHeightDp = maxOf(baseHeightWithoutPreviewDp, measuredHeightDp),
+                    isShowingPreview = isShowingPreview,
+                ),
             )
         }
     }
@@ -2254,6 +2355,11 @@ private fun FreeformHomeAppItem(
     val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
     val clampedX = liveXdp.coerceIn(0f, maxX)
     val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
+    val displayedY = if (isDragging) {
+        clampedY
+    } else {
+        (clampedY + animatedPushOffsetYdp).coerceIn(canvasMinYDp, maxY)
+    }
     val rowBackdropColor = if (isPressed || isDragging) {
         VeilHairline.copy(alpha = 0.22f)
     } else {
@@ -2265,7 +2371,7 @@ private fun FreeformHomeAppItem(
             .offset {
                 IntOffset(
                     x = with(density) { clampedX.dp.roundToPx() },
-                    y = with(density) { clampedY.dp.roundToPx() },
+                    y = with(density) { displayedY.dp.roundToPx() },
                 )
             }
             .zIndex(if (isDragging || showHoldMenu) 14f else 2f)
@@ -2341,7 +2447,7 @@ private fun FreeformHomeAppItem(
 
                             var hasStartedDrag = false
                             val dragStartX = liveXdp.coerceIn(0f, (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f))
-                            val dragStartY = liveYdp.coerceIn(
+                            val dragStartY = (liveYdp + latestPushOffset).coerceIn(
                                 canvasMinYDp,
                                 (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp),
                             )
@@ -2366,6 +2472,7 @@ private fun FreeformHomeAppItem(
                                         hasStartedDrag = true
                                         showHoldMenu = false
                                         holdMenuFocusable = false
+                                        liveYdp = dragStartY
                                         isDragging = true
                                     }
                                 }
@@ -2611,6 +2718,7 @@ private fun FreeformHomeFolderItem(
     textShadow: Shadow,
     savedXdp: Float?,
     savedYdp: Float,
+    pushOffsetYdp: Float = 0f,
     canvasMaxWidthDp: Float,
     canvasMaxHeightDp: Float,
     canvasMinYDp: Float = 0f,
@@ -2618,6 +2726,7 @@ private fun FreeformHomeFolderItem(
     onSnapDragPosition: (String, Float, Float, Float, Float) -> Offset,
     onItemDragFinished: () -> Unit,
     onReportRestingBounds: (String, Rect) -> Unit,
+    onReportLayoutCandidate: (HomeNotificationLayoutCandidate) -> Unit,
     onIconPositioned: (Offset) -> Unit = {},
     onCommitPosition: (Float, Float) -> Unit,
     onToggle: () -> Unit,
@@ -2639,6 +2748,9 @@ private fun FreeformHomeFolderItem(
     val masterAccent = LocalMasterAccentColor.current
     val baseFolderColor = UnifiedVeilColorScale.colorFromArgb(globalFolderColorArgb) ?: masterAccent
     val showFolderUnread = showNotificationDots && folderUi.hasUnread
+    val isShowingPreview = showFolderUnread &&
+        folderUi.unreadNotifications.isNotEmpty() &&
+        notificationPreviewPrivacy != NotificationPreviewPrivacy.DOT_ONLY
 
     val baseFolderIcon = if (showFolderLabels) 26f else 30f
     val folderIconSize = (baseFolderIcon * iconScale).dp
@@ -2652,6 +2764,8 @@ private fun FreeformHomeFolderItem(
     var measuredHeightDp by remember(folderUi.folder.id, showFolderLabels) {
         mutableFloatStateOf(minRowHeightDp.value)
     }
+    var expandedWidthDp by remember(folderUi.folder.id) { mutableFloatStateOf(measuredWidthDp) }
+    var expandedHeightDp by remember(folderUi.folder.id) { mutableFloatStateOf(measuredHeightDp) }
     val resolvedDefaultX = savedXdp ?: if (isRightAligned) {
         (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
     } else {
@@ -2661,6 +2775,15 @@ private fun FreeformHomeFolderItem(
     var liveXdp by remember(folderUi.folder.id) { mutableFloatStateOf(resolvedDefaultX) }
     var liveYdp by remember(folderUi.folder.id) { mutableFloatStateOf(savedYdp) }
     var isDragging by remember(folderUi.folder.id) { mutableStateOf(false) }
+    val animatedPushOffsetYdp by animateFloatAsState(
+        targetValue = if (isDragging) 0f else pushOffsetYdp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "freeform_folder_push_y",
+    )
+    val latestPushOffset by rememberUpdatedState(animatedPushOffsetYdp)
     val visualLiftCompensationDp = remember(folderUi.folder.id) { Animatable(0f) }
     var showHoldMenu by remember(folderUi.folder.id) { mutableStateOf(false) }
     var holdMenuFocusable by remember(folderUi.folder.id) { mutableStateOf(false) }
@@ -2722,17 +2845,57 @@ private fun FreeformHomeFolderItem(
         }
     }
 
-    LaunchedEffect(liveXdp, liveYdp, measuredWidthDp, measuredHeightDp, isDragging) {
+    LaunchedEffect(
+        liveXdp,
+        liveYdp,
+        measuredWidthDp,
+        measuredHeightDp,
+        expandedWidthDp,
+        expandedHeightDp,
+        isShowingPreview,
+        isRightAligned,
+        isDragging,
+    ) {
         if (!isDragging) {
             onReportRestingBounds(
                 itemId,
                 Rect(liveXdp, liveYdp, liveXdp + measuredWidthDp, liveYdp + measuredHeightDp),
+            )
+            val restMaxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+            val restMaxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+            val restX = liveXdp.coerceIn(0f, restMaxX)
+            val restY = liveYdp.coerceIn(canvasMinYDp, restMaxY)
+            val expW = maxOf(measuredWidthDp, expandedWidthDp)
+            val expLeft = if (isRightAligned) (restX + measuredWidthDp - expW).coerceAtLeast(0f) else restX
+            val expRight = if (isRightAligned) restX + measuredWidthDp else restX + expW
+            onReportLayoutCandidate(
+                HomeNotificationLayoutCandidate(
+                    itemId = itemId,
+                    restingLeftDp = restX,
+                    restingTopDp = restY,
+                    baseWidthDp = measuredWidthDp,
+                    baseHeightDp = measuredHeightDp,
+                    expandedLeftDp = expLeft,
+                    expandedRightDp = expRight,
+                    expandedHeightDp = if (isShowingPreview) {
+                        maxOf(measuredHeightDp, expandedHeightDp)
+                    } else {
+                        measuredHeightDp
+                    },
+                    isShowingPreview = isShowingPreview,
+                ),
             )
         }
     }
 
     val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
     val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+    val effectiveTotalHeightDp = if (isShowingPreview) {
+        maxOf(measuredHeightDp, expandedHeightDp)
+    } else {
+        measuredHeightDp
+    }
+    val pushMaxY = (canvasMaxHeightDp - effectiveTotalHeightDp).coerceAtLeast(canvasMinYDp)
     val clampedX = liveXdp.coerceIn(0f, maxX)
     val clampedY = liveYdp.coerceIn(canvasMinYDp, maxY)
     val folderBackdropColor = if (isPressed || isDragging) {
@@ -2741,8 +2904,11 @@ private fun FreeformHomeFolderItem(
         Color.Transparent
     }
 
-    val displayedYdp = (clampedY + if (isDragging) visualLiftCompensationDp.value else 0f)
-        .coerceIn(canvasMinYDp, maxY)
+    val displayedYdp = if (isDragging) {
+        (clampedY + visualLiftCompensationDp.value).coerceIn(canvasMinYDp, maxY)
+    } else {
+        (clampedY + animatedPushOffsetYdp).coerceIn(canvasMinYDp, pushMaxY)
+    }
 
     Column(
         horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
@@ -2752,6 +2918,10 @@ private fun FreeformHomeFolderItem(
                     x = with(density) { clampedX.dp.roundToPx() },
                     y = with(density) { displayedYdp.dp.roundToPx() },
                 )
+            }
+            .onSizeChanged { sz ->
+                expandedWidthDp = sz.width / density.density
+                expandedHeightDp = sz.height / density.density
             }
             .zIndex(if (isDragging || showHoldMenu) 25f else 2f)
             .graphicsLayer {
@@ -2835,7 +3005,7 @@ private fun FreeformHomeFolderItem(
 
                                 var hasStartedDrag = false
                                 val dragStartX = liveXdp.coerceIn(0f, (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f))
-                                val dragStartY = liveYdp.coerceIn(
+                                val dragStartY = (liveYdp + latestPushOffset).coerceIn(
                                     canvasMinYDp,
                                     (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp),
                                 )
@@ -2863,6 +3033,7 @@ private fun FreeformHomeFolderItem(
                                             hasStartedDrag = true
                                             showHoldMenu = false
                                             holdMenuFocusable = false
+                                            liveYdp = dragStartY
                                             isDragging = true
                                             val cMaxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
                                             val cMaxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
@@ -3383,13 +3554,8 @@ private fun PinnedOpenFolderOverlay(
     val isLightWallpaper = LocalIsLightWallpaper.current
     val masterAccent = LocalMasterAccentColor.current
     val cardOpacity = resolveUnifiedSurfaceOpacity(state.preferences.folderPopupOpacity, adaptiveContrast)
-    val popupSurface = remember(surfaceStyle, isLightWallpaper, adaptiveContrast, cardOpacity) {
-        resolveSurfacePalette(
-            surfaceStyle = surfaceStyle,
-            isLightWallpaper = isLightWallpaper,
-            adaptive = adaptiveContrast,
-            opacityOverride = cardOpacity,
-        )
+    val popupSurface = remember(cardOpacity) {
+        resolveUnifiedObsidianSurfacePalette(opacity = cardOpacity)
     }
     val popupLuma = popupSurface.effectiveLuminance
     val popupIsLight = popupSurface.isLightSurface
@@ -4982,5 +5148,76 @@ private fun AppUnreadActionMenu(
                 onUninstallApp()
             },
         )
+    }
+}
+
+internal data class HomeNotificationLayoutCandidate(
+    val itemId: String,
+    val restingLeftDp: Float,
+    val restingTopDp: Float,
+    val baseWidthDp: Float,
+    val baseHeightDp: Float,
+    val expandedLeftDp: Float,
+    val expandedRightDp: Float,
+    val expandedHeightDp: Float,
+    val isShowingPreview: Boolean,
+)
+
+internal fun computeNotificationPreviewPushOffsets(
+    candidates: List<HomeNotificationLayoutCandidate>,
+    minVerticalGapDp: Float = 6f,
+): Map<String, Float> {
+    if (candidates.size <= 1 || candidates.none { it.isShowingPreview }) {
+        return emptyMap()
+    }
+    val sorted = candidates.sortedWith(
+        compareBy<HomeNotificationLayoutCandidate>(
+            { it.restingTopDp },
+            { it.restingLeftDp },
+            { it.itemId },
+        ),
+    )
+    val effectiveTop = FloatArray(sorted.size) { sorted[it].restingTopDp }
+    val wasPushed = BooleanArray(sorted.size)
+
+    for (i in sorted.indices) {
+        val pusher = sorted[i]
+        if (!pusher.isShowingPreview && !wasPushed[i]) continue
+
+        val pusherTop = effectiveTop[i]
+        val pusherHeight = if (pusher.isShowingPreview) {
+            maxOf(pusher.baseHeightDp, pusher.expandedHeightDp)
+        } else {
+            pusher.baseHeightDp
+        }
+        val pusherExpandedBottom = pusherTop + pusherHeight
+        val pLeft = minOf(pusher.restingLeftDp, pusher.expandedLeftDp)
+        val pRight = maxOf(pusher.restingLeftDp + pusher.baseWidthDp, pusher.expandedRightDp)
+
+        for (j in (i + 1) until sorted.size) {
+            val target = sorted[j]
+            val minBelowThreshold = pusher.restingTopDp + minOf(pusher.baseHeightDp * 0.55f, 24f)
+            if (target.restingTopDp < minBelowThreshold) continue
+
+            val tLeft = minOf(target.restingLeftDp, target.expandedLeftDp)
+            val tRight = maxOf(target.restingLeftDp + target.baseWidthDp, target.expandedRightDp)
+            val horizontalOverlap = minOf(pRight, tRight) - maxOf(pLeft, tLeft)
+            if (horizontalOverlap <= 4f) continue
+
+            val requiredTop = pusherExpandedBottom + minVerticalGapDp
+            if (requiredTop > effectiveTop[j]) {
+                effectiveTop[j] = requiredTop
+                wasPushed[j] = true
+            }
+        }
+    }
+
+    return buildMap {
+        for (i in sorted.indices) {
+            val pushDp = (effectiveTop[i] - sorted[i].restingTopDp).coerceAtLeast(0f)
+            if (pushDp > 0.5f) {
+                put(sorted[i].itemId, pushDp)
+            }
+        }
     }
 }

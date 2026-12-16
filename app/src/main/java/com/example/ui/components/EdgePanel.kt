@@ -113,7 +113,7 @@ import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
-import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -170,7 +170,7 @@ fun EdgePanelTriggerHandle(
     }
 
     val targetAlpha = if (autoHideIdle && isIdleFaded) {
-        val idleFloor = if (adaptiveContrast.isOverrideActive) 0.18f else 0.05f
+        val idleFloor = 0.05f
         idleFloor.coerceAtMost(clampedOpacity.coerceAtLeast(idleFloor))
     } else {
         clampedOpacity
@@ -272,24 +272,16 @@ fun EdgePanelTriggerPillBox(
             }
             .testTag("edge_panel_trigger_handle"),
     ) {
+        val edgeSurface = resolveUnifiedObsidianSurfacePalette(opacity = animatedAlpha)
         Box(
             modifier = Modifier
                 .width(handleWidthDp.dp)
                 .fillMaxHeight()
-                .graphicsLayer { alpha = animatedAlpha }
                 .clip(pillShape)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            VeilDarkGlassDeep.copy(alpha = 0.92f),
-                            accentColor.copy(alpha = 0.28f),
-                            VeilDarkGlassDeep.copy(alpha = 0.92f),
-                        ),
-                    ),
-                )
+                .background(edgeSurface.cardColor)
                 .border(
                     width = 1.dp,
-                    color = accentColor.copy(alpha = 0.55f),
+                    color = if (animatedAlpha > 0.02f) edgeSurface.borderColor else Color.Transparent,
                     shape = pillShape,
                 ),
         )
@@ -450,13 +442,8 @@ fun EdgePanelCard(
     val isLightWallpaper = LocalIsLightWallpaper.current
     val masterAccent = LocalMasterAccentColor.current
     val resolvedPanelOpacity = resolveUnifiedSurfaceOpacity(panelOpacity, adaptiveContrast)
-    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast, resolvedPanelOpacity) {
-        resolveSurfacePalette(
-            surfaceStyle = surfaceStyle,
-            isLightWallpaper = isLightWallpaper,
-            adaptive = adaptiveContrast,
-            opacityOverride = resolvedPanelOpacity,
-        )
+    val surfacePalette = remember(resolvedPanelOpacity) {
+        resolveUnifiedObsidianSurfacePalette(opacity = resolvedPanelOpacity)
     }
     val primaryInk = remember(surfacePalette, adaptiveContrast) {
         resolveAdaptiveColor(
@@ -522,16 +509,7 @@ fun EdgePanelCard(
         shape = panelShape,
         color = surfacePalette.cardColor,
         border = if (resolvedPanelOpacity > 0.02f) {
-            BorderStroke(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        accentColor.copy(alpha = 0.45f),
-                        surfacePalette.borderColor,
-                        accentColor.copy(alpha = 0.30f),
-                    ),
-                ),
-            )
+            BorderStroke(1.dp, surfacePalette.borderColor)
         } else {
             null
         },

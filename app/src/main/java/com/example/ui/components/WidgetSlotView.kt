@@ -1068,9 +1068,6 @@ private fun SystemAppWidgetContainer(
     }
     val (containerColor, containerBorder) = when {
         compact -> Color.Transparent to null
-        adaptiveContrast.isOverrideActive -> {
-            Color.White.copy(alpha = 0.22f) to BorderStroke(1.dp, Color.White.copy(alpha = 0.32f))
-        }
         widgetAppearanceMode == WidgetAppearanceMode.TRANSLUCENT_GLASS || clockDarkTranslucent -> {
             Color(0x9207111C) to BorderStroke(1.dp, VeilHairlineStrong)
         }

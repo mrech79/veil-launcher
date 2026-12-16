@@ -367,7 +367,7 @@ class EdgePanelOverlayService :
                             adaptiveContrast,
                         )
                         val targetAlpha = if (prefs.edgePanelAutoHideIdle && isIdleFaded) {
-                            val idleFloor = if (adaptiveContrast.isOverrideActive) 0.18f else 0.05f
+                            val idleFloor = 0.05f
                             idleFloor.coerceAtMost(clampedOpacity.coerceAtLeast(idleFloor))
                         } else {
                             clampedOpacity

@@ -47,10 +47,11 @@ import com.example.ui.screens.HOME_ALIGNED_SCALE
 import com.example.ui.screens.HOME_DRAG_FINGER_LIFT_DP
 import com.example.ui.screens.HOME_GRID_COLUMNS
 import com.example.ui.screens.HOME_GRID_ROWS
+import com.example.ui.screens.HomeNotificationLayoutCandidate
+import com.example.ui.screens.computeNotificationPreviewPushOffsets
 import com.example.ui.screens.isHomeGridFolderItem
 import com.example.ui.screens.isHomeGridWidgetItem
 import com.example.ui.screens.snapToHomeGrid5x8
-import com.example.ui.theme.ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY
 import com.example.ui.theme.AdaptiveCharcoal
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.AdaptiveDayCharcoal
@@ -68,6 +69,7 @@ import com.example.ui.theme.resolveAdaptiveContrastColor
 import com.example.ui.theme.resolveAdaptiveElementAppearance
 import com.example.ui.theme.resolveSurfacePalette
 import com.example.ui.theme.resolveUnifiedAdaptiveContrast
+import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import com.example.wallpaper.SeasonalWallpaperEngine
 import com.example.wallpaper.WallpaperMediaManager
@@ -1086,7 +1088,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `surface palette switches containers to light transparent frosted glass during adaptive night contrast`() {
+  fun `surface palette keeps dark frosted obsidian container shade even during adaptive night contrast`() {
     val normalPalette = resolveSurfacePalette(
       surfaceStyle = SurfaceStyleId.DARK_TRANSLUCENT,
       isLightWallpaper = false,
@@ -1100,10 +1102,13 @@ class ExampleRobolectricTest {
       isLightWallpaper = false,
       adaptive = AdaptiveContrastState(isLowBrightness = true, adaptiveNightContrastEnabled = true),
     )
-    assertEquals(Color.White, overridePalette.containerBase)
-    assertEquals(Color.White.copy(alpha = 0.22f), overridePalette.cardColor)
-    assertEquals(Color.White.copy(alpha = 0.32f), overridePalette.borderColor)
+    assertEquals(VeilPopupBase, overridePalette.containerBase)
     assertFalse(overridePalette.isLightSurface)
+
+    val unifiedObsidian = resolveUnifiedObsidianSurfacePalette(opacity = 0.42f)
+    assertEquals(VeilPopupBase, unifiedObsidian.containerBase)
+    assertEquals(VeilPopupBase.copy(alpha = 0.42f), unifiedObsidian.cardColor)
+    assertFalse(unifiedObsidian.isLightSurface)
   }
 
   @Test
@@ -1212,7 +1217,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `unified surface opacity follows slider normally and enforces 18 percent minimum in night mode`() {
+  fun `unified surface opacity follows slider directly across full range in normal and night modes`() {
     val normal = AdaptiveContrastState(isLowBrightness = false, isDimOrBedtime = false)
     val night = AdaptiveContrastState(isLowBrightness = true, adaptiveNightContrastEnabled = true)
 
@@ -1220,25 +1225,90 @@ class ExampleRobolectricTest {
     assertEquals(0.08f, resolveUnifiedSurfaceOpacity(0.08f, normal), 0.001f)
     assertEquals(0.62f, resolveUnifiedSurfaceOpacity(0.62f, normal), 0.001f)
 
-    assertEquals(ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY, resolveUnifiedSurfaceOpacity(0.0f, night), 0.001f)
-    assertEquals(ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY, resolveUnifiedSurfaceOpacity(0.10f, night), 0.001f)
+    assertEquals(0.0f, resolveUnifiedSurfaceOpacity(0.0f, night), 0.001f)
+    assertEquals(0.10f, resolveUnifiedSurfaceOpacity(0.10f, night), 0.001f)
     assertEquals(0.45f, resolveUnifiedSurfaceOpacity(0.45f, night), 0.001f)
 
-    val nightZeroPalette = resolveSurfacePalette(
-      surfaceStyle = SurfaceStyleId.DARK_TRANSLUCENT,
-      isLightWallpaper = false,
-      adaptive = night,
-      opacityOverride = 0.0f,
+    val nightZeroPalette = resolveUnifiedObsidianSurfacePalette(
+      opacity = resolveUnifiedSurfaceOpacity(0.0f, night),
     )
-    assertEquals(0.18f, nightZeroPalette.cardColor.alpha, 0.001f)
+    assertEquals(0.0f, nightZeroPalette.cardColor.alpha, 0.001f)
 
-    val nightAboveFloorPalette = resolveSurfacePalette(
-      surfaceStyle = SurfaceStyleId.DARK_TRANSLUCENT,
-      isLightWallpaper = false,
-      adaptive = night,
-      opacityOverride = 0.55f,
+    val nightHalfPalette = resolveUnifiedObsidianSurfacePalette(
+      opacity = resolveUnifiedSurfaceOpacity(0.55f, night),
     )
-    assertEquals(0.55f, nightAboveFloorPalette.cardColor.alpha, 0.001f)
+    assertEquals(VeilPopupBase, nightHalfPalette.containerBase)
+    assertEquals(0.55f, nightHalfPalette.cardColor.alpha, 0.001f)
+  }
+
+  @Test
+  fun `notification preview dynamically pushes down overlapping icons below and restores on dismiss`() {
+    val folder = HomeNotificationLayoutCandidate(
+      itemId = "folder_msg",
+      restingLeftDp = 0f,
+      restingTopDp = 200f,
+      baseWidthDp = 160f,
+      baseHeightDp = 48f,
+      expandedLeftDp = 0f,
+      expandedRightDp = 220f,
+      expandedHeightDp = 112f,
+      isShowingPreview = true,
+    )
+    val belowInSameCol = HomeNotificationLayoutCandidate(
+      itemId = "fav_phone",
+      restingLeftDp = 0f,
+      restingTopDp = 256f,
+      baseWidthDp = 150f,
+      baseHeightDp = 48f,
+      expandedLeftDp = 0f,
+      expandedRightDp = 150f,
+      expandedHeightDp = 48f,
+      isShowingPreview = false,
+    )
+    val thirdRowCascaded = HomeNotificationLayoutCandidate(
+      itemId = "fav_cam",
+      restingLeftDp = 0f,
+      restingTopDp = 312f,
+      baseWidthDp = 150f,
+      baseHeightDp = 48f,
+      expandedLeftDp = 0f,
+      expandedRightDp = 150f,
+      expandedHeightDp = 48f,
+      isShowingPreview = false,
+    )
+    val otherColumn = HomeNotificationLayoutCandidate(
+      itemId = "fav_notes",
+      restingLeftDp = 230f,
+      restingTopDp = 256f,
+      baseWidthDp = 120f,
+      baseHeightDp = 48f,
+      expandedLeftDp = 230f,
+      expandedRightDp = 350f,
+      expandedHeightDp = 48f,
+      isShowingPreview = false,
+    )
+
+    val offsets = computeNotificationPreviewPushOffsets(
+      candidates = listOf(folder, belowInSameCol, thirdRowCascaded, otherColumn),
+      minVerticalGapDp = 6f,
+    )
+    // folder bottom = 200 + 112 = 312 -> fav_phone moves from 256 to 318 (+62dp)
+    assertEquals(62f, offsets["fav_phone"] ?: 0f, 0.01f)
+    // fav_phone effective bottom = 318 + 48 = 366 -> fav_cam moves from 312 to 372 (+60dp)
+    assertEquals(60f, offsets["fav_cam"] ?: 0f, 0.01f)
+    // separate horizontal column stays completely unmoved
+    assertFalse(offsets.containsKey("fav_notes"))
+
+    // Dismissing preview clears all offsets back to resting positions
+    val cleared = computeNotificationPreviewPushOffsets(
+      candidates = listOf(
+        folder.copy(expandedHeightDp = 48f, isShowingPreview = false),
+        belowInSameCol,
+        thirdRowCascaded,
+        otherColumn,
+      ),
+    )
+    assertTrue(cleared.isEmpty())
   }
 
   @Test

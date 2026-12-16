@@ -126,7 +126,7 @@ import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
-import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import kotlinx.coroutines.delay
 
@@ -206,13 +206,8 @@ fun AllAppsDrawer(
         val isLightWallpaper = LocalIsLightWallpaper.current
         val masterAccentColor = LocalMasterAccentColor.current
         val clampedOpacity = resolveUnifiedSurfaceOpacity(popupOpacity, adaptiveContrast)
-        val drawerSurface = remember(surfaceStyle, isLightWallpaper, adaptiveContrast, clampedOpacity) {
-            resolveSurfacePalette(
-                surfaceStyle = surfaceStyle,
-                isLightWallpaper = isLightWallpaper,
-                adaptive = adaptiveContrast,
-                opacityOverride = clampedOpacity,
-            )
+        val drawerSurface = remember(clampedOpacity) {
+            resolveUnifiedObsidianSurfacePalette(opacity = clampedOpacity)
         }
         val drawerLuma = drawerSurface.effectiveLuminance
         val isLightSurface = drawerSurface.isLightSurface
@@ -396,11 +391,7 @@ fun AllAppsDrawer(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        val searchBarColor = when {
-                            adaptiveContrast.isOverrideActive -> Color.White.copy(alpha = 0.22f)
-                            isLightSurface -> drawerSurface.containerBase.copy(alpha = 0.86f)
-                            else -> VeilCardGlass
-                        }
+                        val searchBarColor = VeilCardGlass
                         Surface(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(24.dp),
@@ -464,13 +455,7 @@ fun AllAppsDrawer(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    when {
-                                        adaptiveContrast.isOverrideActive -> Color.White.copy(alpha = 0.22f)
-                                        isLightSurface -> drawerSurface.containerBase.copy(alpha = 0.86f)
-                                        else -> VeilCardGlass
-                                    },
-                                )
+                                .background(VeilCardGlass)
                                 .testTag("drawer_close_button"),
                         ) {
                             Icon(

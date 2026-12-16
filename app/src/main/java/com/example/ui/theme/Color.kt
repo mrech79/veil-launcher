@@ -137,18 +137,30 @@ const val ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY = 0.18f
 fun resolveUnifiedSurfaceOpacity(
     opacity: Float,
     adaptive: AdaptiveContrastState = AdaptiveContrastState(),
-): Float {
-    val clamped = opacity.coerceIn(0f, 1f)
-    return if (adaptive.isOverrideActive) {
-        clamped.coerceAtLeast(ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY)
-    } else {
-        clamped
-    }
+): Float = opacity.coerceIn(0f, 1f)
+
+/**
+ * Unified dark frosted obsidian backdrop & hairline border used consistently across
+ * Pop-up Folders, All Apps Drawer, 5-Way Action Button, Edge Panel card, and Edge Bar.
+ */
+fun resolveUnifiedObsidianSurfacePalette(
+    opacity: Float,
+): ResolvedSurfacePalette {
+    val baseAlpha = opacity.coerceIn(0f, 1f)
+    return ResolvedSurfacePalette(
+        containerBase = VeilPopupBase,
+        cardColor = VeilPopupBase.copy(alpha = baseAlpha),
+        borderColor = VeilPopupBorder.copy(
+            alpha = (VeilPopupBorder.alpha * baseAlpha.coerceIn(0.25f, 1f)).coerceIn(0f, 1f),
+        ),
+        effectiveLuminance = 0.08f,
+        isLightSurface = false,
+    )
 }
 
 /**
- * Resolves backdrop colors for glass containers (folders, cards, drawer, action button)
- * honoring the user's Master Theme Surface Style while keeping legibility safe during night mode.
+ * Resolves backdrop colors for glass containers honoring the user's Master Theme Surface Style.
+ * Adaptive Night Contrast affects text/icons only and never turns container shades white.
  */
 fun resolveSurfacePalette(
     surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
@@ -156,25 +168,6 @@ fun resolveSurfacePalette(
     adaptive: AdaptiveContrastState = AdaptiveContrastState(),
     opacityOverride: Float? = null,
 ): ResolvedSurfacePalette {
-    if (adaptive.isOverrideActive) {
-        // Light-transparent frosted glass containers during Adaptive Night Contrast;
-        // honor the unified opacity slider while maintaining an 18% minimum floor.
-        val glassAlpha = opacityOverride
-            ?.coerceIn(ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY, 1f)
-            ?: 0.22f
-        val borderAlpha = if (opacityOverride == null) {
-            0.32f
-        } else {
-            (glassAlpha * 1.15f).coerceIn(0.24f, 0.55f)
-        }
-        return ResolvedSurfacePalette(
-            containerBase = Color.White,
-            cardColor = Color.White.copy(alpha = glassAlpha),
-            borderColor = Color.White.copy(alpha = borderAlpha),
-            effectiveLuminance = 0.20f,
-            isLightSurface = false,
-        )
-    }
     val useLight = when (surfaceStyle) {
         SurfaceStyleId.LIGHT_TRANSLUCENT -> true
         SurfaceStyleId.DARK_TRANSLUCENT -> false

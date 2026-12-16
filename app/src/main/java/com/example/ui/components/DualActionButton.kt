@@ -86,7 +86,7 @@ import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilDarkGlass
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
-import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.launch
@@ -187,13 +187,8 @@ fun DualActionButton(
     val isLightWallpaper = LocalIsLightWallpaper.current
     val masterAccent = LocalMasterAccentColor.current
     val resolvedOpacity = resolveUnifiedSurfaceOpacity(surfaceOpacity, adaptiveContrast)
-    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast, resolvedOpacity) {
-        resolveSurfacePalette(
-            surfaceStyle = surfaceStyle,
-            isLightWallpaper = isLightWallpaper,
-            adaptive = adaptiveContrast,
-            opacityOverride = resolvedOpacity,
-        )
+    val surfacePalette = remember(resolvedOpacity) {
+        resolveUnifiedObsidianSurfacePalette(opacity = resolvedOpacity)
     }
     val idleFillTarget = surfacePalette.cardColor
     val buttonBgLuminance = if (resolvedOpacity <= 0.05f) {

@@ -435,6 +435,11 @@
     <string name="settings_label_font_color_desc">Color for app names and folder labels across Home and Drawer</string>
     <string name="settings_color_default">Default</string>
     <string name="cd_unified_color_scale">Drag or tap to select color from white to black</string>
+    <string name="settings_color_hex_placeholder">#HEX</string>
+    <string name="settings_color_hex_invalid">6-digit hex (e.g. #7BE8A6)</string>
+    <string name="cd_color_hex_input">Custom hex color input</string>
+    <string name="cd_color_hex_clear">Reset to default color</string>
+    <string name="cd_global_folder_color_preview">Selected folder color preview</string>
     <string name="picker_folder_color_follow_global">Follow Theme</string>
     <string name="picker_folder_color_follow_global_desc">Following Master Theme color</string>
     <string name="picker_folder_color_custom_desc">Using custom color for this folder</string>
@@ -451,7 +456,7 @@
     <string name="settings_master_accent_hue_title">Master Accent Hue</string>
     <string name="settings_master_accent_hue_desc">Applies across folders, icons, labels, and widget accents</string>
     <string name="settings_adaptive_night_contrast_title">Adaptive Night Contrast</string>
-    <string name="settings_adaptive_night_contrast_desc">Automatically switch to crisp transparent night contrast below your brightness threshold or whenever Bedtime / Extra Dim is active</string>
+    <string name="settings_adaptive_night_contrast_desc">Automatically boost text and icon contrast below your brightness threshold or whenever Bedtime / Extra Dim is active</string>
     <string name="settings_adaptive_brightness_threshold_title">Brightness activation threshold</string>
     <string name="settings_adaptive_brightness_threshold_desc">Activate below %1$d%% brightness (Bedtime &amp; Extra Dim always trigger)</string>
 
