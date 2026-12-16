@@ -25,12 +25,17 @@ import android.os.Build
 import android.provider.OpenableColumns
 import android.service.wallpaper.WallpaperService
 import com.example.data.LauncherPreferencesRepository
+import com.example.data.WallpaperConfigStore
+import com.example.model.BuiltInLandscapeItem
 import com.example.model.PendingWallpaperDraft
+import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WallpaperFitMode
+import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WallpaperTarget
+import com.example.model.WeatherState
 import com.example.service.VeilWallpaperService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -53,13 +58,43 @@ data class WallpaperApplyResult(
 object WallpaperMediaManager {
 
     private const val WALLPAPERS_DIR = "wallpapers"
+    private const val BUILTIN_PREFIX = "builtin_"
     private const val MAX_PHOTO_LONG_SIDE_PX = 2200
+    private const val MAX_MULTI_SELECT_PHOTOS = 50
     private const val ENCODE_SHORT_SIDE_PX = 720
     private const val ENCODE_FPS = 30
     private const val ENCODE_BITRATE_BPS = 5_500_000
 
     fun wallpapersDir(context: Context): File =
         File(context.filesDir, WALLPAPERS_DIR).apply { mkdirs() }
+
+    fun ensureLandscapeAssetFile(
+        context: Context,
+        item: BuiltInLandscapeItem,
+    ): File? {
+        val outFile = File(wallpapersDir(context), "${BUILTIN_PREFIX}${item.id}.jpg")
+        if (outFile.exists() && outFile.length() > 1024L) {
+            return outFile
+        }
+        val copiedRaw = runCatching {
+            context.resources.openRawResource(item.drawableResId).use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                }
+            }
+            outFile.exists() && outFile.length() > 1024L
+        }.getOrDefault(false)
+        if (copiedRaw) return outFile
+
+        return runCatching {
+            val bmp = BitmapFactory.decodeResource(context.resources, item.drawableResId) ?: return null
+            FileOutputStream(outFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 94, fos)
+            }
+            bmp.recycle()
+            outFile.takeIf { it.exists() && it.length() > 0L }
+        }.getOrNull()
+    }
 
     fun computeTargetWallpaperSize(context: Context): Pair<Int, Int> {
         val dm = context.resources.displayMetrics
@@ -317,6 +352,77 @@ object WallpaperMediaManager {
             fitMode = fitMode,
             sourceDimensions = "${srcDims.first}×${srcDims.second}",
             formattedDimensions = "${targetW}×${targetH}",
+            tracksHubSource = true,
+        )
+    }
+
+    suspend fun importMultiPhotoPool(
+        context: Context,
+        uris: List<Uri>,
+    ): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
+        val paths = ArrayList<String>(uris.size.coerceAtMost(MAX_MULTI_SELECT_PHOTOS))
+        val names = ArrayList<String>(uris.size.coerceAtMost(MAX_MULTI_SELECT_PHOTOS))
+        uris.take(MAX_MULTI_SELECT_PHOTOS).forEach { uri ->
+            coroutineContext.ensureActive()
+            val imported = importPhotoToFile(context, uri, prefix = "pool_photo")
+            if (imported != null) {
+                paths.add(imported.first.absolutePath)
+                names.add(imported.second)
+            }
+        }
+        paths to names
+    }
+
+    fun buildStaticPhotoDraftFromPath(
+        context: Context,
+        mediaPath: String,
+        displayName: String,
+        fitMode: String = WallpaperFitMode.COVER,
+        tracksHubSource: Boolean = true,
+    ): PendingWallpaperDraft {
+        val (targetW, targetH) = computeTargetWallpaperSize(context)
+        return PendingWallpaperDraft(
+            kind = WallpaperKind.PHOTO,
+            mediaPath = mediaPath,
+            displayName = displayName,
+            fitMode = fitMode,
+            formattedDimensions = "${targetW}×${targetH}",
+            tracksHubSource = tracksHubSource,
+        )
+    }
+
+    suspend fun buildDynamicWallpaperDraft(
+        context: Context,
+        hubState: WallpaperHubState,
+        weatherState: WeatherState,
+        fitMode: String = WallpaperFitMode.COVER,
+    ): PendingWallpaperDraft = withContext(Dispatchers.IO) {
+        val (targetW, targetH) = computeTargetWallpaperSize(context)
+        val imagePath = hubState.activeImagePath { item ->
+            ensureLandscapeAssetFile(context, item)?.absolutePath
+        }
+        val imageLabel = hubState.activeSourceSummary()
+        val baseSeasonal = SeasonalWallpaperConfig(
+            backgroundPhotoPath = imagePath,
+            backgroundPhotoName = imageLabel,
+            fitMode = fitMode,
+            loopDurationSec = 10,
+            dynamicWeatherEnabled = true,
+        )
+        val configuredSeasonal = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
+            config = baseSeasonal,
+            weatherState = weatherState,
+            previewOverrideMode = hubState.previewWeatherMode,
+        )
+        PendingWallpaperDraft(
+            kind = WallpaperKind.SEASONAL_VIDEO,
+            mediaPath = null,
+            displayName = "Dynamic • $imageLabel",
+            fitMode = fitMode,
+            formattedDimensions = "${targetW}×${targetH}",
+            seasonalConfig = configuredSeasonal,
+            encodedVideoAvailable = true,
+            tracksHubSource = true,
         )
     }
 
@@ -581,6 +687,7 @@ object WallpaperMediaManager {
                     displayName = draft.displayName.ifBlank { "Photo" },
                     fitMode = fitMode,
                     updatedAtMs = now,
+                    tracksHubSource = draft.tracksHubSource,
                 )
             }
             WallpaperKind.VIDEO -> WallpaperSlotSpec(
@@ -589,6 +696,7 @@ object WallpaperMediaManager {
                 displayName = draft.displayName.ifBlank { "Video" },
                 fitMode = fitMode,
                 updatedAtMs = now,
+                tracksHubSource = false,
             )
             WallpaperKind.SEASONAL_VIDEO -> WallpaperSlotSpec(
                 kind = WallpaperKind.SEASONAL_VIDEO,
@@ -597,6 +705,7 @@ object WallpaperMediaManager {
                 fitMode = fitMode,
                 seasonalConfig = draft.seasonalConfig?.copy(fitMode = fitMode),
                 updatedAtMs = now,
+                tracksHubSource = draft.tracksHubSource,
             )
             else -> WallpaperSlotSpec(kind = WallpaperKind.SYSTEM, updatedAtMs = now)
         }
@@ -652,10 +761,11 @@ object WallpaperMediaManager {
             }
         }
 
-        prefsRepository.setWallpaperSpecs(homeSpec = nextHome, lockSpec = nextLock)
+        val storedHub = WallpaperConfigStore.read(context).hubState
+        prefsRepository.setWallpaperSpecs(homeSpec = nextHome, lockSpec = nextLock, hubState = storedHub)
         cleanupOrphanedFiles(
             context = context,
-            keepPaths = collectReferencedPaths(nextHome, nextLock),
+            keepPaths = collectReferencedPaths(nextHome, nextLock, storedHub),
         )
 
         val homeLiveActive = isVeilLiveWallpaperActive(context)
@@ -675,6 +785,87 @@ object WallpaperMediaManager {
         )
     }
 
+    suspend fun syncTrackingSlotsWithHub(
+        context: Context,
+        hubState: WallpaperHubState,
+        weatherState: WeatherState,
+        currentHome: WallpaperSlotSpec,
+        currentLock: WallpaperSlotSpec,
+        prefsRepository: LauncherPreferencesRepository,
+    ) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val resolvedImagePath = hubState.activeImagePath { item ->
+            ensureLandscapeAssetFile(context, item)?.absolutePath
+        }
+        val resolvedName = hubState.activeSourceSummary()
+
+        fun updateSlot(spec: WallpaperSlotSpec): WallpaperSlotSpec {
+            if (!spec.tracksHubSource || resolvedImagePath == null) return spec
+            return when (spec.kind) {
+                WallpaperKind.PHOTO -> spec.copy(
+                    mediaPath = resolvedImagePath,
+                    displayName = resolvedName,
+                    updatedAtMs = now,
+                )
+                WallpaperKind.SEASONAL_VIDEO -> {
+                    val existingSeasonal = spec.seasonalConfig ?: return spec
+                    val withBg = existingSeasonal.copy(
+                        backgroundPhotoPath = resolvedImagePath,
+                        backgroundPhotoName = resolvedName,
+                    )
+                    val updatedSeasonal = if (existingSeasonal.dynamicWeatherEnabled || hubState.makeDynamicEnabled) {
+                        SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
+                            config = withBg,
+                            weatherState = weatherState,
+                            previewOverrideMode = hubState.previewWeatherMode,
+                        )
+                    } else {
+                        withBg
+                    }
+                    spec.copy(
+                        displayName = if (updatedSeasonal.dynamicWeatherEnabled) "Dynamic • $resolvedName" else spec.displayName,
+                        seasonalConfig = updatedSeasonal,
+                        updatedAtMs = now,
+                    )
+                }
+                else -> spec
+            }
+        }
+
+        val nextHome = updateSlot(currentHome)
+        val nextLock = updateSlot(currentLock)
+        prefsRepository.setWallpaperSpecs(
+            homeSpec = nextHome,
+            lockSpec = nextLock,
+            hubState = hubState,
+            notifyService = true,
+        )
+
+        val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
+        val (targetW, targetH) = computeTargetWallpaperSize(context)
+        if (wm != null && resolvedImagePath != null) {
+            val updateHomeStatic = nextHome != currentHome && nextHome.kind == WallpaperKind.PHOTO
+            val updateLockStatic = nextLock != currentLock && nextLock.kind == WallpaperKind.PHOTO
+            if (updateHomeStatic || updateLockStatic) {
+                val bmp = decodeScaledBitmapFromFile(resolvedImagePath, max(targetW, targetH))
+                if (bmp != null) {
+                    val flags = when {
+                        updateHomeStatic && updateLockStatic -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+                        updateHomeStatic -> WallpaperManager.FLAG_SYSTEM
+                        else -> WallpaperManager.FLAG_LOCK
+                    }
+                    runCatching { wm.setBitmap(bmp, null, true, flags) }
+                    bmp.recycle()
+                }
+            }
+        }
+
+        cleanupOrphanedFiles(
+            context = context,
+            keepPaths = collectReferencedPaths(nextHome, nextLock, hubState),
+        )
+    }
+
     suspend fun clearWallpaperSlot(
         context: Context,
         target: WallpaperTarget,
@@ -685,10 +876,11 @@ object WallpaperMediaManager {
         val cleared = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM, updatedAtMs = System.currentTimeMillis())
         val nextHome = if (target == WallpaperTarget.HOME || target == WallpaperTarget.BOTH) cleared else currentHome
         val nextLock = if (target == WallpaperTarget.LOCK || target == WallpaperTarget.BOTH) cleared else currentLock
-        prefsRepository.setWallpaperSpecs(homeSpec = nextHome, lockSpec = nextLock)
+        val storedHub = WallpaperConfigStore.read(context).hubState
+        prefsRepository.setWallpaperSpecs(homeSpec = nextHome, lockSpec = nextLock, hubState = storedHub)
         cleanupOrphanedFiles(
             context = context,
-            keepPaths = collectReferencedPaths(nextHome, nextLock),
+            keepPaths = collectReferencedPaths(nextHome, nextLock, storedHub),
         )
     }
 
@@ -750,18 +942,26 @@ object WallpaperMediaManager {
         )
     }
 
-    private fun collectReferencedPaths(vararg specs: WallpaperSlotSpec): Set<String> =
-        buildSet {
-            specs.forEach { spec ->
-                spec.mediaPath?.let { add(it) }
-                spec.seasonalConfig?.backgroundPhotoPath?.let { add(it) }
-            }
+    private fun collectReferencedPaths(
+        home: WallpaperSlotSpec,
+        lock: WallpaperSlotSpec,
+        hubState: WallpaperHubState = WallpaperHubState(),
+    ): Set<String> = buildSet {
+        listOf(home, lock).forEach { spec ->
+            spec.mediaPath?.let { add(it) }
+            spec.seasonalConfig?.backgroundPhotoPath?.let { add(it) }
         }
+        hubState.photoPoolPaths.forEach { add(it) }
+        hubState.activeVideoPath?.let { add(it) }
+    }
 
     private fun cleanupOrphanedFiles(context: Context, keepPaths: Set<String>) {
         val dir = wallpapersDir(context)
         dir.listFiles()?.forEach { file ->
-            if (file.isFile && file.absolutePath !in keepPaths) {
+            if (file.isFile &&
+                file.absolutePath !in keepPaths &&
+                !file.name.startsWith(BUILTIN_PREFIX)
+            ) {
                 // Keep files created very recently (< 10 mins) just in case user is mid-edit in Studio
                 val ageMs = System.currentTimeMillis() - file.lastModified()
                 if (ageMs > 10L * 60L * 1000L || !file.name.startsWith("studio_")) {

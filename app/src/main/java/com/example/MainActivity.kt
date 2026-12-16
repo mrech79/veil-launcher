@@ -1015,11 +1015,28 @@ class MainActivity : ComponentActivity() {
                             WallpaperStyleDialog(
                                 homeSpec = state.preferences.homeWallpaperSpec,
                                 lockSpec = state.preferences.lockWallpaperSpec,
+                                hubState = state.preferences.wallpaperHubState,
+                                weatherState = state.weatherState,
+                                useFahrenheit = state.preferences.useFahrenheit,
                                 pendingDraft = state.pendingWallpaperDraft,
                                 isVeilLiveWallpaperActive = state.isVeilLiveWallpaperActive,
                                 isBusy = state.isWallpaperBusy,
-                                onPickPhotoUri = viewModel::pickPhotoForWallpaper,
+                                onPickPhotoUris = viewModel::pickPhotosForWallpaper,
                                 onPickVideoUri = viewModel::pickVideoForWallpaper,
+                                onSelectBuiltInLandscapes = viewModel::selectBuiltInLandscapes,
+                                onApplyBuiltInLandscapeStatic = viewModel::applyActiveLandscapeAsStaticDraft,
+                                onAdvanceShuffleNext = viewModel::advanceWallpaperShuffleNext,
+                                onToggleMakeDynamic = viewModel::toggleMakeDynamic,
+                                onCyclePreviewWeather = viewModel::cyclePreviewWeatherMode,
+                                onSetDynamicWallpaper = viewModel::openSetDynamicWallpaperDraft,
+                                onRequestWeatherPermission = {
+                                    placesLocationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                                        ),
+                                    )
+                                },
                                 onOpenSeasonalStudio = { initialConfig ->
                                     viewModel.openSeasonalStudio(initialConfig)
                                 },
@@ -1048,16 +1065,6 @@ class MainActivity : ComponentActivity() {
                                 ?: SeasonalWallpaperConfig()
                             SeasonalWallpaperStudioDialog(
                                 initialConfig = existingSeasonal,
-                                weatherState = state.weatherState,
-                                useFahrenheit = state.preferences.useFahrenheit,
-                                onRequestWeatherPermission = {
-                                    placesLocationPermissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                                        ),
-                                    )
-                                },
                                 onVideoWallpaperReady = { draft, _ ->
                                     viewModel.onStudioVideoWallpaperReady(draft)
                                 },

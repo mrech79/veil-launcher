@@ -32,6 +32,7 @@ import com.example.model.NotificationPreviewPrivacy
 import com.example.model.StackedWidgetPage
 import com.example.model.SurfaceStyleId
 import com.example.model.UnreadPreview
+import com.example.model.WallpaperHubState
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
@@ -92,6 +93,7 @@ class LauncherPreferencesRepository(
     )
     private val activeMediaAdapter = moshi.adapter(ActiveMedia::class.java)
     private val wallpaperSlotAdapter = moshi.adapter(WallpaperSlotSpec::class.java)
+    private val wallpaperHubStateAdapter = moshi.adapter(WallpaperHubState::class.java)
     private val backupAdapter = moshi.adapter(LauncherBackupSnapshot::class.java).indent("  ")
 
     private object Keys {
@@ -175,6 +177,7 @@ class LauncherPreferencesRepository(
         val EDGE_PANEL_SHOW_OVER_APPS = booleanPreferencesKey("edge_panel_show_over_apps")
         val HOME_WALLPAPER_SPEC_JSON = stringPreferencesKey("home_wallpaper_spec_json")
         val LOCK_WALLPAPER_SPEC_JSON = stringPreferencesKey("lock_wallpaper_spec_json")
+        val WALLPAPER_HUB_STATE_JSON = stringPreferencesKey("wallpaper_hub_state_json")
         val HOME_DOUBLE_TAP_ACTION = stringPreferencesKey("home_double_tap_action")
         val QUICK_REPLY_BUBBLES_ENABLED = booleanPreferencesKey("quick_reply_bubbles_enabled")
         val QUICK_REPLY_ALLOWED_FILTER = stringPreferencesKey("quick_reply_allowed_filter")
@@ -395,6 +398,9 @@ class LauncherPreferencesRepository(
             lockWallpaperSpec = prefs[Keys.LOCK_WALLPAPER_SPEC_JSON]?.let { json ->
                 runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
             } ?: WallpaperSlotSpec(),
+            wallpaperHubState = prefs[Keys.WALLPAPER_HUB_STATE_JSON]?.let { json ->
+                runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()
+            } ?: WallpaperHubState(),
             homeDoubleTapAction = prefs[Keys.HOME_DOUBLE_TAP_ACTION]
                 ?.takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN,
@@ -693,6 +699,7 @@ class LauncherPreferencesRepository(
             edgePanelShowOverApps = true,
             homeWallpaperSpec = current.homeWallpaperSpec,
             lockWallpaperSpec = current.lockWallpaperSpec,
+            wallpaperHubState = current.wallpaperHubState,
             homeDoubleTapAction = current.homeDoubleTapAction,
             quickReplyBubblesEnabled = current.quickReplyBubblesEnabled,
             quickReplyAllowedFilter = current.quickReplyAllowedFilter,
@@ -841,6 +848,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.EDGE_PANEL_SHOW_OVER_APPS] = true
             prefs[Keys.HOME_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(parsed.homeWallpaperSpec)
             prefs[Keys.LOCK_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(parsed.lockWallpaperSpec)
+            prefs[Keys.WALLPAPER_HUB_STATE_JSON] = wallpaperHubStateAdapter.toJson(parsed.wallpaperHubState)
             prefs[Keys.HOME_DOUBLE_TAP_ACTION] = parsed.homeDoubleTapAction
                 .takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN
@@ -885,6 +893,7 @@ class LauncherPreferencesRepository(
             context = context,
             home = parsed.homeWallpaperSpec,
             lock = parsed.lockWallpaperSpec,
+            hubState = parsed.wallpaperHubState,
             notifyService = true,
         )
         return true
@@ -1949,9 +1958,12 @@ class LauncherPreferencesRepository(
     suspend fun setWallpaperSpecs(
         homeSpec: WallpaperSlotSpec? = null,
         lockSpec: WallpaperSlotSpec? = null,
+        hubState: WallpaperHubState? = null,
+        notifyService: Boolean = true,
     ) {
         var resolvedHome = WallpaperSlotSpec()
         var resolvedLock = WallpaperSlotSpec()
+        var resolvedHub = WallpaperHubState()
         context.launcherDataStore.edit { prefs ->
             val currentHome = prefs[Keys.HOME_WALLPAPER_SPEC_JSON]?.let { json ->
                 runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
@@ -1959,18 +1971,28 @@ class LauncherPreferencesRepository(
             val currentLock = prefs[Keys.LOCK_WALLPAPER_SPEC_JSON]?.let { json ->
                 runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
             } ?: WallpaperSlotSpec()
+            val currentHub = prefs[Keys.WALLPAPER_HUB_STATE_JSON]?.let { json ->
+                runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()
+            } ?: WallpaperHubState()
 
             resolvedHome = homeSpec ?: currentHome
             resolvedLock = lockSpec ?: currentLock
+            resolvedHub = hubState ?: currentHub
             prefs[Keys.HOME_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(resolvedHome)
             prefs[Keys.LOCK_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(resolvedLock)
+            prefs[Keys.WALLPAPER_HUB_STATE_JSON] = wallpaperHubStateAdapter.toJson(resolvedHub)
         }
         WallpaperConfigStore.write(
             context = context,
             home = resolvedHome,
             lock = resolvedLock,
-            notifyService = true,
+            hubState = resolvedHub,
+            notifyService = notifyService,
         )
+    }
+
+    suspend fun setWallpaperHubState(hubState: WallpaperHubState) {
+        setWallpaperSpecs(hubState = hubState, notifyService = true)
     }
 
     suspend fun setHomeDoubleTapAction(action: String) {

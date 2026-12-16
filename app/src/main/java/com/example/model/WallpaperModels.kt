@@ -1,8 +1,11 @@
 package com.example.model
 
 import androidx.compose.runtime.Immutable
+import com.example.R
 import com.squareup.moshi.JsonClass
+import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 enum class WallpaperTarget {
@@ -20,11 +23,97 @@ object WallpaperKind {
     val allKinds = setOf(SYSTEM, PHOTO, VIDEO, SEASONAL_VIDEO)
 }
 
+object WallpaperSourceKind {
+    const val SYSTEM = "system"
+    const val UPLOADED_PHOTOS = "uploaded_photos"
+    const val VIDEO = "video"
+    const val BUILT_IN_LANDSCAPES = "built_in_landscapes"
+
+    val allSources = setOf(SYSTEM, UPLOADED_PHOTOS, VIDEO, BUILT_IN_LANDSCAPES)
+}
+
+@Immutable
+data class BuiltInLandscapeItem(
+    val id: String,
+    val title: String,
+    val drawableResId: Int,
+)
+
+object BuiltInLandscapeCatalog {
+    val items: List<BuiltInLandscapeItem> = listOf(
+        BuiltInLandscapeItem(
+            id = "alpine_lake",
+            title = "Alpine Lake",
+            drawableResId = R.drawable.img_landscape_alpine_lake_1797451418428,
+        ),
+        BuiltInLandscapeItem(
+            id = "misty_fjord",
+            title = "Misty Fjord",
+            drawableResId = R.drawable.img_landscape_misty_fjord_1797451419459,
+        ),
+        BuiltInLandscapeItem(
+            id = "pine_ridge",
+            title = "Evergreen Ridge",
+            drawableResId = R.drawable.img_landscape_pine_ridge_1797451417462,
+        ),
+        BuiltInLandscapeItem(
+            id = "golden_coast",
+            title = "Quiet Cove",
+            drawableResId = R.drawable.img_landscape_golden_coast_1797451418843,
+        ),
+        BuiltInLandscapeItem(
+            id = "snow_peaks",
+            title = "Frozen Peaks",
+            drawableResId = R.drawable.img_landscape_snow_peaks_1797451418681,
+        ),
+    )
+
+    fun itemAt(index: Int): BuiltInLandscapeItem {
+        if (items.isEmpty()) return error("BuiltInLandscapeCatalog cannot be empty")
+        val safeIdx = ((index % items.size) + items.size) % items.size
+        return items[safeIdx]
+    }
+}
+
 object WallpaperFitMode {
     const val COVER = "cover"
     const val CONTAIN = "contain"
 
     val allModes = setOf(COVER, CONTAIN)
+}
+
+object DynamicPreviewWeatherMode {
+    const val AUTO = "auto"
+    const val SUNNY = "sunny"
+    const val CLOUDY = "cloudy"
+    const val RAIN = "rain"
+    const val STORM = "storm"
+    const val NIGHT = "night"
+
+    val cycleOrder = listOf(AUTO, SUNNY, CLOUDY, RAIN, STORM, NIGHT)
+
+    fun next(current: String): String {
+        val idx = cycleOrder.indexOf(current)
+        return if (idx < 0) SUNNY else cycleOrder[(idx + 1) % cycleOrder.size]
+    }
+
+    fun label(mode: String): String = when (mode) {
+        SUNNY -> "Sunny"
+        CLOUDY -> "Cloudy"
+        RAIN -> "Rain"
+        STORM -> "Storm"
+        NIGHT -> "Night"
+        else -> "Auto"
+    }
+
+    fun toAtmospherePreset(mode: String): String? = when (mode) {
+        SUNNY -> SeasonalAtmospherePreset.CLEAR_DAY
+        CLOUDY -> SeasonalAtmospherePreset.CLOUDY_OVERCAST
+        RAIN -> SeasonalAtmospherePreset.RAIN
+        STORM -> SeasonalAtmospherePreset.THUNDERSTORM
+        NIGHT -> SeasonalAtmospherePreset.CLEAR_NIGHT
+        else -> null
+    }
 }
 
 object SeasonalWeatherType {
@@ -315,6 +404,16 @@ object SeasonalAtmospherePreset {
     const val THUNDERSTORM = "thunderstorm"
     const val SNOW = "snow"
     const val CLEAR_NIGHT = "clear_night"
+
+    fun displayName(preset: String): String = when (preset) {
+        CLEAR_DAY -> "Clear / Sunny"
+        CLOUDY_OVERCAST -> "Cloudy / Overcast"
+        RAIN -> "Rain"
+        THUNDERSTORM -> "Thunderstorm"
+        SNOW -> "Snow"
+        CLEAR_NIGHT -> "Clear Night"
+        else -> "Standard"
+    }
 }
 
 @Immutable
@@ -339,11 +438,44 @@ object SeasonalDynamicWeatherMapper {
         else -> if (isDay) SeasonalAtmospherePreset.CLEAR_DAY else SeasonalAtmospherePreset.CLEAR_NIGHT
     }
 
-    fun mapWeatherToEffects(
-        weatherCode: Int,
-        isDay: Boolean,
+    fun isDaytimeByClock(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        return hour in 6..18
+    }
+
+    fun isDayFromWeatherOrClock(
+        weatherState: WeatherState,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (weatherState !is WeatherState.Loaded) return isDaytimeByClock(nowMs)
+        val sunriseMins = parseClockMinutesFromIso(weatherState.sunriseTimeIso)
+        val sunsetMins = parseClockMinutesFromIso(weatherState.sunsetTimeIso)
+        if (sunriseMins != null && sunsetMins != null && sunsetMins > sunriseMins) {
+            val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+            val currentMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+            return currentMins in sunriseMins until sunsetMins
+        }
+        return weatherState.isDay
+    }
+
+    private fun parseClockMinutesFromIso(iso: String?): Int? {
+        if (iso.isNullOrBlank()) return null
+        val tIdx = iso.indexOf('T')
+        if (tIdx < 0 || tIdx + 5 >= iso.length) return null
+        val hm = iso.substring(tIdx + 1, tIdx + 6)
+        val parts = hm.split(':')
+        if (parts.size != 2) return null
+        val h = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        return h * 60 + m
+    }
+
+    fun effectsForPreset(
+        preset: String,
+        isDrizzle: Boolean = false,
     ): Triple<String, SeasonalSlotConfig, SeasonalSlotConfig> {
-        return when (resolveAtmospherePreset(weatherCode, isDay)) {
+        return when (preset) {
             SeasonalAtmospherePreset.CLEAR_DAY -> Triple(
                 SeasonalAtmospherePreset.CLEAR_DAY,
                 SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
@@ -364,30 +496,27 @@ object SeasonalDynamicWeatherMapper {
                 SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
             )
 
-            SeasonalAtmospherePreset.RAIN -> {
-                val isDrizzle = weatherCode in 51..57
-                Triple(
-                    SeasonalAtmospherePreset.RAIN,
-                    SeasonalSlotConfig(
-                        type = SeasonalWeatherType.RAIN,
-                        params = mapOf(
-                            "density" to if (isDrizzle) 220f else 360f,
-                            "speed" to if (isDrizzle) 1.15f else 1.38f,
-                            "length" to if (isDrizzle) 20f else 28f,
-                            "windAngle" to -10f,
-                        ),
+            SeasonalAtmospherePreset.RAIN -> Triple(
+                SeasonalAtmospherePreset.RAIN,
+                SeasonalSlotConfig(
+                    type = SeasonalWeatherType.RAIN,
+                    params = mapOf(
+                        "density" to if (isDrizzle) 220f else 360f,
+                        "speed" to if (isDrizzle) 1.15f else 1.38f,
+                        "length" to if (isDrizzle) 20f else 28f,
+                        "windAngle" to -10f,
                     ),
-                    SeasonalSlotConfig(
-                        type = SeasonalWeatherType.FOG,
-                        params = mapOf(
-                            "density" to 0.42f,
-                            "speed" to 0.8f,
-                            "height" to 0.72f,
-                            "turbulence" to 1.1f,
-                        ),
+                ),
+                SeasonalSlotConfig(
+                    type = SeasonalWeatherType.FOG,
+                    params = mapOf(
+                        "density" to 0.42f,
+                        "speed" to 0.8f,
+                        "height" to 0.72f,
+                        "turbulence" to 1.1f,
                     ),
-                )
-            }
+                ),
+            )
 
             SeasonalAtmospherePreset.THUNDERSTORM -> Triple(
                 SeasonalAtmospherePreset.THUNDERSTORM,
@@ -441,6 +570,29 @@ object SeasonalDynamicWeatherMapper {
         }
     }
 
+    fun mapWeatherToEffects(
+        weatherCode: Int,
+        isDay: Boolean,
+    ): Triple<String, SeasonalSlotConfig, SeasonalSlotConfig> {
+        val preset = resolveAtmospherePreset(weatherCode, isDay)
+        val isDrizzle = preset == SeasonalAtmospherePreset.RAIN && weatherCode in 51..57
+        return effectsForPreset(preset, isDrizzle = isDrizzle)
+    }
+
+    fun applyAtmospherePreset(
+        config: SeasonalWallpaperConfig,
+        preset: String,
+        dynamicWeatherEnabled: Boolean = true,
+    ): SeasonalWallpaperConfig {
+        val (resolved, slot1, slot2) = effectsForPreset(preset)
+        return config.copy(
+            dynamicWeatherEnabled = dynamicWeatherEnabled,
+            atmospherePreset = resolved,
+            slot1 = slot1,
+            slot2 = slot2,
+        )
+    }
+
     fun applyDynamicWeather(
         config: SeasonalWallpaperConfig,
         weatherCode: Int,
@@ -458,11 +610,150 @@ object SeasonalDynamicWeatherMapper {
     fun applyDynamicWeatherFromState(
         config: SeasonalWallpaperConfig,
         weatherState: WeatherState,
+        previewOverrideMode: String = DynamicPreviewWeatherMode.AUTO,
+        nowMs: Long = System.currentTimeMillis(),
     ): SeasonalWallpaperConfig {
+        val overridePreset = DynamicPreviewWeatherMode.toAtmospherePreset(previewOverrideMode)
+        if (overridePreset != null) {
+            return applyAtmospherePreset(config, overridePreset, dynamicWeatherEnabled = true)
+        }
         return if (weatherState is WeatherState.Loaded) {
-            applyDynamicWeather(config, weatherState.weatherCode, weatherState.isDay)
+            applyDynamicWeather(
+                config = config,
+                weatherCode = weatherState.weatherCode,
+                isDay = isDayFromWeatherOrClock(weatherState, nowMs),
+            )
         } else {
-            config.copy(dynamicWeatherEnabled = true)
+            val fallbackPreset = if (isDaytimeByClock(nowMs)) {
+                SeasonalAtmospherePreset.CLEAR_DAY
+            } else {
+                SeasonalAtmospherePreset.CLEAR_NIGHT
+            }
+            applyAtmospherePreset(config, fallbackPreset, dynamicWeatherEnabled = true)
+        }
+    }
+}
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class WallpaperHubState(
+    val sourceKind: String = WallpaperSourceKind.SYSTEM,
+    val photoPoolPaths: List<String> = emptyList(),
+    val photoPoolNames: List<String> = emptyList(),
+    val activePhotoIndex: Int = 0,
+    val activeLandscapeIndex: Int = 0,
+    val lastShuffleEpochDay: Long = 0L,
+    val makeDynamicEnabled: Boolean = false,
+    val previewWeatherMode: String = DynamicPreviewWeatherMode.AUTO,
+    val activeVideoPath: String? = null,
+    val activeVideoName: String? = null,
+) {
+    val isMultiPhotoShuffling: Boolean
+        get() = sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS && photoPoolPaths.size > 1
+
+    fun activeLandscape(): BuiltInLandscapeItem =
+        BuiltInLandscapeCatalog.itemAt(activeLandscapeIndex)
+
+    fun activePhotoPath(): String? {
+        if (photoPoolPaths.isEmpty()) return null
+        val idx = ((activePhotoIndex % photoPoolPaths.size) + photoPoolPaths.size) % photoPoolPaths.size
+        return photoPoolPaths[idx]
+    }
+
+    fun activePhotoName(): String? {
+        if (photoPoolNames.isEmpty()) return null
+        val idx = ((activePhotoIndex % photoPoolNames.size) + photoPoolNames.size) % photoPoolNames.size
+        return photoPoolNames[idx]
+    }
+
+    fun activeImagePath(landscapePathProvider: (BuiltInLandscapeItem) -> String?): String? =
+        when (sourceKind) {
+            WallpaperSourceKind.BUILT_IN_LANDSCAPES -> landscapePathProvider(activeLandscape())
+            WallpaperSourceKind.UPLOADED_PHOTOS -> activePhotoPath()
+            else -> activePhotoPath()
+        }
+
+    fun activeSourceSummary(): String = when (sourceKind) {
+        WallpaperSourceKind.BUILT_IN_LANDSCAPES -> {
+            val item = activeLandscape()
+            val pos = ((activeLandscapeIndex % BuiltInLandscapeCatalog.items.size) + BuiltInLandscapeCatalog.items.size) %
+                BuiltInLandscapeCatalog.items.size + 1
+            "${item.title} ($pos/${BuiltInLandscapeCatalog.items.size})"
+        }
+        WallpaperSourceKind.UPLOADED_PHOTOS -> {
+            val count = photoPoolPaths.size
+            if (count > 1) {
+                val pos = ((activePhotoIndex % count) + count) % count + 1
+                "$count photos • Photo $pos"
+            } else {
+                activePhotoName() ?: "Uploaded Photo"
+            }
+        }
+        WallpaperSourceKind.VIDEO -> activeVideoName ?: "Uploaded Video"
+        else -> "Default Scene"
+    }
+}
+
+object WallpaperShuffleResolver {
+    fun localEpochDay(nowMs: Long = System.currentTimeMillis()): Long {
+        val tz = TimeZone.getDefault()
+        val offsetMs = tz.getOffset(nowMs).toLong()
+        return (nowMs + offsetMs) / 86_400_000L
+    }
+
+    fun rotateIfNewDay(
+        state: WallpaperHubState,
+        nowMs: Long = System.currentTimeMillis(),
+    ): WallpaperHubState {
+        val today = localEpochDay(nowMs)
+        if (state.lastShuffleEpochDay <= 0L) {
+            return state.copy(lastShuffleEpochDay = today)
+        }
+        if (today <= state.lastShuffleEpochDay) {
+            return state
+        }
+        return when (state.sourceKind) {
+            WallpaperSourceKind.UPLOADED_PHOTOS -> if (state.photoPoolPaths.size > 1) {
+                state.copy(
+                    activePhotoIndex = (state.activePhotoIndex + 1) % state.photoPoolPaths.size,
+                    lastShuffleEpochDay = today,
+                )
+            } else {
+                state.copy(lastShuffleEpochDay = today)
+            }
+            WallpaperSourceKind.BUILT_IN_LANDSCAPES -> {
+                val count = BuiltInLandscapeCatalog.items.size.coerceAtLeast(1)
+                state.copy(
+                    activeLandscapeIndex = (state.activeLandscapeIndex + 1) % count,
+                    lastShuffleEpochDay = today,
+                )
+            }
+            else -> state.copy(lastShuffleEpochDay = today)
+        }
+    }
+
+    fun advanceNext(
+        state: WallpaperHubState,
+        nowMs: Long = System.currentTimeMillis(),
+    ): WallpaperHubState {
+        val today = localEpochDay(nowMs)
+        return when (state.sourceKind) {
+            WallpaperSourceKind.UPLOADED_PHOTOS -> if (state.photoPoolPaths.size > 1) {
+                state.copy(
+                    activePhotoIndex = (state.activePhotoIndex + 1) % state.photoPoolPaths.size,
+                    lastShuffleEpochDay = today,
+                )
+            } else {
+                state.copy(lastShuffleEpochDay = today)
+            }
+            WallpaperSourceKind.BUILT_IN_LANDSCAPES -> {
+                val count = BuiltInLandscapeCatalog.items.size.coerceAtLeast(1)
+                state.copy(
+                    activeLandscapeIndex = (state.activeLandscapeIndex + 1) % count,
+                    lastShuffleEpochDay = today,
+                )
+            }
+            else -> state
         }
     }
 }
@@ -476,6 +767,7 @@ data class WallpaperSlotSpec(
     val fitMode: String = WallpaperFitMode.COVER,
     val seasonalConfig: SeasonalWallpaperConfig? = null,
     val updatedAtMs: Long = 0L,
+    val tracksHubSource: Boolean = false,
 )
 
 @Immutable
@@ -483,6 +775,7 @@ data class WallpaperSlotSpec(
 data class DualWallpaperConfig(
     val home: WallpaperSlotSpec = WallpaperSlotSpec(),
     val lock: WallpaperSlotSpec = WallpaperSlotSpec(),
+    val hubState: WallpaperHubState = WallpaperHubState(),
 )
 
 @Immutable
@@ -496,4 +789,6 @@ data class PendingWallpaperDraft(
     val durationLabel: String? = null,
     val seasonalConfig: SeasonalWallpaperConfig? = null,
     val encodedVideoAvailable: Boolean = true,
+    val tracksHubSource: Boolean = false,
 )
+

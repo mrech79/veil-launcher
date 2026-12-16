@@ -54,6 +54,8 @@ data class DailyWeatherDto(
     @Json(name = "temperature_2m_max") val temperature2mMax: List<Double> = emptyList(),
     @Json(name = "temperature_2m_min") val temperature2mMin: List<Double> = emptyList(),
     @Json(name = "precipitation_probability_max") val precipitationProbabilityMax: List<Int?> = emptyList(),
+    @Json(name = "sunrise") val sunrise: List<String> = emptyList(),
+    @Json(name = "sunset") val sunset: List<String> = emptyList(),
 )
 
 interface OpenMeteoService {
@@ -64,7 +66,7 @@ interface OpenMeteoService {
         @Query("current") current: String =
             "temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m,relative_humidity_2m",
         @Query("daily") daily: String =
-            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
         @Query("timezone") timezone: String = "auto",
         @Query("forecast_days") forecastDays: Int = 5,
     ): OpenMeteoResponse
@@ -132,6 +134,8 @@ class WeatherRepository(
                 humidityPercent = current.relativeHumidity2m,
                 cityName = cityName,
                 countryCode = countryCode,
+                sunriseTimeIso = response.daily?.sunrise?.firstOrNull(),
+                sunsetTimeIso = response.daily?.sunset?.firstOrNull(),
             )
         } catch (_: Exception) {
             WeatherState.Unavailable

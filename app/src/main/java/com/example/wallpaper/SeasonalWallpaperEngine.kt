@@ -533,50 +533,77 @@ class SeasonalWallpaperEngine {
             SeasonalAtmospherePreset.NONE -> return
 
             SeasonalAtmospherePreset.CLEAR_DAY -> {
-                // Crisp daylight glow + subtle warm sunbeams & lens warmth from upper-right
-                val sunOriginX = w * 0.88f
-                val sunOriginY = h * 0.08f
-                val beamRadius = max(w, h) * 0.72f
+                // Bright daytime sun glow + animated sunbeams & subtle water sparkle
+                val sunOriginX = w * 0.86f
+                val sunOriginY = h * 0.10f
+                val beamRadius = max(w, h) * 0.78f
                 fillPaint.shader = RadialGradient(
                     sunOriginX,
                     sunOriginY,
                     beamRadius,
                     intArrayOf(
-                        Color.argb(if (hasCustomPhoto) 78 else 96, 255, 243, 196),
-                        Color.argb(if (hasCustomPhoto) 34 else 42, 255, 224, 150),
-                        Color.argb(0, 255, 240, 200),
+                        Color.argb(if (hasCustomPhoto) 108 else 118, 255, 248, 210),
+                        Color.argb(if (hasCustomPhoto) 52 else 56, 255, 229, 162),
+                        Color.argb(0, 255, 244, 210),
                     ),
-                    floatArrayOf(0f, 0.38f, 1f),
+                    floatArrayOf(0f, 0.42f, 1f),
                     Shader.TileMode.CLAMP,
                 )
                 canvas.drawRect(0f, 0f, w, h, fillPaint)
                 fillPaint.shader = null
 
-                // Subtle soft sunbeam shafts
-                val beamShift = sin(elapsedSec * 0.35f) * (w * 0.015f)
-                fillPaint.color = Color.argb(if (hasCustomPhoto) 24 else 30, 255, 248, 220)
+                // Multi-shaft soft golden sunbeams
+                val beamShift = sin(elapsedSec * 0.35f) * (w * 0.018f)
+                fillPaint.color = Color.argb(if (hasCustomPhoto) 32 else 36, 255, 249, 222)
                 path.reset()
                 path.moveTo(sunOriginX, 0f)
                 path.lineTo(w, 0f)
-                path.lineTo(w * 0.32f + beamShift, h * 0.78f)
-                path.lineTo(w * 0.14f + beamShift, h * 0.66f)
+                path.lineTo(w * 0.36f + beamShift, h * 0.82f)
+                path.lineTo(w * 0.14f + beamShift, h * 0.68f)
                 path.close()
                 canvas.drawPath(path, fillPaint)
+
+                val beamShift2 = cos(elapsedSec * 0.28f) * (w * 0.014f)
+                fillPaint.color = Color.argb(if (hasCustomPhoto) 22 else 26, 255, 244, 204)
+                path.reset()
+                path.moveTo(sunOriginX * 0.88f, 0f)
+                path.lineTo(w * 0.94f, 0f)
+                path.lineTo(w * 0.64f + beamShift2, h * 0.76f)
+                path.lineTo(w * 0.48f + beamShift2, h * 0.70f)
+                path.close()
+                canvas.drawPath(path, fillPaint)
+
+                // Subtle sunlit highlight band across lower water/reflection plane
+                fillPaint.shader = LinearGradient(
+                    0f,
+                    h * 0.60f,
+                    0f,
+                    h,
+                    intArrayOf(
+                        Color.argb(0, 255, 244, 200),
+                        Color.argb(if (hasCustomPhoto) 34 else 28, 255, 236, 179),
+                        Color.argb(if (hasCustomPhoto) 18 else 14, 186, 230, 253),
+                    ),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, h * 0.60f, w, h, fillPaint)
+                fillPaint.shader = null
             }
 
             SeasonalAtmospherePreset.CLOUDY_OVERCAST -> {
-                // Soft cool muted contrast wash for overcast skies
+                // Cool diffused slate overcast sky wash & muted water reflections
                 fillPaint.shader = LinearGradient(
                     0f,
                     0f,
                     0f,
                     h,
                     intArrayOf(
-                        Color.argb(if (hasCustomPhoto) 88 else 46, 203, 213, 225),
-                        Color.argb(if (hasCustomPhoto) 54 else 28, 148, 163, 184),
-                        Color.argb(if (hasCustomPhoto) 72 else 36, 100, 116, 139),
+                        Color.argb(if (hasCustomPhoto) 116 else 56, 176, 190, 208),
+                        Color.argb(if (hasCustomPhoto) 78 else 36, 132, 148, 168),
+                        Color.argb(if (hasCustomPhoto) 96 else 44, 88, 104, 126),
                     ),
-                    floatArrayOf(0f, 0.5f, 1f),
+                    floatArrayOf(0f, 0.50f, 1f),
                     Shader.TileMode.CLAMP,
                 )
                 canvas.drawRect(0f, 0f, w, h, fillPaint)
@@ -584,17 +611,18 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalAtmospherePreset.RAIN -> {
+                // Darkened storm-slate sky & wet reflective water grading
                 fillPaint.shader = LinearGradient(
                     0f,
                     0f,
                     0f,
                     h,
                     intArrayOf(
-                        Color.argb(if (hasCustomPhoto) 98 else 56, 15, 23, 42),
-                        Color.argb(if (hasCustomPhoto) 64 else 32, 30, 41, 59),
-                        Color.argb(if (hasCustomPhoto) 86 else 44, 15, 23, 42),
+                        Color.argb(if (hasCustomPhoto) 132 else 66, 14, 24, 44),
+                        Color.argb(if (hasCustomPhoto) 88 else 42, 26, 40, 62),
+                        Color.argb(if (hasCustomPhoto) 118 else 56, 12, 22, 38),
                     ),
-                    floatArrayOf(0f, 0.55f, 1f),
+                    floatArrayOf(0f, 0.54f, 1f),
                     Shader.TileMode.CLAMP,
                 )
                 canvas.drawRect(0f, 0f, w, h, fillPaint)
@@ -602,16 +630,16 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalAtmospherePreset.THUNDERSTORM -> {
-                // Dark moody storm atmosphere
+                // Deep dark storm mood before lightning flashes illuminate the frame
                 fillPaint.shader = LinearGradient(
                     0f,
                     0f,
                     0f,
                     h,
                     intArrayOf(
-                        Color.argb(if (hasCustomPhoto) 138 else 84, 7, 11, 20),
-                        Color.argb(if (hasCustomPhoto) 94 else 52, 15, 23, 38),
-                        Color.argb(if (hasCustomPhoto) 124 else 72, 6, 10, 18),
+                        Color.argb(if (hasCustomPhoto) 168 else 98, 6, 10, 20),
+                        Color.argb(if (hasCustomPhoto) 124 else 68, 13, 21, 36),
+                        Color.argb(if (hasCustomPhoto) 152 else 88, 5, 9, 17),
                     ),
                     floatArrayOf(0f, 0.52f, 1f),
                     Shader.TileMode.CLAMP,
@@ -621,17 +649,18 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalAtmospherePreset.SNOW -> {
+                // Crisp alpine frost sky & cool wintry reflection tint
                 fillPaint.shader = LinearGradient(
                     0f,
                     0f,
                     0f,
                     h,
                     intArrayOf(
-                        Color.argb(if (hasCustomPhoto) 64 else 34, 186, 210, 238),
-                        Color.argb(if (hasCustomPhoto) 40 else 20, 148, 178, 214),
-                        Color.argb(if (hasCustomPhoto) 56 else 28, 203, 218, 238),
+                        Color.argb(if (hasCustomPhoto) 88 else 42, 180, 208, 238),
+                        Color.argb(if (hasCustomPhoto) 54 else 24, 146, 176, 214),
+                        Color.argb(if (hasCustomPhoto) 76 else 36, 204, 220, 240),
                     ),
-                    floatArrayOf(0f, 0.5f, 1f),
+                    floatArrayOf(0f, 0.50f, 1f),
                     Shader.TileMode.CLAMP,
                 )
                 canvas.drawRect(0f, 0f, w, h, fillPaint)
@@ -640,44 +669,75 @@ class SeasonalWallpaperEngine {
 
             SeasonalAtmospherePreset.CLEAR_NIGHT -> {
                 if (hasCustomPhoto) {
-                    // Deep twilight/night luminance shift + starry/moonlit contrast over user photo
+                    // Deep nocturnal indigo/navy color shift turning daylight photography into starry night silhouettes
                     fillPaint.shader = LinearGradient(
                         0f,
                         0f,
                         0f,
                         h,
                         intArrayOf(
-                            Color.argb(145, 5, 10, 24),
-                            Color.argb(104, 12, 22, 46),
-                            Color.argb(128, 6, 10, 20),
+                            Color.argb(176, 4, 9, 24),
+                            Color.argb(128, 10, 20, 44),
+                            Color.argb(156, 4, 8, 18),
                         ),
-                        floatArrayOf(0f, 0.55f, 1f),
+                        floatArrayOf(0f, 0.52f, 1f),
                         Shader.TileMode.CLAMP,
                     )
                     canvas.drawRect(0f, 0f, w, h, fillPaint)
                     fillPaint.shader = null
 
+                    // Twinkling upper-sky starfield
                     val densityScale = max(1f, min(w, h) / 420f)
-                    for (i in defaultStars.indices step 2) {
+                    for (i in defaultStars.indices) {
                         val s = defaultStars[i]
-                        fillPaint.color = Color.argb((s.alpha * 0.72f).roundToInt(), 226, 238, 255)
-                        canvas.drawCircle(s.xNorm * w, s.yNorm * h * 0.78f, s.radius * densityScale, fillPaint)
+                        val twinkle = 0.65f + 0.35f * sin(elapsedSec * 1.4f + i * 0.9f)
+                        val alpha = (s.alpha * 0.78f * twinkle).roundToInt().coerceIn(20, 235)
+                        fillPaint.color = Color.argb(alpha, 226, 240, 255)
+                        canvas.drawCircle(
+                            s.xNorm * w,
+                            s.yNorm * h * 0.56f,
+                            s.radius * densityScale,
+                            fillPaint,
+                        )
                     }
+
+                    // Soft moon halo + crisp lunar orb
                     val moonX = w * 0.78f
-                    val moonY = h * 0.19f
+                    val moonY = h * 0.18f
                     fillPaint.shader = RadialGradient(
                         moonX,
                         moonY,
-                        min(w, h) * 0.24f,
+                        min(w, h) * 0.28f,
                         intArrayOf(
-                            Color.argb(82, 224, 242, 254),
-                            Color.argb(24, 148, 197, 255),
+                            Color.argb(104, 224, 242, 254),
+                            Color.argb(34, 148, 197, 255),
                             Color.argb(0, 10, 18, 36),
                         ),
-                        floatArrayOf(0f, 0.42f, 1f),
+                        floatArrayOf(0f, 0.38f, 1f),
                         Shader.TileMode.CLAMP,
                     )
                     canvas.drawRect(0f, 0f, w, h, fillPaint)
+                    fillPaint.shader = null
+
+                    fillPaint.color = Color.argb(205, 240, 249, 255)
+                    canvas.drawCircle(moonX, moonY, min(w, h) * 0.024f, fillPaint)
+
+                    // Subtle silver moonlight shimmer across lower water horizon
+                    val shimmerAlpha = (26 + (sin(elapsedSec * 1.2f) * 8f)).roundToInt().coerceIn(14, 42)
+                    fillPaint.shader = LinearGradient(
+                        moonX,
+                        h * 0.62f,
+                        moonX,
+                        h * 0.96f,
+                        intArrayOf(
+                            Color.argb(0, 186, 220, 255),
+                            Color.argb(shimmerAlpha, 200, 228, 255),
+                            Color.argb(0, 14, 28, 56),
+                        ),
+                        floatArrayOf(0f, 0.45f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                    canvas.drawRect(moonX - w * 0.12f, h * 0.62f, moonX + w * 0.12f, h * 0.96f, fillPaint)
                     fillPaint.shader = null
                 } else {
                     // Soft subtle horizon twilight glow on default starry night scene

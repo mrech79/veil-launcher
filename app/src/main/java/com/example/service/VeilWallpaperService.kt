@@ -29,7 +29,9 @@ import com.example.model.SeasonalAtmospherePreset
 import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WallpaperFitMode
+import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
+import com.example.model.WallpaperShuffleResolver
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
 import com.example.wallpaper.SeasonalWallpaperEngine
@@ -112,11 +114,13 @@ class VeilWallpaperService : WallpaperService() {
                     Intent.ACTION_USER_PRESENT -> {
                         isLockScreenShowing = false
                         refreshActiveSpec(forceReload = true)
+                        maybeRotateDailyShuffle()
                         maybeSyncDynamicWeather(minIntervalMs = UNLOCK_WEATHER_SYNC_COOLDOWN_MS)
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
                         refreshActiveSpec(forceReload = true)
+                        maybeRotateDailyShuffle()
                     }
                 }
             }
@@ -161,6 +165,7 @@ class VeilWallpaperService : WallpaperService() {
             if (visible) {
                 isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
                 refreshActiveSpec(forceReload = false)
+                maybeRotateDailyShuffle()
                 maybeSyncDynamicWeather(minIntervalMs = PERIODIC_WEATHER_SYNC_COOLDOWN_MS)
                 runCatching {
                     val mp = mediaPlayer
@@ -506,6 +511,29 @@ class VeilWallpaperService : WallpaperService() {
             kind == WallpaperKind.SEASONAL_VIDEO &&
                 (seasonalConfig != null || mediaPath.isNullOrBlank() || mediaPlayer == null)
 
+        private fun maybeRotateDailyShuffle() {
+            val latest = WallpaperConfigStore.read(applicationContext)
+            val rotatedHub = WallpaperShuffleResolver.rotateIfNewDay(latest.hubState)
+            if (rotatedHub == latest.hubState) return
+            serviceScope.launch {
+                val weatherRepo = WeatherRepository(applicationContext)
+                val weatherState = if (weatherRepo.hasLocationPermission()) {
+                    weatherRepo.fetchCurrentWeather()
+                } else {
+                    WeatherState.NeedsPermission
+                }
+                WallpaperMediaManager.syncTrackingSlotsWithHub(
+                    context = applicationContext,
+                    hubState = rotatedHub,
+                    weatherState = weatherState,
+                    currentHome = latest.home,
+                    currentLock = latest.lock,
+                    prefsRepository = LauncherPreferencesRepository(applicationContext),
+                )
+                renderHandler?.post { refreshActiveSpec(forceReload = true) }
+            }
+        }
+
         private fun maybeSyncDynamicWeather(minIntervalMs: Long) {
             if (dynamicWeatherSyncInFlight) return
             val config = WallpaperConfigStore.read(this@VeilWallpaperService)
@@ -532,12 +560,13 @@ class VeilWallpaperService : WallpaperService() {
                     if (fetched !is WeatherState.Loaded) return@launch
 
                     val latest = WallpaperConfigStore.read(applicationContext)
-                    val nextHome = applyDynamicWeatherToSlot(latest.home, fetched)
-                    val nextLock = applyDynamicWeatherToSlot(latest.lock, fetched)
+                    val nextHome = applyDynamicWeatherToSlot(latest.home, fetched, latest.hubState)
+                    val nextLock = applyDynamicWeatherToSlot(latest.lock, fetched, latest.hubState)
                     if (nextHome != latest.home || nextLock != latest.lock) {
                         LauncherPreferencesRepository(applicationContext).setWallpaperSpecs(
                             homeSpec = nextHome,
                             lockSpec = nextLock,
+                            hubState = latest.hubState,
                         )
                         renderHandler?.post { refreshActiveSpec(forceReload = false) }
                     }
@@ -550,13 +579,14 @@ class VeilWallpaperService : WallpaperService() {
         private fun applyDynamicWeatherToSlot(
             spec: WallpaperSlotSpec,
             loaded: WeatherState.Loaded,
+            hubState: WallpaperHubState,
         ): WallpaperSlotSpec {
             val seasonal = spec.seasonalConfig ?: return spec
             if (!seasonal.dynamicWeatherEnabled) return spec
-            val nextSeasonal = SeasonalDynamicWeatherMapper.applyDynamicWeather(
+            val nextSeasonal = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
                 config = seasonal,
-                weatherCode = loaded.weatherCode,
-                isDay = loaded.isDay,
+                weatherState = loaded,
+                previewOverrideMode = hubState.previewWeatherMode,
             )
             return if (nextSeasonal != seasonal) {
                 spec.copy(

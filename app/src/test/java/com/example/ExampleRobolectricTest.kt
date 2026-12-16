@@ -34,7 +34,9 @@ import com.example.model.AppFolder
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockStyleId
 import com.example.model.DeviceContact
+import com.example.model.BuiltInLandscapeCatalog
 import com.example.model.DualWallpaperConfig
+import com.example.model.DynamicPreviewWeatherMode
 import com.example.model.FolderPopupDefaults
 import com.example.model.FolderPopupLayout
 import com.example.model.HealthConnectAvailability
@@ -51,8 +53,11 @@ import com.example.model.SeasonalWeatherCatalog
 import com.example.model.SeasonalWeatherType
 import com.example.model.SurfaceStyleId
 import com.example.model.WallpaperFitMode
+import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
+import com.example.model.WallpaperShuffleResolver
 import com.example.model.WallpaperSlotSpec
+import com.example.model.WallpaperSourceKind
 import com.example.model.WeatherState
 import com.example.model.WidgetAppearanceMode
 import com.example.service.VeilAccessibilityService
@@ -2514,5 +2519,113 @@ class ExampleRobolectricTest {
     assertTrue(restoredDesk.showInRadialFan)
     assertTrue(restoredFan.showOnDesktop)
     assertFalse(restoredFan.showInRadialFan)
+  }
+
+  @Test
+  fun `wallpaper shuffle resolver advances multi-photo pools and built-in landscapes daily and on next`() {
+    assertEquals(5, BuiltInLandscapeCatalog.items.size)
+
+    val day1Ms = 1_780_000_000_000L
+    val day2Ms = day1Ms + 86_400_000L
+
+    val photoHub = WallpaperHubState(
+      sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+      photoPoolPaths = listOf("/p1.jpg", "/p2.jpg", "/p3.jpg"),
+      photoPoolNames = listOf("Photo 1", "Photo 2", "Photo 3"),
+      activePhotoIndex = 0,
+      lastShuffleEpochDay = WallpaperShuffleResolver.localEpochDay(day1Ms),
+    )
+    assertTrue(photoHub.isMultiPhotoShuffling)
+    assertEquals(photoHub, WallpaperShuffleResolver.rotateIfNewDay(photoHub, nowMs = day1Ms))
+
+    val photoDay2 = WallpaperShuffleResolver.rotateIfNewDay(photoHub, nowMs = day2Ms)
+    assertEquals(1, photoDay2.activePhotoIndex)
+    assertEquals("/p2.jpg", photoDay2.activePhotoPath())
+
+    val photoNext = WallpaperShuffleResolver.advanceNext(photoDay2, nowMs = day2Ms)
+    assertEquals(2, photoNext.activePhotoIndex)
+    val photoWrap = WallpaperShuffleResolver.advanceNext(photoNext, nowMs = day2Ms)
+    assertEquals(0, photoWrap.activePhotoIndex)
+
+    val landscapeHub = WallpaperHubState(
+      sourceKind = WallpaperSourceKind.BUILT_IN_LANDSCAPES,
+      activeLandscapeIndex = 4,
+      lastShuffleEpochDay = WallpaperShuffleResolver.localEpochDay(day1Ms),
+    )
+    val landscapeDay2 = WallpaperShuffleResolver.rotateIfNewDay(landscapeHub, nowMs = day2Ms)
+    assertEquals(0, landscapeDay2.activeLandscapeIndex)
+    assertEquals("Alpine Lake", landscapeDay2.activeLandscape().title)
+  }
+
+  @Test
+  fun `dynamic preview cycle sunrise sunset grading and hub state persist through backup`() = runBlocking<Unit> {
+    var mode = DynamicPreviewWeatherMode.AUTO
+    val seen = mutableListOf(mode)
+    repeat(DynamicPreviewWeatherMode.cycleOrder.size) {
+      mode = DynamicPreviewWeatherMode.next(mode)
+      seen.add(mode)
+    }
+    assertEquals(
+      listOf(
+        DynamicPreviewWeatherMode.AUTO,
+        DynamicPreviewWeatherMode.SUNNY,
+        DynamicPreviewWeatherMode.CLOUDY,
+        DynamicPreviewWeatherMode.RAIN,
+        DynamicPreviewWeatherMode.STORM,
+        DynamicPreviewWeatherMode.NIGHT,
+        DynamicPreviewWeatherMode.AUTO,
+      ),
+      seen,
+    )
+
+    val noonCal = Calendar.getInstance().apply {
+      set(2026, Calendar.JUNE, 15, 13, 0, 0)
+    }
+    val nightCal = Calendar.getInstance().apply {
+      set(2026, Calendar.JUNE, 15, 22, 30, 0)
+    }
+    val weatherWithSun = WeatherState.Loaded(
+      temperatureC = 21.0,
+      weatherCode = 0,
+      summary = "Clear sky",
+      isDay = false, // stale flag overridden by explicit sunrise/sunset
+      sunriseTimeIso = "2026-06-15T06:00",
+      sunsetTimeIso = "2026-06-15T20:15",
+    )
+    assertTrue(SeasonalDynamicWeatherMapper.isDayFromWeatherOrClock(weatherWithSun, noonCal.timeInMillis))
+    assertFalse(SeasonalDynamicWeatherMapper.isDayFromWeatherOrClock(weatherWithSun, nightCal.timeInMillis))
+
+    val stormPreview = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
+      config = SeasonalWallpaperConfig(),
+      weatherState = weatherWithSun,
+      previewOverrideMode = DynamicPreviewWeatherMode.STORM,
+      nowMs = noonCal.timeInMillis,
+    )
+    assertEquals(SeasonalAtmospherePreset.THUNDERSTORM, stormPreview.atmospherePreset)
+    assertEquals(SeasonalWeatherType.LIGHTNING, stormPreview.slot2.type)
+
+    val nightPreview = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
+      config = SeasonalWallpaperConfig(),
+      weatherState = weatherWithSun,
+      previewOverrideMode = DynamicPreviewWeatherMode.NIGHT,
+      nowMs = noonCal.timeInMillis,
+    )
+    assertEquals(SeasonalAtmospherePreset.CLEAR_NIGHT, nightPreview.atmospherePreset)
+
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+    val customHub = WallpaperHubState(
+      sourceKind = WallpaperSourceKind.BUILT_IN_LANDSCAPES,
+      activeLandscapeIndex = 2,
+      makeDynamicEnabled = true,
+      previewWeatherMode = DynamicPreviewWeatherMode.CLOUDY,
+    )
+    repo.setWallpaperHubState(customHub)
+    assertEquals(customHub, repo.preferencesFlow.first().wallpaperHubState)
+
+    val backupJson = repo.exportBackupJson()
+    repo.setWallpaperHubState(WallpaperHubState())
+    assertTrue(repo.importBackupJson(backupJson))
+    assertEquals(customHub, repo.preferencesFlow.first().wallpaperHubState)
   }
 }

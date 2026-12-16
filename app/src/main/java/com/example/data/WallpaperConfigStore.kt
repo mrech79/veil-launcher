@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import android.content.Intent
 import com.example.model.DualWallpaperConfig
+import com.example.model.WallpaperHubState
 import com.example.model.WallpaperSlotSpec
 import com.squareup.moshi.Moshi
 
@@ -29,9 +30,10 @@ object WallpaperConfigStore {
         context: Context,
         home: WallpaperSlotSpec,
         lock: WallpaperSlotSpec,
+        hubState: WallpaperHubState = read(context).hubState,
         notifyService: Boolean = true,
     ) {
-        val config = DualWallpaperConfig(home = home, lock = lock)
+        val config = DualWallpaperConfig(home = home, lock = lock, hubState = hubState)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_DUAL_CONFIG_JSON, dualAdapter.toJson(config)).apply()
         if (notifyService) {
@@ -43,3 +45,4 @@ object WallpaperConfigStore {
         }
     }
 }
+

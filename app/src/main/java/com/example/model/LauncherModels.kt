@@ -781,6 +781,7 @@ data class LauncherPreferences(
     val edgePanelShowOverApps: Boolean = true,
     val homeWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val lockWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
+    val wallpaperHubState: WallpaperHubState = WallpaperHubState(),
     val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
     val quickReplyBubblesEnabled: Boolean = false,
     val quickReplyAllowedFilter: String = ContactBubbleFilterMode.FAVORITES,
@@ -877,6 +878,7 @@ data class LauncherBackupSnapshot(
     val edgePanelShowOverApps: Boolean = true,
     val homeWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val lockWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
+    val wallpaperHubState: WallpaperHubState = WallpaperHubState(),
     val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
     val quickReplyBubblesEnabled: Boolean = false,
     val quickReplyAllowedFilter: String = ContactBubbleFilterMode.FAVORITES,
@@ -914,6 +916,8 @@ sealed interface WeatherState {
         val humidityPercent: Int? = null,
         val cityName: String? = null,
         val countryCode: String? = null,
+        val sunriseTimeIso: String? = null,
+        val sunsetTimeIso: String? = null,
     ) : WeatherState
     data object Unavailable : WeatherState
 }
