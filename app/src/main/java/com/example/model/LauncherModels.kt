@@ -298,8 +298,26 @@ object FolderIconKey {
     const val STAR = "star"
     const val SECURITY = "security"
     const val CODE = "code"
+    const val UTILITIES_WRENCH_SLIDER = "utilities_wrench_slider"
+    const val HEALTH_ECG = "health_ecg"
+    const val ENTERTAINMENT_HEADPHONES = "entertainment_headphones"
+    const val SOCIAL_CHAT_BUBBLES = "social_chat_bubbles"
+    const val SOCIAL_DUAL_USERS = "social_dual_users"
+    const val FINANCE_BANK_CARD = "finance_bank_card"
+    const val FINANCE_CARDS_GROWTH = "finance_cards_growth"
+    const val WORK_BRIEFCASE_OUTLINE = "work_briefcase_outline"
+    const val WORK_DOCUMENT_FOLDER = "work_document_folder"
 
     val allKeys = listOf(
+        UTILITIES_WRENCH_SLIDER,
+        HEALTH_ECG,
+        ENTERTAINMENT_HEADPHONES,
+        SOCIAL_CHAT_BUBBLES,
+        SOCIAL_DUAL_USERS,
+        FINANCE_BANK_CARD,
+        FINANCE_CARDS_GROWTH,
+        WORK_BRIEFCASE_OUTLINE,
+        WORK_DOCUMENT_FOLDER,
         MUSIC,
         HOME,
         SOCIAL,

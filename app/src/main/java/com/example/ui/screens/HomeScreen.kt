@@ -682,6 +682,17 @@ fun HomeScreen(
                     if (latestDualButtonBounds != Rect.Zero && latestDualButtonBounds.contains(rootPos)) {
                         return@awaitEachGesture
                     }
+                    val musicRect = restingBoundsByItem["music_player"]
+                    val cBounds = latestCanvasBounds
+                    if (musicRect != null && cBounds != Rect.Zero) {
+                        val canvasXdp = (rootPos.x - cBounds.left) / density.density
+                        val canvasYdp = (rootPos.y - cBounds.top) / density.density
+                        if (canvasXdp in musicRect.left..musicRect.right &&
+                            canvasYdp in musicRect.top..musicRect.bottom
+                        ) {
+                            return@awaitEachGesture
+                        }
+                    }
                     // Yield the full 100%-width bottom navigation bar area so Android system
                     // Home / Recents / Circle-to-Search gestures always take priority.
                     if (down.position.y > (size.height - bottomNavGuardPx)) {
@@ -1222,7 +1233,7 @@ fun HomeScreen(
                     )
                 }
 
-                // 3) Freeform Active Music Player (floats freely anywhere on screen with no grid/snap rules)
+                // 3) Freeform Active Music Player (floats freely horizontally/vertically/diagonally)
                 if (showMusicCard) {
                     FreeformMusicPlayerItem(
                         playback = state.musicPlayback,
@@ -1242,7 +1253,6 @@ fun HomeScreen(
                         onPlayPause = onMediaPlayPause,
                         onFastForward15 = onMediaFastForward15,
                         onSeekTo = onMediaSeekTo,
-                        onSwipeDismiss = onDismissMusicPlayer,
                     )
                 }
 
@@ -2033,19 +2043,15 @@ private fun FreeformMusicPlayerItem(
     onPlayPause: () -> Unit,
     onFastForward15: () -> Unit,
     onSeekTo: (Long) -> Unit,
-    onSwipeDismiss: () -> Unit,
 ) {
     val itemId = "music_player"
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
     var liveXdp by remember { mutableFloatStateOf(savedXdp) }
     var liveYdp by remember { mutableFloatStateOf(savedYdp) }
     var isDragging by remember { mutableStateOf(false) }
     var measuredWidthDp by remember { mutableFloatStateOf(minOf(canvasMaxWidthDp, 320f)) }
     var measuredHeightDp by remember { mutableFloatStateOf(72f) }
-    val swipeOffsetX = remember { Animatable(0f) }
-    val dismissThresholdPx = with(density) { 96.dp.toPx() }
     val animatedPushOffsetYdp by animateFloatAsState(
         targetValue = if (isDragging) 0f else pushOffsetYdp,
         animationSpec = spring(
@@ -2063,13 +2069,8 @@ private fun FreeformMusicPlayerItem(
 
     val latestCommit by rememberUpdatedState(onCommitPosition)
     val latestDragFinished by rememberUpdatedState(onItemDragFinished)
-    val latestSwipeDismiss by rememberUpdatedState(onSwipeDismiss)
     var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val latestCoords by rememberUpdatedState(itemCoords)
-
-    LaunchedEffect(playback.activePackageName, playback.mediaTitle, playback.mediaArtist) {
-        swipeOffsetX.snapTo(0f)
-    }
 
     LaunchedEffect(savedXdp, savedYdp) {
         if (!isDragging) {
@@ -2132,8 +2133,7 @@ private fun FreeformMusicPlayerItem(
         modifier = Modifier
             .offset {
                 IntOffset(
-                    x = with(density) { displayedXdp.dp.roundToPx() } +
-                        swipeOffsetX.value.roundToInt(),
+                    x = with(density) { displayedXdp.dp.roundToPx() },
                     y = with(density) { displayedYdp.dp.roundToPx() },
                 )
             }
@@ -2142,8 +2142,6 @@ private fun FreeformMusicPlayerItem(
                 scaleY = dragScale
                 shadowElevation = if (isDragging) with(density) { 18.dp.toPx() } else 0f
                 shape = RoundedCornerShape(20.dp)
-                alpha = (1f - (abs(swipeOffsetX.value) / (dismissThresholdPx * 1.4f)))
-                    .coerceIn(0.25f, 1f)
             }
             .widthIn(max = minOf(canvasMaxWidthDp, 320f).dp)
             .zIndex(if (isDragging) 25f else 1f)
@@ -2154,45 +2152,6 @@ private fun FreeformMusicPlayerItem(
             .onGloballyPositioned { coords ->
                 itemCoords = coords
             }
-            .draggable(
-                orientation = Orientation.Horizontal,
-                enabled = !isDragging,
-                state = rememberDraggableState { delta ->
-                    coroutineScope.launch {
-                        swipeOffsetX.snapTo(swipeOffsetX.value + delta)
-                    }
-                },
-                onDragStopped = { velocity ->
-                    val cur = swipeOffsetX.value
-                    val shouldDismiss = abs(cur) >= dismissThresholdPx || abs(velocity) >= 900f
-                    if (shouldDismiss) {
-                        val direction = when {
-                            abs(cur) > 12f -> if (cur >= 0f) 1f else -1f
-                            velocity >= 0f -> 1f
-                            else -> -1f
-                        }
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val exitTarget = direction * (with(density) { measuredWidthDp.dp.toPx() } + 80f)
-                        coroutineScope.launch {
-                            swipeOffsetX.animateTo(
-                                targetValue = exitTarget,
-                                animationSpec = tween(durationMillis = 160),
-                            )
-                            latestSwipeDismiss()
-                        }
-                    } else {
-                        coroutineScope.launch {
-                            swipeOffsetX.animateTo(
-                                targetValue = 0f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMedium,
-                                ),
-                            )
-                        }
-                    }
-                },
-            )
             .pointerInput(itemId, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
                 fun toRoot(localPos: Offset): Offset =
                     latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
@@ -2200,17 +2159,18 @@ private fun FreeformMusicPlayerItem(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val touchSlop = viewConfiguration.touchSlop
-                    val dragBreakSlop = (touchSlop * 0.5f).coerceAtLeast(6f)
-                    val longPressMs = viewConfiguration.longPressTimeoutMillis
+                    val holdJitterSlop = (touchSlop * 1.4f).coerceAtLeast(20f)
+                    val dragBreakSlop = (touchSlop * 0.45f).coerceAtLeast(5f)
+                    val holdTimeoutMs = minOf(viewConfiguration.longPressTimeoutMillis, 200L)
                     val anchorRootPos = toRoot(down.position)
                     var movedBeforeTimeout = false
 
-                    val earlyExit = withTimeoutOrNull(longPressMs) {
+                    val earlyExit = withTimeoutOrNull(holdTimeoutMs) {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) break
-                            if ((toRoot(change.position) - anchorRootPos).getDistance() > touchSlop) {
+                            if ((toRoot(change.position) - anchorRootPos).getDistance() > holdJitterSlop) {
                                 movedBeforeTimeout = true
                                 break
                             }
@@ -2220,7 +2180,6 @@ private fun FreeformMusicPlayerItem(
 
                     if (earlyExit == null && !movedBeforeTimeout) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        coroutineScope.launch { swipeOffsetX.snapTo(0f) }
                         val startBounds = computeFreeformMediaPlayerBounds(
                             canvasMaxWidthDp = canvasMaxWidthDp,
                             canvasMinYDp = canvasMinYDp,

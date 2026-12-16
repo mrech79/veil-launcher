@@ -52,8 +52,10 @@ import com.example.model.WidgetAppearanceMode
 import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
 import com.example.service.VeilWallpaperService
+import com.example.model.FolderIconKey
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.buildHealthPillDisplayMetrics
+import com.example.ui.components.folderIconForKey
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveDualActionButtonIconColor
 import com.example.ui.screens.DrawerInstantResult
@@ -1225,6 +1227,25 @@ class ExampleRobolectricTest {
     val arbitraryY = 311.75f.coerceIn(bounds.minYdp, bounds.maxYdp)
     assertEquals(17.35f, arbitraryX, 0.001f)
     assertEquals(311.75f, arbitraryY, 0.001f)
+  }
+
+  @Test
+  fun `custom 9 folder icons are present in FolderIconKey and resolve to distinct vectors`() {
+    val newKeys = listOf(
+      FolderIconKey.UTILITIES_WRENCH_SLIDER,
+      FolderIconKey.HEALTH_ECG,
+      FolderIconKey.ENTERTAINMENT_HEADPHONES,
+      FolderIconKey.SOCIAL_CHAT_BUBBLES,
+      FolderIconKey.SOCIAL_DUAL_USERS,
+      FolderIconKey.FINANCE_BANK_CARD,
+      FolderIconKey.FINANCE_CARDS_GROWTH,
+      FolderIconKey.WORK_BRIEFCASE_OUTLINE,
+      FolderIconKey.WORK_DOCUMENT_FOLDER,
+    )
+    assertEquals(9, newKeys.size)
+    assertTrue(FolderIconKey.allKeys.containsAll(newKeys))
+    val vectors = newKeys.map { folderIconForKey(it) }
+    assertEquals(9, vectors.map { it.name }.toSet().size)
   }
 
   @Test

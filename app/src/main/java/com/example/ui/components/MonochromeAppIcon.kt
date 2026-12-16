@@ -356,5 +356,14 @@ fun folderIconForKey(iconKey: String): ImageVector = when (iconKey) {
     FolderIconKey.STAR -> Icons.Outlined.StarBorder
     FolderIconKey.SECURITY -> Icons.Outlined.Shield
     FolderIconKey.CODE -> Icons.Outlined.Terminal
+    FolderIconKey.UTILITIES_WRENCH_SLIDER -> CustomFolderIcons.WrenchSlider
+    FolderIconKey.HEALTH_ECG -> CustomFolderIcons.HeartEcg
+    FolderIconKey.ENTERTAINMENT_HEADPHONES -> CustomFolderIcons.HeadphonesWave
+    FolderIconKey.SOCIAL_CHAT_BUBBLES -> CustomFolderIcons.ChatBubbles
+    FolderIconKey.SOCIAL_DUAL_USERS -> CustomFolderIcons.DualUsers
+    FolderIconKey.FINANCE_BANK_CARD -> CustomFolderIcons.BankCard
+    FolderIconKey.FINANCE_CARDS_GROWTH -> CustomFolderIcons.CardsGrowth
+    FolderIconKey.WORK_BRIEFCASE_OUTLINE -> CustomFolderIcons.BriefcaseOutline
+    FolderIconKey.WORK_DOCUMENT_FOLDER -> CustomFolderIcons.DocumentFolder
     else -> Icons.Outlined.Folder
 }
