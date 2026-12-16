@@ -275,6 +275,8 @@ data class AppFolder(
     val appKeys: List<String> = emptyList(),
     val offsetXdp: Float? = null,
     val offsetYdp: Float? = null,
+    val showOnDesktop: Boolean = true,
+    val showInRadialFan: Boolean = true,
 )
 
 object FolderIconKey {

@@ -671,5 +671,17 @@
     <string name="radial_move_mode_done">Done</string>
     <string name="settings_hide_desktop_folders">Hide desktop folder icons</string>
     <string name="settings_hide_desktop_folders_desc">Keep home clean and use 5-way radial arc to open folders</string>
+    <string name="radial_drop_to_absorb_hint">Drop to add to 5-way fan</string>
+    <string name="folder_action_move_to_desktop">Move to Desktop</string>
+    <string name="folder_action_move_to_fan">Move to 5-Way Fan</string>
+    <string name="settings_fan_folders_title">5-Way Fan Folders</string>
+    <string name="settings_fan_folders_desc">Folders fanned radially when you press and hold the 5-way button</string>
+    <string name="settings_fan_folders_new">New Folder</string>
+    <string name="settings_fan_folders_empty">No folders in the 5-way fan yet. Tap New Folder or drag a desktop folder onto the 5-way button.</string>
+    <string name="settings_fan_folders_app_count_one">%1$d app</string>
+    <string name="settings_fan_folders_app_count_many">%1$d apps</string>
+    <string name="settings_fan_folder_move_to_desktop">Move to Desktop</string>
+    <string name="settings_fan_folder_remove_cd">Remove %1$s from 5-way fan and place on desktop</string>
+    <string name="settings_fan_folder_edit_cd">Edit %1$s</string>
     <string name="weather_local_fallback">Local Weather</string>
 </resources>

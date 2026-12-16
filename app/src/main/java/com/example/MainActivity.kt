@@ -457,6 +457,7 @@ class MainActivity : ComponentActivity() {
             var showAddWidgetToHomePicker by remember { mutableStateOf(false) }
             var showAddAppToHomePicker by remember { mutableStateOf(false) }
             var showAddFolderOnHomeDialog by remember { mutableStateOf(false) }
+            var showAddFanFolderDialog by remember { mutableStateOf(false) }
 
             LaunchedEffect(openEdgePanelPickerRequested) {
                 if (openEdgePanelPickerRequested) {
@@ -803,6 +804,8 @@ class MainActivity : ComponentActivity() {
                                 viewModel.removeAppFromFolder(folderId, app.componentKey)
                             },
                             onDeleteFolder = viewModel::deleteFolder,
+                            onAbsorbFolderToRadialFan = viewModel::absorbFolderIntoRadialFan,
+                            onMoveFolderToDesktop = viewModel::moveFolderToDesktop,
                             homeResumeSignal = homeResumeTick,
                             isSystemEdgeOverlayActive = hasOverlayPermission,
                             onOpenEdgePanel = viewModel::openEdgePanel,
@@ -971,6 +974,9 @@ class MainActivity : ComponentActivity() {
                             onSetButtonSwipeDownApp = viewModel::setButtonSwipeDownApp,
                             onSetButtonSwipeRightApp = viewModel::setButtonSwipeRightApp,
                             onSetDualButtonIconKey = viewModel::setDualButtonIconKey,
+                            onCreateFanFolder = { showAddFanFolderDialog = true },
+                            onEditFanFolder = { folder -> homeEditFolderTarget = folder },
+                            onMoveFolderToDesktop = viewModel::moveFolderToDesktop,
                             onSetEdgePanelEnabled = { enabled ->
                                 viewModel.setEdgePanelEnabled(enabled)
                                 if (enabled) {
@@ -1514,9 +1520,54 @@ class MainActivity : ComponentActivity() {
                                         created.copy(
                                             offsetXdp = ox,
                                             offsetYdp = oy,
+                                            showOnDesktop = true,
+                                            showInRadialFan = false,
                                         ),
                                     )
                                     showAddFolderOnHomeDialog = false
+                                },
+                            )
+                        }
+
+                        if (showAddFanFolderDialog) {
+                            val allApps = remember(state.appsLoadState) {
+                                when (val load = state.appsLoadState) {
+                                    is AppsLoadState.Ready -> load.apps
+                                    AppsLoadState.Loading -> emptyList()
+                                }
+                            }
+                            val otherFolderAppKeys = remember(state.preferences.folders) {
+                                state.preferences.folders
+                                    .asSequence()
+                                    .flatMap { it.appKeys.asSequence() }
+                                    .toSet()
+                            }
+                            FolderEditorDialog(
+                                existing = null,
+                                allApps = allApps,
+                                otherFolderAppKeys = otherFolderAppKeys,
+                                installedIconPacks = state.installedIconPacks,
+                                defaultIconPackPackage = state.preferences.iconPackPackage,
+                                globalFolderColorArgb = state.preferences.globalFolderColorArgb,
+                                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                                appPackIcons = state.appPackIcons,
+                                loadPackDrawableNames = viewModel::loadPackDrawableNames,
+                                loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
+                                systemWidgetProviders = viewModel::loadSystemWidgetProviders,
+                                hasWidgetConflictOnHome = viewModel::hasWidgetConflictOnHome,
+                                onClearHomeWidgetConflicts = viewModel::clearHomeWidgetConflicts,
+                                onBindSystemWidget = { provider, onBound ->
+                                    startBindSystemWidget(provider, onBound = onBound)
+                                },
+                                onDismiss = { showAddFanFolderDialog = false },
+                                onSave = { created ->
+                                    viewModel.saveFolder(
+                                        created.copy(
+                                            showOnDesktop = false,
+                                            showInRadialFan = true,
+                                        ),
+                                    )
+                                    showAddFanFolderDialog = false
                                 },
                             )
                         }

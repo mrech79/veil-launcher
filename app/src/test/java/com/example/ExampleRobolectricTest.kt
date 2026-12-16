@@ -2453,4 +2453,66 @@ class ExampleRobolectricTest {
     assertEquals(SeasonalWeatherType.RAIN, restored.home.seasonalConfig?.slot1?.type)
     assertEquals(SeasonalWeatherType.FOG, restored.home.seasonalConfig?.slot2?.type)
   }
+
+  @Test
+  fun `folder placement toggles absorb to radial fan, move to desktop, and round-trip through backup json`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    val desktopOnly = AppFolder(
+      id = "desk_only",
+      name = "DeskOnly",
+      iconKey = FolderIconKey.TOOLS,
+      appKeys = listOf("com.app.one"),
+      offsetXdp = 48f,
+      offsetYdp = 300f,
+      showOnDesktop = true,
+      showInRadialFan = false,
+    )
+    val fanOnly = AppFolder(
+      id = "fan_only",
+      name = "FanOnly",
+      iconKey = FolderIconKey.WORK,
+      appKeys = listOf("com.app.two"),
+      showOnDesktop = false,
+      showInRadialFan = true,
+    )
+    repo.upsertFolder(desktopOnly)
+    repo.upsertFolder(fanOnly)
+
+    val initial = repo.preferencesFlow.first().folders
+    val initialDesk = initial.first { it.id == "desk_only" }
+    val initialFan = initial.first { it.id == "fan_only" }
+    assertTrue(initialDesk.showOnDesktop)
+    assertFalse(initialDesk.showInRadialFan)
+    assertFalse(initialFan.showOnDesktop)
+    assertTrue(initialFan.showInRadialFan)
+
+    // Drag-to-absorb removes desktop visibility and enables radial fan
+    repo.absorbFolderIntoRadialFan("desk_only")
+    val afterAbsorb = repo.preferencesFlow.first().folders.first { it.id == "desk_only" }
+    assertFalse(afterAbsorb.showOnDesktop)
+    assertTrue(afterAbsorb.showInRadialFan)
+    assertEquals(48f, afterAbsorb.offsetXdp)
+
+    // Move to Desktop removes from radial fan and restores desktop placement
+    repo.moveFolderToDesktop("fan_only")
+    val afterMove = repo.preferencesFlow.first().folders.first { it.id == "fan_only" }
+    assertTrue(afterMove.showOnDesktop)
+    assertFalse(afterMove.showInRadialFan)
+
+    // Backup round-trip preserves placement flags
+    val backupJson = repo.exportBackupJson()
+    repo.deleteFolder("desk_only")
+    repo.deleteFolder("fan_only")
+    assertTrue(repo.importBackupJson(backupJson))
+
+    val restored = repo.preferencesFlow.first().folders
+    val restoredDesk = restored.first { it.id == "desk_only" }
+    val restoredFan = restored.first { it.id == "fan_only" }
+    assertFalse(restoredDesk.showOnDesktop)
+    assertTrue(restoredDesk.showInRadialFan)
+    assertTrue(restoredFan.showOnDesktop)
+    assertFalse(restoredFan.showInRadialFan)
+  }
 }

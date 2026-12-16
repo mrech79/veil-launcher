@@ -2507,6 +2507,35 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setFolderPosition(folderId, xDp, yDp) }
     }
 
+    fun absorbFolderIntoRadialFan(folderId: String) {
+        viewModelScope.launch {
+            prefsRepository.absorbFolderIntoRadialFan(folderId)
+            interactionStateFlow.update {
+                it.copy(expandedFolderIds = it.expandedFolderIds - folderId)
+            }
+        }
+    }
+
+    fun moveFolderToDesktop(folderId: String) {
+        viewModelScope.launch {
+            prefsRepository.moveFolderToDesktop(folderId)
+        }
+    }
+
+    fun setFolderPlacement(
+        folderId: String,
+        showOnDesktop: Boolean,
+        showInRadialFan: Boolean,
+    ) {
+        viewModelScope.launch {
+            prefsRepository.setFolderPlacement(
+                folderId = folderId,
+                showOnDesktop = showOnDesktop,
+                showInRadialFan = showInRadialFan,
+            )
+        }
+    }
+
     fun saveFolder(folder: AppFolder) {
         viewModelScope.launch {
             val previous = uiState.value.preferences.folders.firstOrNull { it.id == folder.id }?.topWidget

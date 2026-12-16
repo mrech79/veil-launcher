@@ -66,6 +66,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -279,6 +280,9 @@ fun SettingsBottomSheet(
     onSetButtonSwipeDownApp: (String?) -> Unit,
     onSetButtonSwipeRightApp: (String?) -> Unit,
     onSetDualButtonIconKey: (String) -> Unit,
+    onCreateFanFolder: () -> Unit = {},
+    onEditFanFolder: (AppFolder) -> Unit = {},
+    onMoveFolderToDesktop: (String) -> Unit = {},
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
     onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
     onSetEdgePanelHandleHeightFraction: (Float) -> Unit = {},
@@ -518,9 +522,11 @@ fun SettingsBottomSheet(
 
     // Group 3 labels: 5-Way Action Button
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
+    val fanFoldersTitle = stringResource(R.string.settings_fan_folders_title)
     val actionHeaderMatch = matchesFilter(
         trimmedQuery,
         actionGroupTitle,
+        fanFoldersTitle,
         "action",
         "button",
         "5-way",
@@ -533,6 +539,12 @@ fun SettingsBottomSheet(
         "down",
         "left",
         "right",
+        "fan",
+        "radial",
+        "folder",
+        "folders",
+        "new folder",
+        "desktop",
     )
     val showGroupActionButton = !isSearching || actionHeaderMatch
 
@@ -1394,6 +1406,177 @@ fun SettingsBottomSheet(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (selected) accentColor else VeilSilver,
                                         )
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+                        val fanFolders = remember(state.homeFolders) {
+                            state.homeFolders.filter { it.folder.showInRadialFan }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = fanFoldersTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = VeilSilver,
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_fan_folders_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VeilMutedSilver,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            OutlinedButton(
+                                onClick = onCreateFanFolder,
+                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = accentColor.copy(alpha = 0.14f),
+                                    contentColor = accentColor,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("setting_fan_folders_new_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CreateNewFolder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_fan_folders_new),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        if (fanFolders.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color.White.copy(alpha = 0.03f),
+                                border = BorderStroke(0.75.dp, VeilHairline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("setting_fan_folders_empty"),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_fan_folders_empty),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VeilMutedSilver,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                )
+                            }
+                        } else {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("setting_fan_folders_list"),
+                            ) {
+                                fanFolders.forEach { folderUi ->
+                                    val folder = folderUi.folder
+                                    val packBitmap = state.folderPackIcons[folder.id]
+                                    val appCountLabel = if (folderUi.apps.size == 1) {
+                                        stringResource(R.string.settings_fan_folders_app_count_one, 1)
+                                    } else {
+                                        stringResource(R.string.settings_fan_folders_app_count_many, folderUi.apps.size)
+                                    }
+                                    val editCd = stringResource(R.string.settings_fan_folder_edit_cd, folder.name)
+                                    val removeCd = stringResource(R.string.settings_fan_folder_remove_cd, folder.name)
+
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = Color.White.copy(alpha = 0.04f),
+                                        border = BorderStroke(0.75.dp, VeilHairline),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("setting_fan_folder_row_${folder.id}"),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 56.dp)
+                                                .clickable { onEditFanFolder(folder) }
+                                                .semantics { contentDescription = editCd }
+                                                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .clip(CircleShape)
+                                                    .background(accentColor.copy(alpha = 0.14f))
+                                                    .border(1.dp, accentColor.copy(alpha = 0.32f), CircleShape),
+                                            ) {
+                                                if (packBitmap != null) {
+                                                    Image(
+                                                        bitmap = packBitmap,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Fit,
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = folderIconForKey(folder.iconKey),
+                                                        contentDescription = null,
+                                                        tint = accentColor,
+                                                        modifier = Modifier.size(20.dp),
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = folder.name,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                    color = VeilSilver,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = appCountLabel,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = VeilMutedSilver,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            TextButton(
+                                                onClick = { onMoveFolderToDesktop(folder.id) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .semantics { contentDescription = removeCd }
+                                                    .testTag("setting_fan_folder_move_desktop_${folder.id}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Home,
+                                                    contentDescription = null,
+                                                    tint = accentColor,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = stringResource(R.string.settings_fan_folder_move_to_desktop),
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = accentColor,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -4405,6 +4588,8 @@ fun FolderEditorDialog(
                                     appKeys = selectedKeys.toList(),
                                     offsetXdp = existing?.offsetXdp,
                                     offsetYdp = existing?.offsetYdp,
+                                    showOnDesktop = existing?.showOnDesktop ?: true,
+                                    showInRadialFan = existing?.showInRadialFan ?: true,
                                 ),
                             )
                         },

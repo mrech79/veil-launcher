@@ -85,11 +85,14 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOff
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Tune
@@ -330,6 +333,8 @@ fun HomeScreen(
     onRequestReplaceFolderWidget: (AppFolder) -> Unit,
     onRemoveAppFromFolder: (folderId: String, AppItem) -> Unit,
     onDeleteFolder: (folderId: String) -> Unit,
+    onAbsorbFolderToRadialFan: (folderId: String) -> Unit = {},
+    onMoveFolderToDesktop: (folderId: String) -> Unit = {},
     homeResumeSignal: Int = 0,
     isSystemEdgeOverlayActive: Boolean = false,
     onOpenEdgePanel: () -> Unit = {},
@@ -395,8 +400,27 @@ fun HomeScreen(
     var activeRadialSlotId by remember { mutableStateOf<String?>(null) }
     var isButtonSettingsMenuExpanded by remember { mutableStateOf(false) }
     var isButtonMoveMode by remember { mutableStateOf(false) }
+    var draggingFolderIdForFan by remember { mutableStateOf<String?>(null) }
+    var isFolderDropHoveringButton by remember { mutableStateOf(false) }
 
     val latestDualButtonBounds by rememberUpdatedState(dualButtonBoundsInRoot)
+    val isPointerOverDualButton: (Offset) -> Boolean = remember(density) {
+        { rootPos ->
+            val bounds = latestDualButtonBounds
+            if (bounds == Rect.Zero || bounds.isEmpty) {
+                false
+            } else {
+                val dropRadiusPx = maxOf(bounds.width, bounds.height) * 0.5f + with(density) { 28.dp.toPx() }
+                (rootPos - bounds.center).getDistance() <= dropRadiusPx
+            }
+        }
+    }
+    val desktopFolders = remember(state.homeFolders) {
+        state.homeFolders.filter { it.folder.showOnDesktop }
+    }
+    val radialFanFolders = remember(state.homeFolders) {
+        state.homeFolders.filter { it.folder.showInRadialFan }
+    }
     val latestEdgeHandleBounds by rememberUpdatedState(edgeHandleBoundsInRoot)
     val latestQuickReplyBounds by rememberUpdatedState(quickReplyBoundsInRoot)
     val latestHealthPillBounds by rememberUpdatedState(healthEdgePillBoundsInRoot)
@@ -479,6 +503,8 @@ fun HomeScreen(
             activeRadialSlotId = null
             isButtonSettingsMenuExpanded = false
             isButtonMoveMode = false
+            draggingFolderIdForFan = null
+            isFolderDropHoveringButton = false
         } else if (state.expandedContactBubbleId != null || !state.preferences.healthEdgePillEnabled) {
             isHealthPillExpanded = false
         }
@@ -878,7 +904,7 @@ fun HomeScreen(
                     state.preferences.headerWidgets,
                     showMusicCard,
                     state.favoriteApps,
-                    state.homeFolders,
+                    desktopFolders,
                     state.preferences.hideDesktopFolders,
                 ) {
                     buildSet {
@@ -887,7 +913,7 @@ fun HomeScreen(
                         if (showMusicCard) add("music_player")
                         state.favoriteApps.forEach { add("fav_${it.componentKey}") }
                         if (!state.preferences.hideDesktopFolders) {
-                            state.homeFolders.forEach { add("folder_${it.folder.id}") }
+                            desktopFolders.forEach { add("folder_${it.folder.id}") }
                         }
                     }
                 }
@@ -951,7 +977,13 @@ fun HomeScreen(
                     { itemId, candidateXdp, candidateYdp, itemWidthDp, itemHeightDp ->
                         val isWidget = isHomeGridWidgetItem(itemId)
                         val isFolder = isHomeGridFolderItem(itemId)
-                        if (isWidget || isFolder) {
+                        if (isFolder && isFolderDropHoveringButton) {
+                            previousGridAligned = false
+                            activeGridDragState = null
+                            activeDragGuideXdp = null
+                            activeDragGuideYdp = null
+                            Offset(candidateXdp, candidateYdp)
+                        } else if (isWidget || isFolder) {
                             val gridSnap = snapToHomeGrid5x8(
                                 candidateXdp = candidateXdp,
                                 candidateYdp = candidateYdp,
@@ -1057,6 +1089,8 @@ fun HomeScreen(
                         activeDragGuideYdp = null
                         activeGridDragState = null
                         previousGridAligned = false
+                        draggingFolderIdForFan = null
+                        isFolderDropHoveringButton = false
                     }
                 }
 
@@ -1124,7 +1158,7 @@ fun HomeScreen(
                     0f
                 }
                 val defaultFolderYMap = remember(
-                    state.homeFolders,
+                    desktopFolders,
                     afterFavCursorY,
                     rowStepDp,
                     state.preferences.folderSectionOffsetDp,
@@ -1138,7 +1172,7 @@ fun HomeScreen(
                         0f
                     }
                     buildMap {
-                        state.homeFolders.forEach { folderUi ->
+                        desktopFolders.forEach { folderUi ->
                             val savedY = folderUi.folder.offsetYdp
                             if (savedY != null) {
                                 put(folderUi.folder.id, savedY)
@@ -1325,7 +1359,7 @@ fun HomeScreen(
                 }
 
                 // 4) Empty home hint when nothing is placed besides optional header
-                val hasFavoritesOrFolders = state.favoriteApps.isNotEmpty() || state.homeFolders.isNotEmpty()
+                val hasFavoritesOrFolders = state.favoriteApps.isNotEmpty() || desktopFolders.isNotEmpty()
                 if (!hasFavoritesOrFolders && !hasBuiltInHeader && state.preferences.headerWidgets.isEmpty()) {
                     Column(
                         horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
@@ -1400,9 +1434,9 @@ fun HomeScreen(
                     )
                 }
 
-                // 6) Freeform Home Folders (each folder moves independently unless hidden for radial-only mode)
+                // 6) Freeform Home Folders (each folder moves independently unless hidden or fan-only)
                 if (!state.preferences.hideDesktopFolders) {
-                    state.homeFolders.forEach { folderUi ->
+                    desktopFolders.forEach { folderUi ->
                         val resolvedY = folderUi.folder.offsetYdp
                             ?: (defaultFolderYMap[folderUi.folder.id] ?: 260f)
                         FreeformHomeFolderItem(
@@ -1428,6 +1462,26 @@ fun HomeScreen(
                                 activeGridDragState?.isAligned == true,
                             onSnapDragPosition = snapDragPosition,
                             onItemDragFinished = onItemDragFinished,
+                            onDragMoveRootPx = { rootPos ->
+                                draggingFolderIdForFan = folderUi.folder.id
+                                val hovering = isPointerOverDualButton(rootPos)
+                                if (hovering && !isFolderDropHoveringButton) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                isFolderDropHoveringButton = hovering
+                            },
+                            onDragEndToRadialFan = { rootPos ->
+                                val shouldAbsorb = isPointerOverDualButton(rootPos)
+                                draggingFolderIdForFan = null
+                                isFolderDropHoveringButton = false
+                                if (shouldAbsorb) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onAbsorbFolderToRadialFan(folderUi.folder.id)
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
                             onReportRestingBounds = onReportRestingBounds,
                             onReportLayoutCandidate = onReportLayoutCandidate,
                             onIconPositioned = { center ->
@@ -1446,6 +1500,7 @@ fun HomeScreen(
                             onRequestAddFolderWidget = { onRequestAddFolderWidget(folderUi.folder) },
                             onRequestReplaceFolderWidget = { onRequestReplaceFolderWidget(folderUi.folder) },
                             onClearFolderWidget = { onClearFolderWidget(folderUi.folder.id) },
+                            onMoveToRadialFan = { onAbsorbFolderToRadialFan(folderUi.folder.id) },
                             onDeleteFolder = { onDeleteFolder(folderUi.folder.id) },
                         )
                     }
@@ -1573,10 +1628,10 @@ fun HomeScreen(
                 }
             }
 
-            val radialEntryIds = remember(state.homeFolders) {
+            val radialEntryIds = remember(radialFanFolders) {
                 buildList {
                     add(com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID)
-                    state.homeFolders.forEach { add("folder_${it.folder.id}") }
+                    radialFanFolders.forEach { add("folder_${it.folder.id}") }
                 }
             }
 
@@ -1584,7 +1639,7 @@ fun HomeScreen(
                 visible = isRadialMenuOpen,
                 originInRootPx = radialOriginInRoot,
                 screenSizePx = homeScreenSizePx.width.toFloat() to homeScreenSizePx.height.toFloat(),
-                folders = state.homeFolders,
+                folders = radialFanFolders,
                 folderPackIcons = state.folderPackIcons,
                 activeSlotId = activeRadialSlotId,
                 showNotificationDots = state.preferences.showNotificationDots,
@@ -1622,6 +1677,7 @@ fun HomeScreen(
                     useMonochromeIcons = state.preferences.useMonochromeIcons,
                     surfaceOpacity = state.preferences.folderPopupOpacity,
                     isMoveMode = isButtonMoveMode,
+                    isDropTargetHovering = isFolderDropHoveringButton,
                     onTapLaunch = onTapDualButton,
                     onSwipeUpLaunch = onSwipeUpButton,
                     onSwipeLeftLaunch = onSwipeLeftButton,
@@ -1662,7 +1718,7 @@ fun HomeScreen(
                                 entryIds = radialEntryIds,
                             )
                             val slot = layout.slots.firstOrNull { it.entryId == activeRadialSlotId }
-                            resolveRadialTarget(slot, state.homeFolders)
+                            resolveRadialTarget(slot, radialFanFolders)
                         } else {
                             null
                         }
@@ -1703,6 +1759,45 @@ fun HomeScreen(
                             dualButtonBoundsInRoot = coords.boundsInRoot()
                         },
                 )
+            }
+
+            AnimatedVisibility(
+                visible = isFolderDropHoveringButton && draggingFolderIdForFan != null,
+                enter = fadeIn(tween(150)) + expandVertically(),
+                exit = fadeOut(tween(130)) + shrinkVertically(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 24.dp, vertical = 96.dp),
+            ) {
+                val dropPalette = resolveUnifiedObsidianSurfacePalette(
+                    opacity = resolveUnifiedSurfaceOpacity(state.preferences.folderPopupOpacity, adaptiveContrast),
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = dropPalette.cardColor.copy(alpha = 0.94f),
+                    border = BorderStroke(1.25.dp, accentColor.copy(alpha = 0.75f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.testTag("radial_drop_absorb_banner"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderOpen,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.radial_drop_to_absorb_hint),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = VeilSilver,
+                        )
+                    }
+                }
             }
 
             AnimatedVisibility(
@@ -1930,6 +2025,8 @@ fun HomeScreen(
                 onRequestEditFolderApps = { onRequestEditFolderApps(activePopupFolder.folder) },
                 onRequestAddFolderWidget = { onRequestAddFolderWidget(activePopupFolder.folder) },
                 onRequestReplaceFolderWidget = { onRequestReplaceFolderWidget(activePopupFolder.folder) },
+                onMoveToDesktop = { onMoveFolderToDesktop(activePopupFolder.folder.id) },
+                onMoveToRadialFan = { onAbsorbFolderToRadialFan(activePopupFolder.folder.id) },
                 onDeleteFolder = { onDeleteFolder(activePopupFolder.folder.id) },
                 onOpenClockSettings = onOpenClockSettings,
                 onEnterWidgetEditMode = onEnterWidgetEditMode,
@@ -3043,6 +3140,8 @@ private fun FreeformHomeFolderItem(
     isGridAligned: Boolean = false,
     onSnapDragPosition: (String, Float, Float, Float, Float) -> Offset,
     onItemDragFinished: () -> Unit,
+    onDragMoveRootPx: (Offset) -> Unit = {},
+    onDragEndToRadialFan: (Offset) -> Boolean = { false },
     onReportRestingBounds: (String, Rect) -> Unit,
     onReportLayoutCandidate: (HomeNotificationLayoutCandidate) -> Unit,
     onIconPositioned: (Offset) -> Unit = {},
@@ -3057,6 +3156,7 @@ private fun FreeformHomeFolderItem(
     onRequestAddFolderWidget: () -> Unit,
     onRequestReplaceFolderWidget: () -> Unit,
     onClearFolderWidget: () -> Unit,
+    onMoveToRadialFan: () -> Unit = {},
     onDeleteFolder: () -> Unit,
 ) {
     val itemId = "folder_${folderUi.folder.id}"
@@ -3133,6 +3233,8 @@ private fun FreeformHomeFolderItem(
     val latestCommit by rememberUpdatedState(onCommitPosition)
     val latestSnap by rememberUpdatedState(onSnapDragPosition)
     val latestDragFinished by rememberUpdatedState(onItemDragFinished)
+    val latestDragMoveRootPx by rememberUpdatedState(onDragMoveRootPx)
+    val latestDragEndToRadialFan by rememberUpdatedState(onDragEndToRadialFan)
     var rowCoords by remember(folderUi.folder.id) { mutableStateOf<LayoutCoordinates?>(null) }
     var folderBoundsInRoot by remember(folderUi.folder.id) { mutableStateOf(Rect.Zero) }
     val latestRowCoords by rememberUpdatedState(rowCoords)
@@ -3376,12 +3478,16 @@ private fun FreeformHomeFolderItem(
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!change.pressed) {
                                         if (hasStartedDrag) {
+                                            val releaseRootPos = toRoot(change.position)
                                             isDragging = false
                                             coroutineScope.launch {
                                                 visualLiftCompensationDp.snapTo(0f)
                                             }
+                                            val absorbed = latestDragEndToRadialFan(releaseRootPos)
                                             latestDragFinished()
-                                            latestCommit(liveXdp, liveYdp)
+                                            if (!absorbed) {
+                                                latestCommit(liveXdp, liveYdp)
+                                            }
                                         } else {
                                             holdMenuFocusable = true
                                         }
@@ -3407,6 +3513,7 @@ private fun FreeformHomeFolderItem(
                                                     animationSpec = tween(durationMillis = 110),
                                                 )
                                             }
+                                            latestDragMoveRootPx(currentRootPos)
                                             val snappedInit = latestSnap(
                                                 itemId,
                                                 dragStartX.coerceIn(0f, cMaxX),
@@ -3419,6 +3526,7 @@ private fun FreeformHomeFolderItem(
                                         }
                                     }
                                     if (hasStartedDrag) {
+                                        latestDragMoveRootPx(currentRootPos)
                                         val cMaxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
                                         val cMaxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
                                         val rawX = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
@@ -3601,6 +3709,17 @@ private fun FreeformHomeFolderItem(
                             isDestructive = true,
                             testTag = "folder_menu_remove_widget_${folderUi.folder.id}",
                             onClick = onClearFolderWidget,
+                        ),
+                    )
+                }
+                if (!folderUi.folder.showInRadialFan) {
+                    add(
+                        FloatingMenuAction(
+                            id = "move_to_fan",
+                            label = stringResource(R.string.folder_action_move_to_fan),
+                            icon = Icons.Outlined.RadioButtonChecked,
+                            testTag = "folder_menu_move_to_fan_${folderUi.folder.id}",
+                            onClick = onMoveToRadialFan,
                         ),
                     )
                 }
@@ -3895,6 +4014,8 @@ private fun PinnedOpenFolderOverlay(
     onRequestEditFolderApps: () -> Unit,
     onRequestAddFolderWidget: () -> Unit,
     onRequestReplaceFolderWidget: () -> Unit,
+    onMoveToDesktop: () -> Unit = {},
+    onMoveToRadialFan: () -> Unit = {},
     onDeleteFolder: () -> Unit,
     onOpenClockSettings: () -> Unit,
     onEnterWidgetEditMode: (String) -> Unit,
@@ -4205,6 +4326,33 @@ private fun PinnedOpenFolderOverlay(
                                     isDestructive = true,
                                     testTag = "open_folder_menu_remove_widget_${folderUi.folder.id}",
                                     onClick = onClearFolderWidget,
+                                ),
+                            )
+                        }
+                        if (folderUi.folder.showInRadialFan) {
+                            add(
+                                FloatingMenuAction(
+                                    id = "move_to_desktop",
+                                    label = stringResource(R.string.folder_action_move_to_desktop),
+                                    icon = Icons.Outlined.Home,
+                                    testTag = "open_folder_menu_move_to_desktop_${folderUi.folder.id}",
+                                    onClick = {
+                                        onMoveToDesktop()
+                                        onCollapseToHome()
+                                    },
+                                ),
+                            )
+                        } else {
+                            add(
+                                FloatingMenuAction(
+                                    id = "move_to_fan",
+                                    label = stringResource(R.string.folder_action_move_to_fan),
+                                    icon = Icons.Outlined.RadioButtonChecked,
+                                    testTag = "open_folder_menu_move_to_fan_${folderUi.folder.id}",
+                                    onClick = {
+                                        onMoveToRadialFan()
+                                        onCollapseToHome()
+                                    },
                                 ),
                             )
                         }

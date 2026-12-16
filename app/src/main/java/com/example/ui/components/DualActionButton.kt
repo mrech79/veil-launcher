@@ -174,6 +174,7 @@ fun DualActionButton(
     useMonochromeIcons: Boolean = true,
     surfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     isMoveMode: Boolean = false,
+    isDropTargetHovering: Boolean = false,
     onTapLaunch: () -> Unit,
     onSwipeUpLaunch: () -> Unit,
     onSwipeLeftLaunch: () -> Unit,
@@ -273,9 +274,10 @@ fun DualActionButton(
 
     val buttonDescription = stringResource(R.string.cd_dual_action_button)
     val isSwipeArmed = armedDirection != ActionButtonDirection.NONE
-    val isHighlighted = isSwipeArmed || isMoveMode || isRadialActive
+    val isHighlighted = isSwipeArmed || isMoveMode || isRadialActive || isDropTargetHovering
 
     val targetScale = when {
+        isDropTargetHovering -> 1.15f
         isMoveMode -> 1.06f
         isRadialActive -> 0.96f
         isSwiping || isSwipeArmed -> 0.93f
@@ -572,11 +574,11 @@ fun DualActionButton(
                 }
                 .drawBehind {
                     if (isHighlighted) {
-                        val glowRadius = size.maxDimension * 0.85f
+                        val glowRadius = size.maxDimension * if (isDropTargetHovering) 1.08f else 0.85f
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    activeDirectionColor.copy(alpha = 0.28f),
+                                    activeDirectionColor.copy(alpha = if (isDropTargetHovering) 0.42f else 0.28f),
                                     Color.Transparent,
                                 ),
                                 center = center,
@@ -586,12 +588,20 @@ fun DualActionButton(
                             center = center,
                         )
                     }
+                    if (isDropTargetHovering) {
+                        drawCircle(
+                            color = activeDirectionColor.copy(alpha = 0.85f),
+                            radius = size.maxDimension * 0.64f,
+                            center = center,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5.dp.toPx()),
+                        )
+                    }
                 },
             shape = CircleShape,
             color = buttonSurfaceColor,
             border = if (resolvedOpacity > 0.02f || isHighlighted) {
                 BorderStroke(
-                    width = if (isHighlighted) 1.75.dp else 1.dp,
+                    width = if (isDropTargetHovering) 2.25.dp else if (isHighlighted) 1.75.dp else 1.dp,
                     color = buttonBorderColor,
                 )
             } else {

@@ -1557,6 +1557,44 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun absorbFolderIntoRadialFan(folderId: String) {
+        setFolderPlacement(
+            folderId = folderId,
+            showOnDesktop = false,
+            showInRadialFan = true,
+        )
+    }
+
+    suspend fun moveFolderToDesktop(folderId: String) {
+        setFolderPlacement(
+            folderId = folderId,
+            showOnDesktop = true,
+            showInRadialFan = false,
+        )
+    }
+
+    suspend fun setFolderPlacement(
+        folderId: String,
+        showOnDesktop: Boolean,
+        showInRadialFan: Boolean,
+    ) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                if (folder.id == folderId) {
+                    folder.copy(
+                        showOnDesktop = showOnDesktop,
+                        showInRadialFan = showInRadialFan,
+                    )
+                } else {
+                    folder
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
+        }
+    }
+
     suspend fun updateFolderTopWidget(folderId: String, widget: WidgetSlotConfig?) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.FOLDERS_JSON]?.let {
