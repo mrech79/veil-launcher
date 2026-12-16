@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Bundle
+import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
@@ -22,8 +23,11 @@ import com.example.data.LauncherPreferencesRepository
 import com.example.data.MediaPlaybackRepository
 import com.example.data.SessionSelectionCandidate
 import com.example.data.WallpaperConfigStore
+import com.example.model.BuiltInWidgetId
 import com.example.model.ClockStyleId
 import com.example.model.DualWallpaperConfig
+import com.example.model.FolderPopupDefaults
+import com.example.model.FolderPopupLayout
 import com.example.model.LauncherPreferences
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.SeasonalWeatherCatalog
@@ -36,6 +40,7 @@ import com.example.model.WidgetAppearanceMode
 import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
 import com.example.service.VeilWallpaperService
+import com.example.ui.LauncherViewModel
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveDualActionButtonIconColor
 import com.example.ui.screens.HOME_ALIGNED_SCALE
@@ -45,6 +50,7 @@ import com.example.ui.screens.HOME_GRID_ROWS
 import com.example.ui.screens.isHomeGridFolderItem
 import com.example.ui.screens.isHomeGridWidgetItem
 import com.example.ui.screens.snapToHomeGrid5x8
+import com.example.ui.theme.ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY
 import com.example.ui.theme.AdaptiveCharcoal
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.AdaptiveDayCharcoal
@@ -62,11 +68,15 @@ import com.example.ui.theme.resolveAdaptiveContrastColor
 import com.example.ui.theme.resolveAdaptiveElementAppearance
 import com.example.ui.theme.resolveSurfacePalette
 import com.example.ui.theme.resolveUnifiedAdaptiveContrast
+import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import com.example.wallpaper.SeasonalWallpaperEngine
 import com.example.wallpaper.WallpaperMediaManager
 import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -74,6 +84,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -470,7 +481,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `dual wallpaper specs persist independently for home and lock screen`() = runBlocking {
+  fun `dual wallpaper specs persist independently for home and lock screen`() = runBlocking<Unit> {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
 
@@ -794,7 +805,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `master theme preferences persist surface style synced accent hue adaptive contrast and widget mode`() = runBlocking {
+  fun `master theme preferences persist surface style synced accent hue adaptive contrast and widget mode`() = runBlocking<Unit> {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
 
@@ -1026,7 +1037,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `custom adaptive brightness threshold slider clamps 5 to 50 percent and bedtime overrides regardless of threshold`() = runBlocking {
+  fun `custom adaptive brightness threshold slider clamps 5 to 50 percent and bedtime overrides regardless of threshold`() = runBlocking<Unit> {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
     val config = Configuration(context.resources.configuration).apply {
@@ -1096,9 +1107,9 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `home grid 5x8 snaps folders by center and widgets by top left with 150 percent scale and 52dp lift`() {
+  fun `home grid 5x16 snaps folders by center and widgets by top left with 150 percent scale and 52dp lift`() {
     assertEquals(5, HOME_GRID_COLUMNS)
-    assertEquals(8, HOME_GRID_ROWS)
+    assertEquals(16, HOME_GRID_ROWS)
     assertEquals(1.5f, HOME_ALIGNED_SCALE, 0.001f)
     assertEquals(52f, HOME_DRAG_FINGER_LIFT_DP, 0.001f)
 
@@ -1109,11 +1120,11 @@ class ExampleRobolectricTest {
     assertTrue(isHomeGridWidgetItem("music_player"))
     assertFalse(isHomeGridWidgetItem("folder_home"))
 
-    // 400dp wide, 80dp..880dp tall => cellWidth=80dp, cellHeight=100dp
-    // Folder width=72dp, height=72dp centered in col 2 (center x = 200 -> left = 164), row 3 (y = 80 + 350 - 36 = 394)
+    // 400dp wide, 80dp..880dp tall => cellWidth=80dp, cellHeight=50dp
+    // Folder width=72dp, height=72dp centered in col 2 (center x = 200 -> left = 164), row 7 (y = 80 + 375 - 36 = 419)
     val snappedFolder = snapToHomeGrid5x8(
       candidateXdp = 169f,
-      candidateYdp = 399f,
+      candidateYdp = 424f,
       itemWidthDp = 72f,
       itemHeightDp = 72f,
       canvasMaxWidthDp = 400f,
@@ -1123,14 +1134,14 @@ class ExampleRobolectricTest {
     )
     assertTrue(snappedFolder.isAligned)
     assertEquals(2, snappedFolder.targetCol)
-    assertEquals(3, snappedFolder.targetRow)
+    assertEquals(7, snappedFolder.targetRow)
     assertEquals(164f, snappedFolder.snappedXdp, 0.01f)
-    assertEquals(394f, snappedFolder.snappedYdp, 0.01f)
+    assertEquals(419f, snappedFolder.snappedYdp, 0.01f)
 
     // Mid-way between cells should NOT be aligned
     val unalignedFolder = snapToHomeGrid5x8(
       candidateXdp = 128f,
-      candidateYdp = 345f,
+      candidateYdp = 344f,
       itemWidthDp = 72f,
       itemHeightDp = 72f,
       canvasMaxWidthDp = 400f,
@@ -1140,9 +1151,9 @@ class ExampleRobolectricTest {
     )
     assertFalse(unalignedFolder.isAligned)
     assertEquals(128f, unalignedFolder.snappedXdp, 0.01f)
-    assertEquals(345f, unalignedFolder.snappedYdp, 0.01f)
+    assertEquals(344f, unalignedFolder.snappedYdp, 0.01f)
 
-    // Widget snaps top-left to col 1 (80dp), row 2 (80 + 200 = 280dp)
+    // Widget snaps top-left to col 1 (80dp), row 4 (80 + 4 * 50 = 280dp)
     val snappedWidget = snapToHomeGrid5x8(
       candidateXdp = 85f,
       candidateYdp = 286f,
@@ -1155,7 +1166,7 @@ class ExampleRobolectricTest {
     )
     assertTrue(snappedWidget.isAligned)
     assertEquals(1, snappedWidget.targetCol)
-    assertEquals(2, snappedWidget.targetRow)
+    assertEquals(4, snappedWidget.targetRow)
     assertEquals(80f, snappedWidget.snappedXdp, 0.01f)
     assertEquals(280f, snappedWidget.snappedYdp, 0.01f)
   }
@@ -1188,7 +1199,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `global folder color preference persists independently from app icon tint`() = runBlocking {
+  fun `global folder color preference persists independently from app icon tint`() = runBlocking<Unit> {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
 
@@ -1198,5 +1209,147 @@ class ExampleRobolectricTest {
     val loaded = repo.preferencesFlow.first()
     assertEquals(0xFF8E24AAL, loaded.globalFolderColorArgb)
     assertEquals(0xFF1E88E5L, loaded.appIconColorArgb)
+  }
+
+  @Test
+  fun `unified surface opacity follows slider normally and enforces 18 percent minimum in night mode`() {
+    val normal = AdaptiveContrastState(isLowBrightness = false, isDimOrBedtime = false)
+    val night = AdaptiveContrastState(isLowBrightness = true, adaptiveNightContrastEnabled = true)
+
+    assertEquals(0.0f, resolveUnifiedSurfaceOpacity(0.0f, normal), 0.001f)
+    assertEquals(0.08f, resolveUnifiedSurfaceOpacity(0.08f, normal), 0.001f)
+    assertEquals(0.62f, resolveUnifiedSurfaceOpacity(0.62f, normal), 0.001f)
+
+    assertEquals(ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY, resolveUnifiedSurfaceOpacity(0.0f, night), 0.001f)
+    assertEquals(ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY, resolveUnifiedSurfaceOpacity(0.10f, night), 0.001f)
+    assertEquals(0.45f, resolveUnifiedSurfaceOpacity(0.45f, night), 0.001f)
+
+    val nightZeroPalette = resolveSurfacePalette(
+      surfaceStyle = SurfaceStyleId.DARK_TRANSLUCENT,
+      isLightWallpaper = false,
+      adaptive = night,
+      opacityOverride = 0.0f,
+    )
+    assertEquals(0.18f, nightZeroPalette.cardColor.alpha, 0.001f)
+
+    val nightAboveFloorPalette = resolveSurfacePalette(
+      surfaceStyle = SurfaceStyleId.DARK_TRANSLUCENT,
+      isLightWallpaper = false,
+      adaptive = night,
+      opacityOverride = 0.55f,
+    )
+    assertEquals(0.55f, nightAboveFloorPalette.cardColor.alpha, 0.001f)
+  }
+
+  @Test
+  fun `locked defaults force tile popup layout active home media player and synced edge bar opacity`() = runBlocking<Unit> {
+    assertEquals(FolderPopupLayout.TILE, FolderPopupDefaults.DEFAULT_LAYOUT)
+    assertEquals(FolderPopupLayout.TILE, LauncherPreferences().folderPopupLayout)
+    assertTrue(LauncherPreferences().showMusicPlayerOnHome)
+
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+    repo.setFolderPopupLayout(FolderPopupLayout.LIST)
+    repo.setShowMusicPlayerOnHome(false)
+    repo.setFolderPopupOpacity(0.37f)
+
+    val loaded = repo.preferencesFlow.first()
+    assertEquals(FolderPopupLayout.TILE, loaded.folderPopupLayout)
+    assertTrue(loaded.showMusicPlayerOnHome)
+    assertEquals(0.37f, loaded.folderPopupOpacity, 0.001f)
+    assertEquals(0.37f, loaded.edgePanelHandleOpacity, 0.001f)
+  }
+
+  @Test
+  fun `clock pre-add staging applies on confirm and restores snapshot on cancel`() = runBlocking<Unit> {
+    val application = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val repo = LauncherPreferencesRepository(application)
+    repo.setClockSettings(clockStyleId = ClockStyleId.STACKED_THIN, showAlarm = true, showBattery = true)
+    repo.setUseFahrenheit(true)
+    repo.setShowBuiltInWeather(true)
+
+    suspend fun awaitPrefs(predicate: (LauncherPreferences) -> Boolean): LauncherPreferences =
+      withTimeout(3_000L) {
+        while (true) {
+          Shadows.shadowOf(Looper.getMainLooper()).idle()
+          val current = repo.preferencesFlow.first()
+          if (predicate(current)) return@withTimeout current
+          kotlinx.coroutines.delay(25L)
+        }
+        error("Unreachable")
+      }
+
+    val viewModel = LauncherViewModel(application)
+    val collectJob = launch(Dispatchers.Unconfined) {
+      viewModel.uiState.collect {}
+    }
+    try {
+      withTimeout(3_000L) {
+        while (viewModel.uiState.value.preferences.clockStyleId != ClockStyleId.STACKED_THIN ||
+          !viewModel.uiState.value.preferences.useFahrenheit
+        ) {
+          Shadows.shadowOf(Looper.getMainLooper()).idle()
+          kotlinx.coroutines.delay(25L)
+        }
+      }
+
+      val initialWidgetCount = viewModel.uiState.value.preferences.headerWidgets.size
+
+      viewModel.openClockSettingsForNewWidget(
+        builtInId = BuiltInWidgetId.CLOCK_WEATHER,
+        label = "Clock & Weather",
+        offsetXdp = 48f,
+        offsetYdp = 140f,
+      )
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      assertTrue(viewModel.uiState.value.isClockSettingsOpen)
+      assertTrue(viewModel.uiState.value.isPendingClockWidgetInsert)
+
+      viewModel.setClockSettings(
+        clockStyleId = ClockStyleId.BOLD_NUMERIC_DAY,
+        showAlarm = false,
+        showBattery = false,
+      )
+      viewModel.setUseFahrenheit(false)
+      awaitPrefs { it.clockStyleId == ClockStyleId.BOLD_NUMERIC_DAY && !it.useFahrenheit }
+
+      viewModel.cancelPendingClockWidgetInsert()
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      assertFalse(viewModel.uiState.value.isClockSettingsOpen)
+      assertFalse(viewModel.uiState.value.isPendingClockWidgetInsert)
+
+      val restored = awaitPrefs { it.clockStyleId == ClockStyleId.STACKED_THIN && it.useFahrenheit }
+      assertEquals(ClockStyleId.STACKED_THIN, restored.clockStyleId)
+      assertTrue(restored.useFahrenheit)
+      assertEquals(initialWidgetCount, restored.headerWidgets.size)
+
+      viewModel.openClockSettingsForNewWidget(
+        builtInId = BuiltInWidgetId.CLOCK_WEATHER,
+        label = "Clock & Weather",
+        offsetXdp = 64f,
+        offsetYdp = 180f,
+      )
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      viewModel.setClockSettings(
+        clockStyleId = ClockStyleId.DIGITAL_FORECAST_CARD,
+        showAlarm = true,
+        showBattery = true,
+      )
+      viewModel.setUseFahrenheit(false)
+      awaitPrefs { it.clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD && !it.useFahrenheit }
+
+      viewModel.confirmPendingClockWidgetInsert()
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      assertFalse(viewModel.uiState.value.isClockSettingsOpen)
+      assertFalse(viewModel.uiState.value.isPendingClockWidgetInsert)
+
+      val confirmed = awaitPrefs { it.headerWidgets.size == initialWidgetCount + 1 }
+      assertEquals(ClockStyleId.DIGITAL_FORECAST_CARD, confirmed.clockStyleId)
+      assertFalse(confirmed.useFahrenheit)
+      assertEquals(BuiltInWidgetId.CLOCK_WEATHER, confirmed.headerWidgets.last().builtInId)
+    } finally {
+      collectJob.cancel()
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
   }
 }

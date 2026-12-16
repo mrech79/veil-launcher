@@ -7,14 +7,15 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -69,7 +70,6 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Restore
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
@@ -118,7 +118,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -145,12 +144,10 @@ import com.example.data.SystemWidgetProviderUi
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
-import com.example.model.ClockStyleId
 import com.example.model.DualButtonIconKey
 import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
 import com.example.model.FolderPopupDefaults
-import com.example.model.FolderPopupLayout
 import com.example.model.HomeDoubleTapAction
 import com.example.model.IconPackInfo
 import com.example.model.LauncherUiState
@@ -195,7 +192,6 @@ data class PendingFolderWidgetReplace(
 )
 
 private object SettingsGroupId {
-    const val CLOCK_HEADER = "clock_header"
     const val HOME_FOLDERS = "home_folders"
     const val ICONS_THEME = "icons_theme"
     const val ACTION_BUTTON = "action_button"
@@ -212,12 +208,7 @@ private fun matchesFilter(query: String, vararg terms: String): Boolean {
 fun SettingsBottomSheet(
     state: LauncherUiState,
     onDismiss: () -> Unit,
-    onSetShowBuiltInClock: (Boolean) -> Unit,
-    onSetShowBuiltInWeather: (Boolean) -> Unit,
-    onSetUseFahrenheit: (Boolean) -> Unit,
-    onSetShowMusicPlayerOnHome: (Boolean) -> Unit,
     onSetShowFolderLabels: (Boolean) -> Unit,
-    onSetFolderPopupLayout: (String) -> Unit = {},
     onSetFolderPopupShowLabels: (Boolean) -> Unit = {},
     onSetDrawerShowAppNames: (Boolean) -> Unit = {},
     onSetFolderPopupOpacity: (Float) -> Unit = {},
@@ -242,14 +233,10 @@ fun SettingsBottomSheet(
     onSetButtonSwipeDownApp: (String?) -> Unit,
     onSetButtonSwipeRightApp: (String?) -> Unit,
     onSetDualButtonIconKey: (String) -> Unit,
-    onSetActionButtonDynamicColor: (Boolean) -> Unit = {},
-    onSetActionButtonColorArgb: (Long?) -> Unit = {},
-    onSetActionButtonIconColorArgb: (Long?) -> Unit = {},
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
     onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
     onSetEdgePanelHandleHeightFraction: (Float) -> Unit = {},
     onSetEdgePanelHandleOffsetYFraction: (Float) -> Unit = {},
-    onSetEdgePanelHandleOpacity: (Float) -> Unit = {},
     onSetEdgePanelApps: (List<String>) -> Unit = {},
     onSetHomeDoubleTapAction: (String) -> Unit = {},
     onExportBackup: () -> Unit,
@@ -264,7 +251,6 @@ fun SettingsBottomSheet(
     val accentColor = LocalVeilAccent.current
     val swipeUpThresholdPx = with(density) { 48.dp.toPx() }
     val handleDismissThresholdPx = with(density) { 44.dp.toPx() }
-    val pixelCloseEasing = remember { CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f) }
     var subDialog by remember { mutableStateOf<SettingsSubDialog?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var expandedGroups by remember { mutableStateOf(emptySet<String>()) }
@@ -326,49 +312,21 @@ fun SettingsBottomSheet(
     val trimmedQuery = searchQuery.trim()
     val isSearching = trimmedQuery.isNotEmpty()
 
-    // Group 1 labels
-    val clockGroupTitle = stringResource(R.string.settings_group_clock_header)
-    val showClockTitle = stringResource(R.string.settings_show_clock)
-    val showWeatherTitle = stringResource(R.string.settings_show_weather)
-    val tempUnitTitle = stringResource(R.string.settings_temp_unit)
-
-    val clockHeaderMatch = matchesFilter(trimmedQuery, clockGroupTitle, "clock", "header", "time", "date", "font")
-    val showClockMatch = clockHeaderMatch || matchesFilter(trimmedQuery, showClockTitle, "clock", "built-in")
-    val showWeatherMatch = clockHeaderMatch || matchesFilter(trimmedQuery, showWeatherTitle, "weather", "forecast", "temperature")
-    val tempUnitMatch = clockHeaderMatch || matchesFilter(trimmedQuery, tempUnitTitle, "fahrenheit", "celsius", "temperature", "unit", "weather")
-    val showGroupClockHeader = !isSearching || showClockMatch || showWeatherMatch || tempUnitMatch
-
-    // Group 2 labels
+    // Group 1 labels: Home Layout & Folders
     val homeFoldersGroupTitle = stringResource(R.string.settings_group_home_folders)
     val folderLabelsTitle = stringResource(R.string.settings_show_folder_labels)
-    val folderPopupLayoutTitle = stringResource(R.string.settings_folder_popup_layout)
     val folderPopupShowLabelsTitle = stringResource(R.string.settings_folder_popup_show_labels)
     val drawerShowAppNamesTitle = stringResource(R.string.settings_drawer_show_app_names)
     val folderPopupOpacityTitle = stringResource(R.string.settings_folder_popup_opacity)
-    val showMediaTitle = stringResource(R.string.settings_show_active_media)
     val homeDoubleTapTitle = stringResource(R.string.settings_home_double_tap_title)
     val edgePanelTitle = stringResource(R.string.settings_edge_panel_title)
     val edgePanelWidthTitle = stringResource(R.string.settings_edge_panel_width)
     val edgePanelLengthTitle = stringResource(R.string.settings_edge_panel_length)
     val edgePanelPositionTitle = stringResource(R.string.settings_edge_panel_position)
-    val edgePanelOpacityTitle = stringResource(R.string.settings_edge_panel_opacity)
     val edgePanelAppsTitle = stringResource(R.string.settings_edge_panel_apps)
 
-    val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "media", "music", "edge", "panel", "popup", "tile", "drawer", "gesture", "gestures", "double tap")
+    val homeFoldersHeaderMatch = matchesFilter(trimmedQuery, homeFoldersGroupTitle, "home", "layout", "folders", "edge", "panel", "bar", "popup", "drawer", "gesture", "gestures", "double tap")
     val folderLabelsMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, folderLabelsTitle, "folder", "labels", "names")
-    val folderPopupLayoutMatch = homeFoldersHeaderMatch || matchesFilter(
-        trimmedQuery,
-        folderPopupLayoutTitle,
-        "popup",
-        "pop-up",
-        "drawer",
-        "all apps",
-        "layout",
-        "list",
-        "tile",
-        "grid",
-        "folder",
-    )
     val folderPopupShowLabelsMatch = homeFoldersHeaderMatch || matchesFilter(
         trimmedQuery,
         folderPopupShowLabelsTitle,
@@ -387,7 +345,6 @@ fun SettingsBottomSheet(
         "names",
         "labels",
         "app",
-        "list",
         "tile",
     )
     val folderPopupOpacityMatch = homeFoldersHeaderMatch || matchesFilter(
@@ -404,8 +361,10 @@ fun SettingsBottomSheet(
         "pop-up",
         "drawer",
         "all apps",
+        "edge bar",
+        "edge panel",
+        "5-way",
     )
-    val showMediaMatch = homeFoldersHeaderMatch || matchesFilter(trimmedQuery, showMediaTitle, "media", "music", "player", "spotify", "audio")
     val homeDoubleTapMatch = homeFoldersHeaderMatch || matchesFilter(
         trimmedQuery,
         homeDoubleTapTitle,
@@ -427,14 +386,12 @@ fun SettingsBottomSheet(
         edgePanelWidthTitle,
         edgePanelLengthTitle,
         edgePanelPositionTitle,
-        edgePanelOpacityTitle,
         edgePanelAppsTitle,
         "edge",
         "panel",
         "handle",
         "bar",
         "sidebar",
-        "opacity",
         "thickness",
         "width",
         "length",
@@ -444,15 +401,13 @@ fun SettingsBottomSheet(
     )
     val showGroupHomeFolders = !isSearching ||
         folderLabelsMatch ||
-        folderPopupLayoutMatch ||
         folderPopupShowLabelsMatch ||
         drawerShowAppNamesMatch ||
         folderPopupOpacityMatch ||
-        showMediaMatch ||
         homeDoubleTapMatch ||
         edgePanelMatch
 
-    // Group 3 labels
+    // Group 2 labels: Icons & Theme
     val iconsThemeGroupTitle = stringResource(R.string.settings_group_icons_theme)
     val iconPackTitle = stringResource(R.string.settings_icon_style)
     val iconSizeTitle = stringResource(R.string.settings_menu_icon_size)
@@ -487,7 +442,7 @@ fun SettingsBottomSheet(
         iconSizeMatch ||
         adaptiveNightContrastMatch
 
-    // Group 4 labels
+    // Group 3 labels: 5-Way Action Button
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
     val actionHeaderMatch = matchesFilter(
         trimmedQuery,
@@ -504,17 +459,10 @@ fun SettingsBottomSheet(
         "down",
         "left",
         "right",
-        "color",
-        "scale",
-        "spectrum",
-        "icon color",
-        "dynamic",
-        "wallpaper",
-        "swatch",
     )
     val showGroupActionButton = !isSearching || actionHeaderMatch
 
-    // Group 5 labels
+    // Group 4 labels: Notifications, System & Backup
     val systemGroupTitle = stringResource(R.string.settings_group_notifications_system)
     val dotsTitle = stringResource(R.string.settings_show_notification_dots)
     val privacyTitle = stringResource(R.string.settings_notification_privacy_title)
@@ -533,21 +481,7 @@ fun SettingsBottomSheet(
     val backupMatch = systemHeaderMatch || matchesFilter(trimmedQuery, exportBackupTitle, importBackupTitle, "backup", "export", "import", "restore", "json")
     val showGroupNotificationsSystem = !isSearching || dotsMatch || privacyMatch || statusBarMatch || autoKeyboardMatch || defaultHomeMatch || backupMatch
 
-    val anyGroupMatched = showGroupClockHeader || showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupNotificationsSystem
-
-    val clockStyleLabel = when (state.preferences.clockStyleId) {
-        ClockStyleId.ANALOG_FORECAST_CARD -> stringResource(R.string.clock_style_analog_forecast)
-        ClockStyleId.DIGITAL_FORECAST_CARD -> stringResource(R.string.clock_style_digital_forecast)
-        ClockStyleId.BOLD_NUMERIC_DAY -> stringResource(R.string.clock_style_bold_numeric_day)
-        ClockStyleId.CHRONO_MONO -> stringResource(R.string.clock_style_chrono_mono)
-        ClockStyleId.STACKED_THIN -> stringResource(R.string.clock_style_stacked_thin)
-        ClockStyleId.STACKED_SOFT -> stringResource(R.string.clock_style_stacked_soft)
-        ClockStyleId.CURSIVE -> stringResource(R.string.clock_style_cursive)
-        ClockStyleId.BOLD_BLOCK -> stringResource(R.string.clock_style_bold_block)
-        ClockStyleId.HANDWRITTEN -> stringResource(R.string.clock_style_handwritten)
-        ClockStyleId.MINIMAL -> stringResource(R.string.clock_style_minimal)
-        else -> stringResource(R.string.clock_style_stacked_thin)
-    }
+    val anyGroupMatched = showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupNotificationsSystem
 
     val iconStyleSummary = when {
         state.preferences.iconPackPackage != null -> {
@@ -577,8 +511,8 @@ fun SettingsBottomSheet(
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = state.isSettingsOpen,
-            enter = fadeIn(animationSpec = tween(durationMillis = 180)),
-            exit = fadeOut(animationSpec = tween(durationMillis = 190, easing = pixelCloseEasing)),
+            enter = fadeIn(animationSpec = tween(durationMillis = 160)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 150)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(
@@ -596,15 +530,17 @@ fun SettingsBottomSheet(
         AnimatedVisibility(
             visible = state.isSettingsOpen,
             enter = slideInVertically(
-                initialOffsetY = { it / 8 },
-                animationSpec = tween(durationMillis = 220, easing = pixelCloseEasing),
-            ) + fadeIn(animationSpec = tween(durationMillis = 180)),
-            exit = scaleOut(
-                targetScale = 0.90f,
-                transformOrigin = TransformOrigin(0.5f, 0.55f),
-                animationSpec = tween(durationMillis = 220, easing = pixelCloseEasing),
+                initialOffsetY = { it },
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+            exit = slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = tween(durationMillis = 180),
             ) + fadeOut(
-                animationSpec = tween(durationMillis = 190, easing = pixelCloseEasing),
+                animationSpec = tween(durationMillis = 150),
             ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -766,97 +702,7 @@ fun SettingsBottomSheet(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // 1) Clock & Header
-                if (showGroupClockHeader) {
-                    val isExpanded = isSearching || SettingsGroupId.CLOCK_HEADER in expandedGroups
-                    SettingsAccordionCard(
-                        icon = Icons.Outlined.Schedule,
-                        title = clockGroupTitle,
-                        summary = stringResource(
-                            R.string.settings_summary_clock_header,
-                            if (state.preferences.showBuiltInClock) clockStyleLabel else "Hidden",
-                            state.preferences.headerWidgets.size,
-                        ),
-                        expanded = isExpanded,
-                        accentColor = accentColor,
-                        onToggle = { toggleGroup(SettingsGroupId.CLOCK_HEADER) },
-                        testTag = "settings_card_clock_header",
-                    ) {
-
-                        if (!isSearching || showClockMatch) {
-                            SettingsSwitchRow(
-                                title = showClockTitle,
-                                subtitle = stringResource(R.string.settings_show_clock_desc),
-                                checked = state.preferences.showBuiltInClock,
-                                onCheckedChange = onSetShowBuiltInClock,
-                                testTag = "setting_show_clock",
-                            )
-                        }
-
-                        if (!isSearching || showWeatherMatch) {
-                            SettingsSwitchRow(
-                                title = showWeatherTitle,
-                                subtitle = stringResource(R.string.settings_show_weather_desc),
-                                checked = state.preferences.showBuiltInWeather,
-                                onCheckedChange = onSetShowBuiltInWeather,
-                                testTag = "setting_show_built_in_weather",
-                            )
-                        }
-
-                        if (!isSearching || tempUnitMatch) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = tempUnitTitle,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = VeilSilver,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.settings_temp_unit_desc),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = VeilMutedSilver,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    val useF = state.preferences.useFahrenheit
-                                    FilterChip(
-                                        selected = useF,
-                                        onClick = { onSetUseFahrenheit(true) },
-                                        label = { Text(stringResource(R.string.settings_unit_f)) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = Color.Transparent,
-                                            labelColor = VeilMutedSilver,
-                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
-                                            selectedLabelColor = accentColor,
-                                        ),
-                                        modifier = Modifier.testTag("setting_use_fahrenheit"),
-                                    )
-                                    FilterChip(
-                                        selected = !useF,
-                                        onClick = { onSetUseFahrenheit(false) },
-                                        label = { Text(stringResource(R.string.settings_unit_c)) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = Color.Transparent,
-                                            labelColor = VeilMutedSilver,
-                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
-                                            selectedLabelColor = accentColor,
-                                        ),
-                                        modifier = Modifier.testTag("setting_use_celsius"),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 2) Home Layout & Folders (+ Active Media Player)
+                // 1) Home Layout & Folders
                 if (showGroupHomeFolders) {
                     val isExpanded = isSearching || SettingsGroupId.HOME_FOLDERS in expandedGroups
                     SettingsAccordionCard(
@@ -881,58 +727,6 @@ fun SettingsBottomSheet(
                                 onCheckedChange = onSetShowFolderLabels,
                                 testTag = "setting_show_folder_labels",
                             )
-                        }
-
-                        if (!isSearching || folderPopupLayoutMatch) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = folderPopupLayoutTitle,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = VeilSilver,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.settings_folder_popup_layout_desc),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = VeilMutedSilver,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    val isTile = state.preferences.folderPopupLayout == FolderPopupLayout.TILE
-                                    FilterChip(
-                                        selected = !isTile,
-                                        onClick = { onSetFolderPopupLayout(FolderPopupLayout.LIST) },
-                                        label = { Text(stringResource(R.string.folder_popup_layout_list)) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = Color.Transparent,
-                                            labelColor = VeilMutedSilver,
-                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
-                                            selectedLabelColor = accentColor,
-                                        ),
-                                        modifier = Modifier.testTag("setting_folder_popup_layout_list"),
-                                    )
-                                    FilterChip(
-                                        selected = isTile,
-                                        onClick = { onSetFolderPopupLayout(FolderPopupLayout.TILE) },
-                                        label = { Text(stringResource(R.string.folder_popup_layout_tile)) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = Color.Transparent,
-                                            labelColor = VeilMutedSilver,
-                                            selectedContainerColor = accentColor.copy(alpha = 0.20f),
-                                            selectedLabelColor = accentColor,
-                                        ),
-                                        modifier = Modifier.testTag("setting_folder_popup_layout_tile"),
-                                    )
-                                }
-                            }
                         }
 
                         if (!isSearching || folderPopupShowLabelsMatch) {
@@ -964,17 +758,6 @@ fun SettingsBottomSheet(
                                 accentColor = accentColor,
                                 onValueChange = onSetFolderPopupOpacity,
                                 testTag = "setting_folder_popup_opacity_slider",
-                            )
-                        }
-
-                        if (!isSearching || showMediaMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
-                            SettingsSwitchRow(
-                                title = showMediaTitle,
-                                subtitle = stringResource(R.string.settings_show_active_media_desc),
-                                checked = state.preferences.showMusicPlayerOnHome,
-                                onCheckedChange = onSetShowMusicPlayerOnHome,
-                                testTag = "setting_show_music_player",
                             )
                         }
 
@@ -1065,15 +848,6 @@ fun SettingsBottomSheet(
                                     accentColor = accentColor,
                                     onValueChange = onSetEdgePanelHandleOffsetYFraction,
                                     testTag = "setting_edge_panel_position_slider",
-                                )
-                                EdgePanelSliderControl(
-                                    label = edgePanelOpacityTitle,
-                                    valueText = "${(state.preferences.edgePanelHandleOpacity * 100f).roundToInt()}%",
-                                    value = state.preferences.edgePanelHandleOpacity,
-                                    valueRange = 0f..1f,
-                                    accentColor = accentColor,
-                                    onValueChange = onSetEdgePanelHandleOpacity,
-                                    testTag = "setting_edge_panel_opacity_slider",
                                 )
                                 SettingsActionRow(
                                     title = edgePanelAppsTitle,
@@ -1441,81 +1215,6 @@ fun SettingsBottomSheet(
                                 }
                             }
                         }
-
-                        HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
-
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_action_button_dynamic_color),
-                            subtitle = stringResource(R.string.settings_action_button_dynamic_color_desc),
-                            checked = state.preferences.actionButtonDynamicColor,
-                            onCheckedChange = onSetActionButtonDynamicColor,
-                            testTag = "setting_action_button_dynamic_color",
-                        )
-
-                        val adaptiveContrast = LocalAdaptiveContrast.current
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        UnifiedColorScaleControl(
-                            label = stringResource(R.string.settings_action_button_color_label),
-                            selectedArgb = if (state.preferences.actionButtonDynamicColor) {
-                                null
-                            } else {
-                                state.preferences.actionButtonColorArgb
-                            },
-                            isDefaultSelected = !state.preferences.actionButtonDynamicColor &&
-                                state.preferences.actionButtonColorArgb == null,
-                            defaultLabel = stringResource(R.string.settings_action_button_color_default),
-                            onSelectArgb = onSetActionButtonColorArgb,
-                            defaultTestTag = "setting_action_button_color_default",
-                            scaleTestTag = "setting_action_button_color_scale",
-                            previewContent = { previewColor ->
-                                val resolved = resolveAdaptiveContrastColor(
-                                    previewColor ?: VeilCardGlass,
-                                    adaptiveContrast,
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(resolved)
-                                        .border(1.dp, VeilHairlineStrong, CircleShape),
-                                )
-                            },
-                        )
-
-                        HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
-
-                        val previewVector = dualButtonVectorForKey(state.preferences.dualButtonIconKey)
-                            ?: Icons.Outlined.TouchApp
-                        UnifiedColorScaleControl(
-                            label = stringResource(R.string.settings_action_button_icon_color_label),
-                            selectedArgb = state.preferences.actionButtonIconColorArgb,
-                            defaultLabel = stringResource(R.string.settings_action_button_icon_color_default),
-                            onSelectArgb = onSetActionButtonIconColorArgb,
-                            defaultTestTag = "setting_action_button_icon_color_default",
-                            scaleTestTag = "setting_action_button_icon_color_scale",
-                            previewContent = { previewColor ->
-                                val resolved = resolveAdaptiveContrastColor(
-                                    previewColor ?: VeilSilver,
-                                    adaptiveContrast,
-                                )
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(VeilCardGlass)
-                                        .border(1.dp, VeilHairlineStrong, CircleShape),
-                                ) {
-                                    Icon(
-                                        imageVector = previewVector,
-                                        contentDescription = null,
-                                        tint = resolved,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            },
-                        )
                     }
                 }
 

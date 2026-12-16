@@ -68,6 +68,7 @@ import com.example.data.SystemWidgetProviderUi
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
+import com.example.model.BuiltInWidgetId
 import com.example.model.EdgePanelDefaults
 import com.example.model.HomeDoubleTapAction
 import com.example.model.LauncherPreferences
@@ -568,9 +569,9 @@ class MainActivity : ComponentActivity() {
                 val wallpaperTint = LocalWallpaperTint.current
                 val adaptiveContrast = LocalAdaptiveContrast.current
                 val resolvedButtonIconColor = resolveDualActionButtonIconColor(
-                    dynamicWallpaperColor = state.preferences.actionButtonDynamicColor,
-                    customColorArgb = state.preferences.actionButtonColorArgb,
-                    iconColorArgb = state.preferences.actionButtonIconColorArgb ?: state.preferences.appIconColorArgb,
+                    dynamicWallpaperColor = false,
+                    customColorArgb = null,
+                    iconColorArgb = null,
                     wallpaperTint = wallpaperTint,
                     adaptiveContrast = adaptiveContrast,
                 )
@@ -803,12 +804,7 @@ class MainActivity : ComponentActivity() {
                         SettingsBottomSheet(
                             state = state,
                             onDismiss = viewModel::goToHomeScreen,
-                            onSetShowBuiltInClock = viewModel::setShowBuiltInClock,
-                            onSetShowBuiltInWeather = viewModel::setShowBuiltInWeather,
-                            onSetUseFahrenheit = viewModel::setUseFahrenheit,
-                            onSetShowMusicPlayerOnHome = viewModel::setShowMusicPlayerOnHome,
                             onSetShowFolderLabels = viewModel::setShowFolderLabels,
-                            onSetFolderPopupLayout = viewModel::setFolderPopupLayout,
                             onSetFolderPopupShowLabels = viewModel::setFolderPopupShowLabels,
                             onSetDrawerShowAppNames = viewModel::setDrawerShowAppNames,
                             onSetFolderPopupOpacity = viewModel::setFolderPopupOpacity,
@@ -833,9 +829,6 @@ class MainActivity : ComponentActivity() {
                             onSetButtonSwipeDownApp = viewModel::setButtonSwipeDownApp,
                             onSetButtonSwipeRightApp = viewModel::setButtonSwipeRightApp,
                             onSetDualButtonIconKey = viewModel::setDualButtonIconKey,
-                            onSetActionButtonDynamicColor = viewModel::setActionButtonDynamicColor,
-                            onSetActionButtonColorArgb = viewModel::setActionButtonColorArgb,
-                            onSetActionButtonIconColorArgb = viewModel::setActionButtonIconColorArgb,
                             onSetEdgePanelEnabled = { enabled ->
                                 viewModel.setEdgePanelEnabled(enabled)
                                 if (enabled) {
@@ -856,7 +849,6 @@ class MainActivity : ComponentActivity() {
                             onSetEdgePanelHandleWidthDp = viewModel::setEdgePanelHandleWidthDp,
                             onSetEdgePanelHandleHeightFraction = viewModel::setEdgePanelHandleHeightFraction,
                             onSetEdgePanelHandleOffsetYFraction = viewModel::setEdgePanelHandleOffsetYFraction,
-                            onSetEdgePanelHandleOpacity = viewModel::setEdgePanelHandleOpacity,
                             onSetEdgePanelApps = viewModel::setEdgePanelApps,
                             onSetHomeDoubleTapAction = viewModel::setHomeDoubleTapAction,
                             onExportBackup = {
@@ -1256,6 +1248,10 @@ class MainActivity : ComponentActivity() {
                                 onSetCardColorArgb = viewModel::setClockWidgetColorArgb,
                                 onSetFontFamilies = viewModel::setClockFontFamilies,
                                 onSetTextAlignment = viewModel::setClockTextAlignment,
+                                onSetUseFahrenheit = viewModel::setUseFahrenheit,
+                                isPendingWidgetInsert = state.isPendingClockWidgetInsert,
+                                onConfirmPendingInsert = viewModel::confirmPendingClockWidgetInsert,
+                                onCancelPendingInsert = viewModel::cancelPendingClockWidgetInsert,
                                 onDismiss = viewModel::closeClockSettings,
                             )
                         }
@@ -1267,13 +1263,22 @@ class MainActivity : ComponentActivity() {
                                 systemProviders = providers,
                                 allowClear = false,
                                 onSelectBuiltIn = { builtInId, label ->
-                                    viewModel.addHeaderBuiltInWidget(
-                                        builtInId = builtInId,
-                                        label = label,
-                                        offsetXdp = ox,
-                                        offsetYdp = oy,
-                                    )
                                     showAddWidgetToHomePicker = false
+                                    if (builtInId == BuiltInWidgetId.CLOCK_WEATHER) {
+                                        viewModel.openClockSettingsForNewWidget(
+                                            builtInId = builtInId,
+                                            label = label,
+                                            offsetXdp = ox,
+                                            offsetYdp = oy,
+                                        )
+                                    } else {
+                                        viewModel.addHeaderBuiltInWidget(
+                                            builtInId = builtInId,
+                                            label = label,
+                                            offsetXdp = ox,
+                                            offsetYdp = oy,
+                                        )
+                                    }
                                 },
                                 onSelectSystemProvider = { provider ->
                                     showAddWidgetToHomePicker = false

@@ -249,7 +249,7 @@ object FolderPopupLayout {
 }
 
 object FolderPopupDefaults {
-    const val DEFAULT_LAYOUT = FolderPopupLayout.LIST
+    const val DEFAULT_LAYOUT = FolderPopupLayout.TILE
     const val DEFAULT_TILE_COLUMNS = 4
     const val DEFAULT_SHOW_LABELS = true
     const val DEFAULT_OPACITY = 0.75f
@@ -707,6 +707,22 @@ data class AdaptiveNightContrastStatus(
 )
 
 @Immutable
+data class PendingClockWidgetInsert(
+    val builtInId: String,
+    val label: String,
+    val offsetXdp: Float = 0f,
+    val offsetYdp: Float = 0f,
+    val snapshotClockStyleId: String = ClockStyleId.STACKED_THIN,
+    val snapshotShowClockAlarm: Boolean = true,
+    val snapshotShowClockBattery: Boolean = true,
+    val snapshotShowBuiltInWeather: Boolean = true,
+    val snapshotUseFahrenheit: Boolean = true,
+    val snapshotPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
+    val snapshotSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
+    val snapshotTextAlignment: String = ClockTextAlignment.LEFT,
+)
+
+@Immutable
 data class LauncherUiState(
     val timeText: String = "",
     val dateText: String = "",
@@ -747,6 +763,7 @@ data class LauncherUiState(
     val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,
     val isSettingsOpen: Boolean = false,
     val isClockSettingsOpen: Boolean = false,
+    val isPendingClockWidgetInsert: Boolean = false,
     val isWallpaperStyleOpen: Boolean = false,
     val isSeasonalStudioOpen: Boolean = false,
     val editingSeasonalConfig: SeasonalWallpaperConfig? = null,

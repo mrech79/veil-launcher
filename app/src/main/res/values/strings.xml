@@ -121,6 +121,7 @@
     <string name="picker_widget_search_placeholder">Search widgets…</string>
     <string name="picker_save">Save</string>
     <string name="picker_cancel">Cancel</string>
+    <string name="action_apply">Apply</string>
     <string name="picker_clear">Clear</string>
     <string name="picker_done">Done</string>
 
@@ -384,7 +385,7 @@
     <string name="settings_folder_popup_show_labels_desc">Display names under icons in open folder pop-ups; hide for a compact grid</string>
     <string name="settings_drawer_show_app_names">Show app names in All Apps</string>
     <string name="settings_drawer_show_app_names_desc">Display app names inside the All Apps list and grid</string>
-    <string name="settings_folder_popup_opacity">Pop-up &amp; drawer opacity</string>
+    <string name="settings_folder_popup_opacity">Edge bar &amp; pop-up drawer opacity</string>
     <string name="cd_folder_reorder_toggle">Toggle app reorder mode</string>
     <string name="folder_reorder_remove_drop_zone">Drop here to remove from category</string>
     <string name="settings_action_button_dynamic_color">Dynamic wallpaper color</string>

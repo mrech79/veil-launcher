@@ -2,12 +2,13 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -85,7 +86,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -127,6 +127,7 @@ import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import kotlinx.coroutines.delay
 
 @Composable
@@ -181,17 +182,19 @@ fun AllAppsDrawer(
         }
     }
 
-    val pixelCloseEasing = remember { CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f) }
     AnimatedVisibility(
         visible = isOpen,
-        enter = slideInVertically(initialOffsetY = { it / 3 }) + fadeIn(),
-        exit = scaleOut(
-            targetScale = 0.90f,
-            transformOrigin = TransformOrigin(0.5f, 0.55f),
-            animationSpec = tween(durationMillis = 220, easing = pixelCloseEasing),
-        ) + fadeOut(
-            animationSpec = tween(durationMillis = 190, easing = pixelCloseEasing),
-        ),
+        enter = slideInVertically(
+            initialOffsetY = { it },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        ) + fadeIn(animationSpec = tween(160)),
+        exit = slideOutVertically(
+            targetOffsetY = { it },
+            animationSpec = tween(180),
+        ) + fadeOut(animationSpec = tween(150)),
         modifier = modifier,
     ) {
         val listState = rememberLazyListState()
@@ -202,10 +205,7 @@ fun AllAppsDrawer(
         val surfaceStyle = LocalSurfaceStyle.current
         val isLightWallpaper = LocalIsLightWallpaper.current
         val masterAccentColor = LocalMasterAccentColor.current
-        val clampedOpacity = popupOpacity.coerceIn(
-            FolderPopupDefaults.MIN_OPACITY,
-            FolderPopupDefaults.MAX_OPACITY,
-        )
+        val clampedOpacity = resolveUnifiedSurfaceOpacity(popupOpacity, adaptiveContrast)
         val drawerSurface = remember(surfaceStyle, isLightWallpaper, adaptiveContrast, clampedOpacity) {
             resolveSurfacePalette(
                 surfaceStyle = surfaceStyle,

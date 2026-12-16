@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,6 +54,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1797,6 +1800,10 @@ fun ClockSettingsDialog(
     onSetCardColorArgb: (Long?) -> Unit,
     onSetFontFamilies: (primaryFont: String, secondaryFont: String) -> Unit,
     onSetTextAlignment: (String) -> Unit,
+    onSetUseFahrenheit: (Boolean) -> Unit = {},
+    isPendingWidgetInsert: Boolean = false,
+    onConfirmPendingInsert: () -> Unit = {},
+    onCancelPendingInsert: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
@@ -1815,7 +1822,9 @@ fun ClockSettingsDialog(
     )
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (isPendingWidgetInsert) onCancelPendingInsert() else onDismiss()
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
@@ -1827,12 +1836,14 @@ fun ClockSettingsDialog(
             color = VeilDarkGlassDeep,
             border = BorderStroke(1.dp, VeilHairlineStrong),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
@@ -2150,48 +2161,137 @@ fun ClockSettingsDialog(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                // Temperature unit selector
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_temp_unit),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = VeilSilver,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_temp_unit_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VeilMutedSilver,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = useFahrenheit,
+                            onClick = { onSetUseFahrenheit(true) },
+                            label = { Text(stringResource(R.string.settings_unit_f)) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color.Transparent,
+                                labelColor = VeilMutedSilver,
+                                selectedContainerColor = accentColor.copy(alpha = 0.20f),
+                                selectedLabelColor = accentColor,
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("clock_setting_use_fahrenheit"),
+                        )
+                        FilterChip(
+                            selected = !useFahrenheit,
+                            onClick = { onSetUseFahrenheit(false) },
+                            label = { Text(stringResource(R.string.settings_unit_c)) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color.Transparent,
+                                labelColor = VeilMutedSilver,
+                                selectedContainerColor = accentColor.copy(alpha = 0.20f),
+                                selectedLabelColor = accentColor,
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("clock_setting_use_celsius"),
+                        )
+                    }
+                }
+                }
+
+                HorizontalDivider(color = VeilHairline)
+
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            val alarmIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            runCatching { context.startActivity(alarmIntent) }
-                                .onFailure {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(AlarmClock.ACTION_SET_ALARM).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                        )
-                                    }
+                    if (isPendingWidgetInsert) {
+                        OutlinedButton(
+                            onClick = onCancelPendingInsert,
+                            border = BorderStroke(1.dp, VeilHairlineStrong),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("clock_settings_cancel_btn"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.picker_cancel),
+                                color = VeilSilver,
+                            )
+                        }
+                        Button(
+                            onClick = onConfirmPendingInsert,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentColor,
+                                contentColor = Color(0xFF06131A),
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("clock_settings_apply_btn"),
+                        ) {
+                            Text(stringResource(R.string.action_apply))
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                val alarmIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
-                        },
-                        border = BorderStroke(1.dp, VeilHairlineStrong),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Alarm,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.clock_open_system_alarms),
-                            color = VeilSilver,
-                        )
-                    }
-                    Button(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentColor,
-                            contentColor = Color(0xFF06131A),
-                        ),
-                    ) {
-                        Text(stringResource(R.string.picker_done))
+                                runCatching { context.startActivity(alarmIntent) }
+                                    .onFailure {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(AlarmClock.ACTION_SET_ALARM).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                            )
+                                        }
+                                    }
+                            },
+                            border = BorderStroke(1.dp, VeilHairlineStrong),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Alarm,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.clock_open_system_alarms),
+                                color = VeilSilver,
+                            )
+                        }
+                        Button(
+                            onClick = onDismiss,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentColor,
+                                contentColor = Color(0xFF06131A),
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("clock_settings_done_btn"),
+                        ) {
+                            Text(stringResource(R.string.picker_done))
+                        }
                     }
                 }
             }

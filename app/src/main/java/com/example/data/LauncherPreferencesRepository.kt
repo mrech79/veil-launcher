@@ -303,15 +303,13 @@ class LauncherPreferencesRepository(
             builtInHeaderOffsetXDp = (prefs[Keys.BUILTIN_HEADER_OFFSET_X_DP] ?: 0f).coerceIn(-400f, 520f),
             builtInHeaderWidthFraction = (prefs[Keys.BUILTIN_HEADER_WIDTH_FRACTION] ?: 1.0f).coerceIn(0.45f, 1.0f),
             folderSectionOffsetDp = (prefs[Keys.FOLDER_SECTION_OFFSET_DP] ?: 12f).coerceIn(0f, 240f),
-            showMusicPlayerOnHome = prefs[Keys.SHOW_MUSIC_PLAYER_HOME] ?: true,
+            showMusicPlayerOnHome = true,
             musicPlayerOffsetXdp = prefs[Keys.MUSIC_PLAYER_OFFSET_X_DP],
             musicPlayerOffsetYdp = prefs[Keys.MUSIC_PLAYER_OFFSET_Y_DP],
             musicAppKey = prefs[Keys.MUSIC_APP_KEY]?.takeIf { it.isNotBlank() },
             showAppLabels = true, // Always display app names
             showFolderLabels = prefs[Keys.SHOW_FOLDER_LABELS] ?: true,
-            folderPopupLayout = prefs[Keys.FOLDER_POPUP_LAYOUT]
-                ?.takeIf { it in FolderPopupLayout.allModes }
-                ?: FolderPopupDefaults.DEFAULT_LAYOUT,
+            folderPopupLayout = FolderPopupLayout.TILE,
             folderPopupTileColumns = FolderPopupDefaults.DEFAULT_TILE_COLUMNS,
             folderPopupShowLabels = prefs[Keys.FOLDER_POPUP_SHOW_LABELS] ?: FolderPopupDefaults.DEFAULT_SHOW_LABELS,
             drawerShowAppNames = prefs[Keys.DRAWER_SHOW_APP_NAMES] ?: true,
@@ -371,9 +369,8 @@ class LauncherPreferencesRepository(
             edgePanelHandleOffsetYFraction = (
                 prefs[Keys.EDGE_PANEL_HANDLE_OFFSET_Y_FRACTION] ?: EdgePanelDefaults.DEFAULT_HANDLE_OFFSET_Y_FRACTION
                 ).coerceIn(EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION, EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION),
-            edgePanelHandleOpacity = (
-                prefs[Keys.EDGE_PANEL_HANDLE_OPACITY] ?: EdgePanelDefaults.DEFAULT_HANDLE_OPACITY
-                ).coerceIn(0f, 1f),
+            edgePanelHandleOpacity = (prefs[Keys.FOLDER_POPUP_OPACITY] ?: FolderPopupDefaults.DEFAULT_OPACITY)
+                .coerceIn(FolderPopupDefaults.MIN_OPACITY, FolderPopupDefaults.MAX_OPACITY),
             edgePanelAutoHideIdle = prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] ?: false,
             edgePanelShowOverApps = true,
             homeWallpaperSpec = prefs[Keys.HOME_WALLPAPER_SPEC_JSON]?.let { json ->
@@ -578,13 +575,13 @@ class LauncherPreferencesRepository(
             builtInHeaderOffsetXDp = current.builtInHeaderOffsetXDp,
             builtInHeaderWidthFraction = current.builtInHeaderWidthFraction,
             folderSectionOffsetDp = current.folderSectionOffsetDp,
-            showMusicPlayerOnHome = current.showMusicPlayerOnHome,
+            showMusicPlayerOnHome = true,
             musicPlayerOffsetXdp = current.musicPlayerOffsetXdp,
             musicPlayerOffsetYdp = current.musicPlayerOffsetYdp,
             musicAppKey = current.musicAppKey,
             showAppLabels = true,
             showFolderLabels = current.showFolderLabels,
-            folderPopupLayout = current.folderPopupLayout,
+            folderPopupLayout = FolderPopupLayout.TILE,
             folderPopupTileColumns = FolderPopupDefaults.DEFAULT_TILE_COLUMNS,
             folderPopupShowLabels = current.folderPopupShowLabels,
             drawerShowAppNames = current.drawerShowAppNames,
@@ -668,7 +665,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.BUILTIN_HEADER_OFFSET_X_DP] = parsed.builtInHeaderOffsetXDp.coerceIn(-400f, 520f)
             prefs[Keys.BUILTIN_HEADER_WIDTH_FRACTION] = parsed.builtInHeaderWidthFraction.coerceIn(0.45f, 1.0f)
             prefs[Keys.FOLDER_SECTION_OFFSET_DP] = parsed.folderSectionOffsetDp.coerceIn(0f, 240f)
-            prefs[Keys.SHOW_MUSIC_PLAYER_HOME] = parsed.showMusicPlayerOnHome
+            prefs[Keys.SHOW_MUSIC_PLAYER_HOME] = true
             if (parsed.musicPlayerOffsetXdp == null) prefs.remove(Keys.MUSIC_PLAYER_OFFSET_X_DP)
             else prefs[Keys.MUSIC_PLAYER_OFFSET_X_DP] = parsed.musicPlayerOffsetXdp
             if (parsed.musicPlayerOffsetYdp == null) prefs.remove(Keys.MUSIC_PLAYER_OFFSET_Y_DP)
@@ -677,9 +674,7 @@ class LauncherPreferencesRepository(
             else prefs[Keys.MUSIC_APP_KEY] = parsed.musicAppKey
             prefs[Keys.SHOW_APP_LABELS] = true
             prefs[Keys.SHOW_FOLDER_LABELS] = parsed.showFolderLabels
-            prefs[Keys.FOLDER_POPUP_LAYOUT] = parsed.folderPopupLayout
-                .takeIf { it in FolderPopupLayout.allModes }
-                ?: FolderPopupDefaults.DEFAULT_LAYOUT
+            prefs[Keys.FOLDER_POPUP_LAYOUT] = FolderPopupLayout.TILE
             prefs[Keys.FOLDER_POPUP_TILE_COLUMNS] = FolderPopupDefaults.DEFAULT_TILE_COLUMNS
             prefs[Keys.FOLDER_POPUP_SHOW_LABELS] = parsed.folderPopupShowLabels
             prefs[Keys.DRAWER_SHOW_APP_NAMES] = parsed.drawerShowAppNames

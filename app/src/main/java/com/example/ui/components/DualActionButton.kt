@@ -74,10 +74,12 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppItem
 import com.example.model.DualButtonIconKey
+import com.example.model.FolderPopupDefaults
 import com.example.model.UnifiedVeilColorScale
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalWallpaperTint
@@ -85,6 +87,7 @@ import com.example.ui.theme.VeilDarkGlass
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -166,9 +169,7 @@ fun DualActionButton(
     iconKey: String,
     appPackIcons: Map<String, ImageBitmap> = emptyMap(),
     useMonochromeIcons: Boolean = true,
-    dynamicWallpaperColor: Boolean = false,
-    customColorArgb: Long? = null,
-    iconColorArgb: Long? = null,
+    surfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     onTapLaunch: () -> Unit,
     onSwipeUpLaunch: () -> Unit,
     onSwipeLeftLaunch: () -> Unit,
@@ -184,59 +185,65 @@ fun DualActionButton(
     val adaptiveContrast = LocalAdaptiveContrast.current
     val surfaceStyle = LocalSurfaceStyle.current
     val isLightWallpaper = LocalIsLightWallpaper.current
-    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast) {
+    val masterAccent = LocalMasterAccentColor.current
+    val resolvedOpacity = resolveUnifiedSurfaceOpacity(surfaceOpacity, adaptiveContrast)
+    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast, resolvedOpacity) {
         resolveSurfacePalette(
             surfaceStyle = surfaceStyle,
             isLightWallpaper = isLightWallpaper,
             adaptive = adaptiveContrast,
-            opacityOverride = 0.80f,
+            opacityOverride = resolvedOpacity,
         )
     }
-    val customTint = remember(customColorArgb) {
-        UnifiedVeilColorScale.colorFromArgb(customColorArgb)
+    val idleFillTarget = surfacePalette.cardColor
+    val buttonBgLuminance = if (resolvedOpacity <= 0.05f) {
+        if (isLightWallpaper) 0.74f else 0.14f
+    } else {
+        surfacePalette.effectiveLuminance
     }
-    val idleFillTarget = when {
-        dynamicWallpaperColor -> lerp(surfacePalette.cardColor, wallpaperTint.copy(alpha = 0.80f), 0.36f)
-        customTint != null -> lerp(VeilDarkGlass, customTint.copy(alpha = 0.82f), 0.34f)
-        else -> surfacePalette.cardColor
-    }
-    val buttonBgLuminance = when {
-        customTint != null -> customTint.luminance() * 0.45f + 0.08f
-        else -> surfacePalette.effectiveLuminance
-    }
-    val activeDirectionColor = when {
-        dynamicWallpaperColor -> resolveAdaptiveColor(wallpaperTint, buttonBgLuminance, adaptiveContrast)
-        customTint != null -> resolveAdaptiveColor(customTint, buttonBgLuminance, adaptiveContrast)
-        else -> resolveAdaptiveColor(accentColor, buttonBgLuminance, adaptiveContrast)
-    }
-    val highlightedFillTarget = when {
-        dynamicWallpaperColor -> lerp(surfacePalette.containerBase.copy(alpha = 0.88f), wallpaperTint.copy(alpha = 0.88f), 0.42f)
-        customTint != null -> lerp(Color(0xE013212E), customTint.copy(alpha = 0.90f), 0.48f)
-        else -> lerp(surfacePalette.cardColor, activeDirectionColor.copy(alpha = 0.88f), 0.24f)
-    }
-    val idleBorderTarget = when {
-        dynamicWallpaperColor -> resolveAdaptiveColor(wallpaperTint, buttonBgLuminance, adaptiveContrast).copy(alpha = 0.56f)
-        customTint != null -> resolveAdaptiveColor(customTint, buttonBgLuminance, adaptiveContrast).copy(alpha = 0.58f)
-        else -> surfacePalette.borderColor
-    }
-    val idleIconTintTarget = resolveDualActionButtonIconColor(
-        dynamicWallpaperColor = dynamicWallpaperColor,
-        customColorArgb = customColorArgb,
-        iconColorArgb = iconColorArgb,
-        wallpaperTint = wallpaperTint,
-        adaptiveContrast = adaptiveContrast,
+    val themeTint = masterAccent ?: accentColor
+    val activeDirectionColor = resolveAdaptiveColor(
+        baseColor = themeTint,
         backgroundLuminance = buttonBgLuminance,
+        adaptive = adaptiveContrast,
+        allowLightSurfaceDeepening = buttonBgLuminance >= 0.48f,
     )
+    val highlightedFillTarget = lerp(
+        surfacePalette.cardColor,
+        activeDirectionColor.copy(alpha = resolvedOpacity.coerceAtLeast(0.45f)),
+        0.32f,
+    )
+    val idleBorderTarget = if (resolvedOpacity > 0.02f) {
+        surfacePalette.borderColor
+    } else {
+        Color.Transparent
+    }
+    val idleIconTintTarget = remember(
+        themeTint,
+        wallpaperTint,
+        adaptiveContrast,
+        buttonBgLuminance,
+    ) {
+        val baseInk = if (adaptiveContrast.isOverrideActive) {
+            Color.White
+        } else {
+            val neutralInk = if (buttonBgLuminance >= 0.48f) Color(0xFF141820) else VeilSilver
+            lerp(neutralInk, themeTint, 0.28f)
+        }
+        resolveAdaptiveColor(
+            baseColor = baseInk,
+            backgroundLuminance = buttonBgLuminance,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = buttonBgLuminance >= 0.48f,
+            rescueDarkOnDarkSurface = true,
+        )
+    }
     val idleIconTint by animateColorAsState(
         targetValue = idleIconTintTarget,
         animationSpec = tween(160),
         label = "dual_action_icon_tint",
     )
-    val idleRimColor = when {
-        dynamicWallpaperColor -> resolveAdaptiveColor(wallpaperTint, buttonBgLuminance, adaptiveContrast).copy(alpha = 0.52f)
-        customTint != null -> resolveAdaptiveColor(customTint, buttonBgLuminance, adaptiveContrast).copy(alpha = 0.55f)
-        else -> idleIconTintTarget.copy(alpha = 0.42f)
-    }
+    val idleRimColor = idleIconTintTarget.copy(alpha = 0.45f)
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -532,11 +539,15 @@ fun DualActionButton(
                 },
             shape = CircleShape,
             color = buttonSurfaceColor,
-            border = BorderStroke(
-                width = if (isHighlighted) 1.75.dp else 1.dp,
-                color = buttonBorderColor,
-            ),
-            shadowElevation = 6.dp,
+            border = if (resolvedOpacity > 0.02f || isHighlighted) {
+                BorderStroke(
+                    width = if (isHighlighted) 1.75.dp else 1.dp,
+                    color = buttonBorderColor,
+                )
+            } else {
+                null
+            },
+            shadowElevation = if (resolvedOpacity >= 0.35f) 6.dp else 0.dp,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 AnimatedContent(
@@ -574,7 +585,7 @@ fun DualActionButton(
                                 MonochromeAppIcon(
                                     app = slotApp,
                                     size = 32.dp,
-                                    tint = if (adaptiveContrast.isOverrideActive && iconColorArgb == null && customColorArgb == null) {
+                                    tint = if (adaptiveContrast.isOverrideActive) {
                                         Color.White
                                     } else {
                                         activeDirectionColor
@@ -582,7 +593,7 @@ fun DualActionButton(
                                     showGlassBackdrop = false,
                                     packBitmap = appPackIcons[slotApp.componentKey],
                                     monochrome = useMonochromeIcons,
-                                    tintBitmap = useMonochromeIcons || UnifiedVeilColorScale.colorFromArgb(iconColorArgb) != null,
+                                    tintBitmap = useMonochromeIcons || masterAccent != null,
                                 )
                             } else {
                                 val directionIcon = when (state.direction) {
@@ -618,7 +629,7 @@ fun DualActionButton(
                                     showGlassBackdrop = false,
                                     packBitmap = appPackIcons[primaryApp.componentKey],
                                     monochrome = useMonochromeIcons,
-                                    tintBitmap = useMonochromeIcons || UnifiedVeilColorScale.colorFromArgb(iconColorArgb) != null,
+                                    tintBitmap = useMonochromeIcons || masterAccent != null,
                                 )
                             } else {
                                 Icon(

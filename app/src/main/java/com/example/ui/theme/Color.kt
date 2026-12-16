@@ -132,6 +132,20 @@ val LocalAdaptiveContrast = compositionLocalOf { AdaptiveContrastState() }
 val LocalSurfaceStyle = compositionLocalOf { SurfaceStyleId.AUTO_GLASS }
 val LocalMasterAccentColor = compositionLocalOf<Color?> { null }
 
+const val ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY = 0.18f
+
+fun resolveUnifiedSurfaceOpacity(
+    opacity: Float,
+    adaptive: AdaptiveContrastState = AdaptiveContrastState(),
+): Float {
+    val clamped = opacity.coerceIn(0f, 1f)
+    return if (adaptive.isOverrideActive) {
+        clamped.coerceAtLeast(ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY)
+    } else {
+        clamped
+    }
+}
+
 /**
  * Resolves backdrop colors for glass containers (folders, cards, drawer, action button)
  * honoring the user's Master Theme Surface Style while keeping legibility safe during night mode.
@@ -144,12 +158,19 @@ fun resolveSurfacePalette(
 ): ResolvedSurfacePalette {
     if (adaptive.isOverrideActive) {
         // Light-transparent frosted glass containers during Adaptive Night Contrast;
-        // isLightSurface stays false so icons/labels remain crisp white with tight dark shadow.
-        val glassAlpha = opacityOverride?.coerceIn(0.14f, 0.34f) ?: 0.22f
+        // honor the unified opacity slider while maintaining an 18% minimum floor.
+        val glassAlpha = opacityOverride
+            ?.coerceIn(ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY, 1f)
+            ?: 0.22f
+        val borderAlpha = if (opacityOverride == null) {
+            0.32f
+        } else {
+            (glassAlpha * 1.15f).coerceIn(0.24f, 0.55f)
+        }
         return ResolvedSurfacePalette(
             containerBase = Color.White,
             cardColor = Color.White.copy(alpha = glassAlpha),
-            borderColor = Color.White.copy(alpha = 0.32f),
+            borderColor = Color.White.copy(alpha = borderAlpha),
             effectiveLuminance = 0.20f,
             isLightSurface = false,
         )

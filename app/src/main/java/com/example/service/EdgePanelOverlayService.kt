@@ -72,8 +72,10 @@ import com.example.model.EdgePanelDefaults
 import com.example.model.LauncherPreferences
 import com.example.ui.components.EdgePanelCard
 import com.example.ui.components.EdgePanelTriggerPillBox
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -343,6 +345,7 @@ class EdgePanelOverlayService :
                     dynamicWallpaperAccent = prefs.dynamicWallpaperAccent,
                 ) {
                     val accentColor = LocalVeilAccent.current
+                    val adaptiveContrast = LocalAdaptiveContrast.current
                     val density = LocalDensity.current
                     val swipeLeftThresholdPx = with(density) { 16.dp.toPx() }
                     val handleCd = stringResource(R.string.edge_panel_handle_cd)
@@ -359,9 +362,13 @@ class EdgePanelOverlayService :
                             }
                         }
 
-                        val clampedOpacity = prefs.edgePanelHandleOpacity.coerceIn(0f, 1f)
+                        val clampedOpacity = resolveUnifiedSurfaceOpacity(
+                            prefs.folderPopupOpacity,
+                            adaptiveContrast,
+                        )
                         val targetAlpha = if (prefs.edgePanelAutoHideIdle && isIdleFaded) {
-                            0.05f.coerceAtMost(clampedOpacity.coerceAtLeast(0.05f))
+                            val idleFloor = if (adaptiveContrast.isOverrideActive) 0.18f else 0.05f
+                            idleFloor.coerceAtMost(clampedOpacity.coerceAtLeast(idleFloor))
                         } else {
                             clampedOpacity
                         }
@@ -413,6 +420,7 @@ class EdgePanelOverlayService :
                                     apps = renderState.edgePanelApps,
                                     useMonochromeIcons = prefs.useMonochromeIcons,
                                     appIconColorArgb = prefs.appIconColorArgb,
+                                    panelOpacity = prefs.folderPopupOpacity,
                                     appPackIcons = renderState.appPackIcons,
                                     showNotificationDots = prefs.showNotificationDots,
                                     unreadBadgeKeys = renderState.unreadBadgeKeys,

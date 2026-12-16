@@ -5,7 +5,6 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -28,6 +27,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -135,7 +135,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -212,6 +211,7 @@ import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -397,7 +397,7 @@ fun HomeScreen(
 
     var visibleFolder by remember { mutableStateOf<HomeFolderUi?>(null) }
     var isClosingFolder by remember { mutableStateOf(false) }
-    val folderOverlayScale = remember { Animatable(0.85f) }
+    val folderSlideFraction = remember { Animatable(1f) }
     val folderOverlayAlpha = remember { Animatable(0f) }
     val folderScrimAlpha = remember { Animatable(0f) }
     val folderBgBlurDp = remember { Animatable(0f) }
@@ -432,60 +432,62 @@ fun HomeScreen(
         if (targetId != null) {
             isClosingFolder = false
             if (folderOverlayAlpha.value < 0.05f) {
-                folderOverlayScale.snapTo(0.85f)
+                folderSlideFraction.snapTo(1f)
             }
             coroutineScope {
                 launch {
-                    folderOverlayScale.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+                    folderSlideFraction.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
                     )
                 }
                 launch {
                     folderOverlayAlpha.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 160),
                     )
                 }
                 launch {
                     folderScrimAlpha.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 160),
                     )
                 }
                 launch {
                     folderBgBlurDp.animateTo(
                         targetValue = if (state.preferences.folderPopupOpacity > 0.02f) 22f else 0f,
-                        animationSpec = tween(durationMillis = 200, easing = LinearOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 180),
                     )
                 }
             }
         } else if (visibleFolder != null) {
             isClosingFolder = true
-            val pixelCloseEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
             coroutineScope {
                 launch {
-                    folderOverlayScale.animateTo(
-                        targetValue = 0.88f,
-                        animationSpec = tween(durationMillis = 220, easing = pixelCloseEasing),
+                    folderSlideFraction.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 180),
                     )
                 }
                 launch {
                     folderOverlayAlpha.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 190, easing = pixelCloseEasing),
+                        animationSpec = tween(durationMillis = 150),
                     )
                 }
                 launch {
                     folderScrimAlpha.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 200, easing = pixelCloseEasing),
+                        animationSpec = tween(durationMillis = 150),
                     )
                 }
                 launch {
                     folderBgBlurDp.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 200, easing = pixelCloseEasing),
+                        animationSpec = tween(durationMillis = 150),
                     )
                 }
             }
@@ -1458,9 +1460,7 @@ fun HomeScreen(
                     iconKey = state.preferences.dualButtonIconKey,
                     appPackIcons = state.appPackIcons,
                     useMonochromeIcons = state.preferences.useMonochromeIcons,
-                    dynamicWallpaperColor = state.preferences.actionButtonDynamicColor,
-                    customColorArgb = state.preferences.actionButtonColorArgb,
-                    iconColorArgb = state.preferences.actionButtonIconColorArgb ?: state.preferences.appIconColorArgb,
+                    surfaceOpacity = state.preferences.folderPopupOpacity,
                     onTapLaunch = onTapDualButton,
                     onSwipeUpLaunch = onSwipeUpButton,
                     onSwipeLeftLaunch = onSwipeLeftButton,
@@ -1600,8 +1600,7 @@ fun HomeScreen(
                 packBitmap = state.folderPackIcons[activePopupFolder.folder.id],
                 state = state,
                 widgetHost = widgetHost,
-                anchorCenterInRoot = folderIconCentersInRoot[activePopupFolder.folder.id],
-                overlayScale = folderOverlayScale.value,
+                overlaySlideFraction = folderSlideFraction.value,
                 overlayAlpha = folderOverlayAlpha.value,
                 scrimAlpha = folderScrimAlpha.value,
                 isClosing = isClosingFolder,
@@ -1620,6 +1619,12 @@ fun HomeScreen(
                 onRemoveAppFromFolder = { app ->
                     onRemoveAppFromFolder(activePopupFolder.folder.id, app)
                 },
+                onClearFolderAlerts = { onClearFolderAlerts(activePopupFolder.folder.id) },
+                onRequestEditFolder = { onRequestEditFolder(activePopupFolder.folder) },
+                onRequestEditFolderApps = { onRequestEditFolderApps(activePopupFolder.folder) },
+                onRequestAddFolderWidget = { onRequestAddFolderWidget(activePopupFolder.folder) },
+                onRequestReplaceFolderWidget = { onRequestReplaceFolderWidget(activePopupFolder.folder) },
+                onDeleteFolder = { onDeleteFolder(activePopupFolder.folder.id) },
                 onOpenClockSettings = onOpenClockSettings,
                 onEnterWidgetEditMode = onEnterWidgetEditMode,
                 onExitWidgetEditMode = onExitWidgetEditMode,
@@ -1656,7 +1661,7 @@ fun HomeScreen(
             handleWidthDp = state.preferences.edgePanelHandleWidthDp,
             handleHeightFraction = state.preferences.edgePanelHandleHeightFraction,
             handleOffsetYFraction = state.preferences.edgePanelHandleOffsetYFraction,
-            handleOpacity = state.preferences.edgePanelHandleOpacity,
+            handleOpacity = state.preferences.folderPopupOpacity,
             autoHideIdle = state.preferences.edgePanelAutoHideIdle,
             activitySignal = homeResumeSignal + edgeHandleActivityTick,
             onOpenEdgePanel = onOpenEdgePanel,
@@ -1668,6 +1673,7 @@ fun HomeScreen(
             apps = state.edgePanelApps,
             useMonochromeIcons = state.preferences.useMonochromeIcons,
             appIconColorArgb = state.preferences.appIconColorArgb,
+            panelOpacity = state.preferences.folderPopupOpacity,
             appPackIcons = state.appPackIcons,
             showNotificationDots = state.preferences.showNotificationDots,
             unreadBadgeKeys = state.unreadBadgeKeys,
@@ -3280,8 +3286,7 @@ private fun PinnedOpenFolderOverlay(
     packBitmap: ImageBitmap?,
     state: LauncherUiState,
     widgetHost: LauncherWidgetHost,
-    anchorCenterInRoot: Offset?,
-    overlayScale: Float,
+    overlaySlideFraction: Float,
     overlayAlpha: Float,
     scrimAlpha: Float,
     isClosing: Boolean,
@@ -3296,6 +3301,12 @@ private fun PinnedOpenFolderOverlay(
     onOpenAppInfo: (AppItem) -> Unit,
     onUninstallApp: (AppItem) -> Unit,
     onRemoveAppFromFolder: (AppItem) -> Unit,
+    onClearFolderAlerts: () -> Unit,
+    onRequestEditFolder: () -> Unit,
+    onRequestEditFolderApps: () -> Unit,
+    onRequestAddFolderWidget: () -> Unit,
+    onRequestReplaceFolderWidget: () -> Unit,
+    onDeleteFolder: () -> Unit,
     onOpenClockSettings: () -> Unit,
     onEnterWidgetEditMode: (String) -> Unit,
     onExitWidgetEditMode: () -> Unit,
@@ -3317,13 +3328,13 @@ private fun PinnedOpenFolderOverlay(
     val surfaceStyle = LocalSurfaceStyle.current
     val isLightWallpaper = LocalIsLightWallpaper.current
     val masterAccent = LocalMasterAccentColor.current
-    val cardOpacity = state.preferences.folderPopupOpacity
+    val cardOpacity = resolveUnifiedSurfaceOpacity(state.preferences.folderPopupOpacity, adaptiveContrast)
     val popupSurface = remember(surfaceStyle, isLightWallpaper, adaptiveContrast, cardOpacity) {
         resolveSurfacePalette(
             surfaceStyle = surfaceStyle,
             isLightWallpaper = isLightWallpaper,
             adaptive = adaptiveContrast,
-            opacityOverride = cardOpacity.coerceIn(0f, 1f),
+            opacityOverride = cardOpacity,
         )
     }
     val popupLuma = popupSurface.effectiveLuminance
@@ -3429,19 +3440,6 @@ private fun PinnedOpenFolderOverlay(
     val tileIconSize = if (tileColumns == 4) 45.dp else 50.dp
     val unreadMessages = state.unreadMessagesByBadgeKey
 
-    var cardBoundsInRoot by remember(folderUi.folder.id) { mutableStateOf(Rect.Zero) }
-    val resolvedTransformOrigin = remember(anchorCenterInRoot, cardBoundsInRoot) {
-        if (anchorCenterInRoot != null && cardBoundsInRoot.width > 1f && cardBoundsInRoot.height > 1f) {
-            val fx = ((anchorCenterInRoot.x - cardBoundsInRoot.left) / cardBoundsInRoot.width)
-                .coerceIn(-0.25f, 1.25f)
-            val fy = ((anchorCenterInRoot.y - cardBoundsInRoot.top) / cardBoundsInRoot.height)
-                .coerceIn(-0.25f, 1.35f)
-            TransformOrigin(fx, fy)
-        } else {
-            TransformOrigin(0.5f, 0.85f)
-        }
-    }
-
     var allowItemEntranceStagger by remember(folderUi.folder.id) { mutableStateOf(true) }
     LaunchedEffect(folderUi.folder.id) {
         allowItemEntranceStagger = true
@@ -3469,26 +3467,20 @@ private fun PinnedOpenFolderOverlay(
     ) {
         val maxCardHeight = (maxHeight - 168.dp).coerceIn(240.dp, 540.dp)
 
-        // Untransformed wrapper reports accurate screen coordinates for TransformOrigin anchoring
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 86.dp)
                 .fillMaxWidth()
                 .widthIn(max = 460.dp)
-                .heightIn(max = maxCardHeight)
-                .onGloballyPositioned { coords ->
-                    cardBoundsInRoot = coords.boundsInRoot()
-                },
+                .heightIn(max = maxCardHeight),
         ) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
-                        scaleX = overlayScale
-                        scaleY = overlayScale
+                        translationY = size.height * overlaySlideFraction
                         alpha = overlayAlpha
-                        transformOrigin = resolvedTransformOrigin
                     }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -3510,88 +3502,201 @@ private fun PinnedOpenFolderOverlay(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    var showHeaderHoldMenu by remember(folderUi.folder.id) { mutableStateOf(false) }
+                    var headerHoldMenuFocusable by remember(folderUi.folder.id) { mutableStateOf(false) }
+                    val headerMenuActions = buildList {
+                        add(
+                            FloatingMenuAction(
+                                id = "edit_folder",
+                                label = stringResource(R.string.folder_action_edit),
+                                icon = Icons.Outlined.Edit,
+                                testTag = "open_folder_menu_edit_${folderUi.folder.id}",
+                                onClick = onRequestEditFolder,
+                            ),
+                        )
+                        add(
+                            FloatingMenuAction(
+                                id = "add_apps",
+                                label = stringResource(R.string.folder_action_add_apps),
+                                icon = Icons.Outlined.PlaylistAdd,
+                                testTag = "open_folder_menu_add_apps_${folderUi.folder.id}",
+                                onClick = onRequestEditFolderApps,
+                            ),
+                        )
+                        if (folderUi.apps.isNotEmpty() && folderUi.hasUnread) {
+                            add(
+                                FloatingMenuAction(
+                                    id = "clear_alerts",
+                                    label = stringResource(R.string.folder_action_clear_alerts),
+                                    icon = Icons.Outlined.DoneAll,
+                                    testTag = "open_folder_menu_clear_alerts_${folderUi.folder.id}",
+                                    onClick = onClearFolderAlerts,
+                                ),
+                            )
+                        }
+                        add(
+                            FloatingMenuAction(
+                                id = "add_widget",
+                                label = stringResource(R.string.folder_action_add_widget),
+                                icon = Icons.Outlined.Widgets,
+                                testTag = "open_folder_menu_add_widget_${folderUi.folder.id}",
+                                onClick = onRequestAddFolderWidget,
+                            ),
+                        )
+                        if (folderUi.folder.topWidget != null) {
+                            add(
+                                FloatingMenuAction(
+                                    id = "replace_widget",
+                                    label = stringResource(R.string.folder_action_replace_widget),
+                                    icon = Icons.Outlined.SwapHoriz,
+                                    testTag = "open_folder_menu_replace_widget_${folderUi.folder.id}",
+                                    onClick = onRequestReplaceFolderWidget,
+                                ),
+                            )
+                            add(
+                                FloatingMenuAction(
+                                    id = "remove_widget",
+                                    label = stringResource(R.string.folder_action_remove_widget),
+                                    icon = Icons.Outlined.DeleteOutline,
+                                    isDestructive = true,
+                                    testTag = "open_folder_menu_remove_widget_${folderUi.folder.id}",
+                                    onClick = onClearFolderWidget,
+                                ),
+                            )
+                        }
+                        add(
+                            FloatingMenuAction(
+                                id = "delete_folder",
+                                label = stringResource(R.string.folder_action_delete_folder),
+                                icon = Icons.Outlined.DeleteOutline,
+                                isDestructive = true,
+                                testTag = "open_folder_menu_delete_${folderUi.folder.id}",
+                                onClick = onDeleteFolder,
+                            ),
+                        )
+                    }
+
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 10.dp),
+                            .padding(bottom = 6.dp),
                     ) {
-                        val effectiveOpenFolderTint = if (showFolderUnread) UnreadFolderOrange else resolvedFolderTint
-                        val openFolderPackFilter = remember(
-                            showFolderUnread,
-                            hasExplicitFolderColor,
-                            resolvedFolderTint,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            when {
-                                showFolderUnread -> monochromeTintColorFilter(UnreadFolderOrange)
-                                hasExplicitFolderColor -> monochromeTintColorFilter(resolvedFolderTint)
-                                else -> null
-                            }
-                        }
-                        if (packBitmap != null) {
-                            Image(
-                                bitmap = packBitmap,
-                                contentDescription = null,
-                                contentScale = ContentScale.Fit,
-                                colorFilter = openFolderPackFilter,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = folderIconForKey(folderUi.folder.iconKey),
-                                contentDescription = null,
-                                tint = effectiveOpenFolderTint,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = folderUi.folder.name,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = if (showFolderUnread) {
-                                    FontWeight.Bold
-                                } else {
-                                    MaterialTheme.typography.titleMedium.fontWeight
-                                },
-                                shadow = popupTextShadow,
-                            ),
-                            color = effectiveLabelColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (showFolderUnread) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            UnreadIndicatorDot(size = 6.dp)
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
-                        if (folderUi.apps.size > 1) {
-                            IconButton(
-                                onClick = {
-                                    if (!isClosing) {
-                                        if (isReordering) onStopReorder() else onStartReorder()
-                                    }
-                                },
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isReordering) {
-                                            accentColor.copy(alpha = 0.20f)
-                                        } else {
-                                            Color.Transparent
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .combinedClickable(
+                                        enabled = !isClosing && !isReordering,
+                                        onClick = {},
+                                        onLongClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            headerHoldMenuFocusable = true
+                                            showHeaderHoldMenu = true
                                         },
                                     )
-                                    .testTag("open_folder_reorder_toggle"),
+                                    .padding(horizontal = 4.dp, vertical = 6.dp)
+                                    .testTag("open_folder_header_${folderUi.folder.id}"),
                             ) {
-                                Icon(
-                                    imageVector = if (isReordering) Icons.Rounded.Check else Icons.Rounded.DragHandle,
-                                    contentDescription = stringResource(R.string.cd_folder_reorder_toggle),
-                                    tint = if (isReordering) accentColor else mutedLabelColor,
-                                    modifier = Modifier.size(18.dp),
+                                val effectiveOpenFolderTint = if (showFolderUnread) UnreadFolderOrange else resolvedFolderTint
+                                val openFolderPackFilter = remember(
+                                    showFolderUnread,
+                                    hasExplicitFolderColor,
+                                    resolvedFolderTint,
+                                ) {
+                                    when {
+                                        showFolderUnread -> monochromeTintColorFilter(UnreadFolderOrange)
+                                        hasExplicitFolderColor -> monochromeTintColorFilter(resolvedFolderTint)
+                                        else -> null
+                                    }
+                                }
+                                if (packBitmap != null) {
+                                    Image(
+                                        bitmap = packBitmap,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Fit,
+                                        colorFilter = openFolderPackFilter,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = folderIconForKey(folderUi.folder.iconKey),
+                                        contentDescription = null,
+                                        tint = effectiveOpenFolderTint,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = folderUi.folder.name,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = if (showFolderUnread) {
+                                            FontWeight.Bold
+                                        } else {
+                                            MaterialTheme.typography.titleMedium.fontWeight
+                                        },
+                                        shadow = popupTextShadow,
+                                    ),
+                                    color = effectiveLabelColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
+                                if (showFolderUnread) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    UnreadIndicatorDot(size = 6.dp)
+                                }
+                            }
+                            if (folderUi.apps.size > 1) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                IconButton(
+                                    onClick = {
+                                        if (!isClosing) {
+                                            if (isReordering) onStopReorder() else onStartReorder()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isReordering) {
+                                                accentColor.copy(alpha = 0.20f)
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                        )
+                                        .testTag("open_folder_reorder_toggle"),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isReordering) Icons.Rounded.Check else Icons.Rounded.DragHandle,
+                                        contentDescription = stringResource(R.string.cd_folder_reorder_toggle),
+                                        tint = if (isReordering) accentColor else mutedLabelColor,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
+
+                        FloatingGlassActionMenuPopup(
+                            expanded = showHeaderHoldMenu,
+                            focusable = headerHoldMenuFocusable,
+                            actions = headerMenuActions,
+                            onDismiss = {
+                                showHeaderHoldMenu = false
+                                headerHoldMenuFocusable = false
+                            },
+                            alignment = Alignment.TopStart,
+                            offset = IntOffset(
+                                x = with(density) { 4.dp.roundToPx() },
+                                y = with(density) { 44.dp.roundToPx() },
+                            ),
+                            menuTestTag = "open_folder_header_action_menu_${folderUi.folder.id}",
+                        )
                     }
 
                     val topWidget = folderUi.folder.topWidget

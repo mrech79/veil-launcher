@@ -98,6 +98,7 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.AppItem
 import com.example.model.EdgePanelDefaults
+import com.example.model.FolderPopupDefaults
 import com.example.model.UnifiedVeilColorScale
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
@@ -113,6 +114,7 @@ import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -140,6 +142,7 @@ fun EdgePanelTriggerHandle(
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
     val swipeLeftThresholdPx = with(density) { 16.dp.toPx() }
     val clampedWidthDp = handleWidthDp.coerceIn(
         EdgePanelDefaults.MIN_HANDLE_WIDTH_DP,
@@ -153,7 +156,7 @@ fun EdgePanelTriggerHandle(
         EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION,
         EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION,
     )
-    val clampedOpacity = handleOpacity.coerceIn(0f, 1f)
+    val clampedOpacity = resolveUnifiedSurfaceOpacity(handleOpacity, adaptiveContrast)
 
     var localTouchTick by remember { mutableIntStateOf(0) }
     var isIdleFaded by remember { mutableStateOf(false) }
@@ -167,7 +170,8 @@ fun EdgePanelTriggerHandle(
     }
 
     val targetAlpha = if (autoHideIdle && isIdleFaded) {
-        0.05f.coerceAtMost(clampedOpacity.coerceAtLeast(0.05f))
+        val idleFloor = if (adaptiveContrast.isOverrideActive) 0.18f else 0.05f
+        idleFloor.coerceAtMost(clampedOpacity.coerceAtLeast(idleFloor))
     } else {
         clampedOpacity
     }
@@ -298,6 +302,7 @@ fun EdgePanelOverlay(
     apps: List<AppItem>,
     useMonochromeIcons: Boolean,
     appIconColorArgb: Long? = null,
+    panelOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     appPackIcons: Map<String, ImageBitmap>,
     showNotificationDots: Boolean,
     unreadBadgeKeys: Set<String>,
@@ -369,6 +374,7 @@ fun EdgePanelOverlay(
                 apps = apps,
                 useMonochromeIcons = useMonochromeIcons,
                 appIconColorArgb = appIconColorArgb,
+                panelOpacity = panelOpacity,
                 appPackIcons = appPackIcons,
                 showNotificationDots = showNotificationDots,
                 unreadBadgeKeys = unreadBadgeKeys,
@@ -422,6 +428,7 @@ fun EdgePanelCard(
     apps: List<AppItem>,
     useMonochromeIcons: Boolean,
     appIconColorArgb: Long? = null,
+    panelOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     appPackIcons: Map<String, ImageBitmap>,
     showNotificationDots: Boolean,
     unreadBadgeKeys: Set<String>,
@@ -442,12 +449,13 @@ fun EdgePanelCard(
     val surfaceStyle = LocalSurfaceStyle.current
     val isLightWallpaper = LocalIsLightWallpaper.current
     val masterAccent = LocalMasterAccentColor.current
-    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast) {
+    val resolvedPanelOpacity = resolveUnifiedSurfaceOpacity(panelOpacity, adaptiveContrast)
+    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast, resolvedPanelOpacity) {
         resolveSurfacePalette(
             surfaceStyle = surfaceStyle,
             isLightWallpaper = isLightWallpaper,
             adaptive = adaptiveContrast,
-            opacityOverride = 0.88f,
+            opacityOverride = resolvedPanelOpacity,
         )
     }
     val primaryInk = remember(surfacePalette, adaptiveContrast) {
@@ -513,17 +521,21 @@ fun EdgePanelCard(
     Surface(
         shape = panelShape,
         color = surfacePalette.cardColor,
-        border = BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    accentColor.copy(alpha = 0.45f),
-                    surfacePalette.borderColor,
-                    accentColor.copy(alpha = 0.30f),
+        border = if (resolvedPanelOpacity > 0.02f) {
+            BorderStroke(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = 0.45f),
+                        surfacePalette.borderColor,
+                        accentColor.copy(alpha = 0.30f),
+                    ),
                 ),
-            ),
-        ),
-        shadowElevation = 14.dp,
+            )
+        } else {
+            null
+        },
+        shadowElevation = if (resolvedPanelOpacity >= 0.35f) 14.dp else 0.dp,
         modifier = modifier
             .width(panelWidth)
             .heightIn(min = 124.dp, max = 580.dp)

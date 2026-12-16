@@ -46,6 +46,7 @@ import com.example.model.IconPackInfo
 import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
 import com.example.model.MusicPlaybackState
+import com.example.model.PendingClockWidgetInsert
 import com.example.model.PendingWallpaperDraft
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.StackedWidgetPage
@@ -107,6 +108,7 @@ private data class InteractionState(
     val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,
     val isSettingsOpen: Boolean = false,
     val isClockSettingsOpen: Boolean = false,
+    val pendingClockWidgetInsert: PendingClockWidgetInsert? = null,
     val isWallpaperStyleOpen: Boolean = false,
     val isSeasonalStudioOpen: Boolean = false,
     val editingSeasonalConfig: SeasonalWallpaperConfig? = null,
@@ -617,6 +619,7 @@ class LauncherViewModel(
             drawerProfileFilter = ui.drawerProfileFilter,
             isSettingsOpen = ui.isSettingsOpen,
             isClockSettingsOpen = ui.isClockSettingsOpen,
+            isPendingClockWidgetInsert = ui.pendingClockWidgetInsert != null,
             isWallpaperStyleOpen = ui.isWallpaperStyleOpen,
             isSeasonalStudioOpen = ui.isSeasonalStudioOpen,
             editingSeasonalConfig = ui.editingSeasonalConfig,
@@ -1309,12 +1312,97 @@ class LauncherViewModel(
 
     fun openClockSettings() {
         interactionStateFlow.update {
-            it.copy(isClockSettingsOpen = true, editingWidgetKey = null)
+            it.copy(
+                isClockSettingsOpen = true,
+                pendingClockWidgetInsert = null,
+                editingWidgetKey = null,
+            )
+        }
+    }
+
+    fun openClockSettingsForNewWidget(
+        builtInId: String,
+        label: String,
+        offsetXdp: Float = 0f,
+        offsetYdp: Float = 0f,
+    ) {
+        val currentPrefs = uiState.value.preferences
+        val pending = PendingClockWidgetInsert(
+            builtInId = builtInId,
+            label = label,
+            offsetXdp = offsetXdp,
+            offsetYdp = offsetYdp,
+            snapshotClockStyleId = currentPrefs.clockStyleId,
+            snapshotShowClockAlarm = currentPrefs.showClockAlarm,
+            snapshotShowClockBattery = currentPrefs.showClockBattery,
+            snapshotShowBuiltInWeather = currentPrefs.showBuiltInWeather,
+            snapshotUseFahrenheit = currentPrefs.useFahrenheit,
+            snapshotPrimaryFontFamily = currentPrefs.clockPrimaryFontFamily,
+            snapshotSecondaryFontFamily = currentPrefs.clockSecondaryFontFamily,
+            snapshotTextAlignment = currentPrefs.clockTextAlignment,
+        )
+        interactionStateFlow.update {
+            it.copy(
+                isClockSettingsOpen = true,
+                pendingClockWidgetInsert = pending,
+                editingWidgetKey = null,
+            )
+        }
+    }
+
+    fun confirmPendingClockWidgetInsert() {
+        val pending = interactionStateFlow.value.pendingClockWidgetInsert ?: run {
+            closeClockSettings()
+            return
+        }
+        interactionStateFlow.update {
+            it.copy(
+                isClockSettingsOpen = false,
+                pendingClockWidgetInsert = null,
+            )
+        }
+        addHeaderBuiltInWidget(
+            builtInId = pending.builtInId,
+            label = pending.label,
+            offsetXdp = pending.offsetXdp,
+            offsetYdp = pending.offsetYdp,
+        )
+    }
+
+    fun cancelPendingClockWidgetInsert() {
+        val pending = interactionStateFlow.value.pendingClockWidgetInsert
+        interactionStateFlow.update {
+            it.copy(
+                isClockSettingsOpen = false,
+                pendingClockWidgetInsert = null,
+            )
+        }
+        if (pending != null) {
+            viewModelScope.launch {
+                prefsRepository.setClockSettings(
+                    clockStyleId = pending.snapshotClockStyleId,
+                    showAlarm = pending.snapshotShowClockAlarm,
+                    showBattery = pending.snapshotShowClockBattery,
+                )
+                prefsRepository.setShowBuiltInWeather(pending.snapshotShowBuiltInWeather)
+                prefsRepository.setUseFahrenheit(pending.snapshotUseFahrenheit)
+                prefsRepository.setClockFontFamilies(
+                    primaryFont = pending.snapshotPrimaryFontFamily,
+                    secondaryFont = pending.snapshotSecondaryFontFamily,
+                )
+                prefsRepository.setClockTextAlignment(pending.snapshotTextAlignment)
+            }
         }
     }
 
     fun closeClockSettings() {
-        interactionStateFlow.update { it.copy(isClockSettingsOpen = false) }
+        if (interactionStateFlow.value.pendingClockWidgetInsert != null) {
+            cancelPendingClockWidgetInsert()
+        } else {
+            interactionStateFlow.update {
+                it.copy(isClockSettingsOpen = false, pendingClockWidgetInsert = null)
+            }
+        }
     }
 
     fun openWallpaperStyle() {
