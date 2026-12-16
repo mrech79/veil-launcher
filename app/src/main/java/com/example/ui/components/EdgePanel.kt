@@ -101,9 +101,7 @@ import com.example.model.EdgePanelDefaults
 import com.example.model.FolderPopupDefaults
 import com.example.model.UnifiedVeilColorScale
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
-import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
@@ -438,8 +436,6 @@ fun EdgePanelCard(
     val density = LocalDensity.current
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val surfaceStyle = LocalSurfaceStyle.current
-    val isLightWallpaper = LocalIsLightWallpaper.current
     val masterAccent = LocalMasterAccentColor.current
     val resolvedPanelOpacity = resolveUnifiedSurfaceOpacity(panelOpacity, adaptiveContrast)
     val surfacePalette = remember(resolvedPanelOpacity) {
@@ -447,18 +443,18 @@ fun EdgePanelCard(
     }
     val primaryInk = remember(surfacePalette, adaptiveContrast) {
         resolveAdaptiveColor(
-            baseColor = if (surfacePalette.isLightSurface) Color(0xFF0F172A) else VeilSilver,
+            baseColor = VeilSilver,
             backgroundLuminance = surfacePalette.effectiveLuminance,
             adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = surfacePalette.isLightSurface,
+            allowLightSurfaceDeepening = false,
         )
     }
     val mutedInk = remember(surfacePalette, adaptiveContrast) {
         resolveAdaptiveColor(
-            baseColor = if (surfacePalette.isLightSurface) Color(0xFF475569) else VeilMutedSilver,
+            baseColor = VeilMutedSilver,
             backgroundLuminance = surfacePalette.effectiveLuminance,
             adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = surfacePalette.isLightSurface,
+            allowLightSurfaceDeepening = false,
         )
     }
     val swipeRightDismissPx = with(density) { 28.dp.toPx() }
@@ -513,7 +509,8 @@ fun EdgePanelCard(
         } else {
             null
         },
-        shadowElevation = if (resolvedPanelOpacity >= 0.35f) 14.dp else 0.dp,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
         modifier = modifier
             .width(panelWidth)
             .heightIn(min = 124.dp, max = 580.dp)
@@ -650,7 +647,7 @@ fun EdgePanelCard(
                                         appIconColorArgb = appIconColorArgb,
                                         defaultInkTint = primaryInk,
                                         surfaceLuminance = surfacePalette.effectiveLuminance,
-                                        isLightSurface = surfacePalette.isLightSurface,
+                                        isLightSurface = false,
                                         masterAccentColor = masterAccent,
                                         hasUnread = hasUnread,
                                         isEditMode = isEditMode,

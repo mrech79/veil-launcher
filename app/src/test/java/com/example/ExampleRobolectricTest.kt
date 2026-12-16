@@ -73,6 +73,7 @@ import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import com.example.wallpaper.SeasonalWallpaperEngine
 import com.example.wallpaper.WallpaperMediaManager
+import android.view.ContextThemeWrapper
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -1421,5 +1422,28 @@ class ExampleRobolectricTest {
       collectJob.cancel()
       Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
+  }
+
+  @Test
+  fun `edge panel overlay theme disables force dark and uses dark frosted obsidian palette`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val themedContext = ContextThemeWrapper(context, R.style.Theme_MyApplication)
+    val typedArray = themedContext.obtainStyledAttributes(intArrayOf(android.R.attr.forceDarkAllowed))
+    try {
+      assertFalse(typedArray.getBoolean(0, true))
+    } finally {
+      typedArray.recycle()
+    }
+
+    val nightContrast = AdaptiveContrastState(
+      isLowBrightness = true,
+      adaptiveNightContrastEnabled = true,
+      wallpaperLuminance = 0.92f,
+    )
+    val resolvedOpacity = resolveUnifiedSurfaceOpacity(0.72f, nightContrast)
+    val palette = resolveUnifiedObsidianSurfacePalette(resolvedOpacity)
+    assertEquals(VeilPopupBase, palette.containerBase)
+    assertEquals(VeilPopupBase.copy(alpha = 0.72f), palette.cardColor)
+    assertFalse(palette.isLightSurface)
   }
 }

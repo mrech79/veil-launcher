@@ -15,6 +15,7 @@ import android.graphics.Rect as AndroidRect
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -328,13 +329,20 @@ class EdgePanelOverlayService :
     private fun attachOverlayWindow() {
         if (rootContainer != null) return
         val initialParams = buildCollapsedLayoutParams(latestPreferencesFlow.value)
-        val container = OverlayRootContainer(this).apply {
+        val themedContext = ContextThemeWrapper(this, R.style.Theme_MyApplication)
+        val container = OverlayRootContainer(themedContext).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                isForceDarkAllowed = false
+            }
             setViewTreeLifecycleOwner(this@EdgePanelOverlayService)
             setViewTreeViewModelStoreOwner(this@EdgePanelOverlayService)
             setViewTreeSavedStateRegistryOwner(this@EdgePanelOverlayService)
         }
 
-        val composeView = ComposeView(this).apply {
+        val composeView = ComposeView(themedContext).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                isForceDarkAllowed = false
+            }
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 val renderState by renderStateFlow.collectAsState()
@@ -343,6 +351,10 @@ class EdgePanelOverlayService :
 
                 MyApplicationTheme(
                     dynamicWallpaperAccent = prefs.dynamicWallpaperAccent,
+                    surfaceStyle = prefs.surfaceStyle,
+                    masterAccentColorArgb = prefs.masterAccentColorArgb,
+                    adaptiveNightContrastEnabled = prefs.adaptiveNightContrastEnabled,
+                    adaptiveContrastBrightnessThresholdPercent = prefs.adaptiveContrastBrightnessThresholdPercent,
                 ) {
                     val accentColor = LocalVeilAccent.current
                     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -399,7 +411,7 @@ class EdgePanelOverlayService :
                         }
                         Box(
                             contentAlignment = Alignment.CenterEnd,
-                            modifier = Modifier.padding(end = 10.dp, top = 12.dp, bottom = 12.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
                         ) {
                             AnimatedVisibility(
                                 visible = panelVisible,
