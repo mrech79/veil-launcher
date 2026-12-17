@@ -18,10 +18,24 @@ import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasParent
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
@@ -107,11 +121,19 @@ import com.example.ui.screens.isHomeGridWidgetItem
 import com.example.ui.screens.matchDrawerContacts
 import com.example.ui.screens.normalizeDrawerDecimalPeriodInput
 import com.example.ui.screens.resolveNotificationPreviewSide
+import com.example.data.LauncherWidgetHost
+import com.example.model.AdaptiveNightContrastStatus
+import com.example.model.LauncherUiState
+import com.example.ui.resolveBedtimeSpotifyDismissedFlag
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.SettingsBottomSheet
+import com.example.ui.screens.SettingsGroupId
 import com.example.ui.screens.shouldShowBedtimeSpotifyButton
 import com.example.ui.screens.shouldShowWorkProfileToggle
 import com.example.ui.screens.snapToHomeGrid5x8
 import com.example.ui.theme.AdaptiveCharcoal
 import com.example.ui.theme.AdaptiveContrastState
+import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.AdaptiveDayCharcoal
 import com.example.ui.theme.AdaptiveNightSoftWhite
 import com.example.ui.theme.AdaptiveOffWhiteNormal
@@ -150,6 +172,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -159,6 +182,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ExampleRobolectricTest {
+
+  @get:Rule
+  val composeTestRule = createComposeRule()
 
   @Test
   fun `read string from context`() {
@@ -1623,6 +1649,12 @@ class ExampleRobolectricTest {
       )
       viewModel.setUseFahrenheit(false)
       awaitPrefs { it.clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD }
+      withTimeout(3_000L) {
+        while (viewModel.uiState.value.preferences.clockStyleId != ClockStyleId.ANALOG_FORECAST_CARD) {
+          Shadows.shadowOf(Looper.getMainLooper()).idle()
+          kotlinx.coroutines.delay(25L)
+        }
+      }
 
       viewModel.confirmPendingClockWidgetInsert()
       Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -2952,5 +2984,225 @@ class ExampleRobolectricTest {
     assertTrue(wrappedFormatted.contains("IllegalStateException"))
     assertTrue(wrappedFormatted.contains("SHA-1 fingerprint mismatch"))
   }
+
+  @Test
+  fun `settings bedtimeSpotifyEnabled switch reflects state and toggles preference`() {
+    var uiState by mutableStateOf(
+      LauncherUiState(
+        isSettingsOpen = true,
+        settingsTargetGroupId = SettingsGroupId.ICONS_THEME,
+        preferences = LauncherPreferences(bedtimeSpotifyEnabled = true),
+      ),
+    )
+    val recordedValues = mutableListOf<Boolean>()
+
+    composeTestRule.setContent {
+      MyApplicationTheme(
+        adaptiveContrastOverride = AdaptiveContrastState(isDimOrBedtime = true),
+      ) {
+        SettingsBottomSheet(
+          state = uiState,
+          onDismiss = {},
+          onSetShowFolderLabels = {},
+          onSetMenuIconScale = {},
+          onSetIconStyle = { _, _ -> },
+          onSetUseMonochromeIcons = {},
+          onSetDynamicWallpaperAccent = {},
+          onSetBedtimeSpotifyEnabled = { enabled ->
+            recordedValues += enabled
+            uiState = uiState.copy(
+              preferences = uiState.preferences.copy(bedtimeSpotifyEnabled = enabled),
+            )
+          },
+          onSetShowNotificationDots = {},
+          onSetNotificationPreviewPrivacy = {},
+          onSetShowSystemBars = {},
+          onSetAutoOpenDrawerKeyboard = {},
+          onSetPrimaryButtonApp = {},
+          onSetSecondaryButtonApp = {},
+          onSetButtonSwipeLeftApp = {},
+          onSetButtonSwipeDownApp = {},
+          onSetButtonSwipeRightApp = {},
+          onSetDualButtonIconKey = {},
+          onExportBackup = {},
+          onImportBackup = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+
+    val switchMatcher = hasParent(hasTestTag("setting_bedtime_spotify_enabled")) and isToggleable()
+    composeTestRule.onNodeWithTag("setting_bedtime_spotify_enabled").performScrollTo()
+    composeTestRule.onNode(switchMatcher).assertIsOn()
+
+    composeTestRule.onNodeWithTag("setting_bedtime_spotify_enabled").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(listOf(false), recordedValues)
+    assertFalse(uiState.preferences.bedtimeSpotifyEnabled)
+    composeTestRule.onNode(switchMatcher).assertIsOff()
+
+    composeTestRule.onNodeWithTag("settings_search_input").performScrollTo().performTextInput("Bedtime Spotify")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("setting_bedtime_spotify_enabled").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(listOf(false, true), recordedValues)
+    assertTrue(uiState.preferences.bedtimeSpotifyEnabled)
+    composeTestRule.onNode(switchMatcher).assertIsOn()
+  }
+
+  @Test
+  fun `home screen bedtime spotify icon visibility tracks bedtimeSpotifyEnabled, bedtime status, and session dismissal`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val widgetHost = LauncherWidgetHost(context)
+    var uiState by mutableStateOf(
+      LauncherUiState(
+        preferences = LauncherPreferences(
+          bedtimeSpotifyEnabled = true,
+          homeWallpaperSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+        ),
+        adaptiveContrastStatus = AdaptiveNightContrastStatus(isBedtimeOrNightActive = true),
+        isBedtimeSpotifyDismissedForSession = false,
+      ),
+    )
+
+    composeTestRule.setContent {
+      MyApplicationTheme(
+        adaptiveContrastOverride = AdaptiveContrastState(
+          isDimOrBedtime = uiState.adaptiveContrastStatus.isBedtimeOrNightActive,
+        ),
+      ) {
+        HomeScreen(
+          state = uiState,
+          widgetHost = widgetHost,
+          onLaunchApp = {},
+          onToggleFolder = {},
+          onCollapseAllFolders = {},
+          onOpenDrawer = {},
+          onSwipeDown = {},
+          onOpenSettings = {},
+          onOpenClockSettings = {},
+          onOpenAddWidgetAtPosition = { _, _ -> },
+          onOpenAddAppAtPosition = { _, _ -> },
+          onOpenAddFolderAtPosition = { _, _ -> },
+          onOpenWallpaperAndStyle = {},
+          onTapDualButton = {},
+          onSwipeUpButton = {},
+          onSwipeLeftButton = {},
+          onSwipeDownButton = {},
+          onSwipeRightButton = {},
+          onSetActionButtonHorizontalBias = {},
+          onRequestWeatherPermission = {},
+          onOpenWeatherApp = {},
+          onOpenMusicApp = {},
+          onMediaRewind15 = {},
+          onMediaPlayPause = {},
+          onMediaFastForward15 = {},
+          onMediaSeekTo = {},
+          onSetMusicPlayerPosition = { _, _ -> },
+          onEnterWidgetEditMode = {},
+          onExitWidgetEditMode = {},
+          onCommitBuiltInHeaderTransform = { _, _, _, _ -> },
+          onSetBuiltInStackable = {},
+          onRequestAddBuiltInStackPage = {},
+          onRemoveDisplayedBuiltInHeaderPage = {},
+          onUpdateHeaderWidgetLayout = { _, _, _, _, _ -> },
+          onSetHeaderWidgetStackable = { _, _ -> },
+          onRequestAddHeaderStackPage = {},
+          onRemoveHeaderStackPage = { _, _ -> },
+          onMergeHeaderWidgets = { _, _ -> },
+          onRemoveDisplayedHeaderWidget = { _, _ -> },
+          onUpdateFolderWidgetLayout = { _, _, _, _, _ -> },
+          onSetFolderWidgetStackable = { _, _ -> },
+          onRequestAddFolderStackPage = {},
+          onRemoveFolderStackPage = { _, _ -> },
+          onClearFolderWidget = {},
+          onDismissAlert = {},
+          onClearFolderAlerts = {},
+          onSetFavoriteAppPosition = { _, _, _ -> },
+          onRemoveFavoriteApp = {},
+          onRenameApp = {},
+          onChangeAppIcon = {},
+          onSetFolderPosition = { _, _, _ -> },
+          onStartReorderFolderApps = {},
+          onStopReorderFolderApps = {},
+          onCommitFolderOrder = { _, _ -> },
+          onOpenAppInfo = {},
+          onUninstallApp = {},
+          onRequestEditFolder = {},
+          onRequestEditFolderApps = {},
+          onRequestAddFolderWidget = {},
+          onRequestReplaceFolderWidget = {},
+          onRemoveAppFromFolder = { _, _ -> },
+          onDeleteFolder = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("bedtime_spotify_button").assertIsDisplayed()
+
+    // Disabling bedtimeSpotifyEnabled hides the Home icon even while Bedtime Mode is active.
+    uiState = uiState.copy(
+      preferences = uiState.preferences.copy(bedtimeSpotifyEnabled = false),
+    )
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("bedtime_spotify_button").assertDoesNotExist()
+
+    // Re-enabling bedtimeSpotifyEnabled restores the Home icon.
+    uiState = uiState.copy(
+      preferences = uiState.preferences.copy(bedtimeSpotifyEnabled = true),
+    )
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("bedtime_spotify_button").assertIsDisplayed()
+
+    // Exiting Bedtime Mode hides the Home icon even when bedtimeSpotifyEnabled is true.
+    uiState = uiState.copy(
+      adaptiveContrastStatus = AdaptiveNightContrastStatus(isBedtimeOrNightActive = false),
+    )
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("bedtime_spotify_button").assertDoesNotExist()
+
+    // Dismissing for the current session hides the Home icon when Bedtime Mode is active.
+    uiState = uiState.copy(
+      adaptiveContrastStatus = AdaptiveNightContrastStatus(isBedtimeOrNightActive = true),
+      isBedtimeSpotifyDismissedForSession = true,
+    )
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("bedtime_spotify_button").assertDoesNotExist()
+  }
+
+  @Test
+  fun `bedtime spotify session dismissal flag resets when bedtime starts or ends`() {
+    assertFalse(
+      resolveBedtimeSpotifyDismissedFlag(
+        wasBedtimeActive = false,
+        isBedtimeActive = true,
+        currentlyDismissed = true,
+      ),
+    )
+    assertTrue(
+      resolveBedtimeSpotifyDismissedFlag(
+        wasBedtimeActive = true,
+        isBedtimeActive = true,
+        currentlyDismissed = true,
+      ),
+    )
+    assertFalse(
+      resolveBedtimeSpotifyDismissedFlag(
+        wasBedtimeActive = true,
+        isBedtimeActive = false,
+        currentlyDismissed = true,
+      ),
+    )
+    assertFalse(
+      resolveBedtimeSpotifyDismissedFlag(
+        wasBedtimeActive = false,
+        isBedtimeActive = false,
+        currentlyDismissed = false,
+      ),
+    )
+  }
 }
+
 
