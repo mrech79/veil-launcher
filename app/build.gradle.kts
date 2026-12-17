@@ -19,6 +19,9 @@ android {
     versionCode = 52
     versionName = "52.0"
 
+    manifestPlaceholders["redirectSchemeName"] = "com.aistudio.veil_launcher.krmxvp"
+    manifestPlaceholders["redirectHostName"] = "callback"
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -128,8 +131,9 @@ dependencies {
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
 
-  // Spotify App Remote Android SDK (v0.8.0+)
+  // Spotify App Remote & Authorization Android SDKs
   implementation(files("libs/spotify-app-remote-release-0.8.0.aar"))
+  implementation("com.spotify.android:auth:2.1.2")
   implementation("com.google.code.gson:gson:2.10.1")
 
   testImplementation(libs.androidx.compose.ui.test.junit4)

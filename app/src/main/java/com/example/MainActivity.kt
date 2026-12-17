@@ -384,6 +384,14 @@ class MainActivity : ComponentActivity() {
     @Deprecated("Required by AppWidgetHost.startAppWidgetConfigureActivityForResult")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SpotifyAppRemoteController.REQUEST_CODE_AUTH) {
+            spotifyAppRemoteController.handleAuthActivityResult(
+                activityContext = this,
+                resultCode = resultCode,
+                data = data,
+            )
+            return
+        }
         if (requestCode == REQUEST_CONFIGURE_WIDGET) {
             val pending = pendingWidgetBind
             pendingWidgetBind = null
@@ -1876,7 +1884,7 @@ class MainActivity : ComponentActivity() {
             if (pendingSpotifyAuthorize) {
                 delay(180L)
                 pendingSpotifyAuthorize = false
-                spotifyAppRemoteController.authorizeAndConnect(this@MainActivity)
+                spotifyAppRemoteController.launchInteractiveAuth(this@MainActivity)
             }
         }
 

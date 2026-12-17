@@ -1,6 +1,8 @@
 package com.example.data
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -18,6 +20,9 @@ import com.example.model.BedtimeSpotifyDefaults
 import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
+import com.spotify.sdk.android.auth.AuthorizationClient
+import com.spotify.sdk.android.auth.AuthorizationRequest
+import com.spotify.sdk.android.auth.AuthorizationResponse
 import com.spotify.android.appremote.api.error.AuthenticationFailedException
 import com.spotify.android.appremote.api.error.CouldNotFindSpotifyApp
 import com.spotify.android.appremote.api.error.NotLoggedInException
@@ -59,6 +64,16 @@ internal fun formatSpotifyConnectionErrorMessage(
 class SpotifyAppRemoteController(
     appContext: Context,
 ) {
+    companion object {
+        const val REQUEST_CODE_AUTH = 1337
+        private val AUTH_SCOPES = arrayOf(
+            "app-remote-control",
+            "user-modify-playback-state",
+            "user-read-playback-state",
+            "playlist-read-private",
+        )
+    }
+
     private val applicationContext = appContext.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -133,6 +148,87 @@ class SpotifyAppRemoteController(
     }
 
     /**
+     * Launches Spotify's explicit interactive OAuth consent flow via [AuthorizationClient.openLoginActivity]
+     * before connecting App Remote. Result is delivered to [handleAuthActivityResult].
+     */
+    fun launchInteractiveAuth(activity: Activity) {
+        runOnMainThread {
+            isForegroundAllowed = true
+            autoConnectSuppressedUntilUserAction = false
+
+            spotifyAppRemote?.let { existing ->
+                runCatching { SpotifyAppRemote.disconnect(existing) }
+                spotifyAppRemote = null
+            }
+            connectionAttemptId++
+            isConnecting = false
+            isExplicitAuthInProgress = true
+            pendingPlaylistUri = null
+            pendingPlaylistLabel = null
+            _connectionState.value = SpotifyConnectionState.CONNECTING
+
+            val request = AuthorizationRequest.Builder(
+                BedtimeSpotifyDefaults.CLIENT_ID,
+                AuthorizationResponse.Type.TOKEN,
+                BedtimeSpotifyDefaults.REDIRECT_URI,
+            )
+                .setScopes(AUTH_SCOPES)
+                .build()
+
+            runCatching {
+                AuthorizationClient.openLoginActivity(activity, REQUEST_CODE_AUTH, request)
+            }.onFailure { throwable ->
+                isConnecting = false
+                isExplicitAuthInProgress = false
+                _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                showFullErrorToast(
+                    context = activity,
+                    message = formatSpotifyConnectionErrorMessage(
+                        activity.getString(R.string.bedtime_spotify_not_authorized),
+                        throwable,
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * Handles the result from [AuthorizationClient.openLoginActivity]. Connects [SpotifyAppRemote]
+     * immediately on [AuthorizationResponse.Type.TOKEN] or shows an untruncated error toast on
+     * [AuthorizationResponse.Type.ERROR].
+     */
+    fun handleAuthActivityResult(
+        activityContext: Context,
+        resultCode: Int,
+        data: Intent?,
+    ) {
+        runOnMainThread {
+            val response = AuthorizationClient.getResponse(resultCode, data)
+            when (response.type) {
+                AuthorizationResponse.Type.TOKEN -> {
+                    authorizeAndConnect(activityContext)
+                }
+                AuthorizationResponse.Type.ERROR -> {
+                    isConnecting = false
+                    isExplicitAuthInProgress = false
+                    autoConnectSuppressedUntilUserAction = true
+                    _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                    val baseMessage = activityContext.getString(R.string.bedtime_spotify_not_authorized)
+                    val rawError = response.error?.trim()?.takeIf { it.isNotEmpty() }
+                    val fullMessage = if (rawError != null) "$baseMessage ($rawError)" else baseMessage
+                    showFullErrorToast(activityContext, fullMessage)
+                }
+                else -> {
+                    isConnecting = false
+                    isExplicitAuthInProgress = false
+                    autoConnectSuppressedUntilUserAction = true
+                    _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                }
+            }
+        }
+    }
+
+    /**
      * Actively triggers [SpotifyAppRemote.connect] with `showAuthView(true)` so Spotify's
      * one-time Agree/Authorize prompt opens (or reconnects an existing session). Shows the actual
      * [Throwable] message in a brief toast if connection fails.
@@ -143,8 +239,13 @@ class SpotifyAppRemoteController(
             autoConnectSuppressedUntilUserAction = false
 
             if (!isSpotifyInstalled(activityContext)) {
+                isConnecting = false
+                isExplicitAuthInProgress = false
                 _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
-                showBriefToast(activityContext.getString(R.string.bedtime_spotify_not_installed))
+                showFullErrorToast(
+                    activityContext,
+                    activityContext.getString(R.string.bedtime_spotify_not_installed),
+                )
                 return@runOnMainThread
             }
 
