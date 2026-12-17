@@ -1,9 +1,12 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,10 +25,12 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -38,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -46,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.R
+import com.example.data.SpotifyConnectionState
 import com.example.model.BedtimeSpotifyDefaults
 import com.example.model.SpotifySleepPlaylist
 import com.example.ui.theme.LocalWallpaperPrimaryColor
@@ -67,6 +74,8 @@ import com.example.ui.theme.resolveBedtimeSleepTintPalette
 fun BedtimeSpotifySettingsDialog(
     playlists: List<SpotifySleepPlaylist>,
     defaultPlaylistId: String?,
+    spotifyConnectionState: SpotifyConnectionState = SpotifyConnectionState.NOT_AUTHORIZED,
+    onAuthorizeSpotify: () -> Unit = {},
     onAddPlaylist: (name: String, urlOrUri: String, setAsDefault: Boolean) -> Unit,
     onSetDefaultPlaylist: (String) -> Unit,
     onRemovePlaylist: (String) -> Unit,
@@ -366,6 +375,99 @@ fun BedtimeSpotifySettingsDialog(
                         color = VeilMutedSilver,
                         modifier = Modifier.testTag("bedtime_spotify_max_reached_text"),
                     )
+                }
+
+                HorizontalDivider(color = VeilHairline)
+
+                val isConnected = spotifyConnectionState == SpotifyConnectionState.CONNECTED
+                val isConnecting = spotifyConnectionState == SpotifyConnectionState.CONNECTING
+                val statusText = when (spotifyConnectionState) {
+                    SpotifyConnectionState.CONNECTED ->
+                        stringResource(R.string.bedtime_spotify_status_connected)
+                    SpotifyConnectionState.CONNECTING ->
+                        stringResource(R.string.bedtime_spotify_status_connecting)
+                    SpotifyConnectionState.NOT_AUTHORIZED ->
+                        stringResource(R.string.bedtime_spotify_status_not_authorized)
+                }
+                val statusColor = when (spotifyConnectionState) {
+                    SpotifyConnectionState.CONNECTED -> Color(0xFF7BE8A6)
+                    SpotifyConnectionState.CONNECTING -> sleepPalette.iconColor
+                    SpotifyConnectionState.NOT_AUTHORIZED -> VeilErrorSoft
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = VeilCardGlass,
+                    border = BorderStroke(0.75.dp, VeilHairline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.bedtime_spotify_auth_label),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = VeilMutedSilver,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.testTag("bedtime_spotify_connection_status"),
+                            ) {
+                                if (isConnecting) {
+                                    CircularProgressIndicator(
+                                        color = statusColor,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(10.dp),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(statusColor),
+                                    )
+                                }
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (isConnected || isConnecting) statusColor else VeilSilver,
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = onAuthorizeSpotify,
+                            enabled = !isConnecting,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = sleepPalette.ringBorderColor,
+                            ),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = sleepPalette.iconColor,
+                                disabledContentColor = sleepPalette.iconColor.copy(alpha = 0.55f),
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("bedtime_spotify_authorize_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.bedtime_spotify_authorize_button),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(2.dp))

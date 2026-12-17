@@ -31,7 +31,10 @@ import com.example.data.LauncherPreferencesRepository
 import com.example.data.MediaPlaybackRepository
 import com.example.data.PlacesAutocompleteRepository
 import com.example.data.SessionSelectionCandidate
+import com.example.data.SpotifyAppRemoteController
+import com.example.data.SpotifyConnectionState
 import com.example.data.WallpaperConfigStore
+import com.example.data.formatSpotifyConnectionErrorMessage
 import com.example.model.AppFolder
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockStyleId
@@ -104,6 +107,7 @@ import com.example.ui.screens.isHomeGridWidgetItem
 import com.example.ui.screens.matchDrawerContacts
 import com.example.ui.screens.normalizeDrawerDecimalPeriodInput
 import com.example.ui.screens.resolveNotificationPreviewSide
+import com.example.ui.screens.shouldShowBedtimeSpotifyButton
 import com.example.ui.screens.shouldShowWorkProfileToggle
 import com.example.ui.screens.snapToHomeGrid5x8
 import com.example.ui.theme.AdaptiveCharcoal
@@ -2833,6 +2837,120 @@ class ExampleRobolectricTest {
       incoming = TextFieldValue("St. Louis, MO", TextRange(13)),
     )
     assertEquals("St. Louis, MO", pastedAddress.text)
+  }
+
+  @Test
+  fun `bedtime spotify enabled toggle persists, survives backup, gates icon visibility, and formats Throwable messages`() = runBlocking<Unit> {
+    // 1) Default preference & visibility gating truth table
+    assertTrue(LauncherPreferences().bedtimeSpotifyEnabled)
+    assertTrue(
+      shouldShowBedtimeSpotifyButton(
+        isBedtimeOrNightActive = true,
+        bedtimeSpotifyEnabled = true,
+        isDismissedForSession = false,
+      ),
+    )
+    assertFalse(
+      shouldShowBedtimeSpotifyButton(
+        isBedtimeOrNightActive = false,
+        bedtimeSpotifyEnabled = true,
+        isDismissedForSession = false,
+      ),
+    )
+    assertFalse(
+      shouldShowBedtimeSpotifyButton(
+        isBedtimeOrNightActive = true,
+        bedtimeSpotifyEnabled = false,
+        isDismissedForSession = false,
+      ),
+    )
+    assertFalse(
+      shouldShowBedtimeSpotifyButton(
+        isBedtimeOrNightActive = true,
+        bedtimeSpotifyEnabled = true,
+        isDismissedForSession = true,
+      ),
+    )
+
+    // 2) Persisted DataStore preference + backup round-trip
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+    assertTrue(repo.preferencesFlow.first().bedtimeSpotifyEnabled)
+
+    repo.setBedtimeSpotifyEnabled(false)
+    assertFalse(repo.preferencesFlow.first().bedtimeSpotifyEnabled)
+
+    val backupFalseJson = repo.exportBackupJson()
+    repo.setBedtimeSpotifyEnabled(true)
+    assertTrue(repo.preferencesFlow.first().bedtimeSpotifyEnabled)
+
+    assertTrue(repo.importBackupJson(backupFalseJson))
+    assertFalse(repo.preferencesFlow.first().bedtimeSpotifyEnabled)
+
+    repo.setBedtimeSpotifyEnabled(true)
+    assertTrue(repo.preferencesFlow.first().bedtimeSpotifyEnabled)
+
+    // 3) ViewModel toggles persistence and clears session dismissal when re-enabled
+    val application = ApplicationProvider.getApplicationContext<Application>()
+    val viewModel = LauncherViewModel(application)
+    val collectJob = launch(Dispatchers.Unconfined) {
+      viewModel.uiState.collect {}
+    }
+    try {
+      viewModel.dismissBedtimeSpotifyForSession()
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      assertTrue(viewModel.uiState.value.isBedtimeSpotifyDismissedForSession)
+
+      viewModel.setBedtimeSpotifyEnabled(false)
+      withTimeout(3_000L) {
+        while (viewModel.uiState.value.preferences.bedtimeSpotifyEnabled) {
+          Shadows.shadowOf(Looper.getMainLooper()).idle()
+          kotlinx.coroutines.delay(25L)
+        }
+      }
+      assertFalse(viewModel.uiState.value.preferences.bedtimeSpotifyEnabled)
+
+      viewModel.setBedtimeSpotifyEnabled(true)
+      withTimeout(3_000L) {
+        while (!viewModel.uiState.value.preferences.bedtimeSpotifyEnabled ||
+          viewModel.uiState.value.isBedtimeSpotifyDismissedForSession
+        ) {
+          Shadows.shadowOf(Looper.getMainLooper()).idle()
+          kotlinx.coroutines.delay(25L)
+        }
+      }
+      assertTrue(viewModel.uiState.value.preferences.bedtimeSpotifyEnabled)
+      assertFalse(viewModel.uiState.value.isBedtimeSpotifyDismissedForSession)
+    } finally {
+      collectJob.cancel()
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    // 4) Throwable diagnostic formatting preserves exact exception class & message
+    val controller = SpotifyAppRemoteController(context)
+    assertEquals(SpotifyConnectionState.NOT_AUTHORIZED, controller.connectionState.value)
+
+    val authFailure = com.spotify.android.appremote.api.error.AuthenticationFailedException(
+      "INVALID_CLIENT: Invalid redirect URI",
+      null,
+    )
+    val formatted = formatSpotifyConnectionErrorMessage(
+      baseMessage = "Authorize Veil in Spotify",
+      throwable = authFailure,
+    )
+    assertTrue(formatted.contains("AuthenticationFailedException"))
+    assertTrue(formatted.contains("INVALID_CLIENT: Invalid redirect URI"))
+
+    val wrappedFailure = IllegalStateException(
+      null,
+      RuntimeException("SHA-1 fingerprint mismatch"),
+    )
+    val wrappedFormatted = formatSpotifyConnectionErrorMessage(
+      baseMessage = "Couldn't connect",
+      throwable = wrappedFailure,
+    )
+    assertTrue(wrappedFormatted.contains("IllegalStateException"))
+    assertTrue(wrappedFormatted.contains("SHA-1 fingerprint mismatch"))
   }
 }
 

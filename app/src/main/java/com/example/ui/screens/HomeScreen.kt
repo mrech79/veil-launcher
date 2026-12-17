@@ -526,8 +526,11 @@ fun HomeScreen(
         }
     }
 
-    val isBedtimeSpotifyVisible = state.adaptiveContrastStatus.isBedtimeOrNightActive &&
-        !state.isBedtimeSpotifyDismissedForSession
+    val isBedtimeSpotifyVisible = shouldShowBedtimeSpotifyButton(
+        isBedtimeOrNightActive = state.adaptiveContrastStatus.isBedtimeOrNightActive,
+        bedtimeSpotifyEnabled = state.preferences.bedtimeSpotifyEnabled,
+        isDismissedForSession = state.isBedtimeSpotifyDismissedForSession,
+    )
 
     LaunchedEffect(isBedtimeSpotifyVisible) {
         if (!isBedtimeSpotifyVisible) {
@@ -6162,3 +6165,9 @@ internal fun shouldShowWorkProfileToggle(
     return folderName.trim().equals("Work", ignoreCase = true) ||
         apps.any { it.isWorkProfile }
 }
+
+internal fun shouldShowBedtimeSpotifyButton(
+    isBedtimeOrNightActive: Boolean,
+    bedtimeSpotifyEnabled: Boolean,
+    isDismissedForSession: Boolean,
+): Boolean = isBedtimeOrNightActive && bedtimeSpotifyEnabled && !isDismissedForSession

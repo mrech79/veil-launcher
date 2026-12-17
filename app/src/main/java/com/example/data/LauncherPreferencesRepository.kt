@@ -208,6 +208,7 @@ class LauncherPreferencesRepository(
         val PLACES_USE_LOCATION_BIAS = booleanPreferencesKey("places_use_location_bias")
         val SPOTIFY_SLEEP_PLAYLISTS_JSON = stringPreferencesKey("spotify_sleep_playlists_json")
         val DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID = stringPreferencesKey("default_spotify_sleep_playlist_id")
+        val BEDTIME_SPOTIFY_ENABLED = booleanPreferencesKey("bedtime_spotify_enabled")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -483,6 +484,7 @@ class LauncherPreferencesRepository(
             }.orEmpty().take(com.example.model.BedtimeSpotifyDefaults.MAX_PLAYLISTS),
             defaultSpotifySleepPlaylistId = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
                 ?.takeIf { it.isNotBlank() },
+            bedtimeSpotifyEnabled = prefs[Keys.BEDTIME_SPOTIFY_ENABLED] ?: true,
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -652,6 +654,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.SURFACE_STYLE] = SurfaceStyleId.AUTO_GLASS
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
             prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 15
+            prefs[Keys.BEDTIME_SPOTIFY_ENABLED] = true
             prefs[Keys.WIDGET_APPEARANCE_MODE] = WidgetAppearanceMode.FOLLOW_THEME
             prefs[Keys.CLOCK_GLASS_OPACITY] = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
@@ -763,6 +766,7 @@ class LauncherPreferencesRepository(
             placesUseLocationBias = current.placesUseLocationBias,
             spotifySleepPlaylists = current.spotifySleepPlaylists,
             defaultSpotifySleepPlaylistId = current.defaultSpotifySleepPlaylistId,
+            bedtimeSpotifyEnabled = current.bedtimeSpotifyEnabled,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -976,6 +980,7 @@ class LauncherPreferencesRepository(
             } else {
                 prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID] = validDefaultId
             }
+            prefs[Keys.BEDTIME_SPOTIFY_ENABLED] = parsed.bedtimeSpotifyEnabled
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -2347,5 +2352,9 @@ class LauncherPreferencesRepository(
                 prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID] = validId
             }
         }
+    }
+
+    suspend fun setBedtimeSpotifyEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.BEDTIME_SPOTIFY_ENABLED] = enabled }
     }
 }

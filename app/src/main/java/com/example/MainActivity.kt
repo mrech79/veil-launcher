@@ -179,6 +179,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         viewModel.widgetHost.startListening()
+        spotifyAppRemoteController.onForegroundStart()
     }
 
     override fun onResume() {
@@ -212,7 +213,8 @@ class MainActivity : ComponentActivity() {
         syncEdgePanelOverlayService(resumeSnapshot.preferences, canDraw)
         spotifyAppRemoteController.connectForegroundIfNeeded(
             activityContext = this,
-            isBedtimeActive = resumeSnapshot.adaptiveContrastStatus.isBedtimeOrNightActive,
+            isBedtimeActive = resumeSnapshot.adaptiveContrastStatus.isBedtimeOrNightActive &&
+                resumeSnapshot.preferences.bedtimeSpotifyEnabled,
         )
     }
 
@@ -662,8 +664,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(state.adaptiveContrastStatus.isBedtimeOrNightActive) {
+            LaunchedEffect(
+                state.adaptiveContrastStatus.isBedtimeOrNightActive,
+                state.preferences.bedtimeSpotifyEnabled,
+            ) {
                 if (state.adaptiveContrastStatus.isBedtimeOrNightActive &&
+                    state.preferences.bedtimeSpotifyEnabled &&
                     lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                 ) {
                     spotifyAppRemoteController.connectForegroundIfNeeded(
@@ -1022,6 +1028,7 @@ class MainActivity : ComponentActivity() {
                             onSetMasterAccentColorArgb = viewModel::setMasterAccentColorArgb,
                             onSetAdaptiveNightContrastEnabled = viewModel::setAdaptiveNightContrastEnabled,
                             onSetAdaptiveContrastBrightnessThresholdPercent = viewModel::setAdaptiveContrastBrightnessThresholdPercent,
+                            onSetBedtimeSpotifyEnabled = viewModel::setBedtimeSpotifyEnabled,
                             onSetShowNotificationDots = viewModel::setShowNotificationDots,
                             onSetNotificationPreviewPrivacy = viewModel::setNotificationPreviewPrivacy,
                             onToggleQuickReplyBubbles = { enabled ->
@@ -1864,9 +1871,14 @@ class MainActivity : ComponentActivity() {
         }
 
         if (state.isBedtimeSpotifySettingsOpen) {
+            val spotifyConnectionState by spotifyAppRemoteController.connectionState.collectAsStateWithLifecycle()
             BedtimeSpotifySettingsDialog(
                 playlists = state.preferences.spotifySleepPlaylists,
                 defaultPlaylistId = state.preferences.defaultSpotifySleepPlaylistId,
+                spotifyConnectionState = spotifyConnectionState,
+                onAuthorizeSpotify = {
+                    spotifyAppRemoteController.authorizeAndConnect(this@MainActivity)
+                },
                 onAddPlaylist = { name, urlOrUri, setAsDefault ->
                     viewModel.addSpotifySleepPlaylist(
                         name = name,

@@ -17,6 +17,29 @@ import com.spotify.android.appremote.api.error.NotLoggedInException
 import com.spotify.android.appremote.api.error.SpotifyConnectionTerminatedException
 import com.spotify.android.appremote.api.error.SpotifyDisconnectedException
 import com.spotify.android.appremote.api.error.UserNotAuthorizedException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class SpotifyConnectionState {
+    NOT_AUTHORIZED,
+    CONNECTING,
+    CONNECTED,
+}
+
+internal fun formatSpotifyConnectionErrorMessage(
+    baseMessage: String,
+    throwable: Throwable,
+): String {
+    val typeName = throwable::class.java.simpleName.ifBlank { "Error" }
+    val rawMessage = throwable.message?.trim()?.takeIf { it.isNotEmpty() }
+        ?: throwable.cause?.message?.trim()?.takeIf { it.isNotEmpty() }
+    return if (rawMessage != null) {
+        "$baseMessage ($typeName: $rawMessage)"
+    } else {
+        "$baseMessage ($typeName)"
+    }
+}
 
 /**
  * Lifecycle-aware background controller for the Spotify App Remote Android SDK.
@@ -32,9 +55,13 @@ class SpotifyAppRemoteController(
     private val applicationContext = appContext.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private val _connectionState = MutableStateFlow(SpotifyConnectionState.NOT_AUTHORIZED)
+    val connectionState: StateFlow<SpotifyConnectionState> = _connectionState.asStateFlow()
+
     private var spotifyAppRemote: SpotifyAppRemote? = null
     private var isConnecting: Boolean = false
     private var isForegroundAllowed: Boolean = false
+    private var isExplicitAuthInProgress: Boolean = false
     private var pendingPlaylistUri: String? = null
     private var pendingPlaylistLabel: String? = null
     private var autoConnectSuppressedUntilUserAction: Boolean = false
@@ -58,6 +85,13 @@ class SpotifyAppRemoteController(
         }.getOrDefault(false)
     }
 
+    fun onForegroundStart() {
+        runOnMainThread {
+            isForegroundAllowed = true
+            syncConnectionState()
+        }
+    }
+
     /**
      * Connects to [SpotifyAppRemote] when the launcher is in the foreground and Bedtime Mode is active.
      * Safe to call repeatedly across lifecycle resumes; guards against duplicate connections.
@@ -68,6 +102,10 @@ class SpotifyAppRemoteController(
     ) {
         runOnMainThread {
             isForegroundAllowed = true
+            if (!isConnecting) {
+                isExplicitAuthInProgress = false
+            }
+            syncConnectionState()
             if (!isBedtimeActive || autoConnectSuppressedUntilUserAction) {
                 return@runOnMainThread
             }
@@ -80,6 +118,41 @@ class SpotifyAppRemoteController(
             connectInternal(
                 activityContext = activityContext,
                 showErrorToastOnFailure = false,
+                notifyOnConnected = false,
+            )
+        }
+    }
+
+    /**
+     * Actively triggers [SpotifyAppRemote.connect] with `showAuthView(true)` so Spotify's
+     * one-time Agree/Authorize prompt opens (or reconnects an existing session). Shows the actual
+     * [Throwable] message in a brief toast if connection fails.
+     */
+    fun authorizeAndConnect(activityContext: Context) {
+        runOnMainThread {
+            isForegroundAllowed = true
+            autoConnectSuppressedUntilUserAction = false
+
+            if (!isSpotifyInstalled(activityContext)) {
+                _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                showBriefToast(activityContext.getString(R.string.bedtime_spotify_not_installed))
+                return@runOnMainThread
+            }
+
+            // Disconnect any existing remote and clear pending state so connect() runs freshly
+            spotifyAppRemote?.let { existing ->
+                runCatching { SpotifyAppRemote.disconnect(existing) }
+                spotifyAppRemote = null
+            }
+            isConnecting = false
+            isExplicitAuthInProgress = true
+            pendingPlaylistUri = null
+            pendingPlaylistLabel = null
+
+            connectInternal(
+                activityContext = activityContext,
+                showErrorToastOnFailure = true,
+                notifyOnConnected = true,
             )
         }
     }
@@ -105,12 +178,14 @@ class SpotifyAppRemoteController(
             }
 
             if (!isSpotifyInstalled(activityContext)) {
+                _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
                 showBriefToast(activityContext.getString(R.string.bedtime_spotify_not_installed))
                 return@runOnMainThread
             }
 
             val connectedRemote = spotifyAppRemote?.takeIf { it.isConnected }
             if (connectedRemote != null) {
+                _connectionState.value = SpotifyConnectionState.CONNECTED
                 executePlay(
                     remote = connectedRemote,
                     activityContext = activityContext,
@@ -133,6 +208,7 @@ class SpotifyAppRemoteController(
                 connectInternal(
                     activityContext = activityContext,
                     showErrorToastOnFailure = true,
+                    notifyOnConnected = false,
                 )
             }
         }
@@ -144,23 +220,28 @@ class SpotifyAppRemoteController(
     fun disconnect() {
         runOnMainThread {
             isForegroundAllowed = false
-            isConnecting = false
-            pendingPlaylistUri = null
-            pendingPlaylistLabel = null
             val current = spotifyAppRemote
             spotifyAppRemote = null
             if (current != null) {
                 runCatching { SpotifyAppRemote.disconnect(current) }
             }
+            if (!isExplicitAuthInProgress) {
+                isConnecting = false
+                pendingPlaylistUri = null
+                pendingPlaylistLabel = null
+            }
+            syncConnectionState()
         }
     }
 
     private fun connectInternal(
         activityContext: Context,
         showErrorToastOnFailure: Boolean,
+        notifyOnConnected: Boolean,
     ) {
         if (spotifyAppRemote?.isConnected == true || isConnecting) return
         isConnecting = true
+        _connectionState.value = SpotifyConnectionState.CONNECTING
 
         val connectionParams = ConnectionParams.Builder(BedtimeSpotifyDefaults.CLIENT_ID)
             .setRedirectUri(BedtimeSpotifyDefaults.REDIRECT_URI)
@@ -175,12 +256,17 @@ class SpotifyAppRemoteController(
                     override fun onConnected(remote: SpotifyAppRemote) {
                         runOnMainThread {
                             isConnecting = false
-                            if (!isForegroundAllowed) {
+                            val allowWhileReturningFromAuth = isExplicitAuthInProgress
+                            isExplicitAuthInProgress = false
+                            if (!isForegroundAllowed && !allowWhileReturningFromAuth) {
                                 runCatching { SpotifyAppRemote.disconnect(remote) }
+                                syncConnectionState()
                                 return@runOnMainThread
                             }
+                            isForegroundAllowed = true
                             spotifyAppRemote = remote
                             autoConnectSuppressedUntilUserAction = false
+                            _connectionState.value = SpotifyConnectionState.CONNECTED
                             val queuedUri = pendingPlaylistUri
                             val queuedName = pendingPlaylistLabel
                             pendingPlaylistUri = null
@@ -193,6 +279,10 @@ class SpotifyAppRemoteController(
                                     playlistName = queuedName,
                                     allowReconnectRetry = false,
                                 )
+                            } else if (notifyOnConnected) {
+                                showBriefToast(
+                                    activityContext.getString(R.string.bedtime_spotify_connected_toast),
+                                )
                             }
                         }
                     }
@@ -200,7 +290,9 @@ class SpotifyAppRemoteController(
                     override fun onFailure(throwable: Throwable) {
                         runOnMainThread {
                             isConnecting = false
+                            isExplicitAuthInProgress = false
                             spotifyAppRemote = null
+                            _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
                             val hadQueuedPlay = pendingPlaylistUri != null
                             pendingPlaylistUri = null
                             pendingPlaylistLabel = null
@@ -215,6 +307,9 @@ class SpotifyAppRemoteController(
             )
         }.onFailure { throwable ->
             isConnecting = false
+            isExplicitAuthInProgress = false
+            spotifyAppRemote = null
+            _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
             val hadQueuedPlay = pendingPlaylistUri != null
             pendingPlaylistUri = null
             pendingPlaylistLabel = null
@@ -249,12 +344,14 @@ class SpotifyAppRemoteController(
                             (error is SpotifyDisconnectedException || error is SpotifyConnectionTerminatedException)
                         ) {
                             spotifyAppRemote = null
+                            _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
                             runCatching { SpotifyAppRemote.disconnect(remote) }
                             pendingPlaylistUri = spotifyUri
                             pendingPlaylistLabel = playlistName
                             connectInternal(
                                 activityContext = activityContext,
                                 showErrorToastOnFailure = true,
+                                notifyOnConnected = false,
                             )
                         } else {
                             handlePlaybackError(activityContext, error)
@@ -274,8 +371,9 @@ class SpotifyAppRemoteController(
         if (throwable is UserNotAuthorizedException || throwable is AuthenticationFailedException) {
             autoConnectSuppressedUntilUserAction = true
         }
+        _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
         if (!shouldNotifyUser) return
-        val message = when (throwable) {
+        val baseMessage = when (throwable) {
             is CouldNotFindSpotifyApp -> context.getString(R.string.bedtime_spotify_not_installed)
             is UserNotAuthorizedException,
             is AuthenticationFailedException,
@@ -283,14 +381,23 @@ class SpotifyAppRemoteController(
             is NotLoggedInException -> context.getString(R.string.bedtime_spotify_not_logged_in)
             else -> context.getString(R.string.bedtime_spotify_connect_failed)
         }
-        showBriefToast(message)
+        showBriefToast(formatSpotifyConnectionErrorMessage(baseMessage, throwable))
     }
 
     private fun handlePlaybackError(
         context: Context,
         throwable: Throwable,
     ) {
-        val message = when (throwable) {
+        if (throwable is SpotifyDisconnectedException ||
+            throwable is SpotifyConnectionTerminatedException ||
+            throwable is UserNotAuthorizedException ||
+            throwable is AuthenticationFailedException ||
+            throwable is NotLoggedInException
+        ) {
+            spotifyAppRemote = null
+            _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+        }
+        val baseMessage = when (throwable) {
             is CouldNotFindSpotifyApp -> context.getString(R.string.bedtime_spotify_not_installed)
             is UserNotAuthorizedException,
             is AuthenticationFailedException,
@@ -298,7 +405,15 @@ class SpotifyAppRemoteController(
             is NotLoggedInException -> context.getString(R.string.bedtime_spotify_not_logged_in)
             else -> context.getString(R.string.bedtime_spotify_playback_failed)
         }
-        showBriefToast(message)
+        showBriefToast(formatSpotifyConnectionErrorMessage(baseMessage, throwable))
+    }
+
+    private fun syncConnectionState() {
+        _connectionState.value = when {
+            spotifyAppRemote?.isConnected == true -> SpotifyConnectionState.CONNECTED
+            isConnecting -> SpotifyConnectionState.CONNECTING
+            else -> SpotifyConnectionState.NOT_AUTHORIZED
+        }
     }
 
     private fun showBriefToast(message: String) {

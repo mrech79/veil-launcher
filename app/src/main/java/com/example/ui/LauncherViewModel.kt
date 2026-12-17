@@ -3391,6 +3391,21 @@ class LauncherViewModel(
             prefsRepository.setDefaultSpotifySleepPlaylist(playlistId)
         }
     }
+
+    fun setBedtimeSpotifyEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setBedtimeSpotifyEnabled(enabled)
+            if (enabled) {
+                interactionStateFlow.update {
+                    if (it.isBedtimeSpotifyDismissedForSession) {
+                        it.copy(isBedtimeSpotifyDismissedForSession = false)
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
+    }
 }
 
 internal fun resolveBedtimeSpotifyDismissedFlag(

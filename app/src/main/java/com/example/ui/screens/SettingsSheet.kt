@@ -267,6 +267,7 @@ fun SettingsBottomSheet(
     onSetMasterAccentColorArgb: (Long?) -> Unit = {},
     onSetAdaptiveNightContrastEnabled: (Boolean) -> Unit = {},
     onSetAdaptiveContrastBrightnessThresholdPercent: (Int) -> Unit = {},
+    onSetBedtimeSpotifyEnabled: (Boolean) -> Unit = {},
     onSetShowNotificationDots: (Boolean) -> Unit,
     onSetNotificationPreviewPrivacy: (String) -> Unit,
     onToggleQuickReplyBubbles: (Boolean) -> Unit = {},
@@ -503,6 +504,7 @@ fun SettingsBottomSheet(
     val iconPackTitle = stringResource(R.string.settings_icon_style)
     val iconSizeTitle = stringResource(R.string.settings_menu_icon_size)
     val adaptiveNightContrastTitle = stringResource(R.string.settings_adaptive_night_contrast_title)
+    val bedtimeSpotifyToggleTitle = stringResource(R.string.settings_bedtime_spotify_enabled_title)
 
     val iconsThemeHeaderMatch = matchesFilter(
         trimmedQuery,
@@ -513,6 +515,8 @@ fun SettingsBottomSheet(
         "contrast",
         "bedtime",
         "brightness",
+        "spotify",
+        "playlist",
     )
     val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw")
     val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale", "folder", "color", "palette")
@@ -528,10 +532,23 @@ fun SettingsBottomSheet(
         "luminance",
         "night",
     )
+    val bedtimeSpotifyToggleMatch = iconsThemeHeaderMatch || matchesFilter(
+        trimmedQuery,
+        bedtimeSpotifyToggleTitle,
+        "bedtime",
+        "spotify",
+        "playlist",
+        "playlists",
+        "moon",
+        "sleep",
+        "music",
+        "icon",
+    )
     val showGroupIconsTheme = !isSearching ||
         iconPackMatch ||
         iconSizeMatch ||
-        adaptiveNightContrastMatch
+        adaptiveNightContrastMatch ||
+        bedtimeSpotifyToggleMatch
 
     // Group 3 labels: 5-Way Action Button
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
@@ -1291,6 +1308,18 @@ fun SettingsBottomSheet(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+
+                        if (!isSearching || bedtimeSpotifyToggleMatch) {
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+
+                            SettingsSwitchRow(
+                                title = bedtimeSpotifyToggleTitle,
+                                subtitle = stringResource(R.string.settings_bedtime_spotify_enabled_desc),
+                                checked = state.preferences.bedtimeSpotifyEnabled,
+                                onCheckedChange = onSetBedtimeSpotifyEnabled,
+                                testTag = "setting_bedtime_spotify_enabled",
+                            )
                         }
                     }
                 }

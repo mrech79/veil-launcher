@@ -780,4 +780,12 @@
     <string name="bedtime_spotify_remove_cd">Remove %1$s</string>
     <string name="bedtime_spotify_aar_not_added">Spotify App Remote .aar not yet added</string>
     <string name="bedtime_spotify_settings_done">Done</string>
+    <string name="bedtime_spotify_auth_label">Spotify Authorization</string>
+    <string name="bedtime_spotify_status_connected">Connected</string>
+    <string name="bedtime_spotify_status_connecting">Connecting…</string>
+    <string name="bedtime_spotify_status_not_authorized">Not authorized</string>
+    <string name="bedtime_spotify_authorize_button">Authorize / Reconnect Spotify</string>
+    <string name="bedtime_spotify_connected_toast">Spotify connected</string>
+    <string name="settings_bedtime_spotify_enabled_title">Bedtime Spotify Playlists</string>
+    <string name="settings_bedtime_spotify_enabled_desc">Show the floating crescent-moon icon for quick sleep playlists while Bedtime Mode is active</string>
 </resources>

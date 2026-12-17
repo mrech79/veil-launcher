@@ -892,6 +892,7 @@ data class LauncherPreferences(
     val placesUseLocationBias: Boolean = true,
     val spotifySleepPlaylists: List<SpotifySleepPlaylist> = emptyList(),
     val defaultSpotifySleepPlaylistId: String? = null,
+    val bedtimeSpotifyEnabled: Boolean = true,
     val hasInitializedDefaults: Boolean = false,
 )
 
@@ -998,6 +999,7 @@ data class LauncherBackupSnapshot(
     val placesUseLocationBias: Boolean = true,
     val spotifySleepPlaylists: List<SpotifySleepPlaylist> = emptyList(),
     val defaultSpotifySleepPlaylistId: String? = null,
+    val bedtimeSpotifyEnabled: Boolean = true,
 )
 
 @Immutable
