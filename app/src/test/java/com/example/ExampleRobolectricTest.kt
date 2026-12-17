@@ -22,6 +22,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ApplicationProvider
 import androidx.core.graphics.ColorUtils
@@ -100,6 +102,7 @@ import com.example.ui.screens.evaluateDrawerQuery
 import com.example.ui.screens.isHomeGridFolderItem
 import com.example.ui.screens.isHomeGridWidgetItem
 import com.example.ui.screens.matchDrawerContacts
+import com.example.ui.screens.normalizeDrawerDecimalPeriodInput
 import com.example.ui.screens.resolveNotificationPreviewSide
 import com.example.ui.screens.shouldShowWorkProfileToggle
 import com.example.ui.screens.snapToHomeGrid5x8
@@ -2755,4 +2758,81 @@ class ExampleRobolectricTest {
     assertTrue(bedtimeLightWallpaperStyle.untargetedShadowTint.luminance() < 0.05f)
     assertTrue(bedtimeLightWallpaperStyle.shouldTintUntargetedPackBitmap)
   }
+
+  @Test
+  fun `drawer search decimal period input strips extra space added after period while preserving normal spacing`() {
+    // Immediate IME ". " commit after a digit -> "1." with cursor at 2
+    val afterImmediateDot = normalizeDrawerDecimalPeriodInput(
+      previous = TextFieldValue("1", TextRange(1)),
+      incoming = TextFieldValue("1. ", TextRange(3)),
+    )
+    assertEquals("1.", afterImmediateDot.text)
+    assertEquals(TextRange(2), afterImmediateDot.selection)
+
+    // Deferred IME auto-space before next digit ("1." -> "1. 5") -> "1.5" with cursor at 3
+    val afterDeferredDigit = normalizeDrawerDecimalPeriodInput(
+      previous = TextFieldValue("1.", TextRange(2)),
+      incoming = TextFieldValue("1. 5", TextRange(4)),
+    )
+    assertEquals("1.5", afterDeferredDigit.text)
+    assertEquals(TextRange(3), afterDeferredDigit.selection)
+
+    // Two-step IME auto-space ("1." -> "1. ") -> "1." with cursor at 2
+    val afterSeparateSpace = normalizeDrawerDecimalPeriodInput(
+      previous = TextFieldValue("1.", TextRange(2)),
+      incoming = TextFieldValue("1. ", TextRange(3)),
+    )
+    assertEquals("1.", afterSeparateSpace.text)
+    assertEquals(TextRange(2), afterSeparateSpace.selection)
+
+    // Leading decimal ("" -> ". " -> ".5") and after operator ("4 + " -> "4 + . " -> "4 + .25")
+    val leadingDot = normalizeDrawerDecimalPeriodInput(
+      previous = TextFieldValue("", TextRange(0)),
+      incoming = TextFieldValue(". ", TextRange(2)),
+    )
+    assertEquals(".", leadingDot.text)
+    assertEquals(TextRange(1), leadingDot.selection)
+
+    val leadingDigit = normalizeDrawerDecimalPeriodInput(
+      previous = leadingDot,
+      incoming = TextFieldValue(". 5", TextRange(3)),
+    )
+    assertEquals(".5", leadingDigit.text)
+    assertEquals(TextRange(2), leadingDigit.selection)
+
+    val afterOperator = normalizeDrawerDecimalPeriodInput(
+      previous = TextFieldValue("4 + ", TextRange(4)),
+      incoming = TextFieldValue("4 + . ", TextRange(6)),
+    )
+    assertEquals("4 + .", afterOperator.text)
+    assertEquals(TextRange(5), afterOperator.selection)
+
+    // Middle-of-expression insertion ("12" -> "1. 2") -> "1.2" with cursor at 2
+    val middleInsert = normalizeDrawerDecimalPeriodInput(
+      previous = TextFieldValue("12", TextRange(1)),
+      incoming = TextFieldValue("1. 2", TextRange(3)),
+    )
+    assertEquals("1.2", middleInsert.text)
+    assertEquals(TextRange(2), middleInsert.selection)
+
+    // Normal spaces after completed decimal or letter-period abbreviations remain untouched
+    val spaceAfterNumber = normalizeDrawerDecimalPeriodInput(
+      previous = TextFieldValue("1.5", TextRange(3)),
+      incoming = TextFieldValue("1.5 ", TextRange(4)),
+    )
+    assertEquals("1.5 ", spaceAfterNumber.text)
+
+    val spaceAfterAbbrev = normalizeDrawerDecimalPeriodInput(
+      previous = TextFieldValue("St.", TextRange(3)),
+      incoming = TextFieldValue("St. ", TextRange(4)),
+    )
+    assertEquals("St. ", spaceAfterAbbrev.text)
+
+    val pastedAddress = normalizeDrawerDecimalPeriodInput(
+      previous = TextFieldValue("", TextRange(0)),
+      incoming = TextFieldValue("St. Louis, MO", TextRange(13)),
+    )
+    assertEquals("St. Louis, MO", pastedAddress.text)
+  }
 }
+

@@ -117,8 +117,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
@@ -475,6 +479,20 @@ fun AllAppsDrawer(
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
+                                var searchFieldValue by remember {
+                                    mutableStateOf(
+                                        TextFieldValue(
+                                            text = searchQuery,
+                                            selection = TextRange(searchQuery.length),
+                                        ),
+                                    )
+                                }
+                                if (searchFieldValue.text != searchQuery) {
+                                    searchFieldValue = TextFieldValue(
+                                        text = searchQuery,
+                                        selection = TextRange(searchQuery.length),
+                                    )
+                                }
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (searchQuery.isEmpty()) {
                                         Text(
@@ -484,12 +502,26 @@ fun AllAppsDrawer(
                                         )
                                     }
                                     BasicTextField(
-                                        value = searchQuery,
-                                        onValueChange = onSearchQueryChange,
+                                        value = searchFieldValue,
+                                        onValueChange = { incoming ->
+                                            val normalized = normalizeDrawerDecimalPeriodInput(
+                                                previous = searchFieldValue,
+                                                incoming = incoming,
+                                            )
+                                            searchFieldValue = normalized
+                                            if (normalized.text != searchQuery) {
+                                                onSearchQueryChange(normalized.text)
+                                            }
+                                        },
                                         singleLine = true,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = primaryInkColor),
                                         cursorBrush = SolidColor(accentColor),
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.None,
+                                            autoCorrectEnabled = false,
+                                            keyboardType = KeyboardType.Text,
+                                            imeAction = ImeAction.Search,
+                                        ),
                                         keyboardActions = KeyboardActions(
                                             onSearch = {
                                                 if (instantAnswer == null) {
@@ -508,7 +540,10 @@ fun AllAppsDrawer(
                                 }
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(
-                                        onClick = { onSearchQueryChange("") },
+                                        onClick = {
+                                            searchFieldValue = TextFieldValue("")
+                                            onSearchQueryChange("")
+                                        },
                                         modifier = Modifier.size(36.dp),
                                     ) {
                                         Icon(
@@ -1717,4 +1752,77 @@ private fun DrawerPlacesSection(
     }
 }
 
+internal fun normalizeDrawerDecimalPeriodInput(
+    previous: TextFieldValue,
+    incoming: TextFieldValue,
+): TextFieldValue {
+    val prevText = previous.text
+    val nextText = incoming.text
+    if (nextText == prevText || nextText.length <= prevText.length) {
+        return incoming
+    }
 
+    var prefixLen = 0
+    val minLen = minOf(prevText.length, nextText.length)
+    while (prefixLen < minLen && prevText[prefixLen] == nextText[prefixLen]) {
+        prefixLen++
+    }
+
+    var suffixLen = 0
+    val maxSuffix = minLen - prefixLen
+    while (
+        suffixLen < maxSuffix &&
+        prevText[prevText.length - 1 - suffixLen] == nextText[nextText.length - 1 - suffixLen]
+    ) {
+        suffixLen++
+    }
+
+    val inserted = nextText.substring(prefixLen, nextText.length - suffixLen)
+    val cursorAtEditEnd = incoming.selection.collapsed &&
+        incoming.selection.end == prefixLen + inserted.length
+
+    val spaceToRemoveIndex: Int? = when {
+        // IME inserted ". " in a single edit (auto-space after period / double-space period)
+        inserted == ". " && cursorAtEditEnd -> prefixLen + 1
+
+        // Period precedes the insertion point in a decimal context and IME inserted a leading space
+        prefixLen >= 1 &&
+            prevText[prefixLen - 1] == '.' &&
+            inserted.startsWith(' ') &&
+            cursorAtEditEnd &&
+            isDecimalPeriodContext(prevText, dotIndex = prefixLen - 1) -> prefixLen
+
+        else -> null
+    }
+
+    if (spaceToRemoveIndex == null || nextText.getOrNull(spaceToRemoveIndex) != ' ') {
+        return incoming
+    }
+
+    val adjustedText = nextText.removeRange(spaceToRemoveIndex, spaceToRemoveIndex + 1)
+    fun shiftIndex(index: Int): Int = if (index > spaceToRemoveIndex) index - 1 else index
+
+    val adjustedSelection = TextRange(
+        start = shiftIndex(incoming.selection.start).coerceIn(0, adjustedText.length),
+        end = shiftIndex(incoming.selection.end).coerceIn(0, adjustedText.length),
+    )
+    val adjustedComposition = incoming.composition?.let { comp ->
+        val start = shiftIndex(comp.start).coerceIn(0, adjustedText.length)
+        val end = shiftIndex(comp.end).coerceIn(0, adjustedText.length)
+        if (start < end) TextRange(start, end) else null
+    }
+
+    return incoming.copy(
+        text = adjustedText,
+        selection = adjustedSelection,
+        composition = adjustedComposition,
+    )
+}
+
+private fun isDecimalPeriodContext(text: String, dotIndex: Int): Boolean {
+    if (dotIndex == 0) return true
+    val before = text[dotIndex - 1]
+    return before.isDigit() ||
+        before.isWhitespace() ||
+        before in charArrayOf('+', '-', '*', '/', '×', '÷', '−', '^', '(', '%', '=')
+}
