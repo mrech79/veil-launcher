@@ -85,6 +85,7 @@ import java.util.Locale
 import com.example.ui.components.hitTestRadialSlot
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveDualActionButtonIconColor
+import com.example.ui.components.resolveRadialFolderIconStyle
 import com.example.ui.components.resolveRadialTarget
 import com.example.ui.screens.DrawerInstantResult
 import com.example.ui.screens.HOME_ALIGNED_SCALE
@@ -2636,5 +2637,122 @@ class ExampleRobolectricTest {
     repo.setWallpaperHubState(WallpaperHubState())
     assertTrue(repo.importBackupJson(backupJson))
     assertEquals(customHub, repo.preferencesFlow.first().wallpaperHubState)
+  }
+
+  @Test
+  fun `active bedtime notification detection and radial fan folder icon contrast resolve white in bedtime mode`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val user = Process.myUserHandle()
+
+    fun makeBedtimeSbn(
+      pkg: String,
+      id: Int,
+      title: String,
+      text: String,
+      flags: Int = Notification.FLAG_ONGOING_EVENT,
+      actionTitles: List<String> = emptyList(),
+    ): StatusBarNotification {
+      val extras = Bundle().apply {
+        putCharSequence(Notification.EXTRA_TITLE, title)
+        putCharSequence(Notification.EXTRA_TEXT, text)
+      }
+      @Suppress("DEPRECATION")
+      val builder = Notification.Builder(context)
+        .setContentTitle(title)
+        .setContentText(text)
+        .setExtras(extras)
+      actionTitles.forEach { actionTitle ->
+        @Suppress("DEPRECATION")
+        builder.addAction(0, actionTitle, null)
+      }
+      val notif = builder.build()
+      notif.flags = notif.flags or flags
+      return StatusBarNotification(pkg, pkg, id, null, 10000, 0, 0, notif, user, 1000L + id)
+    }
+
+    // Active Digital Wellbeing Bedtime Mode notification in pull-down shade
+    val wellbeingActive = makeBedtimeSbn(
+      pkg = "com.google.android.apps.wellbeing",
+      id = 1,
+      title = "Bedtime mode is on",
+      text = "Grayscale, Do Not Disturb",
+      flags = Notification.FLAG_ONGOING_EVENT,
+      actionTitles = listOf("Turn off", "Pause"),
+    )
+    assertTrue(VeilNotificationListener.isActiveBedtimeModeNotification(context, wellbeingActive))
+
+    // Active Android System Modes notification
+    val systemModesActive = makeBedtimeSbn(
+      pkg = "android",
+      id = 2,
+      title = "Bedtime",
+      text = "On until 7:00 AM",
+      flags = Notification.FLAG_ONGOING_EVENT,
+    )
+    assertTrue(VeilNotificationListener.isActiveBedtimeModeNotification(context, systemModesActive))
+
+    // Paused or upcoming reminder should NOT trigger active Bedtime state
+    val pausedNotice = makeBedtimeSbn(
+      pkg = "com.google.android.apps.wellbeing",
+      id = 3,
+      title = "Bedtime mode paused",
+      text = "Resumes at 11:00 PM",
+      flags = Notification.FLAG_ONGOING_EVENT,
+      actionTitles = listOf("Resume", "Turn off"),
+    )
+    assertFalse(VeilNotificationListener.isActiveBedtimeModeNotification(context, pausedNotice))
+
+    val upcomingReminder = makeBedtimeSbn(
+      pkg = "com.google.android.apps.wellbeing",
+      id = 4,
+      title = "Bedtime mode",
+      text = "Starts at 10:30 PM",
+      flags = 0,
+      actionTitles = listOf("Turn on now"),
+    )
+    assertFalse(VeilNotificationListener.isActiveBedtimeModeNotification(context, upcomingReminder))
+
+    // Unrelated messaging app mentioning bedtime must NOT trigger
+    val chatMention = makeBedtimeSbn(
+      pkg = "com.whatsapp",
+      id = 5,
+      title = "Alex",
+      text = "Bedtime mode is on for me too",
+      flags = Notification.FLAG_ONGOING_EVENT,
+    )
+    assertFalse(VeilNotificationListener.isActiveBedtimeModeNotification(context, chatMention))
+
+    // Snapshot preserves bedtime notification status
+    val snapshot = VeilNotificationListener.buildSnapshot(
+      entries = emptyList(),
+      isConnected = true,
+      isBedtimeNotificationActive = true,
+    )
+    assertTrue(snapshot.isBedtimeNotificationActive)
+
+    // 5-way radial fan folder icons: dark charcoal on light wallpaper during daytime,
+    // switching to crisp white with dark shadow + pack tinting when Bedtime/Night override is active.
+    val normalDayLightStyle = resolveRadialFolderIconStyle(
+      isLightWallpaper = true,
+      adaptiveContrast = AdaptiveContrastState(
+        isLowBrightness = false,
+        isDimOrBedtime = false,
+        adaptiveNightContrastEnabled = true,
+      ),
+    )
+    assertEquals(Color(0xFF10151E), normalDayLightStyle.untargetedIconTint)
+    assertFalse(normalDayLightStyle.shouldTintUntargetedPackBitmap)
+
+    val bedtimeLightWallpaperStyle = resolveRadialFolderIconStyle(
+      isLightWallpaper = true,
+      adaptiveContrast = AdaptiveContrastState(
+        isLowBrightness = false,
+        isDimOrBedtime = true,
+        adaptiveNightContrastEnabled = true,
+      ),
+    )
+    assertEquals(Color.White, bedtimeLightWallpaperStyle.untargetedIconTint)
+    assertTrue(bedtimeLightWallpaperStyle.untargetedShadowTint.luminance() < 0.05f)
+    assertTrue(bedtimeLightWallpaperStyle.shouldTintUntargetedPackBitmap)
   }
 }

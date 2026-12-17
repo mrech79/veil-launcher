@@ -358,10 +358,12 @@ class LauncherViewModel(
             runCatching { Settings.Secure.getUriFor("night_display_activated") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("reduce_bright_colors_activated") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("bedtime_mode") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("bedtime_mode_enabled") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("wind_down_activated") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("grayscale_mode") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("bedtime_grayscale_enabled") }.getOrNull(),
             runCatching { Settings.Global.getUriFor("bedtime_mode") }.getOrNull(),
+            runCatching { Settings.Global.getUriFor("bedtime_mode_enabled") }.getOrNull(),
         ).forEach { uri ->
             runCatching { resolver.registerContentObserver(uri, false, observer) }
         }
@@ -488,14 +490,15 @@ class LauncherViewModel(
             MAX_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT,
         )
         val isPerceptualLowBrightness = sliderPercent < thresholdPercent
+        val isBedtimeOrDimActive = rawAdaptive.isDimOrBedtime || notificationSnapshot.isBedtimeNotificationActive
         val adaptiveOverrideActive = prefs.adaptiveNightContrastEnabled &&
-            (isPerceptualLowBrightness || rawAdaptive.isDimOrBedtime)
+            (isPerceptualLowBrightness || isBedtimeOrDimActive)
         val adaptiveStatus = AdaptiveNightContrastStatus(
             brightnessFraction = rawAdaptive.brightnessFraction,
             brightnessPercent = sliderPercent,
             thresholdPercent = thresholdPercent,
             isLowBrightness = isPerceptualLowBrightness,
-            isBedtimeOrNightActive = rawAdaptive.isDimOrBedtime,
+            isBedtimeOrNightActive = isBedtimeOrDimActive,
             wallpaperLuminance = rawAdaptive.wallpaperLuminance,
             isLightWallpaperRegion = rawAdaptive.wallpaperLuminance > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD,
             isNightOverrideActive = adaptiveOverrideActive,
@@ -857,6 +860,7 @@ class LauncherViewModel(
     }
 
     fun refreshAdaptiveContrast() {
+        VeilNotificationListener.refreshActiveNotifications()
         adaptiveSystemTickFlow.update { it + 1 }
         refreshAdaptiveWallpaperLuminance()
     }

@@ -62,6 +62,7 @@ data class NotificationListenerSnapshot(
     val unreadBadgeKeys: Set<String> = emptySet(),
     val latestPreviewByBadgeKey: Map<String, UnreadPreview> = emptyMap(),
     val activeNotificationPackages: Set<String> = emptySet(),
+    val isBedtimeNotificationActive: Boolean = false,
 )
 
 class VeilNotificationListener : NotificationListenerService() {
@@ -70,6 +71,14 @@ class VeilNotificationListener : NotificationListenerService() {
         private val SYSTEM_LOW_PRIORITY_PACKAGES = setOf(
             "android",
             "com.android.systemui",
+        )
+
+        private val BEDTIME_NOTIFICATION_PACKAGES = setOf(
+            "com.google.android.apps.wellbeing",
+            "com.samsung.android.forest",
+            "android",
+            "com.android.systemui",
+            "com.android.settings",
         )
 
         private val EXCLUDED_NON_MESSAGING_CATEGORIES = setOf(
@@ -89,6 +98,7 @@ class VeilNotificationListener : NotificationListenerService() {
         private val activeEntriesByKey = linkedMapOf<String, ActiveNotificationEntry>()
         private val activeReplyableByKey = linkedMapOf<String, ReplyableMessagingNotification>()
         private val activeRawPackagesByKey = linkedMapOf<String, String>()
+        private val activeBedtimeNotificationKeys = linkedSetOf<String>()
         private val locallyDismissedKeys = mutableSetOf<String>()
 
         private val _snapshotFlow = MutableStateFlow(NotificationListenerSnapshot())
@@ -131,6 +141,10 @@ class VeilNotificationListener : NotificationListenerService() {
                     requestRebind(componentName(appContext))
                 }
             }
+        }
+
+        fun refreshActiveNotifications() {
+            activeInstance?.syncFromActiveNotifications(preserveIfUnavailable = true)
         }
 
         fun dismissForBadgeKey(badgeKey: String) {
@@ -319,6 +333,71 @@ class VeilNotificationListener : NotificationListenerService() {
             }
 
             return true
+        }
+
+        fun isActiveBedtimeModeNotification(
+            context: Context,
+            sbn: StatusBarNotification,
+        ): Boolean {
+            val notification = sbn.notification ?: return false
+            val pkg = sbn.packageName?.takeIf { it.isNotBlank() } ?: return false
+            if (pkg == context.packageName) return false
+
+            val isKnownBedtimePackage = pkg in BEDTIME_NOTIFICATION_PACKAGES ||
+                pkg.contains("wellbeing", ignoreCase = true) ||
+                pkg.contains("bedtime", ignoreCase = true)
+            if (!isKnownBedtimePackage) return false
+
+            val extras = notification.extras
+            val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+            val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+            val bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+            val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+            val channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                notification.channelId.orEmpty()
+            } else {
+                ""
+            }
+            val tag = sbn.tag.orEmpty()
+            val actionTitles = notification.actions?.mapNotNull { it.title?.toString()?.trim() }.orEmpty()
+
+            val hasBedtimeKeyword = listOf(title, text, bigText, subText, channelId, tag).any { value ->
+                value.contains("bedtime", ignoreCase = true) ||
+                    value.contains("wind down", ignoreCase = true) ||
+                    value.contains("wind_down", ignoreCase = true)
+            }
+            if (!hasBedtimeKeyword) return false
+
+            val combinedText = "$title $text $bigText $subText".lowercase()
+            val combinedActions = actionTitles.joinToString(" ").lowercase()
+
+            val isPausedOrScheduled = combinedText.contains("paused") ||
+                combinedText.contains("starts at") ||
+                combinedText.contains("starts in") ||
+                combinedText.contains("upcoming") ||
+                combinedText.contains("scheduled for") ||
+                combinedText.contains("reminder")
+            if (isPausedOrScheduled && !combinedText.contains("is on")) {
+                return false
+            }
+            if ((combinedActions.contains("resume") || combinedActions.contains("turn on")) &&
+                !combinedActions.contains("turn off") &&
+                !combinedText.contains("is on")
+            ) {
+                return false
+            }
+
+            val isOngoing = sbn.isOngoing ||
+                (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+                (notification.flags and Notification.FLAG_NO_CLEAR) != 0
+            val hasActiveSignal = combinedText.contains("is on") ||
+                combinedText.contains("on until") ||
+                combinedText.contains("active") ||
+                combinedText.contains("until ") ||
+                combinedActions.contains("turn off") ||
+                combinedActions.contains("pause") ||
+                combinedActions.contains("end")
+            return isOngoing || hasActiveSignal
         }
 
         fun toEntry(
@@ -570,6 +649,7 @@ class VeilNotificationListener : NotificationListenerService() {
             entries: List<ActiveNotificationEntry>,
             isConnected: Boolean,
             activeNotificationPackages: Set<String> = emptySet(),
+            isBedtimeNotificationActive: Boolean = false,
         ): NotificationListenerSnapshot {
             val sorted = entries.sortedByDescending { it.timestampMs }
             val countsByPackage = linkedMapOf<String, Int>()
@@ -597,6 +677,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 unreadBadgeKeys = countsByBadgeKey.keys.toSet(),
                 latestPreviewByBadgeKey = previewsByBadgeKey,
                 activeNotificationPackages = activeNotificationPackages,
+                isBedtimeNotificationActive = isBedtimeNotificationActive,
             )
         }
 
@@ -606,6 +687,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 entries = visibleEntries,
                 isConnected = isConnected,
                 activeNotificationPackages = activeRawPackagesByKey.values.toSet(),
+                isBedtimeNotificationActive = activeBedtimeNotificationKeys.isNotEmpty(),
             )
             _replyableMessagesFlow.value = activeReplyableByKey.values
                 .filter { it.sbnKey !in locallyDismissedKeys }
@@ -629,6 +711,7 @@ class VeilNotificationListener : NotificationListenerService() {
             activeEntriesByKey.clear()
             activeReplyableByKey.clear()
             activeRawPackagesByKey.clear()
+            activeBedtimeNotificationKeys.clear()
             locallyDismissedKeys.clear()
             publishSnapshotLocked(isConnected = false)
         }
@@ -645,6 +728,11 @@ class VeilNotificationListener : NotificationListenerService() {
                     locallyDismissedKeys.remove(key)
                     if (!pkg.isNullOrBlank() && pkg != applicationContext.packageName) {
                         activeRawPackagesByKey[key] = pkg
+                    }
+                    if (isActiveBedtimeModeNotification(applicationContext, sbn)) {
+                        activeBedtimeNotificationKeys.add(key)
+                    } else {
+                        activeBedtimeNotificationKeys.remove(key)
                     }
                 }
                 val entry = toEntry(applicationContext, sbn)
@@ -674,6 +762,7 @@ class VeilNotificationListener : NotificationListenerService() {
                     activeEntriesByKey.remove(key)
                     activeReplyableByKey.remove(key)
                     activeRawPackagesByKey.remove(key)
+                    activeBedtimeNotificationKeys.remove(key)
                 }
             }
         }
@@ -687,6 +776,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 activeEntriesByKey.clear()
                 activeReplyableByKey.clear()
                 activeRawPackagesByKey.clear()
+                activeBedtimeNotificationKeys.clear()
                 val activeKeys = HashSet<String>(currentActive.size)
                 currentActive.forEach { sbn ->
                     val sbnKey = sbn.key
@@ -695,6 +785,9 @@ class VeilNotificationListener : NotificationListenerService() {
                         activeKeys.add(sbnKey)
                         if (!sbnPkg.isNullOrBlank() && sbnPkg != applicationContext.packageName) {
                             activeRawPackagesByKey[sbnKey] = sbnPkg
+                        }
+                        if (isActiveBedtimeModeNotification(applicationContext, sbn)) {
+                            activeBedtimeNotificationKeys.add(sbnKey)
                         }
                     }
                     val entry = toEntry(applicationContext, sbn)
@@ -711,6 +804,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 activeEntriesByKey.clear()
                 activeReplyableByKey.clear()
                 activeRawPackagesByKey.clear()
+                activeBedtimeNotificationKeys.clear()
             }
             publishSnapshotLocked(isConnected = activeInstance != null)
         }

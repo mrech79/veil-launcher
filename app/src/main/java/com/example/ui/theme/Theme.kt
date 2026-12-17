@@ -265,10 +265,12 @@ internal fun readAdaptiveContrastState(
 
     val bedtimeSettingActive = runCatching {
         Settings.Secure.getInt(resolver, "bedtime_mode", 0) == 1 ||
+            Settings.Secure.getInt(resolver, "bedtime_mode_enabled", 0) == 1 ||
             Settings.Secure.getInt(resolver, "wind_down_activated", 0) == 1 ||
             Settings.Secure.getInt(resolver, "grayscale_mode", 0) == 1 ||
             Settings.Secure.getInt(resolver, "bedtime_grayscale_enabled", 0) == 1 ||
-            Settings.Global.getInt(resolver, "bedtime_mode", 0) == 1
+            Settings.Global.getInt(resolver, "bedtime_mode", 0) == 1 ||
+            Settings.Global.getInt(resolver, "bedtime_mode_enabled", 0) == 1
     }.getOrDefault(false)
 
     val isDimOrBedtime = daltonizerEnabled ||
@@ -381,11 +383,13 @@ fun MyApplicationTheme(
             runCatching { Settings.Secure.getUriFor("night_display_activated") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("reduce_bright_colors_activated") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("bedtime_mode") }.getOrNull(),
+            runCatching { Settings.Secure.getUriFor("bedtime_mode_enabled") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("wind_down_activated") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("grayscale_mode") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("bedtime_grayscale_enabled") }.getOrNull(),
             runCatching { Settings.Secure.getUriFor("ui_night_mode") }.getOrNull(),
             runCatching { Settings.Global.getUriFor("bedtime_mode") }.getOrNull(),
+            runCatching { Settings.Global.getUriFor("bedtime_mode_enabled") }.getOrNull(),
         ).forEach { uri ->
             runCatching {
                 resolver.registerContentObserver(uri, false, observer)

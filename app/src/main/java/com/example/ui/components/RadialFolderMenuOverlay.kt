@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.FolderPopupDefaults
 import com.example.model.HomeFolderUi
+import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
@@ -255,6 +256,36 @@ fun resolveRadialTarget(
     }
 }
 
+@Immutable
+internal data class RadialFolderIconStyle(
+    val untargetedIconTint: Color,
+    val untargetedShadowTint: Color,
+    val targetedIconTint: Color,
+    val shouldTintUntargetedPackBitmap: Boolean,
+)
+
+internal fun resolveRadialFolderIconStyle(
+    isLightWallpaper: Boolean,
+    adaptiveContrast: AdaptiveContrastState,
+): RadialFolderIconStyle {
+    val untargetedTint = when {
+        adaptiveContrast.isOverrideActive -> Color.White
+        isLightWallpaper -> Color(0xFF10151E)
+        else -> Color(0xFFF3F6FC)
+    }
+    val untargetedShadow = when {
+        adaptiveContrast.isOverrideActive -> Color.Black.copy(alpha = 0.78f)
+        isLightWallpaper -> Color.White.copy(alpha = 0.45f)
+        else -> Color.Black.copy(alpha = 0.55f)
+    }
+    return RadialFolderIconStyle(
+        untargetedIconTint = untargetedTint,
+        untargetedShadowTint = untargetedShadow,
+        targetedIconTint = Color(0xFF10151E),
+        shouldTintUntargetedPackBitmap = adaptiveContrast.isOverrideActive,
+    )
+}
+
 @Composable
 fun RadialFolderMenuOverlay(
     visible: Boolean,
@@ -333,13 +364,15 @@ fun RadialFolderMenuOverlay(
         label = "radial_beam_y",
     )
 
-    val untargetedIconTint = remember(isLightWallpaper) {
-        if (isLightWallpaper) Color(0xFF10151E) else Color(0xFFF3F6FC)
+    val iconStyle = remember(isLightWallpaper, adaptiveContrast) {
+        resolveRadialFolderIconStyle(
+            isLightWallpaper = isLightWallpaper,
+            adaptiveContrast = adaptiveContrast,
+        )
     }
-    val untargetedShadowTint = remember(isLightWallpaper) {
-        if (isLightWallpaper) Color.White.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.55f)
-    }
-    val targetedIconTint = Color(0xFF10151E)
+    val untargetedIconTint = iconStyle.untargetedIconTint
+    val untargetedShadowTint = iconStyle.untargetedShadowTint
+    val targetedIconTint = iconStyle.targetedIconTint
     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 9f), 0f) }
 
     AnimatedVisibility(
@@ -594,14 +627,26 @@ fun RadialFolderMenuOverlay(
                                 .testTag("radial_slot_folder_${folderUi.folder.id}"),
                         ) {
                             if (packBitmap != null) {
+                                if (!isTargeted && iconStyle.shouldTintUntargetedPackBitmap) {
+                                    Image(
+                                        bitmap = packBitmap,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Fit,
+                                        colorFilter = monochromeTintColorFilter(untargetedShadowTint),
+                                        modifier = Modifier
+                                            .offset(y = 0.8.dp)
+                                            .size(30.dp),
+                                    )
+                                }
                                 Image(
                                     bitmap = packBitmap,
                                     contentDescription = folderUi.folder.name,
                                     contentScale = ContentScale.Fit,
-                                    colorFilter = if (isTargeted) {
-                                        monochromeTintColorFilter(targetedIconTint)
-                                    } else {
-                                        null
+                                    colorFilter = when {
+                                        isTargeted -> monochromeTintColorFilter(targetedIconTint)
+                                        iconStyle.shouldTintUntargetedPackBitmap ->
+                                            monochromeTintColorFilter(untargetedIconTint)
+                                        else -> null
                                     },
                                     modifier = Modifier.size(30.dp),
                                 )
