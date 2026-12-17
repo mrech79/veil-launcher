@@ -1,12 +1,10 @@
 package com.example.service
 
-import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
 import android.app.RemoteInput
-import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -17,8 +15,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Icon
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Parcelable
 import android.os.PowerManager
 import android.os.Process
@@ -26,10 +28,11 @@ import android.os.UserManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
-import com.example.MainActivity
+import com.example.R
 import com.example.data.LauncherPreferencesRepository
 import com.example.model.BackTapAction
 import com.example.model.BackTapDefaults
@@ -738,19 +741,42 @@ class VeilNotificationListener : NotificationListenerService() {
     private data class BackTapSettingsSnapshot(
         val enabled: Boolean = BackTapDefaults.DEFAULT_ENABLED,
         val threshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
-        val action: String = BackTapDefaults.DEFAULT_ACTION,
+        val doubleAction: String = BackTapDefaults.DEFAULT_DOUBLE_ACTION,
+        val doubleAppPackage: String? = null,
+        val tripleAction: String = BackTapDefaults.DEFAULT_TRIPLE_ACTION,
+        val tripleAppPackage: String? = null,
         val hapticEnabled: Boolean = BackTapDefaults.DEFAULT_HAPTIC_ENABLED,
-        val primaryButtonAppKey: String? = null,
     )
 
     private var backTapScope: CoroutineScope? = null
     private var backTapPrefsJob: Job? = null
     private var backTapDetector: BackTapDetector? = null
     private var isScreenReceiverRegistered: Boolean = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var cameraManager: CameraManager? = null
+    @Volatile
+    private var torchCameraId: String? = null
+    @Volatile
+    private var isTorchEnabled: Boolean = false
+    private var isTorchCallbackRegistered: Boolean = false
     @Volatile
     private var isScreenInteractive: Boolean = true
     @Volatile
     private var backTapSettings: BackTapSettingsSnapshot = BackTapSettingsSnapshot()
+
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (cameraId == torchCameraId) {
+                isTorchEnabled = enabled
+            }
+        }
+
+        override fun onTorchModeUnavailable(cameraId: String) {
+            if (cameraId == torchCameraId) {
+                isTorchEnabled = false
+            }
+        }
+    }
 
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -801,11 +827,15 @@ class VeilNotificationListener : NotificationListenerService() {
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         isScreenInteractive = powerManager?.isInteractive ?: true
 
+        ensureTorchCallbackRegistered()
+
         if (backTapDetector == null) {
             backTapDetector = BackTapDetector(
                 context = applicationContext,
                 initialThreshold = backTapSettings.threshold,
-                onDoubleTap = ::handleBackTapDetected,
+                initialWaitForTripleTap = backTapSettings.tripleAction != BackTapAction.NONE,
+                onDoubleTap = ::handleBackDoubleTapDetected,
+                onTripleTap = ::handleBackTripleTapDetected,
             )
         }
 
@@ -837,15 +867,18 @@ class VeilNotificationListener : NotificationListenerService() {
                     BackTapSettingsSnapshot(
                         enabled = prefs.backTapEnabled,
                         threshold = prefs.backTapThreshold,
-                        action = prefs.backTapAction,
+                        doubleAction = prefs.backTapDoubleAction,
+                        doubleAppPackage = prefs.backTapDoubleAppPackage,
+                        tripleAction = prefs.backTapTripleAction,
+                        tripleAppPackage = prefs.backTapTripleAppPackage,
                         hapticEnabled = prefs.backTapHapticEnabled,
-                        primaryButtonAppKey = prefs.primaryButtonAppKey,
                     )
                 }
                 .distinctUntilChanged()
                 .collect { snapshot ->
                     backTapSettings = snapshot
                     backTapDetector?.tapThreshold = snapshot.threshold
+                    backTapDetector?.waitForTripleTap = snapshot.tripleAction != BackTapAction.NONE
                     syncBackTapDetectorState()
                 }
         }
@@ -862,6 +895,11 @@ class VeilNotificationListener : NotificationListenerService() {
         backTapDetector?.stop()
         backTapDetector = null
 
+        if (isTorchCallbackRegistered) {
+            runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
+            isTorchCallbackRegistered = false
+        }
+
         if (isScreenReceiverRegistered) {
             runCatching { unregisterReceiver(screenStateReceiver) }
             isScreenReceiverRegistered = false
@@ -877,122 +915,168 @@ class VeilNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun handleBackTapDetected() {
+    private fun handleBackDoubleTapDetected() {
         if (isBackTapCalibrationActive) return
-
         val snapshot = backTapSettings
         if (!snapshot.enabled) return
+        executeBackTapAction(
+            action = snapshot.doubleAction,
+            appPackage = snapshot.doubleAppPackage,
+            hapticEnabled = snapshot.hapticEnabled,
+        )
+    }
 
-        if (snapshot.hapticEnabled) {
+    private fun handleBackTripleTapDetected() {
+        if (isBackTapCalibrationActive) return
+        val snapshot = backTapSettings
+        if (!snapshot.enabled) return
+        executeBackTapAction(
+            action = snapshot.tripleAction,
+            appPackage = snapshot.tripleAppPackage,
+            hapticEnabled = snapshot.hapticEnabled,
+        )
+    }
+
+    private fun executeBackTapAction(
+        action: String,
+        appPackage: String?,
+        hapticEnabled: Boolean,
+    ) {
+        if (action == BackTapAction.NONE) return
+
+        if (hapticEnabled) {
             BackTapHaptics.triggerActionPulse(applicationContext)
         }
 
-        when (snapshot.action) {
-            BackTapAction.LOCK_SCREEN -> {
-                if (tryLockScreenGlobally()) return
-                dispatchBackTapToLauncher(BackTapAction.LOCK_SCREEN)
-            }
-            BackTapAction.QUICK_SETTINGS -> {
-                if (tryExpandSystemQuickSettings(applicationContext)) return
-                if (VeilAccessibilityService.openQuickSettings()) return
-                dispatchBackTapToLauncher(BackTapAction.QUICK_SETTINGS)
-            }
-            BackTapAction.PRIMARY_ACTION -> {
-                val appKey = snapshot.primaryButtonAppKey
-                if (!appKey.isNullOrBlank() && tryLaunchComponentKey(applicationContext, appKey)) {
-                    return
+        when (action) {
+            BackTapAction.TOGGLE_FLASHLIGHT -> toggleFlashlight()
+            BackTapAction.TAKE_SCREENSHOT -> triggerTakeScreenshot()
+            BackTapAction.OPEN_APP -> triggerOpenApp(appPackage)
+            BackTapAction.PLAY_PAUSE_MEDIA -> {
+                if (!BackTapMediaHelper.playPauseActiveMedia(applicationContext)) {
+                    showBackTapToast(getString(R.string.back_tap_media_unavailable))
                 }
-                dispatchBackTapToLauncher(BackTapAction.PRIMARY_ACTION)
             }
-            BackTapAction.APP_DRAWER -> {
-                dispatchBackTapToLauncher(BackTapAction.APP_DRAWER)
-            }
-            else -> {
-                if (tryLockScreenGlobally()) return
-                dispatchBackTapToLauncher(BackTapAction.LOCK_SCREEN)
+            BackTapAction.SKIP_MEDIA_FORWARD -> {
+                if (!BackTapMediaHelper.skipForwardActiveMedia(applicationContext)) {
+                    showBackTapToast(getString(R.string.back_tap_media_unavailable))
+                }
             }
         }
     }
 
-    private fun tryLockScreenGlobally(): Boolean {
-        if (VeilAccessibilityService.lockScreenNow()) {
-            return true
+    private fun ensureTorchCallbackRegistered(): CameraManager? {
+        val manager = cameraManager ?: (getSystemService(Context.CAMERA_SERVICE) as? CameraManager)?.also {
+            cameraManager = it
+        } ?: return null
+
+        if (torchCameraId == null) {
+            torchCameraId = resolveBackFlashCameraId(manager)
         }
-        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager ?: return false
-        val adminComponent = ComponentName(applicationContext, VeilDeviceAdminReceiver::class.java)
-        return if (runCatching { dpm.isAdminActive(adminComponent) }.getOrDefault(false)) {
+        if (!isTorchCallbackRegistered) {
             runCatching {
-                dpm.lockNow()
-                true
-            }.getOrDefault(false)
-        } else {
-            false
+                manager.registerTorchCallback(torchCallback, mainHandler)
+                isTorchCallbackRegistered = true
+            }
         }
+        return manager
     }
 
-    private fun dispatchBackTapToLauncher(action: String) {
-        if (isLauncherActivityForeground && _backTapActionEvents.tryEmit(action)) {
+    private fun resolveBackFlashCameraId(manager: CameraManager): String? {
+        val ids = runCatching { manager.cameraIdList }.getOrNull() ?: return null
+        var fallbackFlashId: String? = null
+        for (id in ids) {
+            val chars = runCatching { manager.getCameraCharacteristics(id) }.getOrNull() ?: continue
+            val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            if (!hasFlash) continue
+            val facing = chars.get(CameraCharacteristics.LENS_FACING)
+            if (facing == CameraCharacteristics.LENS_FACING_BACK) {
+                return id
+            }
+            if (fallbackFlashId == null) {
+                fallbackFlashId = id
+            }
+        }
+        return fallbackFlashId
+    }
+
+    private fun toggleFlashlight() {
+        val manager = ensureTorchCallbackRegistered() ?: run {
+            showBackTapToast(getString(R.string.back_tap_flashlight_unavailable))
             return
         }
-        val intent = Intent(applicationContext, MainActivity::class.java).apply {
-            this.action = MainActivity.ACTION_BACK_TAP_TRIGGER
-            putExtra(MainActivity.EXTRA_BACK_TAP_ACTION, action)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val cameraId = torchCameraId ?: resolveBackFlashCameraId(manager)?.also {
+            torchCameraId = it
+        } ?: run {
+            showBackTapToast(getString(R.string.back_tap_flashlight_unavailable))
+            return
         }
-        runCatching { startActivity(intent) }.onFailure {
-            _backTapActionEvents.tryEmit(action)
-        }
-    }
-
-    @SuppressLint("WrongConstant")
-    private fun tryExpandSystemQuickSettings(context: Context): Boolean {
-        return runCatching {
-            val service = context.getSystemService("statusbar") ?: return@runCatching false
-            val clazz = Class.forName("android.app.StatusBarManager")
-            val method = runCatching { clazz.getMethod("expandSettingsPanel") }.getOrNull()
-                ?: runCatching { clazz.getMethod("expandSettingsPanel", String::class.java) }.getOrNull()
-                ?: return@runCatching false
-            if (method.parameterCount == 1) {
-                method.invoke(service, null as String?)
-            } else {
-                method.invoke(service)
-            }
+        val nextEnabled = !isTorchEnabled
+        val toggled = runCatching {
+            manager.setTorchMode(cameraId, nextEnabled)
+            isTorchEnabled = nextEnabled
             true
         }.getOrDefault(false)
+        if (!toggled) {
+            showBackTapToast(getString(R.string.back_tap_flashlight_error))
+        }
     }
 
-    private fun tryLaunchComponentKey(context: Context, componentKey: String): Boolean {
-        val hashIndex = componentKey.lastIndexOf('#')
-        val componentPart = if (hashIndex >= 0) componentKey.substring(0, hashIndex) else componentKey
-        val serial = if (hashIndex >= 0) componentKey.substring(hashIndex + 1).toLongOrNull() else null
-        val slashIndex = componentPart.indexOf('/')
-        if (slashIndex <= 0 || slashIndex >= componentPart.lastIndex) return false
+    private fun triggerTakeScreenshot() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            showBackTapToast(getString(R.string.back_tap_screenshot_unsupported))
+            return
+        }
+        if (VeilAccessibilityService.takeScreenshotNow()) {
+            return
+        }
+        showBackTapToast(getString(R.string.back_tap_screenshot_accessibility_needed))
+        if (isLauncherActivityForeground) {
+            _backTapActionEvents.tryEmit(BackTapAction.TAKE_SCREENSHOT)
+        }
+    }
 
-        val pkg = componentPart.substring(0, slashIndex)
-        val cls = componentPart.substring(slashIndex + 1)
-        val component = ComponentName(pkg, cls)
+    private fun triggerOpenApp(packageName: String?) {
+        val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() }
+        if (pkg == null) {
+            showBackTapToast(getString(R.string.back_tap_open_app_not_configured))
+            return
+        }
+        if (!tryLaunchPackage(applicationContext, pkg)) {
+            showBackTapToast(getString(R.string.back_tap_open_app_failed))
+        }
+    }
 
-        val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
-        val userHandle = serial?.let { s ->
-            runCatching { userManager?.getUserForSerialNumber(s) }.getOrNull()
-        } ?: Process.myUserHandle()
-
-        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
-        if (launcherApps != null) {
-            val started = runCatching {
-                launcherApps.startMainActivity(component, userHandle, null, null)
+    private fun tryLaunchPackage(context: Context, packageName: String): Boolean {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+        if (launchIntent != null && runCatching {
+                context.startActivity(launchIntent)
                 true
             }.getOrDefault(false)
-            if (started) return true
+        ) {
+            return true
         }
 
-        val fallbackIntent = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        } ?: return false
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+            ?: return false
+        val activityInfo = runCatching {
+            launcherApps.getActivityList(packageName, Process.myUserHandle()).firstOrNull()
+        }.getOrNull() ?: return false
+
         return runCatching {
-            context.startActivity(fallbackIntent)
+            launcherApps.startMainActivity(activityInfo.componentName, Process.myUserHandle(), null, null)
             true
         }.getOrDefault(false)
+    }
+
+    private fun showBackTapToast(message: String) {
+        mainHandler.post {
+            runCatching {
+                Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

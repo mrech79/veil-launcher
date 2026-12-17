@@ -2977,21 +2977,29 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setBackTapThreshold(threshold) }
     }
 
-    fun setBackTapAction(action: String) {
-        viewModelScope.launch { prefsRepository.setBackTapAction(action) }
+    fun setBackTapDoubleAction(action: String) {
+        viewModelScope.launch { prefsRepository.setBackTapDoubleAction(action) }
+    }
+
+    fun setBackTapDoubleAppPackage(packageName: String?) {
+        viewModelScope.launch { prefsRepository.setBackTapDoubleAppPackage(packageName) }
+    }
+
+    fun setBackTapTripleAction(action: String) {
+        viewModelScope.launch { prefsRepository.setBackTapTripleAction(action) }
+    }
+
+    fun setBackTapTripleAppPackage(packageName: String?) {
+        viewModelScope.launch { prefsRepository.setBackTapTripleAppPackage(packageName) }
     }
 
     fun setBackTapHapticEnabled(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setBackTapHapticEnabled(enabled) }
     }
 
-    fun handleBackTapUiAction(action: String, onRequestLockScreen: () -> Unit) {
-        when (action) {
-            com.example.model.BackTapAction.LOCK_SCREEN -> onRequestLockScreen()
-            com.example.model.BackTapAction.QUICK_SETTINGS -> openQuickSettingsPanel()
-            com.example.model.BackTapAction.APP_DRAWER -> openDrawer()
-            com.example.model.BackTapAction.PRIMARY_ACTION -> launchPrimaryOrOpenSettings()
-            else -> onRequestLockScreen()
+    fun handleBackTapUiAction(action: String, onRequestScreenshotAccessibility: () -> Unit) {
+        if (action == com.example.model.BackTapAction.TAKE_SCREENSHOT) {
+            onRequestScreenshotAccessibility()
         }
     }
 

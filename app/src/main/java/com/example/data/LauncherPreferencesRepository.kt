@@ -184,7 +184,10 @@ class LauncherPreferencesRepository(
         val HOME_DOUBLE_TAP_ACTION = stringPreferencesKey("home_double_tap_action")
         val BACK_TAP_ENABLED = booleanPreferencesKey("back_tap_enabled")
         val BACK_TAP_THRESHOLD = floatPreferencesKey("back_tap_threshold")
-        val BACK_TAP_ACTION = stringPreferencesKey("back_tap_action")
+        val BACK_TAP_DOUBLE_ACTION = stringPreferencesKey("back_tap_double_action")
+        val BACK_TAP_DOUBLE_APP_PACKAGE = stringPreferencesKey("back_tap_double_app_package")
+        val BACK_TAP_TRIPLE_ACTION = stringPreferencesKey("back_tap_triple_action")
+        val BACK_TAP_TRIPLE_APP_PACKAGE = stringPreferencesKey("back_tap_triple_app_package")
         val BACK_TAP_HAPTIC_ENABLED = booleanPreferencesKey("back_tap_haptic_enabled")
         val QUICK_REPLY_BUBBLES_ENABLED = booleanPreferencesKey("quick_reply_bubbles_enabled")
         val QUICK_REPLY_ALLOWED_FILTER = stringPreferencesKey("quick_reply_allowed_filter")
@@ -419,9 +422,14 @@ class LauncherPreferencesRepository(
                 com.example.model.BackTapDefaults.MIN_THRESHOLD,
                 com.example.model.BackTapDefaults.MAX_THRESHOLD,
             ),
-            backTapAction = prefs[Keys.BACK_TAP_ACTION]
+            backTapDoubleAction = prefs[Keys.BACK_TAP_DOUBLE_ACTION]
                 ?.takeIf { it in com.example.model.BackTapAction.allModes }
-                ?: com.example.model.BackTapDefaults.DEFAULT_ACTION,
+                ?: com.example.model.BackTapDefaults.DEFAULT_DOUBLE_ACTION,
+            backTapDoubleAppPackage = prefs[Keys.BACK_TAP_DOUBLE_APP_PACKAGE]?.takeIf { it.isNotBlank() },
+            backTapTripleAction = prefs[Keys.BACK_TAP_TRIPLE_ACTION]
+                ?.takeIf { it in com.example.model.BackTapAction.allModes }
+                ?: com.example.model.BackTapDefaults.DEFAULT_TRIPLE_ACTION,
+            backTapTripleAppPackage = prefs[Keys.BACK_TAP_TRIPLE_APP_PACKAGE]?.takeIf { it.isNotBlank() },
             backTapHapticEnabled = prefs[Keys.BACK_TAP_HAPTIC_ENABLED]
                 ?: com.example.model.BackTapDefaults.DEFAULT_HAPTIC_ENABLED,
             quickReplyBubblesEnabled = prefs[Keys.QUICK_REPLY_BUBBLES_ENABLED] ?: false,
@@ -725,7 +733,10 @@ class LauncherPreferencesRepository(
             homeDoubleTapAction = current.homeDoubleTapAction,
             backTapEnabled = current.backTapEnabled,
             backTapThreshold = current.backTapThreshold,
-            backTapAction = current.backTapAction,
+            backTapDoubleAction = current.backTapDoubleAction,
+            backTapDoubleAppPackage = current.backTapDoubleAppPackage,
+            backTapTripleAction = current.backTapTripleAction,
+            backTapTripleAppPackage = current.backTapTripleAppPackage,
             backTapHapticEnabled = current.backTapHapticEnabled,
             quickReplyBubblesEnabled = current.quickReplyBubblesEnabled,
             quickReplyAllowedFilter = current.quickReplyAllowedFilter,
@@ -883,9 +894,22 @@ class LauncherPreferencesRepository(
                 com.example.model.BackTapDefaults.MIN_THRESHOLD,
                 com.example.model.BackTapDefaults.MAX_THRESHOLD,
             )
-            prefs[Keys.BACK_TAP_ACTION] = parsed.backTapAction
+            prefs[Keys.BACK_TAP_DOUBLE_ACTION] = parsed.backTapDoubleAction
                 .takeIf { it in com.example.model.BackTapAction.allModes }
-                ?: com.example.model.BackTapDefaults.DEFAULT_ACTION
+                ?: com.example.model.BackTapDefaults.DEFAULT_DOUBLE_ACTION
+            if (parsed.backTapDoubleAppPackage.isNullOrBlank()) {
+                prefs.remove(Keys.BACK_TAP_DOUBLE_APP_PACKAGE)
+            } else {
+                prefs[Keys.BACK_TAP_DOUBLE_APP_PACKAGE] = parsed.backTapDoubleAppPackage.trim()
+            }
+            prefs[Keys.BACK_TAP_TRIPLE_ACTION] = parsed.backTapTripleAction
+                .takeIf { it in com.example.model.BackTapAction.allModes }
+                ?: com.example.model.BackTapDefaults.DEFAULT_TRIPLE_ACTION
+            if (parsed.backTapTripleAppPackage.isNullOrBlank()) {
+                prefs.remove(Keys.BACK_TAP_TRIPLE_APP_PACKAGE)
+            } else {
+                prefs[Keys.BACK_TAP_TRIPLE_APP_PACKAGE] = parsed.backTapTripleAppPackage.trim()
+            }
             prefs[Keys.BACK_TAP_HAPTIC_ENABLED] = parsed.backTapHapticEnabled
             prefs[Keys.QUICK_REPLY_BUBBLES_ENABLED] = parsed.quickReplyBubblesEnabled
             prefs[Keys.QUICK_REPLY_ALLOWED_FILTER] = parsed.quickReplyAllowedFilter
@@ -2089,10 +2113,38 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit { it[Keys.BACK_TAP_THRESHOLD] = clamped }
     }
 
-    suspend fun setBackTapAction(action: String) {
+    suspend fun setBackTapDoubleAction(action: String) {
         val normalized = action.takeIf { it in com.example.model.BackTapAction.allModes }
-            ?: com.example.model.BackTapDefaults.DEFAULT_ACTION
-        context.launcherDataStore.edit { it[Keys.BACK_TAP_ACTION] = normalized }
+            ?: com.example.model.BackTapDefaults.DEFAULT_DOUBLE_ACTION
+        context.launcherDataStore.edit { it[Keys.BACK_TAP_DOUBLE_ACTION] = normalized }
+    }
+
+    suspend fun setBackTapDoubleAppPackage(packageName: String?) {
+        val cleaned = packageName?.trim()?.takeIf { it.isNotEmpty() }
+        context.launcherDataStore.edit { prefs ->
+            if (cleaned == null) {
+                prefs.remove(Keys.BACK_TAP_DOUBLE_APP_PACKAGE)
+            } else {
+                prefs[Keys.BACK_TAP_DOUBLE_APP_PACKAGE] = cleaned
+            }
+        }
+    }
+
+    suspend fun setBackTapTripleAction(action: String) {
+        val normalized = action.takeIf { it in com.example.model.BackTapAction.allModes }
+            ?: com.example.model.BackTapDefaults.DEFAULT_TRIPLE_ACTION
+        context.launcherDataStore.edit { it[Keys.BACK_TAP_TRIPLE_ACTION] = normalized }
+    }
+
+    suspend fun setBackTapTripleAppPackage(packageName: String?) {
+        val cleaned = packageName?.trim()?.takeIf { it.isNotEmpty() }
+        context.launcherDataStore.edit { prefs ->
+            if (cleaned == null) {
+                prefs.remove(Keys.BACK_TAP_TRIPLE_APP_PACKAGE)
+            } else {
+                prefs[Keys.BACK_TAP_TRIPLE_APP_PACKAGE] = cleaned
+            }
+        }
     }
 
     suspend fun setBackTapHapticEnabled(enabled: Boolean) {

@@ -604,12 +604,21 @@ object HomeDoubleTapAction {
 }
 
 object BackTapAction {
-    const val LOCK_SCREEN = "lock_screen"
-    const val QUICK_SETTINGS = "quick_settings"
-    const val APP_DRAWER = "app_drawer"
-    const val PRIMARY_ACTION = "primary_action"
+    const val NONE = "none"
+    const val TOGGLE_FLASHLIGHT = "toggle_flashlight"
+    const val TAKE_SCREENSHOT = "take_screenshot"
+    const val OPEN_APP = "open_app"
+    const val PLAY_PAUSE_MEDIA = "play_pause_media"
+    const val SKIP_MEDIA_FORWARD = "skip_media_forward"
 
-    val allModes = listOf(LOCK_SCREEN, QUICK_SETTINGS, APP_DRAWER, PRIMARY_ACTION)
+    val allModes = listOf(
+        NONE,
+        TOGGLE_FLASHLIGHT,
+        TAKE_SCREENSHOT,
+        OPEN_APP,
+        PLAY_PAUSE_MEDIA,
+        SKIP_MEDIA_FORWARD,
+    )
 }
 
 object BackTapDefaults {
@@ -618,7 +627,8 @@ object BackTapDefaults {
     const val MIN_THRESHOLD = 1.5f
     const val MAX_THRESHOLD = 8.0f
     const val DEFAULT_HAPTIC_ENABLED = true
-    const val DEFAULT_ACTION = BackTapAction.LOCK_SCREEN
+    const val DEFAULT_DOUBLE_ACTION = BackTapAction.TOGGLE_FLASHLIGHT
+    const val DEFAULT_TRIPLE_ACTION = BackTapAction.NONE
 }
 
 object ContactBubbleFilterMode {
@@ -815,7 +825,10 @@ data class LauncherPreferences(
     val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
     val backTapEnabled: Boolean = BackTapDefaults.DEFAULT_ENABLED,
     val backTapThreshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
-    val backTapAction: String = BackTapDefaults.DEFAULT_ACTION,
+    val backTapDoubleAction: String = BackTapDefaults.DEFAULT_DOUBLE_ACTION,
+    val backTapDoubleAppPackage: String? = null,
+    val backTapTripleAction: String = BackTapDefaults.DEFAULT_TRIPLE_ACTION,
+    val backTapTripleAppPackage: String? = null,
     val backTapHapticEnabled: Boolean = BackTapDefaults.DEFAULT_HAPTIC_ENABLED,
     val quickReplyBubblesEnabled: Boolean = false,
     val quickReplyAllowedFilter: String = ContactBubbleFilterMode.FAVORITES,
@@ -917,7 +930,10 @@ data class LauncherBackupSnapshot(
     val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
     val backTapEnabled: Boolean = BackTapDefaults.DEFAULT_ENABLED,
     val backTapThreshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
-    val backTapAction: String = BackTapDefaults.DEFAULT_ACTION,
+    val backTapDoubleAction: String = BackTapDefaults.DEFAULT_DOUBLE_ACTION,
+    val backTapDoubleAppPackage: String? = null,
+    val backTapTripleAction: String = BackTapDefaults.DEFAULT_TRIPLE_ACTION,
+    val backTapTripleAppPackage: String? = null,
     val backTapHapticEnabled: Boolean = BackTapDefaults.DEFAULT_HAPTIC_ENABLED,
     val quickReplyBubblesEnabled: Boolean = false,
     val quickReplyAllowedFilter: String = ContactBubbleFilterMode.FAVORITES,

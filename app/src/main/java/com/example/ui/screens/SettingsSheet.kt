@@ -220,6 +220,8 @@ private sealed interface SettingsSubDialog {
     data object PickIconStyle : SettingsSubDialog
     data object PickEdgePanelApps : SettingsSubDialog
     data object PickSelectedContacts : SettingsSubDialog
+    data object PickBackTapDoubleApp : SettingsSubDialog
+    data object PickBackTapTripleApp : SettingsSubDialog
 }
 
 data class PendingFolderWidgetReplace(
@@ -294,7 +296,10 @@ fun SettingsBottomSheet(
     onSetHomeDoubleTapAction: (String) -> Unit = {},
     onSetBackTapEnabled: (Boolean) -> Unit = {},
     onSetBackTapThreshold: (Float) -> Unit = {},
-    onSetBackTapAction: (String) -> Unit = {},
+    onSetBackTapDoubleAction: (String) -> Unit = {},
+    onSetBackTapDoubleAppPackage: (String?) -> Unit = {},
+    onSetBackTapTripleAction: (String) -> Unit = {},
+    onSetBackTapTripleAppPackage: (String?) -> Unit = {},
     onSetBackTapHapticEnabled: (Boolean) -> Unit = {},
     onOpenNotificationAccessSettings: () -> Unit = {},
     onSetHealthEdgePillEnabled: (Boolean) -> Unit = {},
@@ -670,6 +675,8 @@ fun SettingsBottomSheet(
         "back-tap",
         "quick tap",
         "double tap",
+        "triple tap",
+        "triple-tap",
         "gesture",
         "gestures",
         "sensitivity",
@@ -680,7 +687,16 @@ fun SettingsBottomSheet(
         "haptic",
         "accelerometer",
         "sensor",
-        "lock",
+        "flashlight",
+        "torch",
+        "screenshot",
+        "open app",
+        "media",
+        "play",
+        "pause",
+        "skip",
+        "forward",
+        "podcast",
     )
     val showGroupBackTap = !isSearching || backTapMatch
 
@@ -1623,17 +1639,22 @@ fun SettingsBottomSheet(
                 // 3.5) Back Tap Gesture
                 if (showGroupBackTap) {
                     val isExpanded = isSearching || SettingsGroupId.BACK_TAP in expandedGroups
-                    val backTapActionLabel = when (state.preferences.backTapAction) {
-                        BackTapAction.QUICK_SETTINGS -> stringResource(R.string.settings_back_tap_action_quick_settings)
-                        BackTapAction.APP_DRAWER -> stringResource(R.string.settings_back_tap_action_app_drawer)
-                        BackTapAction.PRIMARY_ACTION -> stringResource(R.string.settings_back_tap_action_primary_action)
-                        else -> stringResource(R.string.settings_back_tap_action_lock_screen)
-                    }
+                    val doubleLabel = backTapSummaryActionLabel(
+                        action = state.preferences.backTapDoubleAction,
+                        appPackage = state.preferences.backTapDoubleAppPackage,
+                        allApps = allApps,
+                    )
+                    val tripleLabel = backTapSummaryActionLabel(
+                        action = state.preferences.backTapTripleAction,
+                        appPackage = state.preferences.backTapTripleAppPackage,
+                        allApps = allApps,
+                    )
                     val backTapSummary = if (state.preferences.backTapEnabled) {
                         stringResource(
                             R.string.settings_back_tap_summary_on,
                             state.preferences.backTapThreshold,
-                            backTapActionLabel,
+                            doubleLabel,
+                            tripleLabel,
                         )
                     } else {
                         stringResource(R.string.settings_back_tap_summary_off)
@@ -1650,15 +1671,29 @@ fun SettingsBottomSheet(
                         BackTapSettingsContent(
                             enabled = state.preferences.backTapEnabled,
                             threshold = state.preferences.backTapThreshold,
-                            action = state.preferences.backTapAction,
+                            doubleAction = state.preferences.backTapDoubleAction,
+                            doubleAppPackage = state.preferences.backTapDoubleAppPackage,
+                            tripleAction = state.preferences.backTapTripleAction,
+                            tripleAppPackage = state.preferences.backTapTripleAppPackage,
                             hapticEnabled = state.preferences.backTapHapticEnabled,
                             hasNotificationListenerAccess = state.hasNotificationListenerAccess,
                             isCalibrationVisible = state.isSettingsOpen && isExpanded,
+                            allApps = allApps,
+                            useMonochromeIcons = state.preferences.useMonochromeIcons,
+                            appPackIcons = state.appPackIcons,
                             onSetEnabled = onSetBackTapEnabled,
                             onSetThreshold = onSetBackTapThreshold,
-                            onSetAction = onSetBackTapAction,
+                            onSetDoubleAction = onSetBackTapDoubleAction,
+                            onPickDoubleApp = { subDialog = SettingsSubDialog.PickBackTapDoubleApp },
+                            onSetTripleAction = onSetBackTapTripleAction,
+                            onPickTripleApp = { subDialog = SettingsSubDialog.PickBackTapTripleApp },
                             onSetHapticEnabled = onSetBackTapHapticEnabled,
                             onOpenNotificationAccessSettings = onOpenNotificationAccessSettings,
+                            onOpenAccessibilitySettings = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                }
+                            },
                         )
                     }
                 }
@@ -2606,7 +2641,63 @@ fun SettingsBottomSheet(
                 },
             )
         }
+        SettingsSubDialog.PickBackTapDoubleApp -> {
+            PackageAppPickerDialog(
+                title = stringResource(R.string.picker_back_tap_double_app_title),
+                allApps = allApps,
+                selectedPackage = state.preferences.backTapDoubleAppPackage,
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                appPackIcons = state.appPackIcons,
+                onDismiss = { subDialog = null },
+                onSelect = { pkg ->
+                    onSetBackTapDoubleAppPackage(pkg)
+                    if (!pkg.isNullOrBlank()) {
+                        onSetBackTapDoubleAction(BackTapAction.OPEN_APP)
+                    }
+                    subDialog = null
+                },
+            )
+        }
+        SettingsSubDialog.PickBackTapTripleApp -> {
+            PackageAppPickerDialog(
+                title = stringResource(R.string.picker_back_tap_triple_app_title),
+                allApps = allApps,
+                selectedPackage = state.preferences.backTapTripleAppPackage,
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                appPackIcons = state.appPackIcons,
+                onDismiss = { subDialog = null },
+                onSelect = { pkg ->
+                    onSetBackTapTripleAppPackage(pkg)
+                    if (!pkg.isNullOrBlank()) {
+                        onSetBackTapTripleAction(BackTapAction.OPEN_APP)
+                    }
+                    subDialog = null
+                },
+            )
+        }
         null -> Unit
+    }
+}
+
+@Composable
+private fun backTapSummaryActionLabel(
+    action: String,
+    appPackage: String?,
+    allApps: List<AppItem>,
+): String {
+    return when (action) {
+        BackTapAction.TOGGLE_FLASHLIGHT -> stringResource(R.string.settings_back_tap_action_flashlight)
+        BackTapAction.TAKE_SCREENSHOT -> stringResource(R.string.settings_back_tap_action_screenshot)
+        BackTapAction.OPEN_APP -> {
+            val appLabel = appPackage?.takeIf { it.isNotBlank() }?.let { pkg ->
+                (allApps.firstOrNull { it.packageName == pkg && !it.isWorkProfile }
+                    ?: allApps.firstOrNull { it.packageName == pkg })?.label ?: pkg
+            }
+            appLabel ?: stringResource(R.string.settings_back_tap_action_open_app)
+        }
+        BackTapAction.PLAY_PAUSE_MEDIA -> stringResource(R.string.settings_back_tap_action_play_pause)
+        BackTapAction.SKIP_MEDIA_FORWARD -> stringResource(R.string.settings_back_tap_action_skip_forward)
+        else -> stringResource(R.string.settings_back_tap_action_none)
     }
 }
 
@@ -4126,6 +4217,138 @@ fun SingleAppPickerDialog(
                         Text(stringResource(R.string.picker_clear), color = VeilMutedSilver)
                     }
                     TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.picker_cancel), color = VeilSilver)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PackageAppPickerDialog(
+    title: String,
+    allApps: List<AppItem>,
+    selectedPackage: String?,
+    useMonochromeIcons: Boolean = true,
+    appPackIcons: Map<String, ImageBitmap> = emptyMap(),
+    onDismiss: () -> Unit,
+    onSelect: (String?) -> Unit,
+) {
+    val accentColor = LocalVeilAccent.current
+    var search by remember { mutableStateOf("") }
+    val uniquePackageApps = remember(allApps) {
+        allApps
+            .sortedBy { it.isWorkProfile }
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase() }
+    }
+    val filtered = remember(uniquePackageApps, search) {
+        val q = search.trim().lowercase()
+        if (q.isEmpty()) {
+            uniquePackageApps
+        } else {
+            uniquePackageApps.filter {
+                it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 620.dp)
+                .testTag("back_tap_package_picker_dialog"),
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xF210141D),
+            border = BorderStroke(1.dp, VeilHairlineStrong),
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = VeilSilver,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                PickerSearchField(value = search, onValueChange = { search = it })
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(filtered, key = { it.packageName }) { app ->
+                        val isSelected = app.packageName == selectedPackage
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isSelected) accentColor.copy(alpha = 0.16f) else Color.Transparent,
+                                )
+                                .clickable { onSelect(app.packageName) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("back_tap_picker_app_${app.packageName}"),
+                        ) {
+                            MonochromeAppIcon(
+                                app = app,
+                                size = 28.dp,
+                                packBitmap = appPackIcons[app.componentKey],
+                                monochrome = useMonochromeIcons,
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = app.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (isSelected) accentColor else VeilSilver,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = app.packageName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VeilMutedSilver,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    OutlinedButton(
+                        onClick = { onSelect(null) },
+                        border = BorderStroke(1.dp, VeilHairlineStrong),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.picker_clear), color = VeilMutedSilver)
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.picker_cancel), color = VeilSilver)
                     }
                 }

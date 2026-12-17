@@ -92,5 +92,13 @@ class VeilAccessibilityService : AccessibilityService() {
                 service.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
             }.getOrDefault(false)
         }
+
+        fun takeScreenshotNow(): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+            val service = instance ?: return false
+            return runCatching {
+                service.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+            }.getOrDefault(false)
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -12,6 +13,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,11 +24,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccessibilityNew
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Button
@@ -34,6 +38,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -58,18 +63,25 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.model.AppItem
 import com.example.model.BackTapAction
 import com.example.model.BackTapDefaults
 import com.example.service.BackTapDetector
 import com.example.service.BackTapHaptics
+import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalVeilAccent
@@ -88,17 +100,42 @@ private const val CALIBRATION_PING_DEBOUNCE_MS = 90L
 fun BackTapSettingsContent(
     enabled: Boolean,
     threshold: Float,
-    action: String,
+    doubleAction: String,
+    doubleAppPackage: String?,
+    tripleAction: String,
+    tripleAppPackage: String?,
     hapticEnabled: Boolean,
     hasNotificationListenerAccess: Boolean,
     isCalibrationVisible: Boolean,
+    allApps: List<AppItem>,
+    useMonochromeIcons: Boolean,
+    appPackIcons: Map<String, ImageBitmap>,
     onSetEnabled: (Boolean) -> Unit,
     onSetThreshold: (Float) -> Unit,
-    onSetAction: (String) -> Unit,
+    onSetDoubleAction: (String) -> Unit,
+    onPickDoubleApp: () -> Unit,
+    onSetTripleAction: (String) -> Unit,
+    onPickTripleApp: () -> Unit,
     onSetHapticEnabled: (Boolean) -> Unit,
     onOpenNotificationAccessSettings: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val accentColor = LocalVeilAccent.current
+
+    var hasAccessibilityAccess by remember {
+        mutableStateOf(VeilAccessibilityService.isEnabled(context))
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasAccessibilityAccess = VeilAccessibilityService.isEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // 1) Notification Access prerequisite note when not yet granted
     if (!hasNotificationListenerAccess) {
@@ -167,54 +204,110 @@ fun BackTapSettingsContent(
 
     HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
 
+    val actionOptions = listOf(
+        BackTapAction.NONE to stringResource(R.string.settings_back_tap_action_none),
+        BackTapAction.TOGGLE_FLASHLIGHT to stringResource(R.string.settings_back_tap_action_flashlight),
+        BackTapAction.TAKE_SCREENSHOT to stringResource(R.string.settings_back_tap_action_screenshot),
+        BackTapAction.OPEN_APP to stringResource(R.string.settings_back_tap_action_open_app),
+        BackTapAction.PLAY_PAUSE_MEDIA to stringResource(R.string.settings_back_tap_action_play_pause),
+        BackTapAction.SKIP_MEDIA_FORWARD to stringResource(R.string.settings_back_tap_action_skip_forward),
+    )
+
     // 3) Configured Double-Tap Action Selector
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.settings_back_tap_action_title),
-            style = MaterialTheme.typography.bodyLarge,
-            color = VeilSilver,
-        )
-        Text(
-            text = stringResource(R.string.settings_back_tap_action_desc),
-            style = MaterialTheme.typography.bodyMedium,
-            color = VeilMutedSilver,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        val actionOptions = listOf(
-            BackTapAction.LOCK_SCREEN to stringResource(R.string.settings_back_tap_action_lock_screen),
-            BackTapAction.QUICK_SETTINGS to stringResource(R.string.settings_back_tap_action_quick_settings),
-            BackTapAction.APP_DRAWER to stringResource(R.string.settings_back_tap_action_app_drawer),
-            BackTapAction.PRIMARY_ACTION to stringResource(R.string.settings_back_tap_action_primary_action),
-        )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
+    BackTapGestureActionBlock(
+        title = stringResource(R.string.settings_back_tap_action_title),
+        description = stringResource(R.string.settings_back_tap_action_desc),
+        selectedAction = doubleAction,
+        selectedAppPackage = doubleAppPackage,
+        actionOptions = actionOptions,
+        allApps = allApps,
+        useMonochromeIcons = useMonochromeIcons,
+        appPackIcons = appPackIcons,
+        accentColor = accentColor,
+        tagPrefix = "setting_back_tap_double_action",
+        onSelectAction = onSetDoubleAction,
+        onPickApp = onPickDoubleApp,
+    )
+
+    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
+
+    // 4) Configured Triple-Tap Action Selector
+    BackTapGestureActionBlock(
+        title = stringResource(R.string.settings_back_tap_triple_action_title),
+        description = stringResource(R.string.settings_back_tap_triple_action_desc),
+        selectedAction = tripleAction,
+        selectedAppPackage = tripleAppPackage,
+        actionOptions = actionOptions,
+        allApps = allApps,
+        useMonochromeIcons = useMonochromeIcons,
+        appPackIcons = appPackIcons,
+        accentColor = accentColor,
+        tagPrefix = "setting_back_tap_triple_action",
+        onSelectAction = onSetTripleAction,
+        onPickApp = onPickTripleApp,
+    )
+
+    // Optional Accessibility prerequisite banner when Take Screenshot is assigned
+    val usesScreenshot = doubleAction == BackTapAction.TAKE_SCREENSHOT ||
+        tripleAction == BackTapAction.TAKE_SCREENSHOT
+    if (usesScreenshot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !hasAccessibilityAccess) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = accentColor.copy(alpha = 0.08f),
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.30f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("setting_back_tap_accessibility_banner"),
         ) {
-            items(actionOptions, key = { it.first }) { (actionId, label) ->
-                val selected = action == actionId
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSetAction(actionId) },
-                    label = { Text(label, maxLines = 1) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = Color.Transparent,
-                        labelColor = VeilMutedSilver,
-                        selectedContainerColor = accentColor.copy(alpha = 0.20f),
-                        selectedLabelColor = accentColor,
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AccessibilityNew,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_back_tap_accessibility_needed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VeilSilver,
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = onOpenAccessibilitySettings,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentColor,
+                        contentColor = Color(0xFF06131A),
                     ),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
+                        .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .testTag("setting_back_tap_action_$actionId"),
-                )
+                        .testTag("setting_back_tap_grant_accessibility_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_back_tap_accessibility_grant_cta),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                }
             }
         }
     }
 
-    // 4) Haptic Confirmation Toggle
+    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+
+    // 5) Haptic Confirmation Toggle
     BackTapSwitchRow(
         title = stringResource(R.string.settings_back_tap_haptic_title),
         subtitle = stringResource(R.string.settings_back_tap_haptic_desc),
@@ -226,7 +319,7 @@ fun BackTapSettingsContent(
 
     HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
 
-    // 5) Sensitivity Slider (1.5f Ultra-Light to 8.0f Firm)
+    // 6) Shared Sensitivity Slider (1.5f Ultra-Light to 8.0f Firm)
     val feelLabel = stringResource(
         when {
             threshold <= 2.2f -> R.string.settings_back_tap_feel_ultra_light
@@ -306,16 +399,17 @@ fun BackTapSettingsContent(
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    // 6) Live Calibration Test Area
+    // 7) Live Calibration Test Area
     BackTapCalibrationTestArea(
         threshold = threshold,
+        waitForTripleTap = tripleAction != BackTapAction.NONE,
         isActive = isCalibrationVisible,
         accentColor = accentColor,
     )
 
     Spacer(modifier = Modifier.height(10.dp))
 
-    // 7) Helper note reminding user to disable Android's native Quick Tap
+    // 8) Helper note reminding user to disable Android's native Quick Tap
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = Color.White.copy(alpha = 0.035f),
@@ -348,9 +442,167 @@ fun BackTapSettingsContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BackTapGestureActionBlock(
+    title: String,
+    description: String,
+    selectedAction: String,
+    selectedAppPackage: String?,
+    actionOptions: List<Pair<String, String>>,
+    allApps: List<AppItem>,
+    useMonochromeIcons: Boolean,
+    appPackIcons: Map<String, ImageBitmap>,
+    accentColor: Color,
+    tagPrefix: String,
+    onSelectAction: (String) -> Unit,
+    onPickApp: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = VeilSilver,
+        )
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = VeilMutedSilver,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            actionOptions.forEach { (actionId, label) ->
+                val selected = selectedAction == actionId
+                FilterChip(
+                    selected = selected,
+                    onClick = {
+                        onSelectAction(actionId)
+                        if (actionId == BackTapAction.OPEN_APP && selectedAppPackage.isNullOrBlank()) {
+                            onPickApp()
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = label,
+                            maxLines = 1,
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.Transparent,
+                        labelColor = VeilMutedSilver,
+                        selectedContainerColor = accentColor.copy(alpha = 0.20f),
+                        selectedLabelColor = accentColor,
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("${tagPrefix}_$actionId"),
+                )
+            }
+        }
+
+        if (selectedAction == BackTapAction.OPEN_APP) {
+            Spacer(modifier = Modifier.height(8.dp))
+            val resolvedApp = remember(allApps, selectedAppPackage) {
+                if (selectedAppPackage.isNullOrBlank()) {
+                    null
+                } else {
+                    allApps.firstOrNull { it.packageName == selectedAppPackage && !it.isWorkProfile }
+                        ?: allApps.firstOrNull { it.packageName == selectedAppPackage }
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = VeilCardGlass,
+                border = BorderStroke(0.75.dp, VeilHairlineStrong),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${tagPrefix}_selected_app_card"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    if (resolvedApp != null) {
+                        MonochromeAppIcon(
+                            app = resolvedApp,
+                            size = 28.dp,
+                            packBitmap = appPackIcons[resolvedApp.componentKey],
+                            monochrome = useMonochromeIcons,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Apps,
+                            contentDescription = null,
+                            tint = VeilMutedSilver,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = resolvedApp?.label
+                                ?: selectedAppPackage?.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.settings_back_tap_app_not_selected),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = if (resolvedApp != null || !selectedAppPackage.isNullOrBlank()) {
+                                VeilSilver
+                            } else {
+                                VeilMutedSilver
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (resolvedApp != null) {
+                            Text(
+                                text = resolvedApp.packageName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VeilMutedSilver,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onPickApp,
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("${tagPrefix}_pick_app_button"),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (selectedAppPackage.isNullOrBlank()) {
+                                    R.string.settings_back_tap_app_choose
+                                } else {
+                                    R.string.settings_back_tap_app_change
+                                },
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = accentColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun BackTapCalibrationTestArea(
     threshold: Float,
+    waitForTripleTap: Boolean,
     isActive: Boolean,
     accentColor: Color,
 ) {
@@ -359,14 +611,17 @@ private fun BackTapCalibrationTestArea(
     var lastSpikeZ by remember { mutableFloatStateOf(0f) }
     var spikeFlashTick by remember { mutableIntStateOf(0) }
     var doubleTapFlashTick by remember { mutableIntStateOf(0) }
+    var tripleTapFlashTick by remember { mutableIntStateOf(0) }
     var isSpikeLit by remember { mutableStateOf(false) }
     var isDoubleTapLit by remember { mutableStateOf(false) }
+    var isTripleTapLit by remember { mutableStateOf(false) }
     var lastPingElapsedMs by remember { mutableLongStateOf(0L) }
 
     val detector = remember(context) {
         BackTapDetector(
             context = context,
             initialThreshold = threshold,
+            initialWaitForTripleTap = waitForTripleTap,
             onZSample = { absZ, exceeded ->
                 liveZ = absZ
                 if (exceeded) {
@@ -381,13 +636,23 @@ private fun BackTapCalibrationTestArea(
             },
             onDoubleTap = {
                 BackTapHaptics.triggerActionPulse(context)
+                isTripleTapLit = false
                 doubleTapFlashTick += 1
+            },
+            onTripleTap = {
+                BackTapHaptics.triggerActionPulse(context)
+                isDoubleTapLit = false
+                tripleTapFlashTick += 1
             },
         )
     }
 
     LaunchedEffect(threshold) {
         detector.tapThreshold = threshold
+    }
+
+    LaunchedEffect(waitForTripleTap) {
+        detector.waitForTripleTap = waitForTripleTap
     }
 
     DisposableEffect(isActive, detector) {
@@ -420,9 +685,18 @@ private fun BackTapCalibrationTestArea(
         }
     }
 
-    val doubleTapAccent = Color(0xFF4ADE80)
+    LaunchedEffect(tripleTapFlashTick) {
+        if (tripleTapFlashTick > 0) {
+            isTripleTapLit = true
+            delay(950L)
+            isTripleTapLit = false
+        }
+    }
+
+    val gestureSuccessAccent = Color(0xFF4ADE80)
+    val isGestureSuccessLit = isTripleTapLit || isDoubleTapLit
     val activeHighlightColor = when {
-        isDoubleTapLit -> doubleTapAccent
+        isGestureSuccessLit -> gestureSuccessAccent
         isSpikeLit -> accentColor
         else -> VeilHairlineStrong
     }
@@ -433,7 +707,7 @@ private fun BackTapCalibrationTestArea(
     )
     val containerColor by animateColorAsState(
         targetValue = when {
-            isDoubleTapLit -> doubleTapAccent.copy(alpha = 0.14f)
+            isGestureSuccessLit -> gestureSuccessAccent.copy(alpha = 0.14f)
             isSpikeLit -> accentColor.copy(alpha = 0.12f)
             else -> VeilCardGlass
         },
@@ -452,7 +726,7 @@ private fun BackTapCalibrationTestArea(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = containerColor,
-        border = BorderStroke(width = if (isSpikeLit || isDoubleTapLit) 1.5.dp else 1.dp, color = borderColor),
+        border = BorderStroke(width = if (isSpikeLit || isGestureSuccessLit) 1.5.dp else 1.dp, color = borderColor),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("setting_back_tap_test_area"),
@@ -478,7 +752,7 @@ private fun BackTapCalibrationTestArea(
                             .background(
                                 when {
                                     !sensorAvailable -> VeilMutedSilver.copy(alpha = 0.4f)
-                                    isDoubleTapLit -> doubleTapAccent
+                                    isGestureSuccessLit -> gestureSuccessAccent
                                     isSpikeLit -> accentColor
                                     else -> accentColor.copy(alpha = 0.45f)
                                 },
@@ -501,7 +775,7 @@ private fun BackTapCalibrationTestArea(
                         fontWeight = FontWeight.SemiBold,
                     ),
                     color = when {
-                        isDoubleTapLit -> doubleTapAccent
+                        isGestureSuccessLit -> gestureSuccessAccent
                         isSpikeLit -> accentColor
                         else -> VeilMutedSilver
                     },
@@ -528,7 +802,7 @@ private fun BackTapCalibrationTestArea(
                     val fillBrush = Brush.horizontalGradient(
                         colors = listOf(
                             accentColor.copy(alpha = 0.45f),
-                            if (isDoubleTapLit) doubleTapAccent else accentColor,
+                            if (isGestureSuccessLit) gestureSuccessAccent else accentColor,
                         ),
                         startX = 0f,
                         endX = fillWidth.coerceAtLeast(1f),
@@ -555,6 +829,7 @@ private fun BackTapCalibrationTestArea(
 
             val statusText = when {
                 !sensorAvailable -> stringResource(R.string.settings_back_tap_test_sensor_unavailable)
+                isTripleTapLit -> stringResource(R.string.settings_back_tap_test_triple_tap_detected)
                 isDoubleTapLit -> stringResource(R.string.settings_back_tap_test_double_tap_detected)
                 isSpikeLit -> stringResource(R.string.settings_back_tap_test_spike_detected, lastSpikeZ)
                 else -> stringResource(R.string.settings_back_tap_test_area_hint, threshold)
@@ -563,7 +838,7 @@ private fun BackTapCalibrationTestArea(
                 text = statusText,
                 style = MaterialTheme.typography.bodySmall,
                 color = when {
-                    isDoubleTapLit -> doubleTapAccent
+                    isGestureSuccessLit -> gestureSuccessAccent
                     isSpikeLit -> accentColor
                     else -> VeilMutedSilver
                 },

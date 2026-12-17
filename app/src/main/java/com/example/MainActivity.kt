@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
     private var pendingOverlayPermissionReturn: Boolean = false
     private var openEdgePanelPickerRequested by mutableStateOf(false)
     private var showAccessibilityLockDialog by mutableStateOf(false)
+    private var showAccessibilityScreenshotDialog by mutableStateOf(false)
     private var currentLightNavBar: Boolean = false
     private var currentLightStatusBar: Boolean = false
     private var lastAppliedShowStatusBar: Boolean? = null
@@ -292,8 +293,11 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.action == ACTION_BACK_TAP_TRIGGER) {
             val backTapAction = intent.getStringExtra(EXTRA_BACK_TAP_ACTION)
-                ?: com.example.model.BackTapDefaults.DEFAULT_ACTION
-            viewModel.handleBackTapUiAction(backTapAction, ::lockScreenOrRequestAdmin)
+            if (backTapAction != null) {
+                viewModel.handleBackTapUiAction(backTapAction) {
+                    showAccessibilityScreenshotDialog = true
+                }
+            }
             return
         }
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
@@ -456,7 +460,6 @@ class MainActivity : ComponentActivity() {
         }
         val initialBackTapAction = if (intent?.action == ACTION_BACK_TAP_TRIGGER) {
             intent.getStringExtra(EXTRA_BACK_TAP_ACTION)
-                ?: com.example.model.BackTapDefaults.DEFAULT_ACTION
         } else {
             null
         }
@@ -479,13 +482,17 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(initialBackTapAction) {
                 if (initialBackTapAction != null) {
-                    viewModel.handleBackTapUiAction(initialBackTapAction, ::lockScreenOrRequestAdmin)
+                    viewModel.handleBackTapUiAction(initialBackTapAction) {
+                        showAccessibilityScreenshotDialog = true
+                    }
                 }
             }
 
             LaunchedEffect(Unit) {
                 VeilNotificationListener.backTapActionEvents.collect { backTapAction ->
-                    viewModel.handleBackTapUiAction(backTapAction, ::lockScreenOrRequestAdmin)
+                    viewModel.handleBackTapUiAction(backTapAction) {
+                        showAccessibilityScreenshotDialog = true
+                    }
                 }
             }
 
@@ -1032,7 +1039,10 @@ class MainActivity : ComponentActivity() {
                             onSetHomeDoubleTapAction = viewModel::setHomeDoubleTapAction,
                             onSetBackTapEnabled = viewModel::setBackTapEnabled,
                             onSetBackTapThreshold = viewModel::setBackTapThreshold,
-                            onSetBackTapAction = viewModel::setBackTapAction,
+                            onSetBackTapDoubleAction = viewModel::setBackTapDoubleAction,
+                            onSetBackTapDoubleAppPackage = viewModel::setBackTapDoubleAppPackage,
+                            onSetBackTapTripleAction = viewModel::setBackTapTripleAction,
+                            onSetBackTapTripleAppPackage = viewModel::setBackTapTripleAppPackage,
                             onSetBackTapHapticEnabled = viewModel::setBackTapHapticEnabled,
                             onOpenNotificationAccessSettings = viewModel::openNotificationListenerSettings,
                             onSetHealthEdgePillEnabled = viewModel::setHealthEdgePillEnabled,
@@ -1697,15 +1707,30 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        if (showAccessibilityLockDialog) {
+                        if (showAccessibilityLockDialog || showAccessibilityScreenshotDialog) {
+                            val isScreenshotPrompt = showAccessibilityScreenshotDialog && !showAccessibilityLockDialog
                             AccessibilityLockPermissionDialog(
+                                titleResId = if (isScreenshotPrompt) {
+                                    R.string.accessibility_screenshot_dialog_title
+                                } else {
+                                    R.string.accessibility_lock_dialog_title
+                                },
+                                bodyResId = if (isScreenshotPrompt) {
+                                    R.string.accessibility_screenshot_dialog_body
+                                } else {
+                                    R.string.accessibility_lock_dialog_body
+                                },
                                 onOpenAccessibilitySettings = {
                                     showAccessibilityLockDialog = false
+                                    showAccessibilityScreenshotDialog = false
                                     runCatching {
                                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                                     }
                                 },
-                                onDismiss = { showAccessibilityLockDialog = false },
+                                onDismiss = {
+                                    showAccessibilityLockDialog = false
+                                    showAccessibilityScreenshotDialog = false
+                                },
                             )
                         }
                     }
@@ -1835,6 +1860,8 @@ private fun AnotherLauncherWidgetDialog(
 
 @Composable
 private fun AccessibilityLockPermissionDialog(
+    titleResId: Int = R.string.accessibility_lock_dialog_title,
+    bodyResId: Int = R.string.accessibility_lock_dialog_body,
     onOpenAccessibilitySettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1851,13 +1878,13 @@ private fun AccessibilityLockPermissionDialog(
             .testTag("accessibility_lock_dialog"),
         title = {
             Text(
-                text = stringResource(R.string.accessibility_lock_dialog_title),
+                text = stringResource(titleResId),
                 style = MaterialTheme.typography.titleLarge,
             )
         },
         text = {
             Text(
-                text = stringResource(R.string.accessibility_lock_dialog_body),
+                text = stringResource(bodyResId),
                 style = MaterialTheme.typography.bodyMedium,
             )
         },
