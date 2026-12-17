@@ -2969,6 +2969,32 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setHomeDoubleTapAction(action) }
     }
 
+    fun setBackTapEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setBackTapEnabled(enabled) }
+    }
+
+    fun setBackTapThreshold(threshold: Float) {
+        viewModelScope.launch { prefsRepository.setBackTapThreshold(threshold) }
+    }
+
+    fun setBackTapAction(action: String) {
+        viewModelScope.launch { prefsRepository.setBackTapAction(action) }
+    }
+
+    fun setBackTapHapticEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setBackTapHapticEnabled(enabled) }
+    }
+
+    fun handleBackTapUiAction(action: String, onRequestLockScreen: () -> Unit) {
+        when (action) {
+            com.example.model.BackTapAction.LOCK_SCREEN -> onRequestLockScreen()
+            com.example.model.BackTapAction.QUICK_SETTINGS -> openQuickSettingsPanel()
+            com.example.model.BackTapAction.APP_DRAWER -> openDrawer()
+            com.example.model.BackTapAction.PRIMARY_ACTION -> launchPrimaryOrOpenSettings()
+            else -> onRequestLockScreen()
+        }
+    }
+
     fun addEdgePanelApp(componentKey: String) {
         viewModelScope.launch { prefsRepository.addEdgePanelAppKey(componentKey) }
     }

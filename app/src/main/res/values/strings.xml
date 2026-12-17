@@ -698,4 +698,36 @@
     <string name="settings_fan_folder_remove_cd">Remove %1$s from 5-way fan and place on desktop</string>
     <string name="settings_fan_folder_edit_cd">Edit %1$s</string>
     <string name="weather_local_fallback">Local Weather</string>
+
+    <string name="settings_group_back_tap">Back Tap Gesture</string>
+    <string name="settings_back_tap_summary_on">On · %1$.1f · %2$s</string>
+    <string name="settings_back_tap_summary_off">Off</string>
+    <string name="settings_back_tap_enabled_title">Custom Back Tap</string>
+    <string name="settings_back_tap_enabled_desc">Detect double-taps on the back of your phone over any app while the screen is on</string>
+    <string name="settings_back_tap_action_title">Double-tap action</string>
+    <string name="settings_back_tap_action_desc">Action triggered when two back taps are detected</string>
+    <string name="settings_back_tap_action_lock_screen">Lock Screen</string>
+    <string name="settings_back_tap_action_quick_settings">Quick Settings</string>
+    <string name="settings_back_tap_action_app_drawer">App Drawer</string>
+    <string name="settings_back_tap_action_primary_action">Quick Action</string>
+    <string name="settings_back_tap_haptic_title">Haptic confirmation</string>
+    <string name="settings_back_tap_haptic_desc">Play a brief vibration pulse when a back double-tap triggers</string>
+    <string name="settings_back_tap_threshold_title">Tap sensitivity threshold</string>
+    <string name="settings_back_tap_threshold_value">%1$.1f m/s²</string>
+    <string name="settings_back_tap_scale_min">1.5 · Ultra-Light</string>
+    <string name="settings_back_tap_scale_max">8.0 · Firm</string>
+    <string name="settings_back_tap_feel_ultra_light">Ultra-Light</string>
+    <string name="settings_back_tap_feel_balanced">Balanced</string>
+    <string name="settings_back_tap_feel_moderate">Moderate</string>
+    <string name="settings_back_tap_feel_firm">Firm</string>
+    <string name="settings_back_tap_test_area_title">Live Calibration Test Area</string>
+    <string name="settings_back_tap_test_area_hint">Tap the back of your phone to calibrate for your case — pings whenever a Z-axis spike crosses %1$.1f</string>
+    <string name="settings_back_tap_test_spike_detected">Spike crossed threshold (%1$.1f m/s²)</string>
+    <string name="settings_back_tap_test_double_tap_detected">Double-tap detected!</string>
+    <string name="settings_back_tap_test_peak_readout">Z: %1$.1f</string>
+    <string name="settings_back_tap_test_sensor_unavailable">Linear acceleration sensor is unavailable on this device</string>
+    <string name="settings_back_tap_listener_needed">Grant Notification Access so Veil can detect back taps over other apps without a persistent notification.</string>
+    <string name="settings_back_tap_listener_grant_cta">Enable Notification Access</string>
+    <string name="settings_back_tap_quick_tap_note">Tip: Turn off Android\'s native Settings &gt; System &gt; Gestures &gt; Quick Tap to prevent double-firing.</string>
+    <string name="cd_back_tap_test_meter">Live Z-axis acceleration meter showing current tap force against threshold</string>
 </resources>

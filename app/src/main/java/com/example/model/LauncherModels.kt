@@ -603,6 +603,24 @@ object HomeDoubleTapAction {
     val allModes = listOf(LOCK_SCREEN, APP_DRAWER, QUICK_SETTINGS, NONE)
 }
 
+object BackTapAction {
+    const val LOCK_SCREEN = "lock_screen"
+    const val QUICK_SETTINGS = "quick_settings"
+    const val APP_DRAWER = "app_drawer"
+    const val PRIMARY_ACTION = "primary_action"
+
+    val allModes = listOf(LOCK_SCREEN, QUICK_SETTINGS, APP_DRAWER, PRIMARY_ACTION)
+}
+
+object BackTapDefaults {
+    const val DEFAULT_ENABLED = false
+    const val DEFAULT_THRESHOLD = 2.8f
+    const val MIN_THRESHOLD = 1.5f
+    const val MAX_THRESHOLD = 8.0f
+    const val DEFAULT_HAPTIC_ENABLED = true
+    const val DEFAULT_ACTION = BackTapAction.LOCK_SCREEN
+}
+
 object ContactBubbleFilterMode {
     const val FAVORITES = "favorites"
     const val ALL = "all"
@@ -795,6 +813,10 @@ data class LauncherPreferences(
     val lockWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val wallpaperHubState: WallpaperHubState = WallpaperHubState(),
     val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
+    val backTapEnabled: Boolean = BackTapDefaults.DEFAULT_ENABLED,
+    val backTapThreshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
+    val backTapAction: String = BackTapDefaults.DEFAULT_ACTION,
+    val backTapHapticEnabled: Boolean = BackTapDefaults.DEFAULT_HAPTIC_ENABLED,
     val quickReplyBubblesEnabled: Boolean = false,
     val quickReplyAllowedFilter: String = ContactBubbleFilterMode.FAVORITES,
     val quickReplySelectedContactKeys: List<String> = emptyList(),
@@ -893,6 +915,10 @@ data class LauncherBackupSnapshot(
     val lockWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val wallpaperHubState: WallpaperHubState = WallpaperHubState(),
     val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
+    val backTapEnabled: Boolean = BackTapDefaults.DEFAULT_ENABLED,
+    val backTapThreshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
+    val backTapAction: String = BackTapDefaults.DEFAULT_ACTION,
+    val backTapHapticEnabled: Boolean = BackTapDefaults.DEFAULT_HAPTIC_ENABLED,
     val quickReplyBubblesEnabled: Boolean = false,
     val quickReplyAllowedFilter: String = ContactBubbleFilterMode.FAVORITES,
     val quickReplySelectedContactKeys: List<String> = emptyList(),

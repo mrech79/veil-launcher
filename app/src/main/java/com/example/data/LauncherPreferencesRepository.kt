@@ -182,6 +182,10 @@ class LauncherPreferencesRepository(
         val LOCK_WALLPAPER_SPEC_JSON = stringPreferencesKey("lock_wallpaper_spec_json")
         val WALLPAPER_HUB_STATE_JSON = stringPreferencesKey("wallpaper_hub_state_json")
         val HOME_DOUBLE_TAP_ACTION = stringPreferencesKey("home_double_tap_action")
+        val BACK_TAP_ENABLED = booleanPreferencesKey("back_tap_enabled")
+        val BACK_TAP_THRESHOLD = floatPreferencesKey("back_tap_threshold")
+        val BACK_TAP_ACTION = stringPreferencesKey("back_tap_action")
+        val BACK_TAP_HAPTIC_ENABLED = booleanPreferencesKey("back_tap_haptic_enabled")
         val QUICK_REPLY_BUBBLES_ENABLED = booleanPreferencesKey("quick_reply_bubbles_enabled")
         val QUICK_REPLY_ALLOWED_FILTER = stringPreferencesKey("quick_reply_allowed_filter")
         val QUICK_REPLY_SELECTED_CONTACT_KEYS_JSON = stringPreferencesKey("quick_reply_selected_contact_keys_json")
@@ -407,6 +411,19 @@ class LauncherPreferencesRepository(
             homeDoubleTapAction = prefs[Keys.HOME_DOUBLE_TAP_ACTION]
                 ?.takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN,
+            backTapEnabled = prefs[Keys.BACK_TAP_ENABLED]
+                ?: com.example.model.BackTapDefaults.DEFAULT_ENABLED,
+            backTapThreshold = (
+                prefs[Keys.BACK_TAP_THRESHOLD] ?: com.example.model.BackTapDefaults.DEFAULT_THRESHOLD
+                ).coerceIn(
+                com.example.model.BackTapDefaults.MIN_THRESHOLD,
+                com.example.model.BackTapDefaults.MAX_THRESHOLD,
+            ),
+            backTapAction = prefs[Keys.BACK_TAP_ACTION]
+                ?.takeIf { it in com.example.model.BackTapAction.allModes }
+                ?: com.example.model.BackTapDefaults.DEFAULT_ACTION,
+            backTapHapticEnabled = prefs[Keys.BACK_TAP_HAPTIC_ENABLED]
+                ?: com.example.model.BackTapDefaults.DEFAULT_HAPTIC_ENABLED,
             quickReplyBubblesEnabled = prefs[Keys.QUICK_REPLY_BUBBLES_ENABLED] ?: false,
             quickReplyAllowedFilter = prefs[Keys.QUICK_REPLY_ALLOWED_FILTER]
                 ?.takeIf { it in ContactBubbleFilterMode.allModes }
@@ -706,6 +723,10 @@ class LauncherPreferencesRepository(
             lockWallpaperSpec = current.lockWallpaperSpec,
             wallpaperHubState = current.wallpaperHubState,
             homeDoubleTapAction = current.homeDoubleTapAction,
+            backTapEnabled = current.backTapEnabled,
+            backTapThreshold = current.backTapThreshold,
+            backTapAction = current.backTapAction,
+            backTapHapticEnabled = current.backTapHapticEnabled,
             quickReplyBubblesEnabled = current.quickReplyBubblesEnabled,
             quickReplyAllowedFilter = current.quickReplyAllowedFilter,
             quickReplySelectedContactKeys = current.quickReplySelectedContactKeys,
@@ -857,6 +878,15 @@ class LauncherPreferencesRepository(
             prefs[Keys.HOME_DOUBLE_TAP_ACTION] = parsed.homeDoubleTapAction
                 .takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN
+            prefs[Keys.BACK_TAP_ENABLED] = parsed.backTapEnabled
+            prefs[Keys.BACK_TAP_THRESHOLD] = parsed.backTapThreshold.coerceIn(
+                com.example.model.BackTapDefaults.MIN_THRESHOLD,
+                com.example.model.BackTapDefaults.MAX_THRESHOLD,
+            )
+            prefs[Keys.BACK_TAP_ACTION] = parsed.backTapAction
+                .takeIf { it in com.example.model.BackTapAction.allModes }
+                ?: com.example.model.BackTapDefaults.DEFAULT_ACTION
+            prefs[Keys.BACK_TAP_HAPTIC_ENABLED] = parsed.backTapHapticEnabled
             prefs[Keys.QUICK_REPLY_BUBBLES_ENABLED] = parsed.quickReplyBubblesEnabled
             prefs[Keys.QUICK_REPLY_ALLOWED_FILTER] = parsed.quickReplyAllowedFilter
                 .takeIf { it in ContactBubbleFilterMode.allModes }
@@ -2045,6 +2075,28 @@ class LauncherPreferencesRepository(
         val normalized = action.takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
             ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN
         context.launcherDataStore.edit { it[Keys.HOME_DOUBLE_TAP_ACTION] = normalized }
+    }
+
+    suspend fun setBackTapEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.BACK_TAP_ENABLED] = enabled }
+    }
+
+    suspend fun setBackTapThreshold(threshold: Float) {
+        val clamped = threshold.coerceIn(
+            com.example.model.BackTapDefaults.MIN_THRESHOLD,
+            com.example.model.BackTapDefaults.MAX_THRESHOLD,
+        )
+        context.launcherDataStore.edit { it[Keys.BACK_TAP_THRESHOLD] = clamped }
+    }
+
+    suspend fun setBackTapAction(action: String) {
+        val normalized = action.takeIf { it in com.example.model.BackTapAction.allModes }
+            ?: com.example.model.BackTapDefaults.DEFAULT_ACTION
+        context.launcherDataStore.edit { it[Keys.BACK_TAP_ACTION] = normalized }
+    }
+
+    suspend fun setBackTapHapticEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.BACK_TAP_HAPTIC_ENABLED] = enabled }
     }
 
     suspend fun setQuickReplyBubblesEnabled(enabled: Boolean) {

@@ -1,13 +1,18 @@
 package com.example.service
 
+import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
 import android.app.RemoteInput
+import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -15,16 +20,34 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
+import android.os.PowerManager
+import android.os.Process
 import android.os.UserManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.ContextCompat
+import com.example.MainActivity
+import com.example.data.LauncherPreferencesRepository
+import com.example.model.BackTapAction
+import com.example.model.BackTapDefaults
 import com.example.model.UnreadPreview
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 data class ActiveNotificationEntry(
     val sbnKey: String,
@@ -109,6 +132,23 @@ class VeilNotificationListener : NotificationListenerService() {
 
         private val _listenerConnectionTick = MutableStateFlow(0)
         val listenerConnectionTick: StateFlow<Int> = _listenerConnectionTick.asStateFlow()
+
+        private val _backTapActionEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+        val backTapActionEvents: SharedFlow<String> = _backTapActionEvents.asSharedFlow()
+
+        @Volatile
+        private var isBackTapCalibrationActive: Boolean = false
+
+        @Volatile
+        private var isLauncherActivityForeground: Boolean = false
+
+        fun setBackTapCalibrationActive(active: Boolean) {
+            isBackTapCalibrationActive = active
+        }
+
+        fun setLauncherActivityForeground(foreground: Boolean) {
+            isLauncherActivityForeground = foreground
+        }
 
         fun componentName(context: Context): ComponentName =
             ComponentName(context.applicationContext, VeilNotificationListener::class.java)
@@ -695,14 +735,48 @@ class VeilNotificationListener : NotificationListenerService() {
         }
     }
 
+    private data class BackTapSettingsSnapshot(
+        val enabled: Boolean = BackTapDefaults.DEFAULT_ENABLED,
+        val threshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
+        val action: String = BackTapDefaults.DEFAULT_ACTION,
+        val hapticEnabled: Boolean = BackTapDefaults.DEFAULT_HAPTIC_ENABLED,
+        val primaryButtonAppKey: String? = null,
+    )
+
+    private var backTapScope: CoroutineScope? = null
+    private var backTapPrefsJob: Job? = null
+    private var backTapDetector: BackTapDetector? = null
+    private var isScreenReceiverRegistered: Boolean = false
+    @Volatile
+    private var isScreenInteractive: Boolean = true
+    @Volatile
+    private var backTapSettings: BackTapSettingsSnapshot = BackTapSettingsSnapshot()
+
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_ON -> {
+                    isScreenInteractive = true
+                    syncBackTapDetectorState()
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    isScreenInteractive = false
+                    syncBackTapDetectorState()
+                }
+            }
+        }
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         activeInstance = this
         syncFromActiveNotifications()
         _listenerConnectionTick.value += 1
+        startBackTapMonitoring()
     }
 
     override fun onListenerDisconnected() {
+        stopBackTapMonitoring()
         super.onListenerDisconnected()
         synchronized(lock) {
             if (activeInstance === this) {
@@ -716,6 +790,209 @@ class VeilNotificationListener : NotificationListenerService() {
             publishSnapshotLocked(isConnected = false)
         }
         _listenerConnectionTick.value += 1
+    }
+
+    override fun onDestroy() {
+        stopBackTapMonitoring()
+        super.onDestroy()
+    }
+
+    private fun startBackTapMonitoring() {
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        isScreenInteractive = powerManager?.isInteractive ?: true
+
+        if (backTapDetector == null) {
+            backTapDetector = BackTapDetector(
+                context = applicationContext,
+                initialThreshold = backTapSettings.threshold,
+                onDoubleTap = ::handleBackTapDetected,
+            )
+        }
+
+        if (!isScreenReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }
+            runCatching {
+                ContextCompat.registerReceiver(
+                    this,
+                    screenStateReceiver,
+                    filter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                isScreenReceiverRegistered = true
+            }
+        }
+
+        backTapPrefsJob?.cancel()
+        backTapScope?.cancel()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        backTapScope = scope
+
+        val prefsRepository = LauncherPreferencesRepository(applicationContext)
+        backTapPrefsJob = scope.launch {
+            prefsRepository.preferencesFlow
+                .map { prefs ->
+                    BackTapSettingsSnapshot(
+                        enabled = prefs.backTapEnabled,
+                        threshold = prefs.backTapThreshold,
+                        action = prefs.backTapAction,
+                        hapticEnabled = prefs.backTapHapticEnabled,
+                        primaryButtonAppKey = prefs.primaryButtonAppKey,
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { snapshot ->
+                    backTapSettings = snapshot
+                    backTapDetector?.tapThreshold = snapshot.threshold
+                    syncBackTapDetectorState()
+                }
+        }
+
+        syncBackTapDetectorState()
+    }
+
+    private fun stopBackTapMonitoring() {
+        backTapPrefsJob?.cancel()
+        backTapPrefsJob = null
+        backTapScope?.cancel()
+        backTapScope = null
+
+        backTapDetector?.stop()
+        backTapDetector = null
+
+        if (isScreenReceiverRegistered) {
+            runCatching { unregisterReceiver(screenStateReceiver) }
+            isScreenReceiverRegistered = false
+        }
+    }
+
+    private fun syncBackTapDetectorState() {
+        val detector = backTapDetector ?: return
+        if (backTapSettings.enabled && isScreenInteractive) {
+            detector.start()
+        } else {
+            detector.stop()
+        }
+    }
+
+    private fun handleBackTapDetected() {
+        if (isBackTapCalibrationActive) return
+
+        val snapshot = backTapSettings
+        if (!snapshot.enabled) return
+
+        if (snapshot.hapticEnabled) {
+            BackTapHaptics.triggerActionPulse(applicationContext)
+        }
+
+        when (snapshot.action) {
+            BackTapAction.LOCK_SCREEN -> {
+                if (tryLockScreenGlobally()) return
+                dispatchBackTapToLauncher(BackTapAction.LOCK_SCREEN)
+            }
+            BackTapAction.QUICK_SETTINGS -> {
+                if (tryExpandSystemQuickSettings(applicationContext)) return
+                if (VeilAccessibilityService.openQuickSettings()) return
+                dispatchBackTapToLauncher(BackTapAction.QUICK_SETTINGS)
+            }
+            BackTapAction.PRIMARY_ACTION -> {
+                val appKey = snapshot.primaryButtonAppKey
+                if (!appKey.isNullOrBlank() && tryLaunchComponentKey(applicationContext, appKey)) {
+                    return
+                }
+                dispatchBackTapToLauncher(BackTapAction.PRIMARY_ACTION)
+            }
+            BackTapAction.APP_DRAWER -> {
+                dispatchBackTapToLauncher(BackTapAction.APP_DRAWER)
+            }
+            else -> {
+                if (tryLockScreenGlobally()) return
+                dispatchBackTapToLauncher(BackTapAction.LOCK_SCREEN)
+            }
+        }
+    }
+
+    private fun tryLockScreenGlobally(): Boolean {
+        if (VeilAccessibilityService.lockScreenNow()) {
+            return true
+        }
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager ?: return false
+        val adminComponent = ComponentName(applicationContext, VeilDeviceAdminReceiver::class.java)
+        return if (runCatching { dpm.isAdminActive(adminComponent) }.getOrDefault(false)) {
+            runCatching {
+                dpm.lockNow()
+                true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+    }
+
+    private fun dispatchBackTapToLauncher(action: String) {
+        if (isLauncherActivityForeground && _backTapActionEvents.tryEmit(action)) {
+            return
+        }
+        val intent = Intent(applicationContext, MainActivity::class.java).apply {
+            this.action = MainActivity.ACTION_BACK_TAP_TRIGGER
+            putExtra(MainActivity.EXTRA_BACK_TAP_ACTION, action)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        runCatching { startActivity(intent) }.onFailure {
+            _backTapActionEvents.tryEmit(action)
+        }
+    }
+
+    @SuppressLint("WrongConstant")
+    private fun tryExpandSystemQuickSettings(context: Context): Boolean {
+        return runCatching {
+            val service = context.getSystemService("statusbar") ?: return@runCatching false
+            val clazz = Class.forName("android.app.StatusBarManager")
+            val method = runCatching { clazz.getMethod("expandSettingsPanel") }.getOrNull()
+                ?: runCatching { clazz.getMethod("expandSettingsPanel", String::class.java) }.getOrNull()
+                ?: return@runCatching false
+            if (method.parameterCount == 1) {
+                method.invoke(service, null as String?)
+            } else {
+                method.invoke(service)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun tryLaunchComponentKey(context: Context, componentKey: String): Boolean {
+        val hashIndex = componentKey.lastIndexOf('#')
+        val componentPart = if (hashIndex >= 0) componentKey.substring(0, hashIndex) else componentKey
+        val serial = if (hashIndex >= 0) componentKey.substring(hashIndex + 1).toLongOrNull() else null
+        val slashIndex = componentPart.indexOf('/')
+        if (slashIndex <= 0 || slashIndex >= componentPart.lastIndex) return false
+
+        val pkg = componentPart.substring(0, slashIndex)
+        val cls = componentPart.substring(slashIndex + 1)
+        val component = ComponentName(pkg, cls)
+
+        val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
+        val userHandle = serial?.let { s ->
+            runCatching { userManager?.getUserForSerialNumber(s) }.getOrNull()
+        } ?: Process.myUserHandle()
+
+        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+        if (launcherApps != null) {
+            val started = runCatching {
+                launcherApps.startMainActivity(component, userHandle, null, null)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+
+        val fallbackIntent = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } ?: return false
+        return runCatching {
+            context.startActivity(fallbackIntent)
+            true
+        }.getOrDefault(false)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

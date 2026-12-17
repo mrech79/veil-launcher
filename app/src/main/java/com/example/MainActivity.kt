@@ -80,6 +80,7 @@ import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WidgetSlotConfig
 import com.example.service.EdgePanelOverlayService
 import com.example.service.VeilAccessibilityService
+import com.example.service.VeilNotificationListener
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ClockSettingsDialog
 import com.example.ui.components.QuickControlsDropdown
@@ -129,6 +130,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val REQUEST_CONFIGURE_WIDGET = 9001
         const val ACTION_OPEN_EDGE_PANEL_PICKER = "com.example.ACTION_OPEN_EDGE_PANEL_PICKER"
+        const val ACTION_BACK_TAP_TRIGGER = "com.example.ACTION_BACK_TAP_TRIGGER"
+        const val EXTRA_BACK_TAP_ACTION = "extra_back_tap_action"
     }
 
     private val viewModel: LauncherViewModel by viewModels()
@@ -173,6 +176,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        VeilNotificationListener.setLauncherActivityForeground(true)
         wasPaused = false
         lastResumedElapsedMs = SystemClock.elapsedRealtime()
         homeResumeTick++
@@ -269,6 +273,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        VeilNotificationListener.setLauncherActivityForeground(false)
         wasPaused = true
     }
 
@@ -283,6 +288,12 @@ class MainActivity : ComponentActivity() {
         if (intent.action == ACTION_OPEN_EDGE_PANEL_PICKER) {
             viewModel.goToHomeScreen()
             openEdgePanelPickerRequested = true
+            return
+        }
+        if (intent.action == ACTION_BACK_TAP_TRIGGER) {
+            val backTapAction = intent.getStringExtra(EXTRA_BACK_TAP_ACTION)
+                ?: com.example.model.BackTapDefaults.DEFAULT_ACTION
+            viewModel.handleBackTapUiAction(backTapAction, ::lockScreenOrRequestAdmin)
             return
         }
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
@@ -443,6 +454,12 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == ACTION_OPEN_EDGE_PANEL_PICKER) {
             openEdgePanelPickerRequested = true
         }
+        val initialBackTapAction = if (intent?.action == ACTION_BACK_TAP_TRIGGER) {
+            intent.getStringExtra(EXTRA_BACK_TAP_ACTION)
+                ?: com.example.model.BackTapDefaults.DEFAULT_ACTION
+        } else {
+            null
+        }
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -459,6 +476,18 @@ class MainActivity : ComponentActivity() {
             var showAddAppToHomePicker by remember { mutableStateOf(false) }
             var showAddFolderOnHomeDialog by remember { mutableStateOf(false) }
             var showAddFanFolderDialog by remember { mutableStateOf(false) }
+
+            LaunchedEffect(initialBackTapAction) {
+                if (initialBackTapAction != null) {
+                    viewModel.handleBackTapUiAction(initialBackTapAction, ::lockScreenOrRequestAdmin)
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                VeilNotificationListener.backTapActionEvents.collect { backTapAction ->
+                    viewModel.handleBackTapUiAction(backTapAction, ::lockScreenOrRequestAdmin)
+                }
+            }
 
             LaunchedEffect(openEdgePanelPickerRequested) {
                 if (openEdgePanelPickerRequested) {
@@ -1001,6 +1030,11 @@ class MainActivity : ComponentActivity() {
                             onSetEdgePanelHandleOffsetYFraction = viewModel::setEdgePanelHandleOffsetYFraction,
                             onSetEdgePanelApps = viewModel::setEdgePanelApps,
                             onSetHomeDoubleTapAction = viewModel::setHomeDoubleTapAction,
+                            onSetBackTapEnabled = viewModel::setBackTapEnabled,
+                            onSetBackTapThreshold = viewModel::setBackTapThreshold,
+                            onSetBackTapAction = viewModel::setBackTapAction,
+                            onSetBackTapHapticEnabled = viewModel::setBackTapHapticEnabled,
+                            onOpenNotificationAccessSettings = viewModel::openNotificationListenerSettings,
                             onSetHealthEdgePillEnabled = viewModel::setHealthEdgePillEnabled,
                             onToggleHealthMetric = viewModel::toggleHealthMetric,
                             onSetHealthStepGoal = viewModel::setHealthStepGoal,

@@ -171,6 +171,7 @@ import com.example.data.SystemWidgetProviderUi
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
+import com.example.model.BackTapAction
 import com.example.model.ContactBubbleFilterMode
 import com.example.model.DualButtonIconKey
 import com.example.model.EdgePanelDefaults
@@ -188,6 +189,7 @@ import com.example.model.UnifiedVeilColorScale
 import com.example.model.WidgetSlotConfig
 import java.text.NumberFormat
 import java.util.Locale
+import com.example.ui.components.BackTapSettingsContent
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.SelectedContactsPickerDialog
 import com.example.ui.components.WidgetPickerDialog
@@ -231,6 +233,7 @@ object SettingsGroupId {
     const val HOME_FOLDERS = "home_folders"
     const val ICONS_THEME = "icons_theme"
     const val ACTION_BUTTON = "action_button"
+    const val BACK_TAP = "back_tap"
     const val HEALTH_PILL = "health_pill"
     const val MAPS_PLACES = "maps_places"
     const val NOTIFICATIONS_SYSTEM = "notifications_system"
@@ -289,6 +292,11 @@ fun SettingsBottomSheet(
     onSetEdgePanelHandleOffsetYFraction: (Float) -> Unit = {},
     onSetEdgePanelApps: (List<String>) -> Unit = {},
     onSetHomeDoubleTapAction: (String) -> Unit = {},
+    onSetBackTapEnabled: (Boolean) -> Unit = {},
+    onSetBackTapThreshold: (Float) -> Unit = {},
+    onSetBackTapAction: (String) -> Unit = {},
+    onSetBackTapHapticEnabled: (Boolean) -> Unit = {},
+    onOpenNotificationAccessSettings: () -> Unit = {},
     onSetHealthEdgePillEnabled: (Boolean) -> Unit = {},
     onToggleHealthMetric: (String) -> Unit = {},
     onSetHealthStepGoal: (Int) -> Unit = {},
@@ -649,7 +657,34 @@ fun SettingsBottomSheet(
         healthMetricsMatch ||
         healthGoalsMatch
 
-    val anyGroupMatched = showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupHealthPill || showGroupMapsPlaces || showGroupNotificationsSystem
+    // Group 3.5 labels: Back Tap Gesture
+    val backTapGroupTitle = stringResource(R.string.settings_group_back_tap)
+    val backTapEnabledTitle = stringResource(R.string.settings_back_tap_enabled_title)
+    val backTapThresholdTitle = stringResource(R.string.settings_back_tap_threshold_title)
+    val backTapMatch = matchesFilter(
+        trimmedQuery,
+        backTapGroupTitle,
+        backTapEnabledTitle,
+        backTapThresholdTitle,
+        "back tap",
+        "back-tap",
+        "quick tap",
+        "double tap",
+        "gesture",
+        "gestures",
+        "sensitivity",
+        "threshold",
+        "calibrate",
+        "calibration",
+        "case",
+        "haptic",
+        "accelerometer",
+        "sensor",
+        "lock",
+    )
+    val showGroupBackTap = !isSearching || backTapMatch
+
+    val anyGroupMatched = showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupBackTap || showGroupHealthPill || showGroupMapsPlaces || showGroupNotificationsSystem
 
     val iconStyleSummary = when {
         state.preferences.iconPackPackage != null -> {
@@ -1582,6 +1617,49 @@ fun SettingsBottomSheet(
                             }
                         }
                     }
+                    }
+                }
+
+                // 3.5) Back Tap Gesture
+                if (showGroupBackTap) {
+                    val isExpanded = isSearching || SettingsGroupId.BACK_TAP in expandedGroups
+                    val backTapActionLabel = when (state.preferences.backTapAction) {
+                        BackTapAction.QUICK_SETTINGS -> stringResource(R.string.settings_back_tap_action_quick_settings)
+                        BackTapAction.APP_DRAWER -> stringResource(R.string.settings_back_tap_action_app_drawer)
+                        BackTapAction.PRIMARY_ACTION -> stringResource(R.string.settings_back_tap_action_primary_action)
+                        else -> stringResource(R.string.settings_back_tap_action_lock_screen)
+                    }
+                    val backTapSummary = if (state.preferences.backTapEnabled) {
+                        stringResource(
+                            R.string.settings_back_tap_summary_on,
+                            state.preferences.backTapThreshold,
+                            backTapActionLabel,
+                        )
+                    } else {
+                        stringResource(R.string.settings_back_tap_summary_off)
+                    }
+                    SettingsAccordionCard(
+                        icon = Icons.Outlined.TouchApp,
+                        title = backTapGroupTitle,
+                        summary = backTapSummary,
+                        expanded = isExpanded,
+                        accentColor = accentColor,
+                        onToggle = { toggleGroup(SettingsGroupId.BACK_TAP) },
+                        testTag = "settings_card_back_tap",
+                    ) {
+                        BackTapSettingsContent(
+                            enabled = state.preferences.backTapEnabled,
+                            threshold = state.preferences.backTapThreshold,
+                            action = state.preferences.backTapAction,
+                            hapticEnabled = state.preferences.backTapHapticEnabled,
+                            hasNotificationListenerAccess = state.hasNotificationListenerAccess,
+                            isCalibrationVisible = state.isSettingsOpen && isExpanded,
+                            onSetEnabled = onSetBackTapEnabled,
+                            onSetThreshold = onSetBackTapThreshold,
+                            onSetAction = onSetBackTapAction,
+                            onSetHapticEnabled = onSetBackTapHapticEnabled,
+                            onOpenNotificationAccessSettings = onOpenNotificationAccessSettings,
+                        )
                     }
                 }
 

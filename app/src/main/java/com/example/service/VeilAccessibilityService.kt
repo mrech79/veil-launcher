@@ -85,5 +85,12 @@ class VeilAccessibilityService : AccessibilityService() {
                 service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
             }.getOrDefault(false)
         }
+
+        fun openQuickSettings(): Boolean {
+            val service = instance ?: return false
+            return runCatching {
+                service.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+            }.getOrDefault(false)
+        }
     }
 }
