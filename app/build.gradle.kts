@@ -128,13 +128,9 @@ dependencies {
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
 
-  // Spotify App Remote Android SDK (v0.8.0+) — temporarily disabled until local AAR is added.
-  // To enable background Spotify playback later:
-  // 1. Drop `spotify-app-remote-release.aar` into `app/libs/`
-  // 2. Uncomment the two dependency lines below
-  // 3. Uncomment the SpotifyAppRemote code in `SpotifyAppRemoteController.kt`
-  // implementation(files("libs/spotify-app-remote-release.aar"))
-  // implementation("com.google.code.gson:gson:2.10.1")
+  // Spotify App Remote Android SDK (v0.8.0+)
+  implementation(files("libs/spotify-app-remote-release-0.8.0.aar"))
+  implementation("com.google.code.gson:gson:2.10.1")
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
