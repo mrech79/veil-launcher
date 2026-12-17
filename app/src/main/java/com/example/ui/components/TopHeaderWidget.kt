@@ -1933,7 +1933,7 @@ fun ClockSettingsDialog(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(104.dp)
+                                .height(116.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(tileBrush)
                                 .clickable { onSelectStyle(styleId) }

@@ -41,8 +41,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -57,7 +63,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +84,167 @@ import java.util.Locale
 
 private fun lerpGlassAlpha(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction.coerceIn(0f, 1f)
+
+private fun buildBowedGlassPath(
+    width: Float,
+    height: Float,
+    cornerPx: Float,
+    bowPx: Float,
+): Path {
+    val r = cornerPx.coerceAtMost(minOf(width, height) * 0.40f).coerceAtLeast(1f)
+    val bow = bowPx.coerceIn(0f, height * 0.14f)
+    return Path().apply {
+        moveTo(0f, bow + r)
+        quadraticTo(0f, bow, r, bow)
+        // Control point at -bow puts midpoint peak cleanly at y = 0 inside bounds
+        quadraticTo(width * 0.5f, -bow, width - r, bow)
+        quadraticTo(width, bow, width, bow + r)
+        lineTo(width, height - bow - r)
+        quadraticTo(width, height - bow, width - r, height - bow)
+        // Control point at height + bow puts midpoint bottom peak cleanly at y = height inside bounds
+        quadraticTo(width * 0.5f, height + bow, r, height - bow)
+        quadraticTo(0f, height - bow, 0f, height - bow - r)
+        close()
+    }
+}
+
+private fun buildBowedTopRimPath(
+    width: Float,
+    height: Float,
+    cornerPx: Float,
+    bowPx: Float,
+    insetPx: Float,
+): Path {
+    val r = cornerPx.coerceAtMost(minOf(width, height) * 0.40f).coerceAtLeast(1f)
+    val bow = bowPx.coerceIn(0f, height * 0.14f)
+    val xStart = (r * 0.55f).coerceAtLeast(insetPx)
+    val xEnd = (width - xStart).coerceAtLeast(xStart + 1f)
+    return Path().apply {
+        moveTo(xStart, bow + insetPx)
+        quadraticTo(width * 0.5f, -bow + insetPx, xEnd, bow + insetPx)
+    }
+}
+
+private fun buildBowedBottomRimPath(
+    width: Float,
+    height: Float,
+    cornerPx: Float,
+    bowPx: Float,
+    insetPx: Float,
+): Path {
+    val r = cornerPx.coerceAtMost(minOf(width, height) * 0.40f).coerceAtLeast(1f)
+    val bow = bowPx.coerceIn(0f, height * 0.14f)
+    val xStart = (r * 0.55f).coerceAtLeast(insetPx)
+    val xEnd = (width - xStart).coerceAtLeast(xStart + 1f)
+    return Path().apply {
+        moveTo(xStart, height - bow - insetPx)
+        quadraticTo(width * 0.5f, height + bow - insetPx, xEnd, height - bow - insetPx)
+    }
+}
+
+private class BowedConvexGlassShape(
+    private val cornerRadius: Dp,
+    private val bowAmount: Dp,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val cornerPx = with(density) { cornerRadius.toPx() }
+        val bowPx = with(density) { bowAmount.toPx() }
+        return Outline.Generic(
+            buildBowedGlassPath(
+                width = size.width,
+                height = size.height,
+                cornerPx = cornerPx,
+                bowPx = bowPx,
+            ),
+        )
+    }
+}
+
+private fun buildHalfBowedTilePath(
+    width: Float,
+    height: Float,
+    cornerPx: Float,
+    bowPx: Float,
+    bulgeSide: Int,
+): Path {
+    val r = cornerPx.coerceAtMost(minOf(width, height) * 0.38f).coerceAtLeast(1f)
+    val bow = bowPx.coerceIn(0f, height * 0.08f)
+    return if (bulgeSide < 0) {
+        // Left tile: left/outer edge slightly recessed, right/inner edge raised toward center
+        Path().apply {
+            moveTo(0f, bow + r)
+            quadraticTo(0f, bow, r, bow)
+            quadraticTo(width * 0.56f, bow * 0.12f, width - r, 0f)
+            quadraticTo(width, 0f, width, r)
+            lineTo(width, height - r)
+            quadraticTo(width, height, width - r, height)
+            quadraticTo(width * 0.56f, height - bow * 0.12f, r, height - bow)
+            quadraticTo(0f, height - bow, 0f, height - bow - r)
+            close()
+        }
+    } else {
+        // Right tile: left/inner edge raised toward center, right/outer edge slightly recessed
+        Path().apply {
+            moveTo(0f, r)
+            quadraticTo(0f, 0f, r, 0f)
+            quadraticTo(width * 0.44f, bow * 0.12f, width - r, bow)
+            quadraticTo(width, bow, width, bow + r)
+            lineTo(width, height - bow - r)
+            quadraticTo(width, height - bow, width - r, height - bow)
+            quadraticTo(width * 0.44f, height - bow * 0.12f, r, height)
+            quadraticTo(0f, height, 0f, height - r)
+            close()
+        }
+    }
+}
+
+private class HalfBowedTileShape(
+    private val cornerRadius: Dp,
+    private val bowAmount: Dp,
+    private val bulgeSide: Int,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val cornerPx = with(density) { cornerRadius.toPx() }
+        val bowPx = with(density) { bowAmount.toPx() }
+        return Outline.Generic(
+            buildHalfBowedTilePath(
+                width = size.width,
+                height = size.height,
+                cornerPx = cornerPx,
+                bowPx = bowPx,
+                bulgeSide = bulgeSide,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun rememberSingleLineWidthPx(
+    text: String,
+    style: TextStyle,
+): Float {
+    val textMeasurer = rememberTextMeasurer()
+    return remember(text, style.fontFamily, style.fontWeight, style.fontSize) {
+        if (text.isBlank()) {
+            0f
+        } else {
+            textMeasurer.measure(
+                text = text,
+                style = style,
+                maxLines = 1,
+                softWrap = false,
+            ).size.width.toFloat()
+        }
+    }
+}
 
 @Composable
 private fun rememberMaxFitSingleLineFontSize(
@@ -222,15 +391,19 @@ fun FlipForecastClockWidget(
         val glassCorner = if (compact) 9.dp else (18f * safeScale).dp
 
         val weatherIconSize = if (compact) {
-            (tileHeight * 0.68f).coerceIn(30.dp, 36.dp)
+            minOf(maxWidth * 0.40f, tileHeight * 1.06f).coerceIn(36.dp, 54.dp)
         } else {
-            (tileHeight * 0.72f).coerceIn(76.dp, (96f * safeScale).dp)
+            minOf(maxWidth * 0.43f, tileHeight * 1.12f).coerceIn(72.dp, 152.dp)
         }
-        val bottomBreachReserve = weatherIconSize * 0.34f
-        val stripOuterPad = if (compact) 6.dp else 12.dp
-        val iconSideClearance = if (compact) 2.dp else 6.dp
+        val iconUpwardOverlap = weatherIconSize * 0.44f
+        val estimatedStripHeight = if (compact) 23.dp else (46f * safeScale).dp
+        val bottomBreachReserve = (weatherIconSize - iconUpwardOverlap - estimatedStripHeight + (if (compact) 2.dp else 4.dp))
+            .coerceAtLeast(weatherIconSize * 0.22f)
+        val stripOuterPad = if (compact) 5.dp else 12.dp
+        val iconSideClearance = if (compact) 2.dp else 4.dp
         val sideColumnWidth = ((maxWidth - weatherIconSize) / 2f - stripOuterPad - iconSideClearance)
-            .coerceAtLeast(if (compact) 28.dp else 60.dp)
+            .coerceAtLeast(if (compact) 26.dp else 54.dp)
+        val sideColumnMaxWidthPx = with(density) { sideColumnWidth.toPx() }
 
         val loaded = weatherState as? WeatherState.Loaded
         val heroWeatherCode = loaded?.weatherCode ?: 1
@@ -245,17 +418,88 @@ fun FlipForecastClockWidget(
             shadow = stripSecondaryTextShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
-        val cityMaxWidthPx = with(density) { sideColumnWidth.toPx() }
+        val cityMinSp = if (compact) 6f else 10f
         val maximizedCityFontSize = rememberMaxFitSingleLineFontSize(
             text = displayedCity,
             style = cityBaseStyle,
-            maxWidthPx = cityMaxWidthPx,
-            minSp = if (compact) 5.5f else 9f,
-            maxSp = if (compact) 9.5f else 22f * safeScale,
+            maxWidthPx = sideColumnMaxWidthPx,
+            minSp = cityMinSp,
+            maxSp = if (compact) 9.5f else 20f * safeScale,
         )
 
+        val dateStyle = MaterialTheme.typography.titleMedium.copy(
+            fontFamily = secondaryFont,
+            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold),
+            shadow = stripPrimaryTextShadow,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        )
+        val dateFontSize = rememberMaxFitSingleLineFontSize(
+            text = timeParts.dateShortText,
+            style = dateStyle,
+            maxWidthPx = sideColumnMaxWidthPx,
+            minSp = if (compact) 5.5f else 9.5f,
+            maxSp = if (compact) 6.5f else 13.5f * safeScale,
+        )
+
+        val windText = if (loaded != null) {
+            formatWindSummary(
+                windSpeedKmh = loaded.windSpeedKmh,
+                windDirectionDegrees = loaded.windDirectionDegrees,
+                useFahrenheit = useFahrenheit,
+                locale = locale,
+            )
+        } else {
+            ""
+        }
+        val windStyle = MaterialTheme.typography.labelMedium.copy(
+            fontFamily = secondaryFont,
+            fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
+            shadow = stripSecondaryTextShadow,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        )
+        val windFontSize = rememberMaxFitSingleLineFontSize(
+            text = windText.ifEmpty { "↑ 10.0 km/h" },
+            style = windStyle,
+            maxWidthPx = sideColumnMaxWidthPx,
+            minSp = if (compact) 5f else 9f,
+            maxSp = if (compact) 5.5f else 12f * safeScale,
+        )
+
+        val tempText = if (loaded != null) {
+            formatCompactDegree(loaded.temperatureC, useFahrenheit, includeUnit = true)
+        } else {
+            "--°"
+        }
+        val tempStyle = MaterialTheme.typography.titleLarge.copy(
+            fontFamily = secondaryFont,
+            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold),
+            shadow = stripPrimaryTextShadow,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        )
+        val tempFontSize = rememberMaxFitSingleLineFontSize(
+            text = tempText,
+            style = tempStyle,
+            maxWidthPx = sideColumnMaxWidthPx,
+            minSp = if (compact) 7.5f else 13f,
+            maxSp = if (compact) 9f else 20f * safeScale,
+        )
+        val tempWidthPx = rememberSingleLineWidthPx(
+            text = tempText,
+            style = tempStyle.copy(fontSize = tempFontSize),
+        )
+        val batteryWidthDp = if (compact) 20.dp else (36f * safeScale).dp
+        val batteryHeightDp = if (compact) 10.dp else (17f * safeScale).dp
+        val batteryGapDp = if (compact) 3.dp else (5f * safeScale).dp
+        val batteryAndTempFitSideBySide = with(density) {
+            (tempWidthPx + (batteryWidthDp + batteryGapDp).toPx()) <= sideColumnMaxWidthPx
+        }
+        val isCityTight = sideColumnWidth < (if (compact) 46.dp else (98f * safeScale).dp) ||
+            !batteryAndTempFitSideBySide ||
+            maximizedCityFontSize.value < (if (compact) 6.5f else 11.5f)
+        val replaceCityWithBattery = showBattery && isCityTight
+
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Inner housing + metadata strip; outer padding reserves unclipped room for bottom ~1/3 icon breach
+            // Inner housing + metadata strip; outer padding reserves unclipped room for bottom icon breach
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -365,15 +609,10 @@ fun FlipForecastClockWidget(
                             ) {
                                 Text(
                                     text = timeParts.dateShortText,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = secondaryFont,
-                                        fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold),
-                                        fontSize = (if (compact) 6.5f else 13.5f * safeScale).sp,
-                                        shadow = stripPrimaryTextShadow,
-                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                    ),
+                                    style = dateStyle.copy(fontSize = dateFontSize),
                                     color = stripTextPrimary,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
@@ -405,21 +644,11 @@ fun FlipForecastClockWidget(
 
                                     is WeatherState.Loaded -> {
                                         Text(
-                                            text = formatWindSummary(
-                                                windSpeedKmh = weatherState.windSpeedKmh,
-                                                windDirectionDegrees = weatherState.windDirectionDegrees,
-                                                useFahrenheit = useFahrenheit,
-                                                locale = locale,
-                                            ),
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontFamily = secondaryFont,
-                                                fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
-                                                fontSize = (if (compact) 5.5f else 12f * safeScale).sp,
-                                                shadow = stripSecondaryTextShadow,
-                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                            ),
+                                            text = windText,
+                                            style = windStyle.copy(fontSize = windFontSize),
                                             color = stripTextSecondary,
                                             maxLines = 1,
+                                            softWrap = false,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
@@ -436,6 +665,7 @@ fun FlipForecastClockWidget(
                                             ),
                                             color = stripTextSecondary,
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
 
@@ -451,6 +681,7 @@ fun FlipForecastClockWidget(
                                             ),
                                             color = stripTextSecondary,
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -462,61 +693,66 @@ fun FlipForecastClockWidget(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else (6f * safeScale).dp, Alignment.End),
+                                    horizontalArrangement = Arrangement.spacedBy(batteryGapDp, Alignment.End),
                                 ) {
-                                    if (showBattery) {
+                                    if (showBattery && !replaceCityWithBattery) {
                                         HorizontalBatteryBadge(
                                             batteryPercent = batteryPercent,
                                             isCharging = isCharging,
                                             contentColor = stripTextPrimary,
                                             fontFamily = secondaryFont,
                                             fontSize = (if (compact) 5.5f else 9.5f * safeScale).sp,
-                                            width = if (compact) 20.dp else (39f * safeScale).dp,
-                                            height = if (compact) 10.dp else (18f * safeScale).dp,
+                                            width = batteryWidthDp,
+                                            height = batteryHeightDp,
                                         )
                                     }
                                     Text(
-                                        text = if (loaded != null) {
-                                            formatCompactDegree(loaded.temperatureC, useFahrenheit, includeUnit = true)
-                                        } else {
-                                            "--°"
-                                        },
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            fontFamily = secondaryFont,
-                                            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold),
-                                            fontSize = (if (compact) 9f else 20f * safeScale).sp,
-                                            shadow = stripPrimaryTextShadow,
-                                            platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                        ),
+                                        text = tempText,
+                                        style = tempStyle.copy(fontSize = tempFontSize),
                                         color = stripTextPrimary,
                                         maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Text(
-                                    text = displayedCity,
-                                    style = cityBaseStyle.copy(
-                                        fontSize = maximizedCityFontSize,
-                                        lineHeight = (maximizedCityFontSize.value * 1.08f).sp,
-                                    ),
-                                    color = stripTextSecondary,
-                                    textAlign = TextAlign.End,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Clip,
-                                )
+                                if (replaceCityWithBattery) {
+                                    Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
+                                    HorizontalBatteryBadge(
+                                        batteryPercent = batteryPercent,
+                                        isCharging = isCharging,
+                                        contentColor = stripTextPrimary,
+                                        fontFamily = secondaryFont,
+                                        fontSize = (if (compact) 5.5f else 9.5f * safeScale).sp,
+                                        width = batteryWidthDp,
+                                        height = batteryHeightDp,
+                                    )
+                                } else {
+                                    Text(
+                                        text = displayedCity,
+                                        style = cityBaseStyle.copy(
+                                            fontSize = maximizedCityFontSize,
+                                            lineHeight = (maximizedCityFontSize.value * 1.08f).sp,
+                                        ),
+                                        color = stripTextSecondary,
+                                        textAlign = TextAlign.End,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Enlarged centered Volumetric Weather Icon: top ~1/3 overlaps up into cards, bottom ~1/3 breaches beyond glass edge
+            // Enlarged centered Volumetric Weather Icon: top ~44% overlaps into cards, bottom breaches beyond glass edge
             VolumetricWeatherArtwork(
                 weatherCode = heroWeatherCode,
                 isDay = heroIsDay,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = tileHeight - weatherIconSize * 0.34f)
+                    .offset(y = tileHeight - iconUpwardOverlap)
                     .size(weatherIconSize)
                     .zIndex(2f),
             )
@@ -806,13 +1042,25 @@ fun CompactFlipGlassClockWidget(
         val tileGap = if (compact) 8.dp else 16.dp
         val smokedCorner = if (compact) 10.dp else (18f * safeScale).dp
         val tileCorner = if (compact) 6.dp else (11f * safeScale).dp
-        val tileHeight = if (compact) 44.dp else (114f * safeScale).dp
-        val weatherIconSize = if (compact) 34.dp else (tileHeight * 0.78f).coerceIn(78.dp, (94f * safeScale).dp)
-        val bottomBreachReserve = weatherIconSize * 0.34f
-        val footerOuterPad = if (compact) 7.dp else 14.dp
-        val iconSideClearance = if (compact) 2.dp else 6.dp
+        val glassBowAmount = if (compact) 1.5.dp else (3.6f * safeScale).dp
+        val cardBowAmount = if (compact) 0.8.dp else (1.8f * safeScale).dp
+        val tileWidthApprox = ((maxWidth - tileHorizontalInset * 2 - tileGap) / 2f).coerceAtLeast(36.dp)
+        val tileHeight = if (compact) 44.dp else minOf((114f * safeScale).dp, tileWidthApprox * 0.92f)
+
+        val weatherIconSize = if (compact) {
+            minOf(maxWidth * 0.40f, tileHeight * 1.05f).coerceIn(36.dp, 52.dp)
+        } else {
+            minOf(maxWidth * 0.43f, tileHeight * 1.14f).coerceIn(72.dp, (144f * safeScale).dp)
+        }
+        val iconUpwardOverlap = weatherIconSize * 0.42f
+        val estimatedFooterHeight = if (compact) 24.dp else (50f * safeScale).dp
+        val bottomBreachReserve = (weatherIconSize - iconUpwardOverlap - estimatedFooterHeight + (if (compact) 2.dp else 4.dp))
+            .coerceAtLeast(weatherIconSize * 0.22f)
+        val footerOuterPad = if (compact) 6.dp else 14.dp
+        val iconSideClearance = if (compact) 2.dp else 4.dp
         val sideColumnWidth = ((maxWidth - weatherIconSize) / 2f - footerOuterPad - iconSideClearance)
-            .coerceAtLeast(if (compact) 28.dp else 56.dp)
+            .coerceAtLeast(if (compact) 26.dp else 54.dp)
+        val sideColumnMaxWidthPx = with(density) { sideColumnWidth.toPx() }
 
         val cityBaseStyle = MaterialTheme.typography.titleSmall.copy(
             fontFamily = secondaryFont,
@@ -829,12 +1077,33 @@ fun CompactFlipGlassClockWidget(
         val maximizedCityFontSize = rememberMaxFitSingleLineFontSize(
             text = displayedLeftTitle,
             style = cityBaseStyle,
-            maxWidthPx = with(density) { sideColumnWidth.toPx() },
-            minSp = if (compact) 6f else 9.5f,
-            maxSp = if (compact) 10.5f else 24f * safeScale,
+            maxWidthPx = sideColumnMaxWidthPx,
+            minSp = if (compact) 6f else 10f,
+            maxSp = if (compact) 10f else 21f * safeScale,
+        )
+        val summaryStyle = MaterialTheme.typography.bodySmall.copy(
+            fontFamily = secondaryFont,
+            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
+            shadow = footerLightShadow,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        )
+        val summaryFontSize = rememberMaxFitSingleLineFontSize(
+            text = loaded?.summary.orEmpty(),
+            style = summaryStyle,
+            maxWidthPx = sideColumnMaxWidthPx,
+            minSp = if (compact) 5.5f else 9.5f,
+            maxSp = if (compact) 6f else 12.5f * safeScale,
         )
 
-        val smokedShape = RoundedCornerShape(smokedCorner)
+        val batteryWidthDp = if (compact) 20.dp else (36f * safeScale).dp
+        val batteryHeightDp = if (compact) 10.dp else (17f * safeScale).dp
+        val isCityTight = sideColumnWidth < (if (compact) 46.dp else (102f * safeScale).dp) ||
+            maximizedCityFontSize.value < (if (compact) 6.5f else 11.5f)
+        val replaceCityWithBattery = showBattery && loaded != null && (compact || isCityTight)
+
+        val smokedShape = remember(smokedCorner, glassBowAmount) {
+            BowedConvexGlassShape(cornerRadius = smokedCorner, bowAmount = glassBowAmount)
+        }
         val smokedBrush = Brush.verticalGradient(
             0.00f to smokedGlassTop,
             0.46f to smokedGlassMid,
@@ -842,64 +1111,103 @@ fun CompactFlipGlassClockWidget(
         )
 
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Inner plate + cards container; bottomBreachReserve leaves room below glass for bottom ~1/3 icon breach
+            // Inner plate + cards container; bottomBreachReserve leaves room below glass for bottom icon breach
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = bottomBreachReserve),
             ) {
-                // Lower Curved Dark Smoked-Glass Backing Plate
+                // Lower Convex-Bowed Dark Smoked-Glass Backing Plate
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = topCardInset)
                         .drawBehind {
                             val radiusPx = smokedCorner.toPx()
+                            val bowPx = glassBowAmount.toPx()
                             val shadowInset = if (compact) 3.dp.toPx() else 7.dp.toPx()
-                            val shadowDrop = if (compact) 2.5.dp.toPx() else 6.dp.toPx()
-                            drawRoundRect(
+                            val shadowDrop = if (compact) 3.dp.toPx() else 7.dp.toPx()
+                            val shadowW = (size.width - shadowInset * 2f).coerceAtLeast(2f)
+                            val shadowPath = buildBowedGlassPath(
+                                width = shadowW,
+                                height = size.height,
+                                cornerPx = radiusPx,
+                                bowPx = bowPx * 1.15f,
+                            )
+                            shadowPath.translate(Offset(shadowInset, shadowDrop))
+                            drawPath(
+                                path = shadowPath,
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
                                         Color.Black.copy(alpha = 0.08f),
-                                        Color.Black.copy(alpha = 0.42f),
+                                        Color.Black.copy(alpha = 0.44f),
                                     ),
-                                    startY = size.height * 0.5f,
-                                    endY = size.height + shadowDrop,
+                                    startY = size.height * 0.45f,
+                                    endY = size.height + shadowDrop + bowPx,
                                 ),
-                                topLeft = Offset(shadowInset, shadowDrop),
-                                size = Size((size.width - shadowInset * 2f).coerceAtLeast(1f), size.height),
-                                cornerRadius = CornerRadius(radiusPx, radiusPx),
                             )
                         },
                 ) {
                     Surface(
                         shape = smokedShape,
                         color = Color.Transparent,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(smokedShape)
                             .background(smokedBrush)
                             .drawBehind {
+                                val cornerPx = smokedCorner.toPx()
+                                val bowPx = glassBowAmount.toPx()
+                                val insetPx = 1.dp.toPx()
+                                // Center-forward convex dome specular glow
                                 drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        0.00f to Color.Black.copy(alpha = 0.26f),
-                                        0.12f to Color.Transparent,
-                                        0.88f to Color.Transparent,
-                                        1.00f to Color.Black.copy(alpha = 0.26f),
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = 0.14f),
+                                            Color.White.copy(alpha = 0.05f),
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(size.width * 0.5f, size.height * 0.44f),
+                                        radius = size.width * 0.54f,
                                     ),
                                 )
-                                drawLine(
-                                    color = Color.White.copy(alpha = 0.26f),
-                                    start = Offset(smokedCorner.toPx() * 0.45f, 1.dp.toPx()),
-                                    end = Offset(size.width - smokedCorner.toPx() * 0.45f, 1.dp.toPx()),
-                                    strokeWidth = 1.dp.toPx(),
+                                // Recessed side vignette curving outer edges away from viewer
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        0.00f to Color.Black.copy(alpha = 0.34f),
+                                        0.16f to Color.Transparent,
+                                        0.84f to Color.Transparent,
+                                        1.00f to Color.Black.copy(alpha = 0.34f),
+                                    ),
                                 )
-                                drawLine(
-                                    color = Color.Black.copy(alpha = 0.36f),
-                                    start = Offset(smokedCorner.toPx() * 0.45f, size.height - 1.dp.toPx()),
-                                    end = Offset(size.width - smokedCorner.toPx() * 0.45f, size.height - 1.dp.toPx()),
-                                    strokeWidth = 1.2.dp.toPx(),
+                                // Bowed curved top specular highlight strongest at center peak
+                                drawPath(
+                                    path = buildBowedTopRimPath(
+                                        width = size.width,
+                                        height = size.height,
+                                        cornerPx = cornerPx,
+                                        bowPx = bowPx,
+                                        insetPx = insetPx,
+                                    ),
+                                    brush = Brush.horizontalGradient(
+                                        0.00f to Color.White.copy(alpha = 0.10f),
+                                        0.50f to Color.White.copy(alpha = 0.44f),
+                                        1.00f to Color.White.copy(alpha = 0.10f),
+                                    ),
+                                    style = Stroke(width = 1.15.dp.toPx(), cap = StrokeCap.Round),
+                                )
+                                // Bowed bottom shadow rim
+                                drawPath(
+                                    path = buildBowedBottomRimPath(
+                                        width = size.width,
+                                        height = size.height,
+                                        cornerPx = cornerPx,
+                                        bowPx = bowPx,
+                                        insetPx = insetPx,
+                                    ),
+                                    color = Color.Black.copy(alpha = 0.42f),
+                                    style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round),
                                 )
                             },
                     ) {
@@ -931,37 +1239,44 @@ fun CompactFlipGlassClockWidget(
                                         start = footerOuterPad,
                                         end = footerOuterPad,
                                         top = if (compact) 2.dp else 4.dp,
-                                        bottom = if (compact) 4.dp else 7.dp,
+                                        bottom = (if (compact) 4.dp else 7.dp) + glassBowAmount * 0.55f,
                                     )
                                     .testTag("compact_flip_weather_footer"),
                             ) {
                                 Column(
                                     modifier = Modifier.width(sideColumnWidth),
                                 ) {
-                                    Text(
-                                        text = displayedLeftTitle,
-                                        style = cityBaseStyle.copy(
-                                            fontSize = maximizedCityFontSize,
-                                            lineHeight = (maximizedCityFontSize.value * 1.08f).sp,
-                                        ),
-                                        color = Color.White.copy(alpha = 0.96f),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Clip,
-                                    )
+                                    if (replaceCityWithBattery) {
+                                        HorizontalBatteryBadge(
+                                            batteryPercent = batteryPercent,
+                                            isCharging = isCharging,
+                                            contentColor = Color.White,
+                                            fontFamily = secondaryFont,
+                                            fontSize = (if (compact) 5.5f else 9.5f * safeScale).sp,
+                                            width = batteryWidthDp,
+                                            height = batteryHeightDp,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = displayedLeftTitle,
+                                            style = cityBaseStyle.copy(
+                                                fontSize = maximizedCityFontSize,
+                                                lineHeight = (maximizedCityFontSize.value * 1.08f).sp,
+                                            ),
+                                            color = Color.White.copy(alpha = 0.96f),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                     if (loaded != null) {
                                         Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
                                         Text(
                                             text = weatherState.summary,
-                                            style = MaterialTheme.typography.bodySmall.copy(
-                                                fontFamily = secondaryFont,
-                                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
-                                                fontSize = (if (compact) 6f else 12.5f * safeScale).sp,
-                                                shadow = footerLightShadow,
-                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                            ),
+                                            style = summaryStyle.copy(fontSize = summaryFontSize),
                                             color = Color.White.copy(alpha = 0.82f),
                                             maxLines = 1,
+                                            softWrap = false,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
@@ -984,12 +1299,13 @@ fun CompactFlipGlassClockWidget(
                                                 style = MaterialTheme.typography.headlineMedium.copy(
                                                     fontFamily = secondaryFont,
                                                     fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
-                                                    fontSize = (if (compact) 10.5f else 25f * safeScale).sp,
+                                                    fontSize = (if (compact) 10.5f else 24f * safeScale).sp,
                                                     shadow = footerLightShadow,
                                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                                                 ),
                                                 color = Color.White,
                                                 maxLines = 1,
+                                                softWrap = false,
                                             )
                                             Column(horizontalAlignment = Alignment.End) {
                                                 Text(
@@ -1019,7 +1335,7 @@ fun CompactFlipGlassClockWidget(
                                             }
                                         }
                                     }
-                                    if (showBattery) {
+                                    if (showBattery && !replaceCityWithBattery) {
                                         if (loaded != null) {
                                             Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
                                         }
@@ -1029,8 +1345,8 @@ fun CompactFlipGlassClockWidget(
                                             contentColor = Color.White,
                                             fontFamily = secondaryFont,
                                             fontSize = (if (compact) 5.5f else 9.5f * safeScale).sp,
-                                            width = if (compact) 20.dp else (39f * safeScale).dp,
-                                            height = if (compact) 10.dp else (18f * safeScale).dp,
+                                            width = batteryWidthDp,
+                                            height = batteryHeightDp,
                                         )
                                     }
                                 }
@@ -1039,7 +1355,7 @@ fun CompactFlipGlassClockWidget(
                     }
                 }
 
-                // Elevated Silver-White Metallic Split-Flap Tiles
+                // Elevated Silver-White Metallic Split-Flap Tiles with subtle center-outward 3D bow
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(tileGap),
                     modifier = Modifier
@@ -1047,7 +1363,10 @@ fun CompactFlipGlassClockWidget(
                         .padding(horizontal = tileHorizontalInset)
                         .zIndex(1f),
                 ) {
-                    val compactTileDigitSize = (if (compact) 29f else 80f * safeScale).sp
+                    val compactTileDigitSize = minOf(
+                        if (compact) 29f else 80f * safeScale,
+                        tileHeight.value * 0.70f,
+                    ).sp
                     val compactHeaderSize = (if (compact) 6f else 12.5f * safeScale).sp
                     val compactAmPmSize = (if (compact) 6f else 11.5f * safeScale).sp
                     val digitTopOffset = if (compact) 7.dp else (14f * safeScale).dp
@@ -1072,6 +1391,8 @@ fun CompactFlipGlassClockWidget(
                         headerFontSize = compactHeaderSize,
                         amPmText = null,
                         amPmSize = compactAmPmSize,
+                        bulgeSide = -1,
+                        bulgeBowAmount = cardBowAmount,
                         modifier = Modifier
                             .weight(1f)
                             .height(tileHeight),
@@ -1096,6 +1417,8 @@ fun CompactFlipGlassClockWidget(
                         headerFontSize = compactHeaderSize,
                         amPmText = timeParts.amPm,
                         amPmSize = compactAmPmSize,
+                        bulgeSide = 1,
+                        bulgeBowAmount = cardBowAmount,
                         modifier = Modifier
                             .weight(1f)
                             .height(tileHeight),
@@ -1103,13 +1426,13 @@ fun CompactFlipGlassClockWidget(
                 }
             }
 
-            // Enlarged centered Volumetric Weather Icon: top ~1/3 overlaps up into cards, bottom ~1/3 breaches beyond bottom glass
+            // Enlarged centered Volumetric Weather Icon: top ~42% overlaps into cards, bottom breaches beyond glass edge
             VolumetricWeatherArtwork(
                 weatherCode = loaded?.weatherCode ?: 3,
                 isDay = loaded?.isDay ?: !isNightMode,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = tileHeight - weatherIconSize * 0.34f)
+                    .offset(y = tileHeight - iconUpwardOverlap)
                     .size(weatherIconSize)
                     .zIndex(2f),
             )
@@ -1241,8 +1564,20 @@ private fun MechanicalSplitFlapTile(
     headerColor: Color = digitColor.copy(alpha = 0.85f),
     headerFontFamily: FontFamily = fontFamily,
     headerFontSize: TextUnit = amPmSize,
+    bulgeSide: Int = 0,
+    bulgeBowAmount: Dp = 0.dp,
 ) {
-    val tileShape = RoundedCornerShape(cornerRadius)
+    val tileShape: Shape = remember(cornerRadius, bulgeSide, bulgeBowAmount) {
+        if (bulgeSide != 0 && bulgeBowAmount > 0.dp) {
+            HalfBowedTileShape(
+                cornerRadius = cornerRadius,
+                bowAmount = bulgeBowAmount,
+                bulgeSide = bulgeSide,
+            )
+        } else {
+            RoundedCornerShape(cornerRadius)
+        }
+    }
     val tileBrush = Brush.verticalGradient(
         0.00f to topSurfaceColor,
         0.49f to topSurfaceColor.copy(alpha = 0.96f),
@@ -1252,6 +1587,22 @@ private fun MechanicalSplitFlapTile(
 
     Box(
         modifier = modifier
+            .then(
+                if (bulgeSide != 0) {
+                    Modifier.graphicsLayer {
+                        cameraDistance = 15f * density
+                        // Left card (-1) tilts inner right edge toward viewer (-Y rot); right card (+1) mirrors (+Y rot)
+                        rotationY = if (bulgeSide < 0) -3.4f else 3.4f
+                        transformOrigin = if (bulgeSide < 0) {
+                            TransformOrigin(1f, 0.5f)
+                        } else {
+                            TransformOrigin(0f, 0.5f)
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .drawBehind {
                 val radiusPx = cornerRadius.toPx()
                 val stackScale = if (cornerRadius < 8.dp) 0.55f else 1f
@@ -1282,6 +1633,20 @@ private fun MechanicalSplitFlapTile(
                         size = Size((size.width - lip1Inset * 2f).coerceAtLeast(1f), size.height),
                         cornerRadius = CornerRadius(radiusPx * 0.96f, radiusPx * 0.96f),
                     )
+                } else if (bulgeSide != 0) {
+                    val bowPx = bulgeBowAmount.toPx()
+                    val shadowPath = buildHalfBowedTilePath(
+                        width = size.width,
+                        height = size.height,
+                        cornerPx = radiusPx,
+                        bowPx = bowPx,
+                        bulgeSide = bulgeSide,
+                    )
+                    shadowPath.translate(Offset(0f, 3.2.dp.toPx() * stackScale))
+                    drawPath(
+                        path = shadowPath,
+                        color = Color.Black.copy(alpha = if (isNightMode) 0.46f else 0.34f),
+                    )
                 } else {
                     drawRoundRect(
                         color = Color.Black.copy(alpha = if (isNightMode) 0.45f else 0.30f),
@@ -1308,6 +1673,23 @@ private fun MechanicalSplitFlapTile(
                     topLeft = Offset.Zero,
                     size = Size(size.width, upperFlapHeight),
                 )
+                if (bulgeSide != 0) {
+                    // Curved horizontal dome shading: brighter near inner center spine, softly shaded at outer edge
+                    val horizontalSheen = if (bulgeSide < 0) {
+                        Brush.horizontalGradient(
+                            0.00f to Color.Black.copy(alpha = 0.08f),
+                            0.55f to Color.Transparent,
+                            1.00f to Color.White.copy(alpha = 0.18f),
+                        )
+                    } else {
+                        Brush.horizontalGradient(
+                            0.00f to Color.White.copy(alpha = 0.18f),
+                            0.45f to Color.Transparent,
+                            1.00f to Color.Black.copy(alpha = 0.08f),
+                        )
+                    }
+                    drawRect(brush = horizontalSheen)
+                }
                 // Glossy inner top rim highlight
                 drawLine(
                     color = Color.White.copy(alpha = if (isNightMode) 0.20f else 0.76f),

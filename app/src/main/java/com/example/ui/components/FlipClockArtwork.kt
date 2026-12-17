@@ -196,22 +196,22 @@ fun VolumetricWeatherArtwork(
         when (weatherCode) {
             0 -> {
                 if (isDay) {
-                    drawVolumetricSun(Offset(w * 0.50f, h * 0.50f), size.minDimension * 0.34f, rays = true)
+                    drawVolumetricSun(Offset(w * 0.50f, h * 0.50f), size.minDimension * 0.31f, rays = true)
                 } else {
-                    drawVolumetricMoon(Offset(w * 0.50f, h * 0.50f), size.minDimension * 0.33f)
+                    drawVolumetricMoon(Offset(w * 0.50f, h * 0.50f), size.minDimension * 0.31f)
                 }
             }
 
             1, 2 -> {
                 if (isDay) {
-                    drawVolumetricSun(Offset(w * 0.42f, h * 0.42f), size.minDimension * 0.28f, rays = true)
+                    drawVolumetricSun(Offset(w * 0.44f, h * 0.43f), size.minDimension * 0.28f, rays = true)
                 } else {
-                    drawVolumetricMoon(Offset(w * 0.40f, h * 0.40f), size.minDimension * 0.27f)
+                    drawVolumetricMoon(Offset(w * 0.41f, h * 0.41f), size.minDimension * 0.27f)
                 }
                 drawVolumetricCloud(
-                    center = Offset(w * 0.56f, h * 0.62f),
-                    cloudWidth = w * 0.70f,
-                    cloudHeight = h * 0.42f,
+                    center = Offset(w * 0.55f, h * 0.61f),
+                    cloudWidth = w * 0.72f,
+                    cloudHeight = h * 0.44f,
                     stormTint = false,
                 )
             }
@@ -272,11 +272,11 @@ fun VolumetricWeatherArtwork(
             }
 
             else -> {
-                drawVolumetricSun(Offset(w * 0.45f, h * 0.45f), size.minDimension * 0.28f, rays = true)
+                drawVolumetricSun(Offset(w * 0.45f, h * 0.44f), size.minDimension * 0.28f, rays = true)
                 drawVolumetricCloud(
-                    center = Offset(w * 0.55f, h * 0.62f),
-                    cloudWidth = w * 0.66f,
-                    cloudHeight = h * 0.38f,
+                    center = Offset(w * 0.55f, h * 0.61f),
+                    cloudWidth = w * 0.70f,
+                    cloudHeight = h * 0.42f,
                     stormTint = false,
                 )
             }
