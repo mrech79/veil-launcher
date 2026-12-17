@@ -443,7 +443,10 @@ fun BedtimeSpotifySettingsDialog(
                         }
 
                         OutlinedButton(
-                            onClick = onAuthorizeSpotify,
+                            onClick = {
+                                onDismiss()
+                                onAuthorizeSpotify()
+                            },
                             enabled = !isConnecting,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(

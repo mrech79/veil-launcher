@@ -112,6 +112,7 @@ import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import java.util.UUID
+import kotlinx.coroutines.delay
 
 private data class PendingWidgetBind(
     val appWidgetId: Int,
@@ -1870,6 +1871,15 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        var pendingSpotifyAuthorize by remember { mutableStateOf(false) }
+        LaunchedEffect(pendingSpotifyAuthorize) {
+            if (pendingSpotifyAuthorize) {
+                delay(180L)
+                pendingSpotifyAuthorize = false
+                spotifyAppRemoteController.authorizeAndConnect(this@MainActivity)
+            }
+        }
+
         if (state.isBedtimeSpotifySettingsOpen) {
             val spotifyConnectionState by spotifyAppRemoteController.connectionState.collectAsStateWithLifecycle()
             BedtimeSpotifySettingsDialog(
@@ -1877,7 +1887,8 @@ class MainActivity : ComponentActivity() {
                 defaultPlaylistId = state.preferences.defaultSpotifySleepPlaylistId,
                 spotifyConnectionState = spotifyConnectionState,
                 onAuthorizeSpotify = {
-                    spotifyAppRemoteController.authorizeAndConnect(this@MainActivity)
+                    viewModel.closeBedtimeSpotifySettings()
+                    pendingSpotifyAuthorize = true
                 },
                 onAddPlaylist = { name, urlOrUri, setAsDefault ->
                     viewModel.addSpotifySleepPlaylist(

@@ -69,6 +69,7 @@ class SpotifyAppRemoteController(
     private var isConnecting: Boolean = false
     private var isForegroundAllowed: Boolean = false
     private var isExplicitAuthInProgress: Boolean = false
+    private var connectionAttemptId: Long = 0L
     private var pendingPlaylistUri: String? = null
     private var pendingPlaylistLabel: String? = null
     private var autoConnectSuppressedUntilUserAction: Boolean = false
@@ -161,6 +162,7 @@ class SpotifyAppRemoteController(
                 activityContext = activityContext,
                 showErrorToastOnFailure = true,
                 notifyOnConnected = true,
+                showAuthView = true,
             )
         }
     }
@@ -246,14 +248,16 @@ class SpotifyAppRemoteController(
         activityContext: Context,
         showErrorToastOnFailure: Boolean,
         notifyOnConnected: Boolean,
+        showAuthView: Boolean = true,
     ) {
         if (spotifyAppRemote?.isConnected == true || isConnecting) return
         isConnecting = true
+        val attemptId = ++connectionAttemptId
         _connectionState.value = SpotifyConnectionState.CONNECTING
 
         val connectionParams = ConnectionParams.Builder(BedtimeSpotifyDefaults.CLIENT_ID)
             .setRedirectUri(BedtimeSpotifyDefaults.REDIRECT_URI)
-            .showAuthView(true)
+            .showAuthView(showAuthView)
             .build()
 
         runCatching {
@@ -263,6 +267,10 @@ class SpotifyAppRemoteController(
                 object : Connector.ConnectionListener {
                     override fun onConnected(remote: SpotifyAppRemote) {
                         runOnMainThread {
+                            if (attemptId != connectionAttemptId) {
+                                runCatching { SpotifyAppRemote.disconnect(remote) }
+                                return@runOnMainThread
+                            }
                             isConnecting = false
                             val allowWhileReturningFromAuth = isExplicitAuthInProgress
                             isExplicitAuthInProgress = false
@@ -297,6 +305,7 @@ class SpotifyAppRemoteController(
 
                     override fun onFailure(throwable: Throwable) {
                         runOnMainThread {
+                            if (attemptId != connectionAttemptId) return@runOnMainThread
                             isConnecting = false
                             isExplicitAuthInProgress = false
                             spotifyAppRemote = null
@@ -314,6 +323,7 @@ class SpotifyAppRemoteController(
                 },
             )
         }.onFailure { throwable ->
+            if (attemptId != connectionAttemptId) return@onFailure
             isConnecting = false
             isExplicitAuthInProgress = false
             spotifyAppRemote = null
