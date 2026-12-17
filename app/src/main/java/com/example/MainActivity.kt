@@ -300,6 +300,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (spotifyAppRemoteController.handleAuthRedirectIntent(this, intent)) {
+            setIntent(Intent(intent).apply { data = null })
+            return
+        }
         if (intent.action == ACTION_OPEN_EDGE_PANEL_PICKER) {
             viewModel.goToHomeScreen()
             openEdgePanelPickerRequested = true
@@ -478,6 +482,11 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
         }
         hasOverlayPermission = Settings.canDrawOverlays(this)
+        if (savedInstanceState == null &&
+            spotifyAppRemoteController.handleAuthRedirectIntent(this, intent)
+        ) {
+            setIntent(Intent(intent).apply { data = null })
+        }
         if (intent?.action == ACTION_OPEN_EDGE_PANEL_PICKER) {
             openEdgePanelPickerRequested = true
         }
