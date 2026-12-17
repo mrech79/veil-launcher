@@ -195,6 +195,7 @@ import com.example.model.SpotifySleepPlaylist
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WallpaperKind
+import com.example.model.WeatherState
 import com.example.model.WidgetSlotConfig
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
 import com.example.ui.components.BedtimeSpotifyButton
@@ -202,6 +203,8 @@ import com.example.ui.components.BedtimeSpotifyRadialOverlay
 import com.example.ui.components.BedtimeSpotifyRadialTarget
 import com.example.ui.components.BuiltInHeaderCard
 import com.example.ui.components.DualActionButton
+import com.example.ui.components.DynamicWeatherOverlay
+import com.example.ui.components.mapWeatherToProfile
 import com.example.ui.components.EdgePanelOverlay
 import com.example.ui.components.EdgePanelTriggerHandle
 import com.example.ui.components.FloatingGlassActionMenuPopup
@@ -882,6 +885,38 @@ fun HomeScreen(
                 isPlaying = !state.isDrawerOpen &&
                     !state.isWallpaperStyleOpen &&
                     !state.isSeasonalStudioOpen,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radialBgBlurDp > 0.5f) {
+                            Modifier.blur(
+                                radius = radialBgBlurDp.dp,
+                                edgeTreatment = BlurredEdgeTreatment.Unbounded,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+        }
+        val weatherOverlayAlpha by animateFloatAsState(
+            targetValue = if (state.preferences.dynamicWeatherWallpaperEnabled) 1f else 0f,
+            animationSpec = tween(durationMillis = 500),
+            label = "dynamic_weather_overlay_alpha",
+        )
+        if (weatherOverlayAlpha > 0.001f) {
+            val loadedWeather = state.weatherState as? WeatherState.Loaded
+            val weatherProfile = mapWeatherToProfile(
+                wmoCode = loadedWeather?.weatherCode,
+                precipitationProbability = loadedWeather?.dailyForecasts?.firstOrNull()?.precipitationProbabilityPercent,
+            )
+            DynamicWeatherOverlay(
+                profile = weatherProfile,
+                enabled = state.preferences.dynamicWeatherWallpaperEnabled &&
+                    !state.isDrawerOpen &&
+                    !state.isWallpaperStyleOpen &&
+                    !state.isSeasonalStudioOpen,
+                alpha = weatherOverlayAlpha,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(

@@ -63,6 +63,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -132,6 +134,8 @@ fun WallpaperStyleDialog(
     onApplyBuiltInLandscapeStatic: () -> Unit,
     onAdvanceShuffleNext: () -> Unit,
     onToggleMakeDynamic: (Boolean) -> Unit,
+    dynamicWeatherEffectsEnabled: Boolean = true,
+    onToggleDynamicWeatherEffects: (Boolean) -> Unit = {},
     onCyclePreviewWeather: () -> Unit,
     onSetDynamicWallpaper: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
@@ -321,6 +325,8 @@ fun WallpaperStyleDialog(
                             onApplyBuiltInLandscapeStatic = onApplyBuiltInLandscapeStatic,
                             onAdvanceShuffleNext = onAdvanceShuffleNext,
                             onToggleMakeDynamic = onToggleMakeDynamic,
+                            dynamicWeatherEffectsEnabled = dynamicWeatherEffectsEnabled,
+                            onToggleDynamicWeatherEffects = onToggleDynamicWeatherEffects,
                             onCyclePreviewWeather = onCyclePreviewWeather,
                             onSetDynamicWallpaper = onSetDynamicWallpaper,
                             onRequestWeatherPermission = onRequestWeatherPermission,
@@ -394,6 +400,8 @@ private fun WallpaperOverviewBody(
     onApplyBuiltInLandscapeStatic: () -> Unit,
     onAdvanceShuffleNext: () -> Unit,
     onToggleMakeDynamic: (Boolean) -> Unit,
+    dynamicWeatherEffectsEnabled: Boolean,
+    onToggleDynamicWeatherEffects: (Boolean) -> Unit,
     onCyclePreviewWeather: () -> Unit,
     onSetDynamicWallpaper: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
@@ -833,6 +841,65 @@ private fun WallpaperOverviewBody(
                         }
                     }
                 }
+            }
+        }
+
+        // Dynamic Weather Effects procedural home overlay toggle
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = VeilCardGlass,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (dynamicWeatherEffectsEnabled) accentColor.copy(alpha = 0.42f) else VeilHairlineStrong,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .clickable(enabled = !isBusy) {
+                    val next = !dynamicWeatherEffectsEnabled
+                    if (next && weatherState is WeatherState.NeedsPermission) {
+                        onRequestWeatherPermission()
+                    }
+                    onToggleDynamicWeatherEffects(next)
+                }
+                .testTag("wallpaper_dynamic_weather_effects_card"),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_dynamic_weather_effects_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = VeilSilver,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.settings_dynamic_weather_effects_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VeilMutedSilver,
+                    )
+                }
+                Switch(
+                    checked = dynamicWeatherEffectsEnabled,
+                    onCheckedChange = { next ->
+                        if (next && weatherState is WeatherState.NeedsPermission) {
+                            onRequestWeatherPermission()
+                        }
+                        onToggleDynamicWeatherEffects(next)
+                    },
+                    enabled = !isBusy,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF06131A),
+                        checkedTrackColor = accentColor,
+                        uncheckedThumbColor = VeilMutedSilver,
+                        uncheckedTrackColor = Color.Transparent,
+                        uncheckedBorderColor = VeilHairlineStrong,
+                    ),
+                    modifier = Modifier.testTag("wallpaper_dynamic_weather_effects_switch"),
+                )
             }
         }
 

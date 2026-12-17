@@ -337,6 +337,8 @@
     <string name="settings_use_monochrome_icons_desc">Tint home and drawer app icons in a unified monochrome palette</string>
     <string name="settings_dynamic_wallpaper_accent">Dynamic wallpaper accent tint</string>
     <string name="settings_dynamic_wallpaper_accent_desc">Adapt highlights to blend with your current wallpaper</string>
+    <string name="settings_dynamic_weather_effects_title">Dynamic Weather Effects</string>
+    <string name="settings_dynamic_weather_effects_desc">Render subtle procedural sun, cloud, fog, rain, or storm ambiance behind widgets</string>
 
     <string name="settings_notification_privacy_title">Notification preview privacy</string>
     <string name="settings_notification_privacy_desc">Choose how much alert detail is visible on Home and Shade</string>

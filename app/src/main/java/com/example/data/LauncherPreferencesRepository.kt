@@ -166,6 +166,7 @@ class LauncherPreferencesRepository(
         val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
         val DYNAMIC_WALLPAPER_ACCENT = booleanPreferencesKey("dynamic_wallpaper_accent")
+        val DYNAMIC_WEATHER_WALLPAPER_ENABLED = booleanPreferencesKey("dynamic_weather_wallpaper_enabled")
         val SURFACE_STYLE = stringPreferencesKey("surface_style")
         val MASTER_ACCENT_COLOR_ARGB = longPreferencesKey("master_accent_color_argb")
         val ADAPTIVE_NIGHT_CONTRAST_ENABLED = booleanPreferencesKey("adaptive_night_contrast_enabled")
@@ -303,6 +304,7 @@ class LauncherPreferencesRepository(
             }
 
         val dynamicWallpaperAccent = prefs[Keys.DYNAMIC_WALLPAPER_ACCENT] ?: true
+        val dynamicWeatherWallpaperEnabled = prefs[Keys.DYNAMIC_WEATHER_WALLPAPER_ENABLED] ?: true
         val legacyMasterAccent = migratedGlobalFolderColor
             ?: prefs[Keys.APP_ICON_COLOR_ARGB]
             ?: prefs[Keys.LABEL_FONT_COLOR_ARGB]
@@ -386,6 +388,7 @@ class LauncherPreferencesRepository(
             showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
             notificationPreviewPrivacy = privacyMode,
             dynamicWallpaperAccent = dynamicWallpaperAccent,
+            dynamicWeatherWallpaperEnabled = dynamicWeatherWallpaperEnabled,
             surfaceStyle = surfaceStyle,
             masterAccentColorArgb = masterAccentColorArgb,
             adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
@@ -728,6 +731,7 @@ class LauncherPreferencesRepository(
             showNotificationDots = current.showNotificationDots,
             notificationPreviewPrivacy = current.notificationPreviewPrivacy,
             dynamicWallpaperAccent = current.dynamicWallpaperAccent,
+            dynamicWeatherWallpaperEnabled = current.dynamicWeatherWallpaperEnabled,
             surfaceStyle = current.surfaceStyle,
             masterAccentColorArgb = current.masterAccentColorArgb,
             adaptiveNightContrastEnabled = current.adaptiveNightContrastEnabled,
@@ -872,6 +876,7 @@ class LauncherPreferencesRepository(
                 .takeIf { it in NotificationPreviewPrivacy.allModes }
                 ?: NotificationPreviewPrivacy.FULL
             prefs[Keys.DYNAMIC_WALLPAPER_ACCENT] = parsed.dynamicWallpaperAccent
+            prefs[Keys.DYNAMIC_WEATHER_WALLPAPER_ENABLED] = parsed.dynamicWeatherWallpaperEnabled
             prefs[Keys.SURFACE_STYLE] = parsed.surfaceStyle
                 .takeIf { it in SurfaceStyleId.allModes }
                 ?: SurfaceStyleId.AUTO_GLASS
@@ -1462,6 +1467,10 @@ class LauncherPreferencesRepository(
                 }
             }
         }
+    }
+
+    suspend fun setDynamicWeatherWallpaperEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.DYNAMIC_WEATHER_WALLPAPER_ENABLED] = enabled }
     }
 
     suspend fun setSurfaceStyle(style: String) {

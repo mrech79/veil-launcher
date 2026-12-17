@@ -2776,6 +2776,10 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setDynamicWallpaperAccent(enabled) }
     }
 
+    fun setDynamicWeatherWallpaperEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setDynamicWeatherWallpaperEnabled(enabled) }
+    }
+
     fun setSurfaceStyle(style: String) {
         viewModelScope.launch { prefsRepository.setSurfaceStyle(style) }
     }
