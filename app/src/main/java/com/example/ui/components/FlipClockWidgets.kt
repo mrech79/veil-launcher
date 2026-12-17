@@ -378,7 +378,7 @@ fun FlipForecastClockWidget(
             val estStrip = (46f * safeScale).dp
             val estProtrusion = (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
             val estOverlap = (tileHeight * 0.46f).coerceIn(34.dp, 64.dp)
-            (estStrip + estProtrusion + estOverlap).coerceIn(76.dp, minOf(maxWidth * 0.44f, 148.dp))
+            (estStrip + estProtrusion + estOverlap).coerceIn(76.dp, minOf(maxWidth * 0.48f, 168.dp)) * 1.15f
         }
         val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
         val fourDayClearance = if (compact) 2.dp else 6.dp
@@ -748,7 +748,7 @@ fun FlipForecastClockWidget(
                     isDay = heroIsDay,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .offset(y = bottomProtrusion + 10.dp)
+                        .offset(x = (-10).dp, y = bottomProtrusion + 10.dp)
                         .size(weatherIconSize)
                         .zIndex(10f),
                 )
@@ -1930,7 +1930,7 @@ fun ConvexFlipGlassClockWidget(
                 isDay = loaded?.isDay ?: !isNightMode,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(y = bottomProtrusion + 10.dp)
+                    .offset(y = bottomProtrusion + 8.dp)                    
                     .size(weatherIconSize)
                     .zIndex(10f),
             )
