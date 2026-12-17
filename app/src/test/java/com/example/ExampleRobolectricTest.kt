@@ -330,15 +330,20 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `clock styles omit legacy styles and weather defaults to fahrenheit`() {
+  fun `clock styles omit legacy and removed styles and weather defaults to fahrenheit`() {
     assertTrue(LauncherPreferences().useFahrenheit)
     assertFalse(ClockStyleId.allIds.contains(ClockStyleId.LEGACY_GHOST_BLOCK))
     assertFalse(ClockStyleId.allIds.contains(ClockStyleId.LEGACY_EDITORIAL_CARD))
     assertFalse(ClockStyleId.allIds.contains(ClockStyleId.LEGACY_SPLIT_CAPSULE))
+    assertFalse(ClockStyleId.allIds.contains(ClockStyleId.DIGITAL_FORECAST_CARD))
+    assertFalse(ClockStyleId.allIds.contains(ClockStyleId.BOLD_NUMERIC_DAY))
+    assertFalse(ClockStyleId.allIds.contains(ClockStyleId.CHRONO_MONO))
+    assertFalse(ClockStyleId.allIds.contains(ClockStyleId.STACKED_THIN))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.ANALOG_FORECAST_CARD))
-    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.DIGITAL_FORECAST_CARD))
-    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.BOLD_NUMERIC_DAY))
-    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.CHRONO_MONO))
+    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.FLIP_FORECAST_CARD))
+    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.COMPACT_FLIP_GLASS_CARD))
+    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.STACKED_SOFT))
+    assertTrue(BuiltInWidgetId.allIds.contains(BuiltInWidgetId.FOUR_DAY_FORECAST))
   }
 
   @Test
@@ -1535,7 +1540,7 @@ class ExampleRobolectricTest {
   fun `clock pre-add staging applies on confirm and restores snapshot on cancel`() = runBlocking<Unit> {
     val application = ApplicationProvider.getApplicationContext<android.app.Application>()
     val repo = LauncherPreferencesRepository(application)
-    repo.setClockSettings(clockStyleId = ClockStyleId.STACKED_THIN, showAlarm = true, showBattery = true)
+    repo.setClockSettings(clockStyleId = ClockStyleId.STACKED_SOFT, showAlarm = true, showBattery = true)
     repo.setUseFahrenheit(true)
     repo.setShowBuiltInWeather(true)
 
@@ -1556,7 +1561,7 @@ class ExampleRobolectricTest {
     }
     try {
       withTimeout(3_000L) {
-        while (viewModel.uiState.value.preferences.clockStyleId != ClockStyleId.STACKED_THIN ||
+        while (viewModel.uiState.value.preferences.clockStyleId != ClockStyleId.STACKED_SOFT ||
           !viewModel.uiState.value.preferences.useFahrenheit
         ) {
           Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -1565,6 +1570,7 @@ class ExampleRobolectricTest {
       }
 
       val initialWidgetCount = viewModel.uiState.value.preferences.headerWidgets.size
+      assertFalse(viewModel.hasWidgetConflictOnHome(BuiltInWidgetId.CLOCK_WEATHER))
 
       viewModel.openClockSettingsForNewWidget(
         builtInId = BuiltInWidgetId.CLOCK_WEATHER,
@@ -1577,20 +1583,20 @@ class ExampleRobolectricTest {
       assertTrue(viewModel.uiState.value.isPendingClockWidgetInsert)
 
       viewModel.setClockSettings(
-        clockStyleId = ClockStyleId.BOLD_NUMERIC_DAY,
+        clockStyleId = ClockStyleId.BOLD_BLOCK,
         showAlarm = false,
         showBattery = false,
       )
       viewModel.setUseFahrenheit(false)
-      awaitPrefs { it.clockStyleId == ClockStyleId.BOLD_NUMERIC_DAY && !it.useFahrenheit }
+      awaitPrefs { it.clockStyleId == ClockStyleId.BOLD_BLOCK }
 
       viewModel.cancelPendingClockWidgetInsert()
       Shadows.shadowOf(Looper.getMainLooper()).idle()
       assertFalse(viewModel.uiState.value.isClockSettingsOpen)
       assertFalse(viewModel.uiState.value.isPendingClockWidgetInsert)
 
-      val restored = awaitPrefs { it.clockStyleId == ClockStyleId.STACKED_THIN && it.useFahrenheit }
-      assertEquals(ClockStyleId.STACKED_THIN, restored.clockStyleId)
+      val restored = awaitPrefs { it.clockStyleId == ClockStyleId.STACKED_SOFT && it.useFahrenheit }
+      assertEquals(ClockStyleId.STACKED_SOFT, restored.clockStyleId)
       assertTrue(restored.useFahrenheit)
       assertEquals(initialWidgetCount, restored.headerWidgets.size)
 
@@ -1602,12 +1608,12 @@ class ExampleRobolectricTest {
       )
       Shadows.shadowOf(Looper.getMainLooper()).idle()
       viewModel.setClockSettings(
-        clockStyleId = ClockStyleId.DIGITAL_FORECAST_CARD,
+        clockStyleId = ClockStyleId.ANALOG_FORECAST_CARD,
         showAlarm = true,
         showBattery = true,
       )
       viewModel.setUseFahrenheit(false)
-      awaitPrefs { it.clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD && !it.useFahrenheit }
+      awaitPrefs { it.clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD }
 
       viewModel.confirmPendingClockWidgetInsert()
       Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -1615,9 +1621,10 @@ class ExampleRobolectricTest {
       assertFalse(viewModel.uiState.value.isPendingClockWidgetInsert)
 
       val confirmed = awaitPrefs { it.headerWidgets.size == initialWidgetCount + 1 }
-      assertEquals(ClockStyleId.DIGITAL_FORECAST_CARD, confirmed.clockStyleId)
-      assertFalse(confirmed.useFahrenheit)
+      assertEquals(ClockStyleId.ANALOG_FORECAST_CARD, confirmed.clockStyleId)
+      assertTrue(confirmed.useFahrenheit)
       assertEquals(BuiltInWidgetId.CLOCK_WEATHER, confirmed.headerWidgets.last().builtInId)
+      assertEquals(ClockStyleId.ANALOG_FORECAST_CARD, confirmed.headerWidgets.last().clockStyleId)
     } finally {
       collectJob.cancel()
       Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -2228,8 +2235,8 @@ class ExampleRobolectricTest {
 
   @Test
   fun `flip forecast and compact flip glass add strictly two clock styles without light dark duplicates`() {
-    assertEquals(12, ClockStyleId.allIds.size)
-    assertEquals(12, ClockStyleId.allIds.distinct().size)
+    assertEquals(8, ClockStyleId.allIds.size)
+    assertEquals(8, ClockStyleId.allIds.distinct().size)
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.FLIP_FORECAST_CARD))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.COMPACT_FLIP_GLASS_CARD))
   }

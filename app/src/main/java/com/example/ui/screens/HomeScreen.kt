@@ -261,7 +261,7 @@ fun HomeScreen(
     onDoubleTapEmptySpace: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenButtonSettings: () -> Unit = onOpenSettings,
-    onOpenClockSettings: () -> Unit,
+    onOpenClockSettings: (String?) -> Unit,
     onOpenAddWidgetAtPosition: (Float, Float) -> Unit,
     onOpenAddAppAtPosition: (Float, Float) -> Unit,
     onOpenAddFolderAtPosition: (Float, Float) -> Unit,
@@ -1229,7 +1229,7 @@ fun HomeScreen(
                     onSetBuiltInStackable = onSetBuiltInStackable,
                     onRequestAddBuiltInStackPage = onRequestAddBuiltInStackPage,
                     onRemoveDisplayedBuiltInHeaderPage = onRemoveDisplayedBuiltInHeaderPage,
-                    onOpenClockSettings = onOpenClockSettings,
+                    onOpenClockSettings = { onOpenClockSettings(null) },
                     onRequestWeatherPermission = onRequestWeatherPermission,
                     onOpenWeatherApp = onOpenWeatherApp,
                 )
@@ -1325,7 +1325,7 @@ fun HomeScreen(
                                 false
                             }
                         },
-                        onOpenClockSettings = onOpenClockSettings,
+                        onOpenClockSettings = { onOpenClockSettings(slot.id) },
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
                     )
@@ -2034,7 +2034,7 @@ fun HomeScreen(
                 onMoveToDesktop = { onMoveFolderToDesktop(activePopupFolder.folder.id) },
                 onMoveToRadialFan = { onAbsorbFolderToRadialFan(activePopupFolder.folder.id) },
                 onDeleteFolder = { onDeleteFolder(activePopupFolder.folder.id) },
-                onOpenClockSettings = onOpenClockSettings,
+                onOpenClockSettings = { onOpenClockSettings(null) },
                 onEnterWidgetEditMode = onEnterWidgetEditMode,
                 onExitWidgetEditMode = onExitWidgetEditMode,
                 onUpdateFolderWidgetLayout = { wf, ch, ox, oy ->

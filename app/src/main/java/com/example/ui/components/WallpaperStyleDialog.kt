@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,6 +15,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,8 +89,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.DynamicPreviewWeatherMode
 import com.example.model.PendingWallpaperDraft
@@ -116,6 +117,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun WallpaperStyleDialog(
+    visible: Boolean = true,
     homeSpec: WallpaperSlotSpec,
     lockSpec: WallpaperSlotSpec,
     hubState: WallpaperHubState,
@@ -143,7 +145,11 @@ fun WallpaperStyleDialog(
     onDismiss: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
-    var selectedTarget by remember(pendingDraft) { mutableStateOf(WallpaperTarget.BOTH) }
+    var displayPendingDraft by remember { mutableStateOf(pendingDraft) }
+    if (visible) {
+        displayPendingDraft = pendingDraft
+    }
+    var selectedTarget by remember(displayPendingDraft) { mutableStateOf(WallpaperTarget.BOTH) }
 
     val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(50),
@@ -161,21 +167,16 @@ fun WallpaperStyleDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = {
-            if (pendingDraft != null) {
-                onDiscardDraft()
-            } else {
-                onDismiss()
-            }
-        },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(durationMillis = 190)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 170)),
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(35f),
     ) {
-        BackHandler {
-            if (pendingDraft != null) {
+        BackHandler(enabled = visible) {
+            if (displayPendingDraft != null) {
                 onDiscardDraft()
             } else {
                 onDismiss()
@@ -187,6 +188,11 @@ fun WallpaperStyleDialog(
             contentColor = VeilSilver,
             modifier = Modifier
                 .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
                 .testTag("wallpaper_style_dialog"),
         ) {
             Box(
@@ -200,14 +206,14 @@ fun WallpaperStyleDialog(
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 620.dp)
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
                 ) {
                     // Header
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        if (pendingDraft != null) {
+                        if (displayPendingDraft != null) {
                             IconButton(
                                 onClick = onDiscardDraft,
                                 modifier = Modifier.testTag("wallpaper_draft_back"),
@@ -230,7 +236,7 @@ fun WallpaperStyleDialog(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (pendingDraft != null) {
+                                text = if (displayPendingDraft != null) {
                                     stringResource(R.string.wallpaper_apply_title)
                                 } else {
                                     stringResource(R.string.wallpaper_style_title)
@@ -241,8 +247,8 @@ fun WallpaperStyleDialog(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (pendingDraft != null) {
-                                    pendingDraft.displayName
+                                text = if (displayPendingDraft != null) {
+                                    displayPendingDraft?.displayName.orEmpty()
                                 } else {
                                     stringResource(R.string.wallpaper_style_subtitle)
                                 },
@@ -253,7 +259,7 @@ fun WallpaperStyleDialog(
                             )
                         }
 
-                        if (pendingDraft == null) {
+                        if (displayPendingDraft == null) {
                             TextButton(
                                 onClick = onOpenSystemWallpaperChooser,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -288,9 +294,10 @@ fun WallpaperStyleDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    if (pendingDraft == null) {
+                    val activeDraft = displayPendingDraft
+                    if (activeDraft == null) {
                         WallpaperOverviewBody(
                             homeSpec = homeSpec,
                             lockSpec = lockSpec,
@@ -323,7 +330,7 @@ fun WallpaperStyleDialog(
                         )
                     } else {
                         WallpaperApplyDraftBody(
-                            draft = pendingDraft,
+                            draft = activeDraft,
                             selectedTarget = selectedTarget,
                             isBusy = isBusy,
                             accentColor = accentColor,
@@ -450,7 +457,7 @@ private fun WallpaperOverviewBody(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
@@ -551,9 +558,9 @@ private fun WallpaperOverviewBody(
                         hubState.photoPoolPaths.size,
                     )
                 } else if (isPhotosSelected && hubState.activePhotoName() != null) {
-                    hubState.activePhotoName()!!
+                    hubState.activePhotoName()
                 } else {
-                    stringResource(R.string.wallpaper_upload_photo_subtitle)
+                    null
                 },
                 icon = Icons.Outlined.PhotoLibrary,
                 selected = isPhotosSelected,
@@ -576,11 +583,7 @@ private fun WallpaperOverviewBody(
 
             SourceTileCard(
                 title = stringResource(R.string.wallpaper_upload_video),
-                subtitle = if (isVideoSelected && !hubState.activeVideoName.isNullOrBlank()) {
-                    hubState.activeVideoName
-                } else {
-                    stringResource(R.string.wallpaper_upload_video_subtitle)
-                },
+                subtitle = null,
                 icon = Icons.Outlined.VideoLibrary,
                 selected = isVideoSelected,
                 accentColor = accentColor,
@@ -594,11 +597,7 @@ private fun WallpaperOverviewBody(
 
             SourceTileCard(
                 title = stringResource(R.string.wallpaper_builtin_landscapes),
-                subtitle = if (isLandscapesSelected) {
-                    hubState.activeSourceSummary()
-                } else {
-                    stringResource(R.string.wallpaper_builtin_landscapes_subtitle)
-                },
+                subtitle = null,
                 icon = Icons.Outlined.Landscape,
                 previewDrawableResId = activeLandscape.drawableResId,
                 selected = isLandscapesSelected,
@@ -871,14 +870,14 @@ private fun WallpaperOverviewBody(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(12.dp),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(13.dp))
                         .background(
                             Brush.linearGradient(
                                 colors = if (studioLocked) {
@@ -893,7 +892,7 @@ private fun WallpaperOverviewBody(
                         imageVector = if (studioLocked) Icons.Outlined.Lock else Icons.Outlined.AutoAwesome,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
 
@@ -903,7 +902,7 @@ private fun WallpaperOverviewBody(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = if (studioLocked) {
                             stringResource(R.string.wallpaper_create_seasonal_locked_desc)
@@ -916,8 +915,6 @@ private fun WallpaperOverviewBody(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
     }
 }
 
@@ -953,7 +950,7 @@ private fun WallpaperSlotPreviewCard(
             ),
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(8.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -981,7 +978,7 @@ private fun WallpaperSlotPreviewCard(
                             .minimumInteractiveComponentSize()
                             .clip(CircleShape)
                             .clickable(onClick = onClear)
-                            .padding(6.dp),
+                            .padding(4.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -993,13 +990,13 @@ private fun WallpaperSlotPreviewCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(9f / 16f)
+                    .height(168.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xFF0A0F1B))
                     .border(1.dp, VeilHairline, RoundedCornerShape(14.dp)),
@@ -1064,7 +1061,7 @@ private fun WallpaperSlotPreviewCard(
 @Composable
 private fun SourceTileCard(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     icon: ImageVector,
     selected: Boolean,
     accentColor: Color,
@@ -1094,7 +1091,7 @@ private fun SourceTileCard(
             verticalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(11.dp),
+                .padding(9.dp),
         ) {
             Column {
                 Row(
@@ -1105,7 +1102,7 @@ private fun SourceTileCard(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .background(accentColor.copy(alpha = if (selected) 0.24f else 0.14f)),
                     ) {
@@ -1123,7 +1120,7 @@ private fun SourceTileCard(
                                 imageVector = icon,
                                 contentDescription = null,
                                 tint = accentColor,
-                                modifier = Modifier.size(19.dp),
+                                modifier = Modifier.size(17.dp),
                             )
                         }
                     }
@@ -1138,7 +1135,7 @@ private fun SourceTileCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(
@@ -1150,8 +1147,8 @@ private fun SourceTileCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(3.dp))
                 if (badgeText != null) {
+                    Spacer(modifier = Modifier.height(3.dp))
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = accentColor.copy(alpha = 0.18f),
@@ -1166,7 +1163,8 @@ private fun SourceTileCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
-                } else {
+                } else if (!subtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall.copy(

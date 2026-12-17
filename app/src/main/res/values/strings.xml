@@ -131,6 +131,8 @@
     <string name="widget_builtin_weather_desc">Current temperature and conditions</string>
     <string name="widget_builtin_clock_weather">Clock &amp; Weather</string>
     <string name="widget_builtin_clock_weather_desc">Combined time, date, battery, and weather</string>
+    <string name="widget_builtin_four_day_forecast">4-Day Forecast</string>
+    <string name="widget_builtin_four_day_forecast_desc">Translucent 4-day daily forecast cards</string>
     <string name="widget_builtin_battery_date">Date &amp; Battery</string>
     <string name="widget_builtin_battery_date_desc">Compact status line</string>
     <string name="widget_unavailable_placeholder">Widget unavailable</string>

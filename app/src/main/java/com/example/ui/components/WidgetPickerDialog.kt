@@ -98,6 +98,11 @@ fun WidgetPickerDialog(
             stringResource(R.string.widget_builtin_clock_weather_desc),
         ),
         Triple(
+            BuiltInWidgetId.FOUR_DAY_FORECAST,
+            stringResource(R.string.widget_builtin_four_day_forecast),
+            stringResource(R.string.widget_builtin_four_day_forecast_desc),
+        ),
+        Triple(
             BuiltInWidgetId.CLOCK,
             stringResource(R.string.widget_builtin_clock),
             stringResource(R.string.widget_builtin_clock_desc),
@@ -617,7 +622,7 @@ private fun widgetCountLabel(count: Int): String = if (count == 1) {
 
 private fun builtInWidgetIcon(id: String): ImageVector = when (id) {
     BuiltInWidgetId.CLOCK -> Icons.Outlined.AccessTime
-    BuiltInWidgetId.WEATHER -> Icons.Outlined.WbSunny
+    BuiltInWidgetId.WEATHER, BuiltInWidgetId.FOUR_DAY_FORECAST -> Icons.Outlined.WbSunny
     BuiltInWidgetId.BATTERY_DATE -> Icons.Outlined.BatteryStd
     else -> Icons.Outlined.Widgets
 }

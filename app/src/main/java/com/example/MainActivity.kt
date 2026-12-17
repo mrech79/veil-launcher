@@ -291,6 +291,7 @@ class MainActivity : ComponentActivity() {
                 snapshot.isSettingsOpen ||
                 snapshot.isWallpaperStyleOpen ||
                 snapshot.isSeasonalStudioOpen ||
+                snapshot.isClockSettingsOpen ||
                 snapshot.isEdgePanelOpen ||
                 snapshot.homeFolders.any { it.isExpanded } ||
                 snapshot.editingWidgetKey != null ||
@@ -1011,52 +1012,51 @@ class MainActivity : ComponentActivity() {
                             },
                         )
 
-                        if (state.isWallpaperStyleOpen) {
-                            WallpaperStyleDialog(
-                                homeSpec = state.preferences.homeWallpaperSpec,
-                                lockSpec = state.preferences.lockWallpaperSpec,
-                                hubState = state.preferences.wallpaperHubState,
-                                weatherState = state.weatherState,
-                                useFahrenheit = state.preferences.useFahrenheit,
-                                pendingDraft = state.pendingWallpaperDraft,
-                                isVeilLiveWallpaperActive = state.isVeilLiveWallpaperActive,
-                                isBusy = state.isWallpaperBusy,
-                                onPickPhotoUris = viewModel::pickPhotosForWallpaper,
-                                onPickVideoUri = viewModel::pickVideoForWallpaper,
-                                onSelectBuiltInLandscapes = viewModel::selectBuiltInLandscapes,
-                                onApplyBuiltInLandscapeStatic = viewModel::applyActiveLandscapeAsStaticDraft,
-                                onAdvanceShuffleNext = viewModel::advanceWallpaperShuffleNext,
-                                onToggleMakeDynamic = viewModel::toggleMakeDynamic,
-                                onCyclePreviewWeather = viewModel::cyclePreviewWeatherMode,
-                                onSetDynamicWallpaper = viewModel::openSetDynamicWallpaperDraft,
-                                onRequestWeatherPermission = {
-                                    placesLocationPermissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                                        ),
-                                    )
-                                },
-                                onOpenSeasonalStudio = { initialConfig ->
-                                    viewModel.openSeasonalStudio(initialConfig)
-                                },
-                                onToggleDraftFitMode = viewModel::togglePendingWallpaperFitMode,
-                                onApplyDraft = { target ->
-                                    viewModel.applyPendingWallpaper(target) {
-                                        launchSystemLiveWallpaperChooser()
-                                    }
-                                },
-                                onDiscardDraft = viewModel::discardPendingWallpaperDraft,
-                                onClearSlot = viewModel::clearWallpaperSlot,
-                                onActivateSystemLiveWallpaper = {
+                        WallpaperStyleDialog(
+                            visible = state.isWallpaperStyleOpen,
+                            homeSpec = state.preferences.homeWallpaperSpec,
+                            lockSpec = state.preferences.lockWallpaperSpec,
+                            hubState = state.preferences.wallpaperHubState,
+                            weatherState = state.weatherState,
+                            useFahrenheit = state.preferences.useFahrenheit,
+                            pendingDraft = state.pendingWallpaperDraft,
+                            isVeilLiveWallpaperActive = state.isVeilLiveWallpaperActive,
+                            isBusy = state.isWallpaperBusy,
+                            onPickPhotoUris = viewModel::pickPhotosForWallpaper,
+                            onPickVideoUri = viewModel::pickVideoForWallpaper,
+                            onSelectBuiltInLandscapes = viewModel::selectBuiltInLandscapes,
+                            onApplyBuiltInLandscapeStatic = viewModel::applyActiveLandscapeAsStaticDraft,
+                            onAdvanceShuffleNext = viewModel::advanceWallpaperShuffleNext,
+                            onToggleMakeDynamic = viewModel::toggleMakeDynamic,
+                            onCyclePreviewWeather = viewModel::cyclePreviewWeatherMode,
+                            onSetDynamicWallpaper = viewModel::openSetDynamicWallpaperDraft,
+                            onRequestWeatherPermission = {
+                                placesLocationPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    ),
+                                )
+                            },
+                            onOpenSeasonalStudio = { initialConfig ->
+                                viewModel.openSeasonalStudio(initialConfig)
+                            },
+                            onToggleDraftFitMode = viewModel::togglePendingWallpaperFitMode,
+                            onApplyDraft = { target ->
+                                viewModel.applyPendingWallpaper(target) {
                                     launchSystemLiveWallpaperChooser()
-                                },
-                                onOpenSystemWallpaperChooser = {
-                                    launchSystemWallpaperChooser()
-                                },
-                                onDismiss = viewModel::closeWallpaperStyle,
-                            )
-                        }
+                                }
+                            },
+                            onDiscardDraft = viewModel::discardPendingWallpaperDraft,
+                            onClearSlot = viewModel::clearWallpaperSlot,
+                            onActivateSystemLiveWallpaper = {
+                                launchSystemLiveWallpaperChooser()
+                            },
+                            onOpenSystemWallpaperChooser = {
+                                launchSystemWallpaperChooser()
+                            },
+                            onDismiss = viewModel::closeWallpaperStyle,
+                        )
 
                         if (state.isSeasonalStudioOpen) {
                             val existingSeasonal = state.editingSeasonalConfig
@@ -1366,66 +1366,68 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        if (state.isClockSettingsOpen) {
-                            ClockSettingsDialog(
-                                selectedStyleId = state.preferences.clockStyleId,
-                                showAlarm = state.preferences.showClockAlarm,
-                                showBattery = state.preferences.showClockBattery,
-                                showWeather = state.preferences.showBuiltInWeather,
-                                darkTranslucent = state.preferences.clockDarkTranslucent,
-                                widgetAppearanceMode = state.preferences.widgetAppearanceMode,
-                                glassOpacity = state.preferences.clockGlassOpacity,
-                                cardColorArgb = state.preferences.clockWidgetColorArgb,
-                                labelFontColorArgb = state.preferences.labelFontColorArgb,
-                                primaryFontFamily = state.preferences.clockPrimaryFontFamily,
-                                secondaryFontFamily = state.preferences.clockSecondaryFontFamily,
-                                textAlignment = state.preferences.clockTextAlignment,
-                                timeText = state.timeText,
-                                dateText = state.dateText,
-                                weekdayShortText = state.weekdayShortText,
-                                weekdayFullText = state.weekdayFullText,
-                                shortDateText = state.shortDateText,
-                                ordinalDateText = state.ordinalDateText,
-                                weatherState = state.weatherState,
-                                useFahrenheit = state.preferences.useFahrenheit,
-                                nextAlarmText = state.nextAlarmText,
-                                batteryPercent = state.batteryPercent,
-                                isCharging = state.isCharging,
-                                onSelectStyle = { styleId ->
-                                    viewModel.setClockSettings(
-                                        clockStyleId = styleId,
-                                        showAlarm = state.preferences.showClockAlarm,
-                                        showBattery = state.preferences.showClockBattery,
-                                    )
-                                },
-                                onSetShowAlarm = { show ->
-                                    viewModel.setClockSettings(
-                                        clockStyleId = state.preferences.clockStyleId,
-                                        showAlarm = show,
-                                        showBattery = state.preferences.showClockBattery,
-                                    )
-                                },
-                                onSetShowBattery = { show ->
-                                    viewModel.setClockSettings(
-                                        clockStyleId = state.preferences.clockStyleId,
-                                        showAlarm = state.preferences.showClockAlarm,
-                                        showBattery = show,
-                                    )
-                                },
-                                onSetShowWeather = viewModel::setShowBuiltInWeather,
-                                onSetDarkTranslucent = viewModel::setClockDarkTranslucent,
-                                onSetWidgetAppearanceMode = viewModel::setWidgetAppearanceMode,
-                                onSetGlassOpacity = viewModel::setClockGlassOpacity,
-                                onSetCardColorArgb = viewModel::setClockWidgetColorArgb,
-                                onSetFontFamilies = viewModel::setClockFontFamilies,
-                                onSetTextAlignment = viewModel::setClockTextAlignment,
-                                onSetUseFahrenheit = viewModel::setUseFahrenheit,
-                                isPendingWidgetInsert = state.isPendingClockWidgetInsert,
-                                onConfirmPendingInsert = viewModel::confirmPendingClockWidgetInsert,
-                                onCancelPendingInsert = viewModel::cancelPendingClockWidgetInsert,
-                                onDismiss = viewModel::closeClockSettings,
-                            )
+                        val editingClockSlot = state.editingClockWidgetSlotId?.let { id ->
+                            state.preferences.headerWidgets.firstOrNull { it.id == id }
                         }
+                        val activeClockStyleId = editingClockSlot?.clockStyleId ?: state.preferences.clockStyleId
+                        ClockSettingsDialog(
+                            visible = state.isClockSettingsOpen,
+                            selectedStyleId = activeClockStyleId,
+                            showAlarm = state.preferences.showClockAlarm,
+                            showBattery = state.preferences.showClockBattery,
+                            showWeather = state.preferences.showBuiltInWeather,
+                            darkTranslucent = state.preferences.clockDarkTranslucent,
+                            widgetAppearanceMode = state.preferences.widgetAppearanceMode,
+                            glassOpacity = state.preferences.clockGlassOpacity,
+                            cardColorArgb = state.preferences.clockWidgetColorArgb,
+                            labelFontColorArgb = state.preferences.labelFontColorArgb,
+                            primaryFontFamily = state.preferences.clockPrimaryFontFamily,
+                            secondaryFontFamily = state.preferences.clockSecondaryFontFamily,
+                            textAlignment = state.preferences.clockTextAlignment,
+                            timeText = state.timeText,
+                            dateText = state.dateText,
+                            weekdayShortText = state.weekdayShortText,
+                            weekdayFullText = state.weekdayFullText,
+                            shortDateText = state.shortDateText,
+                            ordinalDateText = state.ordinalDateText,
+                            weatherState = state.weatherState,
+                            useFahrenheit = state.preferences.useFahrenheit,
+                            nextAlarmText = state.nextAlarmText,
+                            batteryPercent = state.batteryPercent,
+                            isCharging = state.isCharging,
+                            onSelectStyle = { styleId ->
+                                viewModel.setClockSettings(
+                                    clockStyleId = styleId,
+                                    showAlarm = state.preferences.showClockAlarm,
+                                    showBattery = state.preferences.showClockBattery,
+                                )
+                            },
+                            onSetShowAlarm = { show ->
+                                viewModel.setClockSettings(
+                                    clockStyleId = activeClockStyleId,
+                                    showAlarm = show,
+                                    showBattery = state.preferences.showClockBattery,
+                                )
+                            },
+                            onSetShowBattery = { show ->
+                                viewModel.setClockSettings(
+                                    clockStyleId = activeClockStyleId,
+                                    showAlarm = state.preferences.showClockAlarm,
+                                    showBattery = show,
+                                )
+                            },
+                            onSetShowWeather = viewModel::setShowBuiltInWeather,
+                            onSetDarkTranslucent = viewModel::setClockDarkTranslucent,
+                            onSetWidgetAppearanceMode = viewModel::setWidgetAppearanceMode,
+                            onSetGlassOpacity = viewModel::setClockGlassOpacity,
+                            onSetCardColorArgb = viewModel::setClockWidgetColorArgb,
+                            onSetFontFamilies = viewModel::setClockFontFamilies,
+                            onSetTextAlignment = viewModel::setClockTextAlignment,
+                            isPendingWidgetInsert = state.isPendingClockWidgetInsert,
+                            onConfirmPendingInsert = viewModel::confirmPendingClockWidgetInsert,
+                            onCancelPendingInsert = viewModel::cancelPendingClockWidgetInsert,
+                            onDismiss = viewModel::closeClockSettings,
+                        )
 
                         if (showAddWidgetToHomePicker) {
                             val providers = remember { viewModel.loadSystemWidgetProviders() }
@@ -1435,7 +1437,7 @@ class MainActivity : ComponentActivity() {
                                 allowClear = false,
                                 onSelectBuiltIn = { builtInId, label ->
                                     showAddWidgetToHomePicker = false
-                                    if (builtInId == BuiltInWidgetId.CLOCK_WEATHER) {
+                                    if (builtInId == BuiltInWidgetId.CLOCK_WEATHER || builtInId == BuiltInWidgetId.CLOCK) {
                                         viewModel.openClockSettingsForNewWidget(
                                             builtInId = builtInId,
                                             label = label,

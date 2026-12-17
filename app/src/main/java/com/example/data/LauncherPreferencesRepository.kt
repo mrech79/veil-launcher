@@ -248,10 +248,8 @@ class LauncherPreferencesRepository(
         val wasLegacyGhostBlock = rawClockStyle == ClockStyleId.LEGACY_GHOST_BLOCK
         val clockStyle = when {
             wasLegacyGhostBlock -> ClockStyleId.BOLD_BLOCK
-            rawClockStyle == ClockStyleId.LEGACY_EDITORIAL_CARD ||
-                rawClockStyle == ClockStyleId.LEGACY_SPLIT_CAPSULE -> ClockStyleId.DIGITAL_FORECAST_CARD
             rawClockStyle in ClockStyleId.allIds && rawClockStyle != null -> rawClockStyle
-            else -> ClockStyleId.STACKED_THIN
+            else -> ClockStyleId.STACKED_SOFT
         }
         val rawClockDarkTranslucent = prefs[Keys.CLOCK_DARK_TRANSLUCENT] ?: wasLegacyGhostBlock
         val storedWidgetAppearanceMode = prefs[Keys.WIDGET_APPEARANCE_MODE]
@@ -370,7 +368,7 @@ class LauncherPreferencesRepository(
             widgetAppearanceMode = widgetAppearanceMode,
             clockGlassOpacity = (prefs[Keys.CLOCK_GLASS_OPACITY] ?: ClockWidgetDefaults.DEFAULT_GLASS_OPACITY)
                 .coerceIn(ClockWidgetDefaults.MIN_GLASS_OPACITY, ClockWidgetDefaults.MAX_GLASS_OPACITY),
-            useFahrenheit = prefs[Keys.USE_FAHRENHEIT] ?: true,
+            useFahrenheit = true,
             showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
             notificationPreviewPrivacy = privacyMode,
             dynamicWallpaperAccent = dynamicWallpaperAccent,
@@ -600,7 +598,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.DUAL_BUTTON_ICON_KEY] = DualButtonIconKey.AUTO
             prefs[Keys.SHOW_BUILTIN_CLOCK] = true
             prefs[Keys.SHOW_BUILTIN_WEATHER] = true
-            prefs[Keys.CLOCK_STYLE_ID] = ClockStyleId.STACKED_THIN
+            prefs[Keys.CLOCK_STYLE_ID] = ClockStyleId.STACKED_SOFT
             prefs[Keys.SHOW_CLOCK_ALARM] = true
             prefs[Keys.SHOW_CLOCK_BATTERY] = true
             prefs[Keys.BUILTIN_HEADER_STACKABLE] = true
@@ -737,10 +735,8 @@ class LauncherPreferencesRepository(
             val importedLegacyGhost = parsed.clockStyleId == ClockStyleId.LEGACY_GHOST_BLOCK
             prefs[Keys.CLOCK_STYLE_ID] = when {
                 importedLegacyGhost -> ClockStyleId.BOLD_BLOCK
-                parsed.clockStyleId == ClockStyleId.LEGACY_EDITORIAL_CARD ||
-                    parsed.clockStyleId == ClockStyleId.LEGACY_SPLIT_CAPSULE -> ClockStyleId.DIGITAL_FORECAST_CARD
                 parsed.clockStyleId in ClockStyleId.allIds -> parsed.clockStyleId
-                else -> ClockStyleId.STACKED_THIN
+                else -> ClockStyleId.STACKED_SOFT
             }
             prefs[Keys.SHOW_CLOCK_ALARM] = parsed.showClockAlarm
             prefs[Keys.SHOW_CLOCK_BATTERY] = parsed.showClockBattery
@@ -821,7 +817,7 @@ class LauncherPreferencesRepository(
             else prefs[Keys.CLOCK_WIDGET_COLOR_ARGB] = parsed.clockWidgetColorArgb
             prefs[Keys.CLOCK_GLASS_OPACITY] = parsed.clockGlassOpacity
                 .coerceIn(ClockWidgetDefaults.MIN_GLASS_OPACITY, ClockWidgetDefaults.MAX_GLASS_OPACITY)
-            prefs[Keys.USE_FAHRENHEIT] = parsed.useFahrenheit
+            prefs[Keys.USE_FAHRENHEIT] = true
             prefs[Keys.SHOW_NOTIFICATION_DOTS] = parsed.showNotificationDots
             prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY] = parsed.notificationPreviewPrivacy
                 .takeIf { it in NotificationPreviewPrivacy.allModes }
@@ -923,7 +919,7 @@ class LauncherPreferencesRepository(
     ) {
         context.launcherDataStore.edit {
             it[Keys.CLOCK_STYLE_ID] = clockStyleId.takeIf { id -> id in ClockStyleId.allIds }
-                ?: ClockStyleId.STACKED_THIN
+                ?: ClockStyleId.STACKED_SOFT
             it[Keys.SHOW_CLOCK_ALARM] = showAlarm
             it[Keys.SHOW_CLOCK_BATTERY] = showBattery
         }
@@ -1107,6 +1103,33 @@ class LauncherPreferencesRepository(
                 runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
             }.orEmpty().toMutableList()
             current.add(widget)
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun setHeaderWidgetClockStyle(widgetId: String, clockStyleId: String) {
+        val safeStyle = clockStyleId.takeIf { it in ClockStyleId.allIds } ?: ClockStyleId.STACKED_SOFT
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
+                runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { slot ->
+                if (slot.id == widgetId) {
+                    val updatedStack = if (slot.stackedItems.isNotEmpty()) {
+                        slot.stackedItems.mapIndexed { idx, p ->
+                            if (idx == 0 && p.type == WidgetSlotConfig.TYPE_BUILTIN) {
+                                p.copy(clockStyleId = safeStyle)
+                            } else {
+                                p
+                            }
+                        }
+                    } else {
+                        slot.stackedItems
+                    }
+                    slot.copy(clockStyleId = safeStyle, stackedItems = updatedStack)
+                } else {
+                    slot
+                }
+            }
             prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(current)
         }
     }
@@ -1320,7 +1343,7 @@ class LauncherPreferencesRepository(
     }
 
     suspend fun setUseFahrenheit(useFahrenheit: Boolean) {
-        context.launcherDataStore.edit { it[Keys.USE_FAHRENHEIT] = useFahrenheit }
+        context.launcherDataStore.edit { it[Keys.USE_FAHRENHEIT] = true }
     }
 
     suspend fun setShowNotificationDots(show: Boolean) {

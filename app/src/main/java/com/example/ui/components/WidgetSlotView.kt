@@ -1092,7 +1092,7 @@ fun SingleWidgetPageContent(
             shortDateText = shortDateText,
             ordinalDateText = ordinalDateText,
             nextAlarmText = nextAlarmText,
-            clockStyleId = clockStyleId,
+            clockStyleId = page.clockStyleId ?: clockStyleId,
             clockPrimaryFontFamily = clockPrimaryFontFamily,
             clockSecondaryFontFamily = clockSecondaryFontFamily,
             clockTextAlignment = clockTextAlignment,
@@ -1351,14 +1351,14 @@ private fun BuiltInMinimalWidgetCard(
     )
     val textShadow = if (compact) null else resolveSmartDesktopTextShadow(effectiveOpenColor)
     val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
-        clockStyleId == ClockStyleId.DIGITAL_FORECAST_CARD ||
         clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
         clockStyleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD
+    val isFullBleedGlassCard = !compact && (isForecastCardStyle || builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST)
 
     // Header widgets (compact == false) are 100% transparent with zero opaque fill or border;
     // folder widgets inside dark folder card keep a barely-visible tint for contrast.
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = if (compact) RoundedCornerShape(14.dp) else androidx.compose.ui.graphics.RectangleShape,
         color = if (compact) Color.White.copy(alpha = 0.05f) else Color.Transparent,
         border = if (compact) BorderStroke(0.75.dp, VeilHairline) else null,
         modifier = modifier
@@ -1374,9 +1374,15 @@ private fun BuiltInMinimalWidgetCard(
             horizontalAlignment = horizontalAlign,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    horizontal = if (compact) 12.dp else 4.dp,
-                    vertical = if (compact) 10.dp else 6.dp,
+                .then(
+                    if (isFullBleedGlassCard) {
+                        Modifier
+                    } else {
+                        Modifier.padding(
+                            horizontal = if (compact) 12.dp else 4.dp,
+                            vertical = if (compact) 10.dp else 6.dp,
+                        )
+                    },
                 ),
         ) {
             when (builtInId) {
@@ -1414,6 +1420,19 @@ private fun BuiltInMinimalWidgetCard(
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
                         isOverWallpaper = !compact,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                BuiltInWidgetId.FOUR_DAY_FORECAST -> {
+                    FlipFourDayForecastWidget(
+                        weatherState = weatherState,
+                        useFahrenheit = useFahrenheit,
+                        secondaryFont = secondaryFont,
+                        scale = if (compact) 0.85f else scale * 0.85f,
+                        glassOpacity = clockGlassOpacity,
+                        compact = compact,
+                        onOpenWeatherApp = onOpenWeatherApp,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

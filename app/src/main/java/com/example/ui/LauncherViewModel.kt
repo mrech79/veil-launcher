@@ -41,6 +41,7 @@ import com.example.model.AdaptiveNightContrastStatus
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
+import com.example.model.BuiltInWidgetId
 import com.example.model.ContactBubbleFilterMode
 import com.example.model.ContactBubbleThread
 import com.example.model.CustomAppIconOverride
@@ -127,6 +128,7 @@ private data class InteractionState(
     val isSettingsOpen: Boolean = false,
     val settingsTargetGroupId: String? = null,
     val isClockSettingsOpen: Boolean = false,
+    val editingClockWidgetSlotId: String? = null,
     val pendingClockWidgetInsert: PendingClockWidgetInsert? = null,
     val isWallpaperStyleOpen: Boolean = false,
     val isSeasonalStudioOpen: Boolean = false,
@@ -734,6 +736,7 @@ class LauncherViewModel(
             isSettingsOpen = ui.isSettingsOpen,
             settingsTargetGroupId = ui.settingsTargetGroupId,
             isClockSettingsOpen = ui.isClockSettingsOpen,
+            editingClockWidgetSlotId = ui.editingClockWidgetSlotId,
             isPendingClockWidgetInsert = ui.pendingClockWidgetInsert != null,
             isWallpaperStyleOpen = ui.isWallpaperStyleOpen,
             isSeasonalStudioOpen = ui.isSeasonalStudioOpen,
@@ -1374,6 +1377,7 @@ class LauncherViewModel(
                 isDrawerOpen = true,
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
+                editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
                 isSeasonalStudioOpen = false,
                 isEdgePanelOpen = false,
@@ -1400,6 +1404,7 @@ class LauncherViewModel(
                 isDrawerOpen = false,
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
+                editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
                 isSeasonalStudioOpen = false,
                 expandedFolderIds = emptySet(),
@@ -1424,6 +1429,7 @@ class LauncherViewModel(
                 drawerSearchQuery = "",
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
+                editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
                 isSeasonalStudioOpen = false,
                 isEdgePanelOpen = false,
@@ -1470,6 +1476,7 @@ class LauncherViewModel(
                 isSettingsOpen = false,
                 isDrawerOpen = false,
                 isClockSettingsOpen = false,
+                editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
                 isSeasonalStudioOpen = false,
                 isEdgePanelOpen = false,
@@ -1509,6 +1516,7 @@ class LauncherViewModel(
                 isSettingsOpen = true,
                 settingsTargetGroupId = targetGroupId,
                 isClockSettingsOpen = false,
+                editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
                 isSeasonalStudioOpen = false,
                 isDrawerOpen = false,
@@ -1530,10 +1538,11 @@ class LauncherViewModel(
         }
     }
 
-    fun openClockSettings() {
+    fun openClockSettings(slotId: String? = null) {
         interactionStateFlow.update {
             it.copy(
                 isClockSettingsOpen = true,
+                editingClockWidgetSlotId = slotId,
                 pendingClockWidgetInsert = null,
                 editingWidgetKey = null,
             )
@@ -1556,7 +1565,7 @@ class LauncherViewModel(
             snapshotShowClockAlarm = currentPrefs.showClockAlarm,
             snapshotShowClockBattery = currentPrefs.showClockBattery,
             snapshotShowBuiltInWeather = currentPrefs.showBuiltInWeather,
-            snapshotUseFahrenheit = currentPrefs.useFahrenheit,
+            snapshotUseFahrenheit = true,
             snapshotPrimaryFontFamily = currentPrefs.clockPrimaryFontFamily,
             snapshotSecondaryFontFamily = currentPrefs.clockSecondaryFontFamily,
             snapshotTextAlignment = currentPrefs.clockTextAlignment,
@@ -1565,6 +1574,7 @@ class LauncherViewModel(
         interactionStateFlow.update {
             it.copy(
                 isClockSettingsOpen = true,
+                editingClockWidgetSlotId = null,
                 pendingClockWidgetInsert = pending,
                 editingWidgetKey = null,
             )
@@ -1576,9 +1586,11 @@ class LauncherViewModel(
             closeClockSettings()
             return
         }
+        val selectedStyle = uiState.value.preferences.clockStyleId
         interactionStateFlow.update {
             it.copy(
                 isClockSettingsOpen = false,
+                editingClockWidgetSlotId = null,
                 pendingClockWidgetInsert = null,
             )
         }
@@ -1587,6 +1599,7 @@ class LauncherViewModel(
             label = pending.label,
             offsetXdp = pending.offsetXdp,
             offsetYdp = pending.offsetYdp,
+            clockStyleId = selectedStyle,
         )
     }
 
@@ -1595,6 +1608,7 @@ class LauncherViewModel(
         interactionStateFlow.update {
             it.copy(
                 isClockSettingsOpen = false,
+                editingClockWidgetSlotId = null,
                 pendingClockWidgetInsert = null,
             )
         }
@@ -1606,7 +1620,7 @@ class LauncherViewModel(
                     showBattery = pending.snapshotShowClockBattery,
                 )
                 prefsRepository.setShowBuiltInWeather(pending.snapshotShowBuiltInWeather)
-                prefsRepository.setUseFahrenheit(pending.snapshotUseFahrenheit)
+                prefsRepository.setUseFahrenheit(true)
                 prefsRepository.setClockFontFamilies(
                     primaryFont = pending.snapshotPrimaryFontFamily,
                     secondaryFont = pending.snapshotSecondaryFontFamily,
@@ -1622,7 +1636,11 @@ class LauncherViewModel(
             cancelPendingClockWidgetInsert()
         } else {
             interactionStateFlow.update {
-                it.copy(isClockSettingsOpen = false, pendingClockWidgetInsert = null)
+                it.copy(
+                    isClockSettingsOpen = false,
+                    editingClockWidgetSlotId = null,
+                    pendingClockWidgetInsert = null,
+                )
             }
         }
     }
@@ -1637,6 +1655,7 @@ class LauncherViewModel(
                 isSettingsOpen = false,
                 isDrawerOpen = false,
                 isClockSettingsOpen = false,
+                editingClockWidgetSlotId = null,
                 isEdgePanelOpen = false,
                 editingWidgetKey = null,
                 shadeStage = 0,
@@ -2101,11 +2120,22 @@ class LauncherViewModel(
         showBattery: Boolean,
     ) {
         viewModelScope.launch {
-            prefsRepository.setClockSettings(
-                clockStyleId = clockStyleId,
-                showAlarm = showAlarm,
-                showBattery = showBattery,
-            )
+            val targetSlotId = interactionStateFlow.value.editingClockWidgetSlotId
+            if (targetSlotId != null) {
+                prefsRepository.setHeaderWidgetClockStyle(targetSlotId, clockStyleId)
+                val currentPrefs = uiState.value.preferences
+                prefsRepository.setClockSettings(
+                    clockStyleId = currentPrefs.clockStyleId,
+                    showAlarm = showAlarm,
+                    showBattery = showBattery,
+                )
+            } else {
+                prefsRepository.setClockSettings(
+                    clockStyleId = clockStyleId,
+                    showAlarm = showAlarm,
+                    showBattery = showBattery,
+                )
+            }
         }
     }
 
@@ -2235,6 +2265,7 @@ class LauncherViewModel(
         label: String,
         offsetXdp: Float = 0f,
         offsetYdp: Float = 0f,
+        clockStyleId: String? = null,
     ) {
         viewModelScope.launch {
             val defaultY = if (offsetYdp > 0f) {
@@ -2242,12 +2273,21 @@ class LauncherViewModel(
             } else {
                 220f + uiState.value.preferences.headerWidgets.size * 116f
             }
+            val resolvedStyleId = clockStyleId ?: if (
+                builtInId == BuiltInWidgetId.CLOCK_WEATHER ||
+                builtInId == BuiltInWidgetId.CLOCK
+            ) {
+                uiState.value.preferences.clockStyleId
+            } else {
+                null
+            }
             prefsRepository.addHeaderWidget(
                 WidgetSlotConfig(
                     id = "w_${UUID.randomUUID()}",
                     type = WidgetSlotConfig.TYPE_BUILTIN,
                     builtInId = builtInId,
                     label = label,
+                    clockStyleId = resolvedStyleId,
                     offsetXdp = offsetXdp,
                     offsetYdp = defaultY,
                 ),
@@ -2383,19 +2423,18 @@ class LauncherViewModel(
         builtInId: String? = null,
         providerComponent: ComponentName? = null,
     ): Boolean {
+        // Permit multiple built-in clock/weather/forecast widgets on Home simultaneously.
+        if (builtInId != null) return false
+        if (providerComponent == null) return false
         val prefs = uiState.value.preferences
         val allHomePages = buildList {
             addAll(prefs.builtInHeaderStackedPages)
             prefs.headerWidgets.forEach { addAll(it.resolvedPages()) }
         }
         return allHomePages.any { page ->
-            when {
-                builtInId != null && page.type == WidgetSlotConfig.TYPE_BUILTIN ->
-                    page.builtInId == builtInId
-                providerComponent != null && page.type == WidgetSlotConfig.TYPE_APPWIDGET && page.appWidgetId > 0 ->
-                    widgetHost.getAppWidgetInfo(page.appWidgetId)?.provider == providerComponent
-                else -> false
-            }
+            page.type == WidgetSlotConfig.TYPE_APPWIDGET &&
+                page.appWidgetId > 0 &&
+                widgetHost.getAppWidgetInfo(page.appWidgetId)?.provider == providerComponent
         }
     }
 

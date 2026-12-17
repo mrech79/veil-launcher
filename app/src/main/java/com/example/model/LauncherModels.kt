@@ -41,6 +41,7 @@ data class StackedWidgetPage(
     val appWidgetId: Int = -1,
     val label: String = "",
     val minHeightDp: Int = 96,
+    val clockStyleId: String? = null,
 )
 
 @Immutable
@@ -52,6 +53,7 @@ data class WidgetSlotConfig(
     val appWidgetId: Int = -1,
     val label: String = "",
     val minHeightDp: Int = 96,
+    val clockStyleId: String? = null,
     val stackedItems: List<StackedWidgetPage> = emptyList(),
     val isStackable: Boolean = false,
     val widthFraction: Float = 1.0f,
@@ -73,6 +75,7 @@ data class WidgetSlotConfig(
         appWidgetId = appWidgetId,
         label = label,
         minHeightDp = minHeightDp,
+        clockStyleId = clockStyleId,
     )
 
     fun resolvedPages(): List<StackedWidgetPage> {
@@ -80,7 +83,13 @@ data class WidgetSlotConfig(
     }
 
     fun effectiveHeightDp(): Int {
-        val base = customHeightDp ?: resolvedPages().maxOfOrNull { it.minHeightDp } ?: minHeightDp
+        val base = customHeightDp ?: resolvedPages().maxOfOrNull { page ->
+            if (page.type == TYPE_BUILTIN && page.builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST) {
+                maxOf(page.minHeightDp, 118)
+            } else {
+                page.minHeightDp
+            }
+        } ?: minHeightDp
         return base.coerceIn(64, 380)
     }
 
@@ -115,38 +124,35 @@ object BuiltInWidgetId {
     const val CLOCK = "clock"
     const val WEATHER = "weather"
     const val CLOCK_WEATHER = "clock_weather"
+    const val FOUR_DAY_FORECAST = "four_day_forecast"
     const val BATTERY_DATE = "battery_date"
 
-    val allIds = listOf(CLOCK_WEATHER, CLOCK, WEATHER, BATTERY_DATE)
+    val allIds = listOf(CLOCK_WEATHER, FOUR_DAY_FORECAST, CLOCK, WEATHER, BATTERY_DATE)
 }
 
 object ClockStyleId {
     const val ANALOG_FORECAST_CARD = "analog_forecast_card"
-    const val DIGITAL_FORECAST_CARD = "digital_forecast_card"
     const val FLIP_FORECAST_CARD = "flip_forecast_card"
     const val COMPACT_FLIP_GLASS_CARD = "compact_flip_glass_card"
-    const val BOLD_NUMERIC_DAY = "bold_numeric_day"
-    const val CHRONO_MONO = "chrono_mono"
-    const val STACKED_THIN = "stacked_thin"
     const val STACKED_SOFT = "stacked_soft"
     const val CURSIVE = "cursive"
     const val BOLD_BLOCK = "bold_block"
     const val HANDWRITTEN = "handwritten"
     const val MINIMAL = "minimal"
 
-    // Legacy IDs retained for seamless migration
+    // Legacy / removed IDs retained for seamless migration
     const val LEGACY_GHOST_BLOCK = "ghost_block"
     const val LEGACY_EDITORIAL_CARD = "editorial_card"
     const val LEGACY_SPLIT_CAPSULE = "split_capsule"
+    const val DIGITAL_FORECAST_CARD = "digital_forecast_card"
+    const val BOLD_NUMERIC_DAY = "bold_numeric_day"
+    const val CHRONO_MONO = "chrono_mono"
+    const val STACKED_THIN = "stacked_thin"
 
     val allIds = listOf(
         ANALOG_FORECAST_CARD,
-        DIGITAL_FORECAST_CARD,
         FLIP_FORECAST_CARD,
         COMPACT_FLIP_GLASS_CARD,
-        BOLD_NUMERIC_DAY,
-        CHRONO_MONO,
-        STACKED_THIN,
         STACKED_SOFT,
         CURSIVE,
         BOLD_BLOCK,
@@ -712,7 +718,7 @@ data class LauncherPreferences(
     val builtInHeaderStackable: Boolean = true,
     val showBuiltInClock: Boolean = true,
     val showBuiltInWeather: Boolean = true,
-    val clockStyleId: String = ClockStyleId.STACKED_THIN,
+    val clockStyleId: String = ClockStyleId.STACKED_SOFT,
     val showClockAlarm: Boolean = true,
     val showClockBattery: Boolean = true,
     val headerTopOffsetDp: Float = 0f,
@@ -813,7 +819,7 @@ data class LauncherBackupSnapshot(
     val builtInHeaderStackable: Boolean = true,
     val showBuiltInClock: Boolean = true,
     val showBuiltInWeather: Boolean = true,
-    val clockStyleId: String = ClockStyleId.STACKED_THIN,
+    val clockStyleId: String = ClockStyleId.STACKED_SOFT,
     val showClockAlarm: Boolean = true,
     val showClockBattery: Boolean = true,
     val headerTopOffsetDp: Float = 0f,
@@ -975,7 +981,7 @@ data class PendingClockWidgetInsert(
     val label: String,
     val offsetXdp: Float = 0f,
     val offsetYdp: Float = 0f,
-    val snapshotClockStyleId: String = ClockStyleId.STACKED_THIN,
+    val snapshotClockStyleId: String = ClockStyleId.STACKED_SOFT,
     val snapshotShowClockAlarm: Boolean = true,
     val snapshotShowClockBattery: Boolean = true,
     val snapshotShowBuiltInWeather: Boolean = true,
@@ -1028,6 +1034,7 @@ data class LauncherUiState(
     val isSettingsOpen: Boolean = false,
     val settingsTargetGroupId: String? = null,
     val isClockSettingsOpen: Boolean = false,
+    val editingClockWidgetSlotId: String? = null,
     val isPendingClockWidgetInsert: Boolean = false,
     val isWallpaperStyleOpen: Boolean = false,
     val isSeasonalStudioOpen: Boolean = false,
