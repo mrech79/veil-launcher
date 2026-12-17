@@ -647,7 +647,7 @@ object QuickReplyBubbleDefaults {
 object BedtimeSpotifyDefaults {
     const val SPOTIFY_PACKAGE_NAME = "com.spotify.music"
     const val CLIENT_ID = "00986aa9b63b4ca5bdda53331c065bbc"
-    const val REDIRECT_URI = "com.aistudio.veil_launcher.krmxvp://callback"
+    const val REDIRECT_URI = "veillauncher://callback"
     const val MAX_PLAYLISTS = 4
 
     private val playlistIdRegex = Regex("^[A-Za-z0-9]{10,40}$")

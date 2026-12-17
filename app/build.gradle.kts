@@ -19,7 +19,7 @@ android {
     versionCode = 52
     versionName = "52.0"
 
-    manifestPlaceholders["redirectSchemeName"] = "com.aistudio.veil_launcher.krmxvp"
+    manifestPlaceholders["redirectSchemeName"] = "veillauncher"
     manifestPlaceholders["redirectHostName"] = "callback"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -260,7 +260,7 @@ class SpotifyAppRemoteController(
     }
 
     /**
-     * Handles the incoming `com.aistudio.veil_launcher.krmxvp://callback` redirect [Intent] from
+     * Handles the incoming `veillauncher://callback` redirect [Intent] from
      * [AuthorizationClient.openLoginInBrowser]. Extracts the authorization `code` (and `error`/`state`)
      * via [AuthorizationClient.getResponse] / [AuthorizationResponse.fromUri] /
      * [Uri.getQueryParameter] and triggers [SpotifyAppRemote.connect] on authorization success.
