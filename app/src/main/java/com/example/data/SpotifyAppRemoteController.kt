@@ -72,6 +72,7 @@ class SpotifyAppRemoteController(
     companion object {
         const val REQUEST_CODE_AUTH = 1337
         private const val AUTH_SERVICE_UNKNOWN_ERROR = "AUTHENTICATION_SERVICE_UNKNOWN_ERROR"
+        private const val AUTH_SERVICE_UNAVAILABLE_ERROR = "AUTHENTICATION_SERVICE_UNAVAILABLE"
         private const val BROWSER_AUTH_RESUME_GRACE_MS = 800L
         private val AUTH_SCOPES = arrayOf(
             "app-remote-control",
@@ -167,7 +168,8 @@ class SpotifyAppRemoteController(
     /**
      * Launches Spotify's explicit interactive OAuth consent flow via [AuthorizationClient.openLoginActivity]
      * before connecting App Remote. Falls back to [AuthorizationClient.openLoginInBrowser] if the
-     * native Spotify SSO service fails with `AUTHENTICATION_SERVICE_UNKNOWN_ERROR` or cannot launch.
+     * native Spotify SSO service fails with `AUTHENTICATION_SERVICE_UNKNOWN_ERROR` or
+     * `AUTHENTICATION_SERVICE_UNAVAILABLE`, or cannot launch.
      */
     fun launchInteractiveAuth(activity: Activity) {
         runOnMainThread {
@@ -242,7 +244,8 @@ class SpotifyAppRemoteController(
      * Handles the result from [AuthorizationClient.openLoginActivity]. Connects [SpotifyAppRemote]
      * immediately on [AuthorizationResponse.Type.CODE] (or [AuthorizationResponse.Type.TOKEN]),
      * falls back to [AuthorizationClient.openLoginInBrowser] on
-     * `AUTHENTICATION_SERVICE_UNKNOWN_ERROR`, or shows an untruncated error toast on other errors.
+     * `AUTHENTICATION_SERVICE_UNKNOWN_ERROR` or `AUTHENTICATION_SERVICE_UNAVAILABLE`, or shows an
+     * untruncated error toast on other errors.
      */
     fun handleAuthActivityResult(
         activityContext: Context,
@@ -250,7 +253,12 @@ class SpotifyAppRemoteController(
         data: Intent?,
     ) {
         runOnMainThread {
-            val response = AuthorizationClient.getResponse(resultCode, data)
+            val rawResponse = AuthorizationClient.getResponse(resultCode, data)
+            val response = if (rawResponse.type == AuthorizationResponse.Type.EMPTY && data != null) {
+                AuthorizationClient.getResponse(Activity.RESULT_OK, data)
+            } else {
+                rawResponse
+            }
             handleResolvedAuthResponse(
                 activityContext = activityContext,
                 response = response,
@@ -330,12 +338,9 @@ class SpotifyAppRemoteController(
                 (response.type != AuthorizationResponse.Type.CODE &&
                     response.type != AuthorizationResponse.Type.TOKEN &&
                     resolvedError != null) -> {
-                val isServiceUnknownError = resolvedError?.contains(
-                    AUTH_SERVICE_UNKNOWN_ERROR,
-                    ignoreCase = true,
-                ) == true
+                val shouldFallbackToBrowser = isAuthServiceFallbackError(resolvedError)
                 val activity = activityContext as? Activity
-                if (allowBrowserFallback && isServiceUnknownError && activity != null) {
+                if (allowBrowserFallback && shouldFallbackToBrowser && activity != null) {
                     launchBrowserAuth(activity)
                     return
                 }
@@ -380,7 +385,10 @@ class SpotifyAppRemoteController(
                 }
                 pendingAuthState = null
                 isAwaitingBrowserAuth = false
-                authorizeAndConnect(activityContext)
+                authorizeAndConnect(
+                    activityContext = activityContext,
+                    allowBrowserFallback = allowBrowserFallback,
+                )
             }
             else -> {
                 pendingAuthState = null
@@ -433,7 +441,10 @@ class SpotifyAppRemoteController(
      * one-time Agree/Authorize prompt opens (or reconnects an existing session). Shows the actual
      * [Throwable] message in a brief toast if connection fails.
      */
-    fun authorizeAndConnect(activityContext: Context) {
+    fun authorizeAndConnect(
+        activityContext: Context,
+        allowBrowserFallback: Boolean = true,
+    ) {
         runOnMainThread {
             isForegroundAllowed = true
             autoConnectSuppressedUntilUserAction = false
@@ -464,6 +475,7 @@ class SpotifyAppRemoteController(
                 showErrorToastOnFailure = true,
                 notifyOnConnected = true,
                 showAuthView = true,
+                allowBrowserFallback = allowBrowserFallback,
             )
         }
     }
@@ -520,6 +532,7 @@ class SpotifyAppRemoteController(
                     activityContext = activityContext,
                     showErrorToastOnFailure = true,
                     notifyOnConnected = false,
+                    allowBrowserFallback = true,
                 )
             }
         }
@@ -550,6 +563,7 @@ class SpotifyAppRemoteController(
         showErrorToastOnFailure: Boolean,
         notifyOnConnected: Boolean,
         showAuthView: Boolean = true,
+        allowBrowserFallback: Boolean = false,
     ) {
         if (spotifyAppRemote?.isConnected == true || isConnecting) return
         isConnecting = true
@@ -618,6 +632,7 @@ class SpotifyAppRemoteController(
                                 context = activityContext,
                                 throwable = throwable,
                                 shouldNotifyUser = showErrorToastOnFailure || hadQueuedPlay,
+                                allowBrowserFallback = allowBrowserFallback,
                             )
                         }
                     }
@@ -636,6 +651,7 @@ class SpotifyAppRemoteController(
                 context = activityContext,
                 throwable = throwable,
                 shouldNotifyUser = showErrorToastOnFailure || hadQueuedPlay,
+                allowBrowserFallback = allowBrowserFallback,
             )
         }
     }
@@ -671,6 +687,7 @@ class SpotifyAppRemoteController(
                                 activityContext = activityContext,
                                 showErrorToastOnFailure = true,
                                 notifyOnConnected = false,
+                                allowBrowserFallback = true,
                             )
                         } else {
                             handlePlaybackError(activityContext, error)
@@ -686,7 +703,17 @@ class SpotifyAppRemoteController(
         context: Context,
         throwable: Throwable,
         shouldNotifyUser: Boolean,
+        allowBrowserFallback: Boolean = false,
     ) {
+        val activity = context as? Activity
+        if (allowBrowserFallback &&
+            shouldNotifyUser &&
+            activity != null &&
+            hasAuthServiceFallbackError(throwable)
+        ) {
+            launchBrowserAuth(activity)
+            return
+        }
         if (throwable is UserNotAuthorizedException || throwable is AuthenticationFailedException) {
             autoConnectSuppressedUntilUserAction = true
         }
@@ -701,6 +728,25 @@ class SpotifyAppRemoteController(
             else -> context.getString(R.string.bedtime_spotify_connect_failed)
         }
         showFullErrorToast(context, formatSpotifyConnectionErrorMessage(baseMessage, throwable))
+    }
+
+    private fun isAuthServiceFallbackError(message: String?): Boolean {
+        if (message.isNullOrBlank()) return false
+        return message.contains(AUTH_SERVICE_UNKNOWN_ERROR, ignoreCase = true) ||
+            message.contains(AUTH_SERVICE_UNAVAILABLE_ERROR, ignoreCase = true)
+    }
+
+    private fun hasAuthServiceFallbackError(throwable: Throwable): Boolean {
+        var current: Throwable? = throwable
+        var depth = 0
+        while (current != null && depth < 5) {
+            if (isAuthServiceFallbackError(current.message)) {
+                return true
+            }
+            current = current.cause
+            depth++
+        }
+        return false
     }
 
     private fun handlePlaybackError(
