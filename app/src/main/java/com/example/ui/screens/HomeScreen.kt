@@ -191,11 +191,15 @@ import com.example.model.HomeDoubleTapAction
 import com.example.model.HomeFolderUi
 import com.example.model.LauncherUiState
 import com.example.model.NotificationPreviewPrivacy
+import com.example.model.SpotifySleepPlaylist
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WallpaperKind
 import com.example.model.WidgetSlotConfig
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
+import com.example.ui.components.BedtimeSpotifyButton
+import com.example.ui.components.BedtimeSpotifyRadialOverlay
+import com.example.ui.components.BedtimeSpotifyRadialTarget
 import com.example.ui.components.BuiltInHeaderCard
 import com.example.ui.components.DualActionButton
 import com.example.ui.components.EdgePanelOverlay
@@ -209,10 +213,12 @@ import com.example.ui.components.QuickReplyContactBubblesOverlay
 import com.example.ui.components.RadialArcTarget
 import com.example.ui.components.RadialFolderMenuOverlay
 import com.example.ui.components.WidgetSlotView
+import com.example.ui.components.buildBedtimeSpotifyRadialEntryIds
 import com.example.ui.components.computeRadialArcLayout
 import com.example.ui.components.folderIconForKey
 import com.example.ui.components.hitTestRadialSlot
 import com.example.ui.components.monochromeTintColorFilter
+import com.example.ui.components.resolveBedtimeSpotifyRadialTarget
 import com.example.ui.components.resolveRadialTarget
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
@@ -357,6 +363,10 @@ fun HomeScreen(
     onPersistHealthEdgePillPosition: (side: String, offsetYFraction: Float) -> Unit = { _, _ -> },
     onRefreshHealthMetrics: () -> Unit = {},
     onConnectHealthConnect: () -> Unit = {},
+    onQuickTapBedtimeSpotify: () -> Unit = {},
+    onPlayBedtimeSpotifyPlaylist: (SpotifySleepPlaylist) -> Unit = {},
+    onOpenBedtimeSpotifySettings: () -> Unit = {},
+    onDismissBedtimeSpotifyForSession: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -387,6 +397,7 @@ fun HomeScreen(
         wallpaperSampler?.refreshAsync()
     }
     var dualButtonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var bedtimeSpotifyBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var edgeHandleBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var quickReplyBoundsInRoot by remember { mutableStateOf<List<Rect>>(emptyList()) }
     var healthEdgePillBoundsInRoot by remember { mutableStateOf<List<Rect>>(emptyList()) }
@@ -401,12 +412,18 @@ fun HomeScreen(
     var isRadialMenuOpen by remember { mutableStateOf(false) }
     var radialOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var activeRadialSlotId by remember { mutableStateOf<String?>(null) }
+    var isBedtimeRadialMenuOpen by remember { mutableStateOf(false) }
+    var isBedtimeRadialTapMode by remember { mutableStateOf(false) }
+    var bedtimeRadialMovedOut by remember { mutableStateOf(false) }
+    var bedtimeRadialOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var activeBedtimeRadialSlotId by remember { mutableStateOf<String?>(null) }
     var isButtonSettingsMenuExpanded by remember { mutableStateOf(false) }
     var isButtonMoveMode by remember { mutableStateOf(false) }
     var draggingFolderIdForFan by remember { mutableStateOf<String?>(null) }
     var isFolderDropHoveringButton by remember { mutableStateOf(false) }
 
     val latestDualButtonBounds by rememberUpdatedState(dualButtonBoundsInRoot)
+    val latestBedtimeSpotifyBounds by rememberUpdatedState(bedtimeSpotifyBoundsInRoot)
     val isPointerOverDualButton: (Offset) -> Boolean = remember(density) {
         { rootPos ->
             val bounds = latestDualButtonBounds
@@ -496,6 +513,10 @@ fun HomeScreen(
             isHealthPillExpanded = false
             isRadialMenuOpen = false
             activeRadialSlotId = null
+            isBedtimeRadialMenuOpen = false
+            isBedtimeRadialTapMode = false
+            bedtimeRadialMovedOut = false
+            activeBedtimeRadialSlotId = null
             isButtonSettingsMenuExpanded = false
             isButtonMoveMode = false
             draggingFolderIdForFan = null
@@ -505,8 +526,21 @@ fun HomeScreen(
         }
     }
 
+    val isBedtimeSpotifyVisible = state.adaptiveContrastStatus.isBedtimeOrNightActive &&
+        !state.isBedtimeSpotifyDismissedForSession
+
+    LaunchedEffect(isBedtimeSpotifyVisible) {
+        if (!isBedtimeSpotifyVisible) {
+            bedtimeSpotifyBoundsInRoot = Rect.Zero
+            isBedtimeRadialMenuOpen = false
+            isBedtimeRadialTapMode = false
+            bedtimeRadialMovedOut = false
+            activeBedtimeRadialSlotId = null
+        }
+    }
+
     val radialBgBlurDp by animateFloatAsState(
-        targetValue = if (isRadialMenuOpen) 14f else 0f,
+        targetValue = if (isRadialMenuOpen || isBedtimeRadialMenuOpen) 14f else 0f,
         animationSpec = tween(durationMillis = 160),
         label = "radial_bg_blur_dp",
     )
@@ -633,6 +667,9 @@ fun HomeScreen(
                     if (latestDualButtonBounds != Rect.Zero && latestDualButtonBounds.contains(rootPos)) {
                         return false to rootPos
                     }
+                    if (latestBedtimeSpotifyBounds != Rect.Zero && latestBedtimeSpotifyBounds.contains(rootPos)) {
+                        return false to rootPos
+                    }
                     if (latestEdgeHandleBounds != Rect.Zero && latestEdgeHandleBounds.contains(rootPos)) {
                         return false to rootPos
                     }
@@ -745,6 +782,9 @@ fun HomeScreen(
                     }
                     edgeHandleActivityTick++
                     if (latestDualButtonBounds != Rect.Zero && latestDualButtonBounds.contains(rootPos)) {
+                        return@awaitEachGesture
+                    }
+                    if (latestBedtimeSpotifyBounds != Rect.Zero && latestBedtimeSpotifyBounds.contains(rootPos)) {
                         return@awaitEachGesture
                     }
                     val musicRect = restingBoundsByItem["music_player"]
@@ -1653,7 +1693,44 @@ fun HomeScreen(
                 surfaceOpacity = state.preferences.folderPopupOpacity,
             )
 
-            // 5-action circular floating button — press & hold (>250ms) fans folders radially; Move Button activates drag placement
+            val bedtimeSpotifyEntryIds = remember(state.preferences.spotifySleepPlaylists) {
+                buildBedtimeSpotifyRadialEntryIds(state.preferences.spotifySleepPlaylists)
+            }
+
+            BedtimeSpotifyRadialOverlay(
+                visible = isBedtimeRadialMenuOpen,
+                isTapSelectionMode = isBedtimeRadialTapMode,
+                originInRootPx = bedtimeRadialOriginInRoot,
+                screenSizePx = homeScreenSizePx.width.toFloat() to homeScreenSizePx.height.toFloat(),
+                playlists = state.preferences.spotifySleepPlaylists,
+                defaultPlaylistId = state.preferences.defaultSpotifySleepPlaylistId,
+                activeSlotId = activeBedtimeRadialSlotId,
+                surfaceOpacity = state.preferences.folderPopupOpacity,
+                onSelectPlaylist = { playlist ->
+                    isBedtimeRadialMenuOpen = false
+                    isBedtimeRadialTapMode = false
+                    bedtimeRadialMovedOut = false
+                    activeBedtimeRadialSlotId = null
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onPlayBedtimeSpotifyPlaylist(playlist)
+                },
+                onOpenSettings = {
+                    isBedtimeRadialMenuOpen = false
+                    isBedtimeRadialTapMode = false
+                    bedtimeRadialMovedOut = false
+                    activeBedtimeRadialSlotId = null
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onOpenBedtimeSpotifySettings()
+                },
+                onDismiss = {
+                    isBedtimeRadialMenuOpen = false
+                    isBedtimeRadialTapMode = false
+                    bedtimeRadialMovedOut = false
+                    activeBedtimeRadialSlotId = null
+                },
+            )
+
+            // 5-action circular floating button + Bedtime-only Spotify quick-play icon
             BoxWithConstraints(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1671,6 +1748,102 @@ fun HomeScreen(
                     if (!isButtonMoveMode) {
                         liveHorizontalBias = state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f)
                     }
+                }
+
+                val bedtimeSpotifyOffsetXPx = if (liveHorizontalBias < 0.35f) maxTravelPx.roundToInt() else 0
+                AnimatedVisibility(
+                    visible = isBedtimeSpotifyVisible,
+                    enter = fadeIn(animationSpec = tween(220)),
+                    exit = fadeOut(animationSpec = tween(180)),
+                    modifier = Modifier.offset {
+                        IntOffset(x = bedtimeSpotifyOffsetXPx, y = 0)
+                    },
+                ) {
+                    BedtimeSpotifyButton(
+                        isRadialMenuOpen = isBedtimeRadialMenuOpen,
+                        onQuickTap = onQuickTapBedtimeSpotify,
+                        onDismissForSession = {
+                            bedtimeSpotifyBoundsInRoot = Rect.Zero
+                            onDismissBedtimeSpotifyForSession()
+                        },
+                        onRadialStart = { originPx, openInTapMode ->
+                            isButtonSettingsMenuExpanded = false
+                            emptySpaceMenuExpanded = false
+                            isRadialMenuOpen = false
+                            activeRadialSlotId = null
+                            bedtimeRadialOriginInRoot = if (originPx != Offset.Zero) {
+                                originPx
+                            } else {
+                                bedtimeSpotifyBoundsInRoot.center
+                            }
+                            activeBedtimeRadialSlotId = null
+                            bedtimeRadialMovedOut = false
+                            isBedtimeRadialTapMode = openInTapMode
+                            isBedtimeRadialMenuOpen = true
+                        },
+                        onRadialMove = { pointerRootPx ->
+                            val screenW = homeScreenSizePx.width.toFloat().coerceAtLeast(1f)
+                            val screenH = homeScreenSizePx.height.toFloat().coerceAtLeast(1f)
+                            val layout = computeRadialArcLayout(
+                                originPx = bedtimeRadialOriginInRoot,
+                                screenWidthPx = screenW,
+                                screenHeightPx = screenH,
+                                density = density.density,
+                                entryIds = bedtimeSpotifyEntryIds,
+                            )
+                            if ((pointerRootPx - bedtimeRadialOriginInRoot).getDistance() >= layout.innerDeadzonePx) {
+                                bedtimeRadialMovedOut = true
+                            }
+                            val nextSlot = hitTestRadialSlot(layout, pointerRootPx)?.entryId
+                            if (nextSlot != activeBedtimeRadialSlotId) {
+                                activeBedtimeRadialSlotId = nextSlot
+                                if (nextSlot != null) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        },
+                        onRadialEnd = { _ ->
+                            val layout = computeRadialArcLayout(
+                                originPx = bedtimeRadialOriginInRoot,
+                                screenWidthPx = homeScreenSizePx.width.toFloat().coerceAtLeast(1f),
+                                screenHeightPx = homeScreenSizePx.height.toFloat().coerceAtLeast(1f),
+                                density = density.density,
+                                entryIds = bedtimeSpotifyEntryIds,
+                            )
+                            val slot = layout.slots.firstOrNull { it.entryId == activeBedtimeRadialSlotId }
+                            val selectedTarget = resolveBedtimeSpotifyRadialTarget(
+                                slot = slot,
+                                playlists = state.preferences.spotifySleepPlaylists,
+                            )
+                            if (selectedTarget != null) {
+                                isBedtimeRadialMenuOpen = false
+                                isBedtimeRadialTapMode = false
+                                bedtimeRadialMovedOut = false
+                                activeBedtimeRadialSlotId = null
+                                when (selectedTarget) {
+                                    BedtimeSpotifyRadialTarget.Settings -> {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onOpenBedtimeSpotifySettings()
+                                    }
+                                    is BedtimeSpotifyRadialTarget.Playlist -> {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onPlayBedtimeSpotifyPlaylist(selectedTarget.playlist)
+                                    }
+                                }
+                            } else if (bedtimeRadialMovedOut) {
+                                isBedtimeRadialMenuOpen = false
+                                isBedtimeRadialTapMode = false
+                                bedtimeRadialMovedOut = false
+                                activeBedtimeRadialSlotId = null
+                            } else {
+                                // Long-press released inside center deadzone -> stay open for tapping slots
+                                isBedtimeRadialTapMode = true
+                            }
+                        },
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            bedtimeSpotifyBoundsInRoot = coords.boundsInRoot()
+                        },
+                    )
                 }
 
                 DualActionButton(
@@ -1693,6 +1866,8 @@ fun HomeScreen(
                     onRadialStart = { originPx ->
                         isButtonSettingsMenuExpanded = false
                         emptySpaceMenuExpanded = false
+                        isBedtimeRadialMenuOpen = false
+                        isBedtimeRadialTapMode = false
                         radialOriginInRoot = if (originPx != Offset.Zero) originPx else dualButtonBoundsInRoot.center
                         activeRadialSlotId = null
                         isRadialMenuOpen = true

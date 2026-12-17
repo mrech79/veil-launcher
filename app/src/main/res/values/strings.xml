@@ -751,4 +751,33 @@
     <string name="back_tap_screenshot_accessibility_needed">Enable Veil in Accessibility settings to take screenshots</string>
     <string name="back_tap_open_app_not_configured">Choose an app for this back tap gesture in Settings</string>
     <string name="back_tap_open_app_failed">Couldn\'t open the selected app</string>
+
+    <string name="cd_bedtime_spotify_button">Bedtime Spotify playlists. Tap to play default, hold for playlist menu, or swipe away to dismiss for this session</string>
+    <string name="bedtime_spotify_radial_settings_title">Settings</string>
+    <string name="bedtime_spotify_radial_settings_hint">Manage Bedtime playlists</string>
+    <string name="bedtime_spotify_radial_play_hint">Tap or Release to Play</string>
+    <string name="bedtime_spotify_default_badge">Default</string>
+    <string name="bedtime_spotify_playing_playlist">Playing %1$s</string>
+    <string name="bedtime_spotify_no_playlists_hint">Add a Spotify playlist for Bedtime quick-play</string>
+    <string name="bedtime_spotify_not_installed">Install Spotify to play Bedtime playlists</string>
+    <string name="bedtime_spotify_not_authorized">Authorize Veil in Spotify to play in the background</string>
+    <string name="bedtime_spotify_not_logged_in">Sign in to the Spotify app to play playlists</string>
+    <string name="bedtime_spotify_connect_failed">Couldn\'t connect to Spotify in the background</string>
+    <string name="bedtime_spotify_playback_failed">Couldn\'t start that Spotify playlist</string>
+    <string name="bedtime_spotify_settings_title">Bedtime Playlists</string>
+    <string name="bedtime_spotify_settings_subtitle">Up to 4 Spotify playlists for one-tap background sleep playback</string>
+    <string name="bedtime_spotify_saved_count">%1$d / 4 saved</string>
+    <string name="bedtime_spotify_empty_list">No Bedtime playlists saved yet. Add a playlist link or URI below.</string>
+    <string name="bedtime_spotify_name_label">Playlist Name</string>
+    <string name="bedtime_spotify_name_placeholder">e.g., Deep Sleep Rain</string>
+    <string name="bedtime_spotify_url_label">Spotify Share URL or URI</string>
+    <string name="bedtime_spotify_url_placeholder">https://open.spotify.com/playlist/...</string>
+    <string name="bedtime_spotify_converted_preview">URI: %1$s</string>
+    <string name="bedtime_spotify_invalid_url">Enter a valid Spotify playlist link or spotify:playlist: URI</string>
+    <string name="bedtime_spotify_add_button">Add Playlist</string>
+    <string name="bedtime_spotify_max_reached">Maximum of 4 Bedtime playlists reached. Remove one to add another.</string>
+    <string name="bedtime_spotify_set_default_cd">Set %1$s as default quick-tap playlist</string>
+    <string name="bedtime_spotify_remove_cd">Remove %1$s</string>
+    <string name="bedtime_spotify_aar_not_added">Spotify App Remote .aar not yet added</string>
+    <string name="bedtime_spotify_settings_done">Done</string>
 </resources>

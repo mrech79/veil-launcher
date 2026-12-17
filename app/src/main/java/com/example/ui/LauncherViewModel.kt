@@ -147,6 +147,8 @@ private data class InteractionState(
     val dismissedMediaWasPaused: Boolean = false,
     val expandedContactBubbleId: String? = null,
     val bubbleReplyDrafts: Map<String, String> = emptyMap(),
+    val isBedtimeSpotifyDismissedForSession: Boolean = false,
+    val isBedtimeSpotifySettingsOpen: Boolean = false,
     val statusMessage: String? = null,
 )
 
@@ -761,6 +763,8 @@ class LauncherViewModel(
             healthMetrics = healthMetrics,
             placePredictions = placePredictions,
             hasLocationPermission = hasLocationPermission,
+            isBedtimeSpotifyDismissedForSession = ui.isBedtimeSpotifyDismissedForSession,
+            isBedtimeSpotifySettingsOpen = ui.isBedtimeSpotifySettingsOpen,
             statusMessage = ui.statusMessage,
         )
     }.stateIn(
@@ -816,6 +820,27 @@ class LauncherViewModel(
                 .collect {
                     refreshAdaptiveWallpaperLuminance()
                 }
+        }
+        viewModelScope.launch {
+            var wasBedtimeActive = false
+            combine(
+                adaptiveSystemContrastFlow.map { it.isDimOrBedtime },
+                VeilNotificationListener.snapshotFlow.map { it.isBedtimeNotificationActive },
+            ) { rawDimOrBedtime, notifBedtime ->
+                rawDimOrBedtime || notifBedtime
+            }.distinctUntilChanged().collect { isBedtimeActive ->
+                val nextDismissed = resolveBedtimeSpotifyDismissedFlag(
+                    wasBedtimeActive = wasBedtimeActive,
+                    isBedtimeActive = isBedtimeActive,
+                    currentlyDismissed = interactionStateFlow.value.isBedtimeSpotifyDismissedForSession,
+                )
+                wasBedtimeActive = isBedtimeActive
+                if (interactionStateFlow.value.isBedtimeSpotifyDismissedForSession != nextDismissed) {
+                    interactionStateFlow.update {
+                        it.copy(isBedtimeSpotifyDismissedForSession = nextDismissed)
+                    }
+                }
+            }
         }
         refreshAdaptiveContrast()
         if (weatherRepository.hasLocationPermission()) {
@@ -3317,4 +3342,63 @@ class LauncherViewModel(
             prefsRepository.setPlacesUseLocationBias(enabled)
         }
     }
+
+    fun dismissBedtimeSpotifyForSession() {
+        interactionStateFlow.update { it.copy(isBedtimeSpotifyDismissedForSession = true) }
+    }
+
+    fun openBedtimeSpotifySettings() {
+        interactionStateFlow.update { it.copy(isBedtimeSpotifySettingsOpen = true) }
+    }
+
+    fun closeBedtimeSpotifySettings() {
+        interactionStateFlow.update { it.copy(isBedtimeSpotifySettingsOpen = false) }
+    }
+
+    fun resolveDefaultSpotifySleepPlaylist(
+        prefs: LauncherPreferences = uiState.value.preferences,
+    ): com.example.model.SpotifySleepPlaylist? {
+        val playlists = prefs.spotifySleepPlaylists
+        if (playlists.isEmpty()) return null
+        val defaultId = prefs.defaultSpotifySleepPlaylistId
+        return playlists.firstOrNull { it.id == defaultId } ?: playlists.firstOrNull()
+    }
+
+    fun addSpotifySleepPlaylist(
+        name: String,
+        rawUrlOrUri: String,
+        setAsDefault: Boolean = false,
+        onComplete: (com.example.model.SpotifySleepPlaylist?) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val saved = prefsRepository.addSpotifySleepPlaylist(
+                name = name,
+                rawUrlOrUri = rawUrlOrUri,
+                setAsDefault = setAsDefault,
+            )
+            onComplete(saved)
+        }
+    }
+
+    fun removeSpotifySleepPlaylist(playlistId: String) {
+        viewModelScope.launch {
+            prefsRepository.removeSpotifySleepPlaylist(playlistId)
+        }
+    }
+
+    fun setDefaultSpotifySleepPlaylist(playlistId: String?) {
+        viewModelScope.launch {
+            prefsRepository.setDefaultSpotifySleepPlaylist(playlistId)
+        }
+    }
+}
+
+internal fun resolveBedtimeSpotifyDismissedFlag(
+    wasBedtimeActive: Boolean,
+    isBedtimeActive: Boolean,
+    currentlyDismissed: Boolean,
+): Boolean {
+    if (!isBedtimeActive) return false
+    if (!wasBedtimeActive && isBedtimeActive) return false
+    return currentlyDismissed
 }

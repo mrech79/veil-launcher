@@ -141,6 +141,7 @@ fun resolveSmartDesktopFontWeight(
 
 val LocalVeilAccent = compositionLocalOf { VeilIceCyan }
 val LocalWallpaperTint = compositionLocalOf { VeilIceCyan }
+val LocalWallpaperPrimaryColor = compositionLocalOf { VeilIceCyan }
 val LocalIsLightWallpaper = compositionLocalOf { false }
 val LocalAdaptiveContrast = compositionLocalOf { AdaptiveContrastState() }
 val LocalSurfaceStyle = compositionLocalOf { SurfaceStyleId.AUTO_GLASS }
@@ -559,6 +560,76 @@ internal fun computeIsLightWallpaper(colors: WallpaperColors?): Boolean {
         primaryLuma
     }
     return effectiveLuma >= 0.52
+}
+
+@Immutable
+data class BedtimeSleepTintPalette(
+    val iconColor: Color,
+    val containerFillColor: Color,
+    val ringBorderColor: Color,
+    val activeRingColor: Color,
+    val glowColor: Color,
+)
+
+/**
+ * Computes a lightened, softened sleep-friendly color palette from the wallpaper's primary color
+ * using HSL via [ColorUtils] so the Bedtime Spotify control remains gentle and legible in dimmed
+ * Bedtime Mode.
+ */
+fun resolveBedtimeSleepTintPalette(
+    wallpaperPrimaryColor: Color,
+): BedtimeSleepTintPalette {
+    val opaquePrimaryArgb = wallpaperPrimaryColor.copy(alpha = 1f).toArgb()
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(opaquePrimaryArgb, hsl)
+
+    val originalSaturation = hsl[1].coerceIn(0f, 1f)
+    val originalLightness = hsl[2].coerceIn(0f, 1f)
+
+    // Soften saturation and lift lightness into a pastel 0.80..0.90 range for crisp dark-mode legibility
+    val iconHsl = hsl.copyOf()
+    if (originalSaturation < 0.12f) {
+        iconHsl[1] = originalSaturation.coerceAtMost(0.08f)
+        iconHsl[2] = (0.82f + originalLightness * 0.08f).coerceIn(0.80f, 0.90f)
+    } else {
+        iconHsl[1] = (originalSaturation * 0.68f).coerceIn(0.24f, 0.56f)
+        iconHsl[2] = (0.80f + originalLightness * 0.10f).coerceIn(0.80f, 0.90f)
+    }
+    var iconArgb = ColorUtils.HSLToColor(iconHsl)
+    if (ColorUtils.calculateLuminance(iconArgb) < 0.52) {
+        iconHsl[2] = iconHsl[2].coerceAtLeast(0.86f)
+        iconArgb = ColorUtils.HSLToColor(iconHsl)
+    }
+    val iconColor = Color(iconArgb).copy(alpha = 0.96f)
+
+    // Soft pastel hue for the subtle translucent background ring & surface tint
+    val ringHsl = iconHsl.copyOf().apply {
+        this[1] = if (originalSaturation < 0.12f) this[1] else (originalSaturation * 0.54f).coerceIn(0.20f, 0.48f)
+        this[2] = (0.74f + originalLightness * 0.12f).coerceIn(0.72f, 0.88f)
+    }
+    val softPastelColor = Color(ColorUtils.HSLToColor(ringHsl))
+    val containerFillColor = lerp(
+        VeilPopupBase.copy(alpha = 0.66f),
+        softPastelColor.copy(alpha = 0.22f),
+        0.34f,
+    )
+
+    return BedtimeSleepTintPalette(
+        iconColor = iconColor,
+        containerFillColor = containerFillColor,
+        ringBorderColor = softPastelColor.copy(alpha = 0.38f),
+        activeRingColor = iconColor.copy(alpha = 0.88f),
+        glowColor = softPastelColor.copy(alpha = 0.24f),
+    )
+}
+
+internal fun computeRawWallpaperPrimaryColor(colors: WallpaperColors?): Color {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 || colors == null) {
+        return VeilIceCyan
+    }
+    val primaryArgb = runCatching { colors.primaryColor.toArgb() }.getOrNull()
+        ?: return VeilIceCyan
+    return Color(primaryArgb).copy(alpha = 1f)
 }
 
 internal fun computeRawWallpaperTint(colors: WallpaperColors?): Color {

@@ -30,6 +30,7 @@ import com.example.model.LauncherBackupSnapshot
 import com.example.model.LauncherPreferences
 import com.example.model.ListAlignment
 import com.example.model.NotificationPreviewPrivacy
+import com.example.model.SpotifySleepPlaylist
 import com.example.model.StackedWidgetPage
 import com.example.model.SurfaceStyleId
 import com.example.model.UnreadPreview
@@ -96,6 +97,9 @@ class LauncherPreferencesRepository(
     private val activeMediaAdapter = moshi.adapter(ActiveMedia::class.java)
     private val wallpaperSlotAdapter = moshi.adapter(WallpaperSlotSpec::class.java)
     private val wallpaperHubStateAdapter = moshi.adapter(WallpaperHubState::class.java)
+    private val spotifySleepPlaylistListAdapter = moshi.adapter<List<SpotifySleepPlaylist>>(
+        Types.newParameterizedType(List::class.java, SpotifySleepPlaylist::class.java),
+    )
     private val backupAdapter = moshi.adapter(LauncherBackupSnapshot::class.java).indent("  ")
 
     private object Keys {
@@ -202,6 +206,8 @@ class LauncherPreferencesRepository(
         val HEALTH_CALORIE_GOAL = intPreferencesKey("health_calorie_goal")
         val GOOGLE_PLACES_API_KEY = stringPreferencesKey("google_places_api_key")
         val PLACES_USE_LOCATION_BIAS = booleanPreferencesKey("places_use_location_bias")
+        val SPOTIFY_SLEEP_PLAYLISTS_JSON = stringPreferencesKey("spotify_sleep_playlists_json")
+        val DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID = stringPreferencesKey("default_spotify_sleep_playlist_id")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -472,6 +478,11 @@ class LauncherPreferencesRepository(
             ),
             googlePlacesApiKey = prefs[Keys.GOOGLE_PLACES_API_KEY]?.trim().orEmpty(),
             placesUseLocationBias = prefs[Keys.PLACES_USE_LOCATION_BIAS] ?: true,
+            spotifySleepPlaylists = prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON]?.let { json ->
+                runCatching { spotifySleepPlaylistListAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty().take(com.example.model.BedtimeSpotifyDefaults.MAX_PLAYLISTS),
+            defaultSpotifySleepPlaylistId = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
+                ?.takeIf { it.isNotBlank() },
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -750,6 +761,8 @@ class LauncherPreferencesRepository(
             healthStepGoal = current.healthStepGoal,
             healthCalorieGoal = current.healthCalorieGoal,
             placesUseLocationBias = current.placesUseLocationBias,
+            spotifySleepPlaylists = current.spotifySleepPlaylists,
+            defaultSpotifySleepPlaylistId = current.defaultSpotifySleepPlaylistId,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -945,6 +958,24 @@ class LauncherPreferencesRepository(
                 com.example.model.HealthEdgePillDefaults.MAX_CALORIE_GOAL,
             )
             prefs[Keys.PLACES_USE_LOCATION_BIAS] = parsed.placesUseLocationBias
+            val sanitizedPlaylists = parsed.spotifySleepPlaylists
+                .mapNotNull { item ->
+                    val normalizedUri = com.example.model.BedtimeSpotifyDefaults.parsePlaylistUri(item.spotifyUri)
+                        ?: return@mapNotNull null
+                    val cleanName = item.name.trim().ifEmpty { return@mapNotNull null }
+                    item.copy(name = cleanName, spotifyUri = normalizedUri)
+                }
+                .distinctBy { it.id }
+                .take(com.example.model.BedtimeSpotifyDefaults.MAX_PLAYLISTS)
+            prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(sanitizedPlaylists)
+            val validDefaultId = parsed.defaultSpotifySleepPlaylistId
+                ?.takeIf { defId -> sanitizedPlaylists.any { it.id == defId } }
+                ?: sanitizedPlaylists.firstOrNull()?.id
+            if (validDefaultId == null) {
+                prefs.remove(Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID)
+            } else {
+                prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID] = validDefaultId
+            }
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -2232,6 +2263,89 @@ class LauncherPreferencesRepository(
     suspend fun setPlacesUseLocationBias(enabled: Boolean) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.PLACES_USE_LOCATION_BIAS] = enabled
+        }
+    }
+
+    suspend fun addSpotifySleepPlaylist(
+        name: String,
+        rawUrlOrUri: String,
+        setAsDefault: Boolean = false,
+    ): SpotifySleepPlaylist? {
+        val cleanName = name.trim()
+        val normalizedUri = com.example.model.BedtimeSpotifyDefaults.parsePlaylistUri(rawUrlOrUri)
+            ?: return null
+        if (cleanName.isEmpty()) return null
+
+        var addedOrUpdated: SpotifySleepPlaylist? = null
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON]?.let { json ->
+                runCatching { spotifySleepPlaylistListAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty().toMutableList()
+
+            val existingIdx = current.indexOfFirst {
+                it.spotifyUri.equals(normalizedUri, ignoreCase = true)
+            }
+            if (existingIdx >= 0) {
+                val updated = current[existingIdx].copy(
+                    name = cleanName,
+                    spotifyUri = normalizedUri,
+                )
+                current[existingIdx] = updated
+                addedOrUpdated = updated
+            } else {
+                if (current.size >= com.example.model.BedtimeSpotifyDefaults.MAX_PLAYLISTS) {
+                    return@edit
+                }
+                val created = SpotifySleepPlaylist(
+                    id = "sp_${UUID.randomUUID()}",
+                    name = cleanName,
+                    spotifyUri = normalizedUri,
+                )
+                current.add(created)
+                addedOrUpdated = created
+            }
+
+            val saved = addedOrUpdated ?: return@edit
+            prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(current)
+            val currentDefaultId = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
+            val hasValidDefault = currentDefaultId != null && current.any { it.id == currentDefaultId }
+            if (setAsDefault || !hasValidDefault) {
+                prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID] = saved.id
+            }
+        }
+        return addedOrUpdated
+    }
+
+    suspend fun removeSpotifySleepPlaylist(playlistId: String) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON]?.let { json ->
+                runCatching { spotifySleepPlaylistListAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty()
+            val remaining = current.filterNot { it.id == playlistId }
+            prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON] = spotifySleepPlaylistListAdapter.toJson(remaining)
+            val currentDefault = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
+            if (currentDefault == playlistId || remaining.none { it.id == currentDefault }) {
+                val nextDefault = remaining.firstOrNull()?.id
+                if (nextDefault == null) {
+                    prefs.remove(Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID)
+                } else {
+                    prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID] = nextDefault
+                }
+            }
+        }
+    }
+
+    suspend fun setDefaultSpotifySleepPlaylist(playlistId: String?) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.SPOTIFY_SLEEP_PLAYLISTS_JSON]?.let { json ->
+                runCatching { spotifySleepPlaylistListAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty()
+            val validId = playlistId?.takeIf { target -> current.any { it.id == target } }
+            if (validId == null) {
+                prefs.remove(Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID)
+            } else {
+                prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID] = validId
+            }
         }
     }
 }

@@ -67,6 +67,7 @@ import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.HealthConnectRepository
+import com.example.data.SpotifyAppRemoteController
 import com.example.data.SystemWidgetProviderUi
 import com.example.model.AppFolder
 import com.example.model.AppItem
@@ -76,12 +77,14 @@ import com.example.model.EdgePanelDefaults
 import com.example.model.HealthConnectAvailability
 import com.example.model.HomeDoubleTapAction
 import com.example.model.LauncherPreferences
+import com.example.model.LauncherUiState
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WidgetSlotConfig
 import com.example.service.EdgePanelOverlayService
 import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
 import com.example.ui.LauncherViewModel
+import com.example.ui.components.BedtimeSpotifySettingsDialog
 import com.example.ui.components.ClockSettingsDialog
 import com.example.ui.components.QuickControlsDropdown
 import com.example.ui.components.SeasonalWallpaperStudioDialog
@@ -135,6 +138,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private val viewModel: LauncherViewModel by viewModels()
+    private val spotifyAppRemoteController by lazy {
+        SpotifyAppRemoteController(applicationContext)
+    }
     private var pendingWidgetBind: PendingWidgetBind? = null
     private var externalLauncherConflictProvider by mutableStateOf<SystemWidgetProviderUi?>(null)
     private var wasPaused: Boolean = false
@@ -204,6 +210,10 @@ class MainActivity : ComponentActivity() {
             pendingOverlayPermissionReturn = false
         }
         syncEdgePanelOverlayService(resumeSnapshot.preferences, canDraw)
+        spotifyAppRemoteController.connectForegroundIfNeeded(
+            activityContext = this,
+            isBedtimeActive = resumeSnapshot.adaptiveContrastStatus.isBedtimeOrNightActive,
+        )
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -281,6 +291,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         viewModel.widgetHost.stopListening()
+        spotifyAppRemoteController.disconnect()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -308,6 +319,7 @@ class MainActivity : ComponentActivity() {
                 snapshot.isSeasonalStudioOpen ||
                 snapshot.isClockSettingsOpen ||
                 snapshot.isEdgePanelOpen ||
+                snapshot.isBedtimeSpotifySettingsOpen ||
                 snapshot.homeFolders.any { it.isExpanded } ||
                 snapshot.editingWidgetKey != null ||
                 snapshot.isReorderingFolders ||
@@ -650,6 +662,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(state.adaptiveContrastStatus.isBedtimeOrNightActive) {
+                if (state.adaptiveContrastStatus.isBedtimeOrNightActive &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) {
+                    spotifyAppRemoteController.connectForegroundIfNeeded(
+                        activityContext = this@MainActivity,
+                        isBedtimeActive = true,
+                    )
+                }
+            }
+
             val homeScreenAlpha by animateFloatAsState(
                 targetValue = if (state.isDrawerOpen) 0f else 1f,
                 animationSpec = tween(durationMillis = 160),
@@ -887,6 +910,28 @@ class MainActivity : ComponentActivity() {
                             onPersistHealthEdgePillPosition = viewModel::setHealthEdgePillPosition,
                             onRefreshHealthMetrics = viewModel::refreshHealthMetrics,
                             onConnectHealthConnect = launchHealthConnectFlow,
+                            onQuickTapBedtimeSpotify = {
+                                val defaultPlaylist = viewModel.resolveDefaultSpotifySleepPlaylist()
+                                if (defaultPlaylist != null) {
+                                    spotifyAppRemoteController.playPlaylist(
+                                        activityContext = this@MainActivity,
+                                        spotifyUri = defaultPlaylist.spotifyUri,
+                                        playlistName = defaultPlaylist.name,
+                                    )
+                                } else {
+                                    viewModel.showStatusMessage(getString(R.string.bedtime_spotify_no_playlists_hint))
+                                    viewModel.openBedtimeSpotifySettings()
+                                }
+                            },
+                            onPlayBedtimeSpotifyPlaylist = { playlist ->
+                                spotifyAppRemoteController.playPlaylist(
+                                    activityContext = this@MainActivity,
+                                    spotifyUri = playlist.spotifyUri,
+                                    playlistName = playlist.name,
+                                )
+                            },
+                            onOpenBedtimeSpotifySettings = viewModel::openBedtimeSpotifySettings,
+                            onDismissBedtimeSpotifyForSession = viewModel::dismissBedtimeSpotifyForSession,
                             modifier = Modifier.graphicsLayer { alpha = homeScreenAlpha },
                         )
 
@@ -1057,24 +1102,15 @@ class MainActivity : ComponentActivity() {
                             },
                         )
 
-                        WallpaperStyleDialog(
-                            visible = state.isWallpaperStyleOpen,
-                            homeSpec = state.preferences.homeWallpaperSpec,
-                            lockSpec = state.preferences.lockWallpaperSpec,
-                            hubState = state.preferences.wallpaperHubState,
-                            weatherState = state.weatherState,
-                            useFahrenheit = state.preferences.useFahrenheit,
-                            pendingDraft = state.pendingWallpaperDraft,
-                            isVeilLiveWallpaperActive = state.isVeilLiveWallpaperActive,
-                            isBusy = state.isWallpaperBusy,
-                            onPickPhotoUris = viewModel::pickPhotosForWallpaper,
-                            onPickVideoUri = viewModel::pickVideoForWallpaper,
-                            onSelectBuiltInLandscapes = viewModel::selectBuiltInLandscapes,
-                            onApplyBuiltInLandscapeStatic = viewModel::applyActiveLandscapeAsStaticDraft,
-                            onAdvanceShuffleNext = viewModel::advanceWallpaperShuffleNext,
-                            onToggleMakeDynamic = viewModel::toggleMakeDynamic,
-                            onCyclePreviewWeather = viewModel::cyclePreviewWeatherMode,
-                            onSetDynamicWallpaper = viewModel::openSetDynamicWallpaperDraft,
+                        LauncherWallpaperAndWidgetDialogs(
+                            state = state,
+                            homeStackPickerTarget = homeStackPickerTarget,
+                            onHomeStackPickerTargetChange = { homeStackPickerTarget = it },
+                            pendingHomeFolderReplace = pendingHomeFolderReplace,
+                            onPendingHomeFolderReplaceChange = { pendingHomeFolderReplace = it },
+                            pendingHomeInsertPosDp = pendingHomeInsertPosDp,
+                            showAddWidgetToHomePicker = showAddWidgetToHomePicker,
+                            onShowAddWidgetToHomePickerChange = { showAddWidgetToHomePicker = it },
                             onRequestWeatherPermission = {
                                 placesLocationPermissionLauncher.launch(
                                     arrayOf(
@@ -1083,659 +1119,765 @@ class MainActivity : ComponentActivity() {
                                     ),
                                 )
                             },
-                            onOpenSeasonalStudio = { initialConfig ->
-                                viewModel.openSeasonalStudio(initialConfig)
-                            },
-                            onToggleDraftFitMode = viewModel::togglePendingWallpaperFitMode,
-                            onApplyDraft = { target ->
-                                viewModel.applyPendingWallpaper(target) {
-                                    launchSystemLiveWallpaperChooser()
-                                }
-                            },
-                            onDiscardDraft = viewModel::discardPendingWallpaperDraft,
-                            onClearSlot = viewModel::clearWallpaperSlot,
-                            onActivateSystemLiveWallpaper = {
-                                launchSystemLiveWallpaperChooser()
-                            },
-                            onOpenSystemWallpaperChooser = {
-                                launchSystemWallpaperChooser()
-                            },
-                            onDismiss = viewModel::closeWallpaperStyle,
                         )
 
-                        if (state.isSeasonalStudioOpen) {
-                            val existingSeasonal = state.editingSeasonalConfig
-                                ?: state.preferences.homeWallpaperSpec.seasonalConfig
-                                ?: state.preferences.lockWallpaperSpec.seasonalConfig
-                                ?: SeasonalWallpaperConfig()
-                            SeasonalWallpaperStudioDialog(
-                                initialConfig = existingSeasonal,
-                                onVideoWallpaperReady = { draft, _ ->
-                                    viewModel.onStudioVideoWallpaperReady(draft)
-                                },
-                                onDismiss = viewModel::closeSeasonalStudio,
-                            )
-                        }
-
-                        when (val target = homeStackPickerTarget) {
-                            HomeStackPickerTarget.BuiltInHeader -> {
-                                val providers = remember { viewModel.loadSystemWidgetProviders() }
-                                WidgetPickerDialog(
-                                    systemProviders = providers,
-                                    allowClear = false,
-                                    onSelectBuiltIn = { builtInId, label ->
-                                        viewModel.addPageToBuiltInHeader(
-                                            WidgetSlotConfig(
-                                                id = "bihs_${UUID.randomUUID()}",
-                                                type = WidgetSlotConfig.TYPE_BUILTIN,
-                                                builtInId = builtInId,
-                                                label = label,
-                                            ),
-                                        )
-                                        homeStackPickerTarget = null
-                                    },
-                                    onSelectSystemProvider = { provider ->
-                                        homeStackPickerTarget = null
-                                        startBindSystemWidget(provider) { slot ->
-                                            viewModel.addPageToBuiltInHeader(slot)
-                                        }
-                                    },
-                                    onClear = { homeStackPickerTarget = null },
-                                    onDismiss = { homeStackPickerTarget = null },
-                                )
-                            }
-
-                            is HomeStackPickerTarget.HeaderWidget -> {
-                                val providers = remember { viewModel.loadSystemWidgetProviders() }
-                                WidgetPickerDialog(
-                                    systemProviders = providers,
-                                    allowClear = false,
-                                    onSelectBuiltIn = { builtInId, label ->
-                                        viewModel.addPageToHeaderWidget(
-                                            target.widgetId,
-                                            WidgetSlotConfig(
-                                                id = "ws_${UUID.randomUUID()}",
-                                                type = WidgetSlotConfig.TYPE_BUILTIN,
-                                                builtInId = builtInId,
-                                                label = label,
-                                            ),
-                                        )
-                                        homeStackPickerTarget = null
-                                    },
-                                    onSelectSystemProvider = { provider ->
-                                        val widgetId = target.widgetId
-                                        homeStackPickerTarget = null
-                                        startBindSystemWidget(provider) { slot ->
-                                            viewModel.addPageToHeaderWidget(widgetId, slot)
-                                        }
-                                    },
-                                    onClear = { homeStackPickerTarget = null },
-                                    onDismiss = { homeStackPickerTarget = null },
-                                )
-                            }
-
-                            is HomeStackPickerTarget.FolderWidget -> {
-                                val providers = remember { viewModel.loadSystemWidgetProviders() }
-                                val existingFolder = state.preferences.folders.firstOrNull { it.id == target.folderId }
-                                val isStackFull = (existingFolder?.topWidget?.resolvedPages()?.size ?: 0) >=
-                                    WidgetSlotConfig.MAX_FOLDER_STACK_SIZE
-                                WidgetPickerDialog(
-                                    systemProviders = providers,
-                                    allowClear = false,
-                                    onSelectBuiltIn = { builtInId, label ->
-                                        homeStackPickerTarget = null
-                                        if (viewModel.hasWidgetConflictOnHome(builtInId, null) || isStackFull) {
-                                            pendingHomeFolderReplace = PendingFolderWidgetReplace(
-                                                folderId = target.folderId,
-                                                builtInId = builtInId,
-                                                builtInLabel = label,
-                                            )
-                                        } else {
-                                            viewModel.addPageToFolderWidget(
-                                                target.folderId,
-                                                WidgetSlotConfig(
-                                                    id = "fws_${UUID.randomUUID()}",
-                                                    type = WidgetSlotConfig.TYPE_BUILTIN,
-                                                    builtInId = builtInId,
-                                                    label = label,
-                                                ),
-                                            )
-                                        }
-                                    },
-                                    onSelectSystemProvider = { provider ->
-                                        val folderId = target.folderId
-                                        homeStackPickerTarget = null
-                                        if (viewModel.hasWidgetConflictOnHome(null, provider.provider) || isStackFull) {
-                                            pendingHomeFolderReplace = PendingFolderWidgetReplace(
-                                                folderId = folderId,
-                                                provider = provider,
-                                            )
-                                        } else {
-                                            startBindSystemWidget(provider) { slot ->
-                                                viewModel.addPageToFolderWidget(folderId, slot)
-                                            }
-                                        }
-                                    },
-                                    onClear = { homeStackPickerTarget = null },
-                                    onDismiss = { homeStackPickerTarget = null },
-                                )
-                            }
-
-                            is HomeStackPickerTarget.FolderTopWidget -> {
-                                val providers = remember { viewModel.loadSystemWidgetProviders() }
-                                val existingFolder = state.preferences.folders.firstOrNull { it.id == target.folderId }
-                                WidgetPickerDialog(
-                                    systemProviders = providers,
-                                    allowClear = existingFolder?.topWidget != null,
-                                    onSelectBuiltIn = { builtInId, label ->
-                                        homeStackPickerTarget = null
-                                        if (viewModel.hasWidgetConflictOnHome(builtInId, null)) {
-                                            pendingHomeFolderReplace = PendingFolderWidgetReplace(
-                                                folderId = target.folderId,
-                                                builtInId = builtInId,
-                                                builtInLabel = label,
-                                            )
-                                        } else {
-                                            viewModel.setFolderTopWidget(
-                                                target.folderId,
-                                                WidgetSlotConfig(
-                                                    id = "fw_${UUID.randomUUID()}",
-                                                    type = WidgetSlotConfig.TYPE_BUILTIN,
-                                                    builtInId = builtInId,
-                                                    label = label,
-                                                ),
-                                            )
-                                        }
-                                    },
-                                    onSelectSystemProvider = { provider ->
-                                        val folderId = target.folderId
-                                        homeStackPickerTarget = null
-                                        if (viewModel.hasWidgetConflictOnHome(null, provider.provider)) {
-                                            pendingHomeFolderReplace = PendingFolderWidgetReplace(
-                                                folderId = folderId,
-                                                provider = provider,
-                                            )
-                                        } else {
-                                            startBindSystemWidget(provider) { slot ->
-                                                viewModel.setFolderTopWidget(folderId, slot)
-                                            }
-                                        }
-                                    },
-                                    onClear = {
-                                        viewModel.setFolderTopWidget(target.folderId, null)
-                                        homeStackPickerTarget = null
-                                    },
-                                    onDismiss = { homeStackPickerTarget = null },
-                                )
-                            }
-
-                            is HomeStackPickerTarget.FolderReplaceWidget -> {
-                                val providers = remember { viewModel.loadSystemWidgetProviders() }
-                                val existingFolder = state.preferences.folders.firstOrNull { it.id == target.folderId }
-                                WidgetPickerDialog(
-                                    systemProviders = providers,
-                                    allowClear = existingFolder?.topWidget != null,
-                                    onSelectBuiltIn = { builtInId, label ->
-                                        viewModel.replaceHomeConflictsAndSetFolderWidget(
-                                            folderId = target.folderId,
-                                            newWidget = WidgetSlotConfig(
-                                                id = "fw_${UUID.randomUUID()}",
-                                                type = WidgetSlotConfig.TYPE_BUILTIN,
-                                                builtInId = builtInId,
-                                                label = label,
-                                            ),
-                                            builtInId = builtInId,
-                                            providerComponent = null,
-                                        )
-                                        homeStackPickerTarget = null
-                                    },
-                                    onSelectSystemProvider = { provider ->
-                                        val folderId = target.folderId
-                                        homeStackPickerTarget = null
-                                        startBindSystemWidget(provider) { slot ->
-                                            viewModel.replaceHomeConflictsAndSetFolderWidget(
-                                                folderId = folderId,
-                                                newWidget = slot,
-                                                builtInId = null,
-                                                providerComponent = provider.provider,
-                                            )
-                                        }
-                                    },
-                                    onClear = {
-                                        viewModel.setFolderTopWidget(target.folderId, null)
-                                        homeStackPickerTarget = null
-                                    },
-                                    onDismiss = { homeStackPickerTarget = null },
-                                )
-                            }
-
-                            null -> Unit
-                        }
-
-                        val targetFolder = homeFolderAppsTarget
-                        if (targetFolder != null) {
-                            val allApps = remember(state.appsLoadState) {
-                                when (val load = state.appsLoadState) {
-                                    is AppsLoadState.Ready -> load.apps
-                                    AppsLoadState.Loading -> emptyList()
-                                }
-                            }
-                            val otherFolderAppKeys = remember(state.preferences.folders, targetFolder.id) {
-                                state.preferences.folders
-                                    .asSequence()
-                                    .filter { it.id != targetFolder.id }
-                                    .flatMap { it.appKeys.asSequence() }
-                                    .toSet()
-                            }
-                            MultiAppPickerDialog(
-                                title = stringResource(R.string.picker_folder_apps_title, targetFolder.name),
-                                allApps = allApps,
-                                initialSelected = targetFolder.appKeys,
-                                useMonochromeIcons = state.preferences.useMonochromeIcons,
-                                appPackIcons = state.appPackIcons,
-                                showReorder = false,
-                                enableFolderFilterToggle = true,
-                                otherFolderAppKeys = otherFolderAppKeys,
-                                onDismiss = { homeFolderAppsTarget = null },
-                                onSave = { selected ->
-                                    viewModel.saveFolder(targetFolder.copy(appKeys = selected))
-                                    homeFolderAppsTarget = null
-                                },
-                            )
-                        }
-
-                        val editFolder = homeEditFolderTarget
-                        if (editFolder != null) {
-                            val allApps = remember(state.appsLoadState) {
-                                when (val load = state.appsLoadState) {
-                                    is AppsLoadState.Ready -> load.apps
-                                    AppsLoadState.Loading -> emptyList()
-                                }
-                            }
-                            val otherFolderAppKeys = remember(state.preferences.folders, editFolder.id) {
-                                state.preferences.folders
-                                    .asSequence()
-                                    .filter { it.id != editFolder.id }
-                                    .flatMap { it.appKeys.asSequence() }
-                                    .toSet()
-                            }
-                            FolderEditorDialog(
-                                existing = editFolder,
-                                allApps = allApps,
-                                otherFolderAppKeys = otherFolderAppKeys,
-                                installedIconPacks = state.installedIconPacks,
-                                defaultIconPackPackage = state.preferences.iconPackPackage,
-                                globalFolderColorArgb = state.preferences.globalFolderColorArgb
-                                    ?: if (!state.preferences.dynamicWallpaperAccent) {
-                                        state.preferences.masterAccentColorArgb
-                                    } else {
-                                        null
-                                    },
-                                useMonochromeIcons = state.preferences.useMonochromeIcons,
-                                appPackIcons = state.appPackIcons,
-                                loadPackDrawableNames = viewModel::loadPackDrawableNames,
-                                loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
-                                systemWidgetProviders = viewModel::loadSystemWidgetProviders,
-                                hasWidgetConflictOnHome = viewModel::hasWidgetConflictOnHome,
-                                onClearHomeWidgetConflicts = viewModel::clearHomeWidgetConflicts,
-                                onBindSystemWidget = { provider, onBound ->
-                                    startBindSystemWidget(provider, onBound = onBound)
-                                },
-                                onDismiss = { homeEditFolderTarget = null },
-                                onSave = { updated ->
-                                    viewModel.saveFolder(updated)
-                                    homeEditFolderTarget = null
-                                },
-                            )
-                        }
-
-                        if (showEdgePanelAppPicker) {
-                            val allApps = remember(state.appsLoadState) {
-                                when (val load = state.appsLoadState) {
-                                    is AppsLoadState.Ready -> load.apps
-                                    AppsLoadState.Loading -> emptyList()
-                                }
-                            }
-                            MultiAppPickerDialog(
-                                title = stringResource(R.string.picker_edge_panel_title),
-                                allApps = allApps,
-                                initialSelected = state.preferences.edgePanelAppKeys,
-                                useMonochromeIcons = state.preferences.useMonochromeIcons,
-                                appPackIcons = state.appPackIcons,
-                                maxSelectionCount = EdgePanelDefaults.MAX_APPS,
-                                onDismiss = { showEdgePanelAppPicker = false },
-                                onSave = { selected ->
-                                    viewModel.setEdgePanelApps(selected)
-                                    showEdgePanelAppPicker = false
-                                },
-                            )
-                        }
-
-                        val editingClockSlot = state.editingClockWidgetSlotId?.let { id ->
-                            state.preferences.headerWidgets.firstOrNull { it.id == id }
-                        }
-                        val activeClockStyleId = editingClockSlot?.clockStyleId ?: state.preferences.clockStyleId
-                        ClockSettingsDialog(
-                            visible = state.isClockSettingsOpen,
-                            selectedStyleId = activeClockStyleId,
-                            showAlarm = state.preferences.showClockAlarm,
-                            showBattery = state.preferences.showClockBattery,
-                            showWeather = state.preferences.showBuiltInWeather,
-                            darkTranslucent = state.preferences.clockDarkTranslucent,
-                            widgetAppearanceMode = state.preferences.widgetAppearanceMode,
-                            glassOpacity = state.preferences.clockGlassOpacity,
-                            cardColorArgb = state.preferences.clockWidgetColorArgb,
-                            labelFontColorArgb = state.preferences.labelFontColorArgb,
-                            primaryFontFamily = state.preferences.clockPrimaryFontFamily,
-                            secondaryFontFamily = state.preferences.clockSecondaryFontFamily,
-                            textAlignment = state.preferences.clockTextAlignment,
-                            timeText = state.timeText,
-                            dateText = state.dateText,
-                            weekdayShortText = state.weekdayShortText,
-                            weekdayFullText = state.weekdayFullText,
-                            shortDateText = state.shortDateText,
-                            ordinalDateText = state.ordinalDateText,
-                            weatherState = state.weatherState,
-                            useFahrenheit = state.preferences.useFahrenheit,
-                            nextAlarmText = state.nextAlarmText,
-                            batteryPercent = state.batteryPercent,
-                            isCharging = state.isCharging,
-                            onSelectStyle = { styleId ->
-                                viewModel.setClockSettings(
-                                    clockStyleId = styleId,
-                                    showAlarm = state.preferences.showClockAlarm,
-                                    showBattery = state.preferences.showClockBattery,
-                                )
-                            },
-                            onSetShowAlarm = { show ->
-                                viewModel.setClockSettings(
-                                    clockStyleId = activeClockStyleId,
-                                    showAlarm = show,
-                                    showBattery = state.preferences.showClockBattery,
-                                )
-                            },
-                            onSetShowBattery = { show ->
-                                viewModel.setClockSettings(
-                                    clockStyleId = activeClockStyleId,
-                                    showAlarm = state.preferences.showClockAlarm,
-                                    showBattery = show,
-                                )
-                            },
-                            onSetShowWeather = viewModel::setShowBuiltInWeather,
-                            onSetDarkTranslucent = viewModel::setClockDarkTranslucent,
-                            onSetWidgetAppearanceMode = viewModel::setWidgetAppearanceMode,
-                            onSetGlassOpacity = viewModel::setClockGlassOpacity,
-                            onSetCardColorArgb = viewModel::setClockWidgetColorArgb,
-                            onSetFontFamilies = viewModel::setClockFontFamilies,
-                            onSetTextAlignment = viewModel::setClockTextAlignment,
-                            isPendingWidgetInsert = state.isPendingClockWidgetInsert,
-                            onConfirmPendingInsert = viewModel::confirmPendingClockWidgetInsert,
-                            onCancelPendingInsert = viewModel::cancelPendingClockWidgetInsert,
-                            onDismiss = viewModel::closeClockSettings,
+                        LauncherFolderAndUtilityDialogs(
+                            state = state,
+                            homeFolderAppsTarget = homeFolderAppsTarget,
+                            onHomeFolderAppsTargetChange = { homeFolderAppsTarget = it },
+                            homeEditFolderTarget = homeEditFolderTarget,
+                            onHomeEditFolderTargetChange = { homeEditFolderTarget = it },
+                            renameAppTarget = renameAppTarget,
+                            onRenameAppTargetChange = { renameAppTarget = it },
+                            changeAppIconTarget = changeAppIconTarget,
+                            onChangeAppIconTargetChange = { changeAppIconTarget = it },
+                            pendingHomeFolderReplace = pendingHomeFolderReplace,
+                            onPendingHomeFolderReplaceChange = { pendingHomeFolderReplace = it },
+                            showEdgePanelAppPicker = showEdgePanelAppPicker,
+                            onShowEdgePanelAppPickerChange = { showEdgePanelAppPicker = it },
+                            pendingHomeInsertPosDp = pendingHomeInsertPosDp,
+                            showAddAppToHomePicker = showAddAppToHomePicker,
+                            onShowAddAppToHomePickerChange = { showAddAppToHomePicker = it },
+                            showAddFolderOnHomeDialog = showAddFolderOnHomeDialog,
+                            onShowAddFolderOnHomeDialogChange = { showAddFolderOnHomeDialog = it },
+                            showAddFanFolderDialog = showAddFanFolderDialog,
+                            onShowAddFanFolderDialogChange = { showAddFanFolderDialog = it },
                         )
-
-                        if (showAddWidgetToHomePicker) {
-                            val providers = remember { viewModel.loadSystemWidgetProviders() }
-                            val (ox, oy) = pendingHomeInsertPosDp ?: (0f to 220f)
-                            WidgetPickerDialog(
-                                systemProviders = providers,
-                                allowClear = false,
-                                onSelectBuiltIn = { builtInId, label ->
-                                    showAddWidgetToHomePicker = false
-                                    if (builtInId == BuiltInWidgetId.CLOCK_WEATHER || builtInId == BuiltInWidgetId.CLOCK) {
-                                        viewModel.openClockSettingsForNewWidget(
-                                            builtInId = builtInId,
-                                            label = label,
-                                            offsetXdp = ox,
-                                            offsetYdp = oy,
-                                        )
-                                    } else {
-                                        viewModel.addHeaderBuiltInWidget(
-                                            builtInId = builtInId,
-                                            label = label,
-                                            offsetXdp = ox,
-                                            offsetYdp = oy,
-                                        )
-                                    }
-                                },
-                                onSelectSystemProvider = { provider ->
-                                    showAddWidgetToHomePicker = false
-                                    startBindSystemWidget(provider) { slot ->
-                                        viewModel.addHeaderAppWidget(
-                                            appWidgetId = slot.appWidgetId,
-                                            label = slot.label,
-                                            minHeightDp = slot.minHeightDp,
-                                            offsetXdp = ox,
-                                            offsetYdp = oy,
-                                        )
-                                    }
-                                },
-                                onClear = { showAddWidgetToHomePicker = false },
-                                onDismiss = { showAddWidgetToHomePicker = false },
-                            )
-                        }
-
-                        if (showAddAppToHomePicker) {
-                            val allApps = remember(state.appsLoadState) {
-                                when (val load = state.appsLoadState) {
-                                    is AppsLoadState.Ready -> load.apps
-                                    AppsLoadState.Loading -> emptyList()
-                                }
-                            }
-                            val (ox, oy) = pendingHomeInsertPosDp ?: (0f to 240f)
-                            SingleAppPickerDialog(
-                                title = stringResource(R.string.picker_add_app_home_title),
-                                allApps = allApps,
-                                selectedKey = null,
-                                useMonochromeIcons = state.preferences.useMonochromeIcons,
-                                appPackIcons = state.appPackIcons,
-                                onDismiss = { showAddAppToHomePicker = false },
-                                onSelect = { key ->
-                                    if (key != null) {
-                                        viewModel.addFavoriteApp(key, ox, oy)
-                                    }
-                                    showAddAppToHomePicker = false
-                                },
-                            )
-                        }
-
-                        if (showAddFolderOnHomeDialog) {
-                            val allApps = remember(state.appsLoadState) {
-                                when (val load = state.appsLoadState) {
-                                    is AppsLoadState.Ready -> load.apps
-                                    AppsLoadState.Loading -> emptyList()
-                                }
-                            }
-                            val otherFolderAppKeys = remember(state.preferences.folders) {
-                                state.preferences.folders
-                                    .asSequence()
-                                    .flatMap { it.appKeys.asSequence() }
-                                    .toSet()
-                            }
-                            FolderEditorDialog(
-                                existing = null,
-                                allApps = allApps,
-                                otherFolderAppKeys = otherFolderAppKeys,
-                                installedIconPacks = state.installedIconPacks,
-                                defaultIconPackPackage = state.preferences.iconPackPackage,
-                                globalFolderColorArgb = state.preferences.globalFolderColorArgb,
-                                useMonochromeIcons = state.preferences.useMonochromeIcons,
-                                appPackIcons = state.appPackIcons,
-                                loadPackDrawableNames = viewModel::loadPackDrawableNames,
-                                loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
-                                systemWidgetProviders = viewModel::loadSystemWidgetProviders,
-                                hasWidgetConflictOnHome = viewModel::hasWidgetConflictOnHome,
-                                onClearHomeWidgetConflicts = viewModel::clearHomeWidgetConflicts,
-                                onBindSystemWidget = { provider, onBound ->
-                                    startBindSystemWidget(provider, onBound = onBound)
-                                },
-                                onDismiss = { showAddFolderOnHomeDialog = false },
-                                onSave = { created ->
-                                    val (ox, oy) = pendingHomeInsertPosDp ?: (null to null)
-                                    viewModel.saveFolder(
-                                        created.copy(
-                                            offsetXdp = ox,
-                                            offsetYdp = oy,
-                                            showOnDesktop = true,
-                                            showInRadialFan = false,
-                                        ),
-                                    )
-                                    showAddFolderOnHomeDialog = false
-                                },
-                            )
-                        }
-
-                        if (showAddFanFolderDialog) {
-                            val allApps = remember(state.appsLoadState) {
-                                when (val load = state.appsLoadState) {
-                                    is AppsLoadState.Ready -> load.apps
-                                    AppsLoadState.Loading -> emptyList()
-                                }
-                            }
-                            val otherFolderAppKeys = remember(state.preferences.folders) {
-                                state.preferences.folders
-                                    .asSequence()
-                                    .flatMap { it.appKeys.asSequence() }
-                                    .toSet()
-                            }
-                            FolderEditorDialog(
-                                existing = null,
-                                allApps = allApps,
-                                otherFolderAppKeys = otherFolderAppKeys,
-                                installedIconPacks = state.installedIconPacks,
-                                defaultIconPackPackage = state.preferences.iconPackPackage,
-                                globalFolderColorArgb = state.preferences.globalFolderColorArgb,
-                                useMonochromeIcons = state.preferences.useMonochromeIcons,
-                                appPackIcons = state.appPackIcons,
-                                loadPackDrawableNames = viewModel::loadPackDrawableNames,
-                                loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
-                                systemWidgetProviders = viewModel::loadSystemWidgetProviders,
-                                hasWidgetConflictOnHome = viewModel::hasWidgetConflictOnHome,
-                                onClearHomeWidgetConflicts = viewModel::clearHomeWidgetConflicts,
-                                onBindSystemWidget = { provider, onBound ->
-                                    startBindSystemWidget(provider, onBound = onBound)
-                                },
-                                onDismiss = { showAddFanFolderDialog = false },
-                                onSave = { created ->
-                                    viewModel.saveFolder(
-                                        created.copy(
-                                            showOnDesktop = false,
-                                            showInRadialFan = true,
-                                        ),
-                                    )
-                                    showAddFanFolderDialog = false
-                                },
-                            )
-                        }
-
-                        val renameTarget = renameAppTarget
-                        if (renameTarget != null) {
-                            RenameAppDialog(
-                                app = renameTarget,
-                                onSave = { newLabel ->
-                                    viewModel.renameApp(renameTarget.componentKey, newLabel)
-                                    renameAppTarget = null
-                                },
-                                onReset = {
-                                    viewModel.renameApp(renameTarget.componentKey, null)
-                                    renameAppTarget = null
-                                },
-                                onDismiss = { renameAppTarget = null },
-                            )
-                        }
-
-                        val iconTarget = changeAppIconTarget
-                        if (iconTarget != null) {
-                            val existingOverride = state.preferences.customAppIcons[iconTarget.componentKey]
-                            IconPackDrawablePickerDialog(
-                                title = stringResource(R.string.picker_app_pack_icon_title, iconTarget.label),
-                                installedPacks = state.installedIconPacks,
-                                initialPackPackage = existingOverride?.packPackage
-                                    ?: state.preferences.iconPackPackage,
-                                hasOverride = existingOverride != null,
-                                loadPackDrawableNames = viewModel::loadPackDrawableNames,
-                                loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
-                                onSelect = { packPkg, drawableName ->
-                                    viewModel.setCustomAppIcon(iconTarget.componentKey, packPkg, drawableName)
-                                    changeAppIconTarget = null
-                                },
-                                onResetToDefault = {
-                                    viewModel.setCustomAppIcon(iconTarget.componentKey, null, null)
-                                    changeAppIconTarget = null
-                                },
-                                onDismiss = { changeAppIconTarget = null },
-                            )
-                        }
-
-                        val pendingReplace = pendingHomeFolderReplace
-                        if (pendingReplace != null) {
-                            ReplaceFolderWidgetDialog(
-                                onConfirmReplace = {
-                                    pendingHomeFolderReplace = null
-                                    if (pendingReplace.builtInId != null) {
-                                        viewModel.replaceHomeConflictsAndSetFolderWidget(
-                                            folderId = pendingReplace.folderId,
-                                            newWidget = WidgetSlotConfig(
-                                                id = "fw_${UUID.randomUUID()}",
-                                                type = WidgetSlotConfig.TYPE_BUILTIN,
-                                                builtInId = pendingReplace.builtInId,
-                                                label = pendingReplace.builtInLabel.orEmpty(),
-                                            ),
-                                            builtInId = pendingReplace.builtInId,
-                                            providerComponent = null,
-                                        )
-                                    } else if (pendingReplace.provider != null) {
-                                        startBindSystemWidget(pendingReplace.provider) { slot ->
-                                            viewModel.replaceHomeConflictsAndSetFolderWidget(
-                                                folderId = pendingReplace.folderId,
-                                                newWidget = slot,
-                                                builtInId = null,
-                                                providerComponent = pendingReplace.provider.provider,
-                                            )
-                                        }
-                                    }
-                                },
-                                onDismiss = { pendingHomeFolderReplace = null },
-                            )
-                        }
-
-                        val conflictProvider = externalLauncherConflictProvider
-                        if (conflictProvider != null) {
-                            AnotherLauncherWidgetDialog(
-                                widgetLabel = conflictProvider.label,
-                                onDismiss = { externalLauncherConflictProvider = null },
-                            )
-                        }
-
-                        if (showAccessibilityLockDialog || showAccessibilityScreenshotDialog) {
-                            val isScreenshotPrompt = showAccessibilityScreenshotDialog && !showAccessibilityLockDialog
-                            AccessibilityLockPermissionDialog(
-                                titleResId = if (isScreenshotPrompt) {
-                                    R.string.accessibility_screenshot_dialog_title
-                                } else {
-                                    R.string.accessibility_lock_dialog_title
-                                },
-                                bodyResId = if (isScreenshotPrompt) {
-                                    R.string.accessibility_screenshot_dialog_body
-                                } else {
-                                    R.string.accessibility_lock_dialog_body
-                                },
-                                onOpenAccessibilitySettings = {
-                                    showAccessibilityLockDialog = false
-                                    showAccessibilityScreenshotDialog = false
-                                    runCatching {
-                                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                    }
-                                },
-                                onDismiss = {
-                                    showAccessibilityLockDialog = false
-                                    showAccessibilityScreenshotDialog = false
-                                },
-                            )
-                        }
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun LauncherWallpaperAndWidgetDialogs(
+        state: LauncherUiState,
+        homeStackPickerTarget: HomeStackPickerTarget?,
+        onHomeStackPickerTargetChange: (HomeStackPickerTarget?) -> Unit,
+        pendingHomeFolderReplace: PendingFolderWidgetReplace?,
+        onPendingHomeFolderReplaceChange: (PendingFolderWidgetReplace?) -> Unit,
+        pendingHomeInsertPosDp: Pair<Float, Float>?,
+        showAddWidgetToHomePicker: Boolean,
+        onShowAddWidgetToHomePickerChange: (Boolean) -> Unit,
+        onRequestWeatherPermission: () -> Unit,
+    ) {
+        WallpaperStyleDialog(
+            visible = state.isWallpaperStyleOpen,
+            homeSpec = state.preferences.homeWallpaperSpec,
+            lockSpec = state.preferences.lockWallpaperSpec,
+            hubState = state.preferences.wallpaperHubState,
+            weatherState = state.weatherState,
+            useFahrenheit = state.preferences.useFahrenheit,
+            pendingDraft = state.pendingWallpaperDraft,
+            isVeilLiveWallpaperActive = state.isVeilLiveWallpaperActive,
+            isBusy = state.isWallpaperBusy,
+            onPickPhotoUris = viewModel::pickPhotosForWallpaper,
+            onPickVideoUri = viewModel::pickVideoForWallpaper,
+            onSelectBuiltInLandscapes = viewModel::selectBuiltInLandscapes,
+            onApplyBuiltInLandscapeStatic = viewModel::applyActiveLandscapeAsStaticDraft,
+            onAdvanceShuffleNext = viewModel::advanceWallpaperShuffleNext,
+            onToggleMakeDynamic = viewModel::toggleMakeDynamic,
+            onCyclePreviewWeather = viewModel::cyclePreviewWeatherMode,
+            onSetDynamicWallpaper = viewModel::openSetDynamicWallpaperDraft,
+            onRequestWeatherPermission = onRequestWeatherPermission,
+            onOpenSeasonalStudio = { initialConfig ->
+                viewModel.openSeasonalStudio(initialConfig)
+            },
+            onToggleDraftFitMode = viewModel::togglePendingWallpaperFitMode,
+            onApplyDraft = { target ->
+                viewModel.applyPendingWallpaper(target) {
+                    launchSystemLiveWallpaperChooser()
+                }
+            },
+            onDiscardDraft = viewModel::discardPendingWallpaperDraft,
+            onClearSlot = viewModel::clearWallpaperSlot,
+            onActivateSystemLiveWallpaper = {
+                launchSystemLiveWallpaperChooser()
+            },
+            onOpenSystemWallpaperChooser = {
+                launchSystemWallpaperChooser()
+            },
+            onDismiss = viewModel::closeWallpaperStyle,
+        )
+
+        if (state.isSeasonalStudioOpen) {
+            val existingSeasonal = state.editingSeasonalConfig
+                ?: state.preferences.homeWallpaperSpec.seasonalConfig
+                ?: state.preferences.lockWallpaperSpec.seasonalConfig
+                ?: SeasonalWallpaperConfig()
+            SeasonalWallpaperStudioDialog(
+                initialConfig = existingSeasonal,
+                onVideoWallpaperReady = { draft, _ ->
+                    viewModel.onStudioVideoWallpaperReady(draft)
+                },
+                onDismiss = viewModel::closeSeasonalStudio,
+            )
+        }
+
+        when (val target = homeStackPickerTarget) {
+            HomeStackPickerTarget.BuiltInHeader -> {
+                val providers = remember { viewModel.loadSystemWidgetProviders() }
+                WidgetPickerDialog(
+                    systemProviders = providers,
+                    allowClear = false,
+                    onSelectBuiltIn = { builtInId, label ->
+                        viewModel.addPageToBuiltInHeader(
+                            WidgetSlotConfig(
+                                id = "bihs_${UUID.randomUUID()}",
+                                type = WidgetSlotConfig.TYPE_BUILTIN,
+                                builtInId = builtInId,
+                                label = label,
+                            ),
+                        )
+                        onHomeStackPickerTargetChange(null)
+                    },
+                    onSelectSystemProvider = { provider ->
+                        onHomeStackPickerTargetChange(null)
+                        startBindSystemWidget(provider) { slot ->
+                            viewModel.addPageToBuiltInHeader(slot)
+                        }
+                    },
+                    onClear = { onHomeStackPickerTargetChange(null) },
+                    onDismiss = { onHomeStackPickerTargetChange(null) },
+                )
+            }
+
+            is HomeStackPickerTarget.HeaderWidget -> {
+                val providers = remember { viewModel.loadSystemWidgetProviders() }
+                WidgetPickerDialog(
+                    systemProviders = providers,
+                    allowClear = false,
+                    onSelectBuiltIn = { builtInId, label ->
+                        viewModel.addPageToHeaderWidget(
+                            target.widgetId,
+                            WidgetSlotConfig(
+                                id = "ws_${UUID.randomUUID()}",
+                                type = WidgetSlotConfig.TYPE_BUILTIN,
+                                builtInId = builtInId,
+                                label = label,
+                            ),
+                        )
+                        onHomeStackPickerTargetChange(null)
+                    },
+                    onSelectSystemProvider = { provider ->
+                        val widgetId = target.widgetId
+                        onHomeStackPickerTargetChange(null)
+                        startBindSystemWidget(provider) { slot ->
+                            viewModel.addPageToHeaderWidget(widgetId, slot)
+                        }
+                    },
+                    onClear = { onHomeStackPickerTargetChange(null) },
+                    onDismiss = { onHomeStackPickerTargetChange(null) },
+                )
+            }
+
+            is HomeStackPickerTarget.FolderWidget -> {
+                val providers = remember { viewModel.loadSystemWidgetProviders() }
+                val existingFolder = state.preferences.folders.firstOrNull { it.id == target.folderId }
+                val isStackFull = (existingFolder?.topWidget?.resolvedPages()?.size ?: 0) >=
+                    WidgetSlotConfig.MAX_FOLDER_STACK_SIZE
+                WidgetPickerDialog(
+                    systemProviders = providers,
+                    allowClear = false,
+                    onSelectBuiltIn = { builtInId, label ->
+                        onHomeStackPickerTargetChange(null)
+                        if (viewModel.hasWidgetConflictOnHome(builtInId, null) || isStackFull) {
+                            onPendingHomeFolderReplaceChange(
+                                PendingFolderWidgetReplace(
+                                    folderId = target.folderId,
+                                    builtInId = builtInId,
+                                    builtInLabel = label,
+                                ),
+                            )
+                        } else {
+                            viewModel.addPageToFolderWidget(
+                                target.folderId,
+                                WidgetSlotConfig(
+                                    id = "fws_${UUID.randomUUID()}",
+                                    type = WidgetSlotConfig.TYPE_BUILTIN,
+                                    builtInId = builtInId,
+                                    label = label,
+                                ),
+                            )
+                        }
+                    },
+                    onSelectSystemProvider = { provider ->
+                        val folderId = target.folderId
+                        onHomeStackPickerTargetChange(null)
+                        if (viewModel.hasWidgetConflictOnHome(null, provider.provider) || isStackFull) {
+                            onPendingHomeFolderReplaceChange(
+                                PendingFolderWidgetReplace(
+                                    folderId = folderId,
+                                    provider = provider,
+                                ),
+                            )
+                        } else {
+                            startBindSystemWidget(provider) { slot ->
+                                viewModel.addPageToFolderWidget(folderId, slot)
+                            }
+                        }
+                    },
+                    onClear = { onHomeStackPickerTargetChange(null) },
+                    onDismiss = { onHomeStackPickerTargetChange(null) },
+                )
+            }
+
+            is HomeStackPickerTarget.FolderTopWidget -> {
+                val providers = remember { viewModel.loadSystemWidgetProviders() }
+                val existingFolder = state.preferences.folders.firstOrNull { it.id == target.folderId }
+                WidgetPickerDialog(
+                    systemProviders = providers,
+                    allowClear = existingFolder?.topWidget != null,
+                    onSelectBuiltIn = { builtInId, label ->
+                        onHomeStackPickerTargetChange(null)
+                        if (viewModel.hasWidgetConflictOnHome(builtInId, null)) {
+                            onPendingHomeFolderReplaceChange(
+                                PendingFolderWidgetReplace(
+                                    folderId = target.folderId,
+                                    builtInId = builtInId,
+                                    builtInLabel = label,
+                                ),
+                            )
+                        } else {
+                            viewModel.setFolderTopWidget(
+                                target.folderId,
+                                WidgetSlotConfig(
+                                    id = "fw_${UUID.randomUUID()}",
+                                    type = WidgetSlotConfig.TYPE_BUILTIN,
+                                    builtInId = builtInId,
+                                    label = label,
+                                ),
+                            )
+                        }
+                    },
+                    onSelectSystemProvider = { provider ->
+                        val folderId = target.folderId
+                        onHomeStackPickerTargetChange(null)
+                        if (viewModel.hasWidgetConflictOnHome(null, provider.provider)) {
+                            onPendingHomeFolderReplaceChange(
+                                PendingFolderWidgetReplace(
+                                    folderId = folderId,
+                                    provider = provider,
+                                ),
+                            )
+                        } else {
+                            startBindSystemWidget(provider) { slot ->
+                                viewModel.setFolderTopWidget(folderId, slot)
+                            }
+                        }
+                    },
+                    onClear = {
+                        viewModel.setFolderTopWidget(target.folderId, null)
+                        onHomeStackPickerTargetChange(null)
+                    },
+                    onDismiss = { onHomeStackPickerTargetChange(null) },
+                )
+            }
+
+            is HomeStackPickerTarget.FolderReplaceWidget -> {
+                val providers = remember { viewModel.loadSystemWidgetProviders() }
+                val existingFolder = state.preferences.folders.firstOrNull { it.id == target.folderId }
+                WidgetPickerDialog(
+                    systemProviders = providers,
+                    allowClear = existingFolder?.topWidget != null,
+                    onSelectBuiltIn = { builtInId, label ->
+                        viewModel.replaceHomeConflictsAndSetFolderWidget(
+                            folderId = target.folderId,
+                            newWidget = WidgetSlotConfig(
+                                id = "fw_${UUID.randomUUID()}",
+                                type = WidgetSlotConfig.TYPE_BUILTIN,
+                                builtInId = builtInId,
+                                label = label,
+                            ),
+                            builtInId = builtInId,
+                            providerComponent = null,
+                        )
+                        onHomeStackPickerTargetChange(null)
+                    },
+                    onSelectSystemProvider = { provider ->
+                        val folderId = target.folderId
+                        onHomeStackPickerTargetChange(null)
+                        startBindSystemWidget(provider) { slot ->
+                            viewModel.replaceHomeConflictsAndSetFolderWidget(
+                                folderId = folderId,
+                                newWidget = slot,
+                                builtInId = null,
+                                providerComponent = provider.provider,
+                            )
+                        }
+                    },
+                    onClear = {
+                        viewModel.setFolderTopWidget(target.folderId, null)
+                        onHomeStackPickerTargetChange(null)
+                    },
+                    onDismiss = { onHomeStackPickerTargetChange(null) },
+                )
+            }
+
+            null -> Unit
+        }
+
+        val editingClockSlot = state.editingClockWidgetSlotId?.let { id ->
+            state.preferences.headerWidgets.firstOrNull { it.id == id }
+        }
+        val activeClockStyleId = editingClockSlot?.clockStyleId ?: state.preferences.clockStyleId
+        ClockSettingsDialog(
+            visible = state.isClockSettingsOpen,
+            selectedStyleId = activeClockStyleId,
+            showAlarm = state.preferences.showClockAlarm,
+            showBattery = state.preferences.showClockBattery,
+            showWeather = state.preferences.showBuiltInWeather,
+            darkTranslucent = state.preferences.clockDarkTranslucent,
+            widgetAppearanceMode = state.preferences.widgetAppearanceMode,
+            glassOpacity = state.preferences.clockGlassOpacity,
+            cardColorArgb = state.preferences.clockWidgetColorArgb,
+            labelFontColorArgb = state.preferences.labelFontColorArgb,
+            primaryFontFamily = state.preferences.clockPrimaryFontFamily,
+            secondaryFontFamily = state.preferences.clockSecondaryFontFamily,
+            textAlignment = state.preferences.clockTextAlignment,
+            timeText = state.timeText,
+            dateText = state.dateText,
+            weekdayShortText = state.weekdayShortText,
+            weekdayFullText = state.weekdayFullText,
+            shortDateText = state.shortDateText,
+            ordinalDateText = state.ordinalDateText,
+            weatherState = state.weatherState,
+            useFahrenheit = state.preferences.useFahrenheit,
+            nextAlarmText = state.nextAlarmText,
+            batteryPercent = state.batteryPercent,
+            isCharging = state.isCharging,
+            onSelectStyle = { styleId ->
+                viewModel.setClockSettings(
+                    clockStyleId = styleId,
+                    showAlarm = state.preferences.showClockAlarm,
+                    showBattery = state.preferences.showClockBattery,
+                )
+            },
+            onSetShowAlarm = { show ->
+                viewModel.setClockSettings(
+                    clockStyleId = activeClockStyleId,
+                    showAlarm = show,
+                    showBattery = state.preferences.showClockBattery,
+                )
+            },
+            onSetShowBattery = { show ->
+                viewModel.setClockSettings(
+                    clockStyleId = activeClockStyleId,
+                    showAlarm = state.preferences.showClockAlarm,
+                    showBattery = show,
+                )
+            },
+            onSetShowWeather = viewModel::setShowBuiltInWeather,
+            onSetDarkTranslucent = viewModel::setClockDarkTranslucent,
+            onSetWidgetAppearanceMode = viewModel::setWidgetAppearanceMode,
+            onSetGlassOpacity = viewModel::setClockGlassOpacity,
+            onSetCardColorArgb = viewModel::setClockWidgetColorArgb,
+            onSetFontFamilies = viewModel::setClockFontFamilies,
+            onSetTextAlignment = viewModel::setClockTextAlignment,
+            isPendingWidgetInsert = state.isPendingClockWidgetInsert,
+            onConfirmPendingInsert = viewModel::confirmPendingClockWidgetInsert,
+            onCancelPendingInsert = viewModel::cancelPendingClockWidgetInsert,
+            onDismiss = viewModel::closeClockSettings,
+        )
+
+        if (showAddWidgetToHomePicker) {
+            val providers = remember { viewModel.loadSystemWidgetProviders() }
+            val (ox, oy) = pendingHomeInsertPosDp ?: (0f to 220f)
+            WidgetPickerDialog(
+                systemProviders = providers,
+                allowClear = false,
+                onSelectBuiltIn = { builtInId, label ->
+                    onShowAddWidgetToHomePickerChange(false)
+                    if (builtInId == BuiltInWidgetId.CLOCK_WEATHER || builtInId == BuiltInWidgetId.CLOCK) {
+                        viewModel.openClockSettingsForNewWidget(
+                            builtInId = builtInId,
+                            label = label,
+                            offsetXdp = ox,
+                            offsetYdp = oy,
+                        )
+                    } else {
+                        viewModel.addHeaderBuiltInWidget(
+                            builtInId = builtInId,
+                            label = label,
+                            offsetXdp = ox,
+                            offsetYdp = oy,
+                        )
+                    }
+                },
+                onSelectSystemProvider = { provider ->
+                    onShowAddWidgetToHomePickerChange(false)
+                    startBindSystemWidget(provider) { slot ->
+                        viewModel.addHeaderAppWidget(
+                            appWidgetId = slot.appWidgetId,
+                            label = slot.label,
+                            minHeightDp = slot.minHeightDp,
+                            offsetXdp = ox,
+                            offsetYdp = oy,
+                        )
+                    }
+                },
+                onClear = { onShowAddWidgetToHomePickerChange(false) },
+                onDismiss = { onShowAddWidgetToHomePickerChange(false) },
+            )
+        }
+
+        val pendingReplace = pendingHomeFolderReplace
+        if (pendingReplace != null) {
+            ReplaceFolderWidgetDialog(
+                onConfirmReplace = {
+                    onPendingHomeFolderReplaceChange(null)
+                    if (pendingReplace.builtInId != null) {
+                        viewModel.replaceHomeConflictsAndSetFolderWidget(
+                            folderId = pendingReplace.folderId,
+                            newWidget = WidgetSlotConfig(
+                                id = "fw_${UUID.randomUUID()}",
+                                type = WidgetSlotConfig.TYPE_BUILTIN,
+                                builtInId = pendingReplace.builtInId,
+                                label = pendingReplace.builtInLabel.orEmpty(),
+                            ),
+                            builtInId = pendingReplace.builtInId,
+                            providerComponent = null,
+                        )
+                    } else if (pendingReplace.provider != null) {
+                        startBindSystemWidget(pendingReplace.provider) { slot ->
+                            viewModel.replaceHomeConflictsAndSetFolderWidget(
+                                folderId = pendingReplace.folderId,
+                                newWidget = slot,
+                                builtInId = null,
+                                providerComponent = pendingReplace.provider.provider,
+                            )
+                        }
+                    }
+                },
+                onDismiss = { onPendingHomeFolderReplaceChange(null) },
+            )
+        }
+    }
+
+    @Composable
+    private fun LauncherFolderAndUtilityDialogs(
+        state: LauncherUiState,
+        homeFolderAppsTarget: AppFolder?,
+        onHomeFolderAppsTargetChange: (AppFolder?) -> Unit,
+        homeEditFolderTarget: AppFolder?,
+        onHomeEditFolderTargetChange: (AppFolder?) -> Unit,
+        renameAppTarget: AppItem?,
+        onRenameAppTargetChange: (AppItem?) -> Unit,
+        changeAppIconTarget: AppItem?,
+        onChangeAppIconTargetChange: (AppItem?) -> Unit,
+        pendingHomeFolderReplace: PendingFolderWidgetReplace?,
+        onPendingHomeFolderReplaceChange: (PendingFolderWidgetReplace?) -> Unit,
+        showEdgePanelAppPicker: Boolean,
+        onShowEdgePanelAppPickerChange: (Boolean) -> Unit,
+        pendingHomeInsertPosDp: Pair<Float, Float>?,
+        showAddAppToHomePicker: Boolean,
+        onShowAddAppToHomePickerChange: (Boolean) -> Unit,
+        showAddFolderOnHomeDialog: Boolean,
+        onShowAddFolderOnHomeDialogChange: (Boolean) -> Unit,
+        showAddFanFolderDialog: Boolean,
+        onShowAddFanFolderDialogChange: (Boolean) -> Unit,
+    ) {
+        val targetFolder = homeFolderAppsTarget
+        if (targetFolder != null) {
+            val allApps = remember(state.appsLoadState) {
+                when (val load = state.appsLoadState) {
+                    is AppsLoadState.Ready -> load.apps
+                    AppsLoadState.Loading -> emptyList()
+                }
+            }
+            val otherFolderAppKeys = remember(state.preferences.folders, targetFolder.id) {
+                state.preferences.folders
+                    .asSequence()
+                    .filter { it.id != targetFolder.id }
+                    .flatMap { it.appKeys.asSequence() }
+                    .toSet()
+            }
+            MultiAppPickerDialog(
+                title = stringResource(R.string.picker_folder_apps_title, targetFolder.name),
+                allApps = allApps,
+                initialSelected = targetFolder.appKeys,
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                appPackIcons = state.appPackIcons,
+                showReorder = false,
+                enableFolderFilterToggle = true,
+                otherFolderAppKeys = otherFolderAppKeys,
+                onDismiss = { onHomeFolderAppsTargetChange(null) },
+                onSave = { selected ->
+                    viewModel.saveFolder(targetFolder.copy(appKeys = selected))
+                    onHomeFolderAppsTargetChange(null)
+                },
+            )
+        }
+
+        val editFolder = homeEditFolderTarget
+        if (editFolder != null) {
+            val allApps = remember(state.appsLoadState) {
+                when (val load = state.appsLoadState) {
+                    is AppsLoadState.Ready -> load.apps
+                    AppsLoadState.Loading -> emptyList()
+                }
+            }
+            val otherFolderAppKeys = remember(state.preferences.folders, editFolder.id) {
+                state.preferences.folders
+                    .asSequence()
+                    .filter { it.id != editFolder.id }
+                    .flatMap { it.appKeys.asSequence() }
+                    .toSet()
+            }
+            FolderEditorDialog(
+                existing = editFolder,
+                allApps = allApps,
+                otherFolderAppKeys = otherFolderAppKeys,
+                installedIconPacks = state.installedIconPacks,
+                defaultIconPackPackage = state.preferences.iconPackPackage,
+                globalFolderColorArgb = state.preferences.globalFolderColorArgb
+                    ?: if (!state.preferences.dynamicWallpaperAccent) {
+                        state.preferences.masterAccentColorArgb
+                    } else {
+                        null
+                    },
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                appPackIcons = state.appPackIcons,
+                loadPackDrawableNames = viewModel::loadPackDrawableNames,
+                loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
+                systemWidgetProviders = viewModel::loadSystemWidgetProviders,
+                hasWidgetConflictOnHome = viewModel::hasWidgetConflictOnHome,
+                onClearHomeWidgetConflicts = viewModel::clearHomeWidgetConflicts,
+                onBindSystemWidget = { provider, onBound ->
+                    startBindSystemWidget(provider, onBound = onBound)
+                },
+                onDismiss = { onHomeEditFolderTargetChange(null) },
+                onSave = { updated ->
+                    viewModel.saveFolder(updated)
+                    onHomeEditFolderTargetChange(null)
+                },
+            )
+        }
+
+        if (showEdgePanelAppPicker) {
+            val allApps = remember(state.appsLoadState) {
+                when (val load = state.appsLoadState) {
+                    is AppsLoadState.Ready -> load.apps
+                    AppsLoadState.Loading -> emptyList()
+                }
+            }
+            MultiAppPickerDialog(
+                title = stringResource(R.string.picker_edge_panel_title),
+                allApps = allApps,
+                initialSelected = state.preferences.edgePanelAppKeys,
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                appPackIcons = state.appPackIcons,
+                maxSelectionCount = EdgePanelDefaults.MAX_APPS,
+                onDismiss = { onShowEdgePanelAppPickerChange(false) },
+                onSave = { selected ->
+                    viewModel.setEdgePanelApps(selected)
+                    onShowEdgePanelAppPickerChange(false)
+                },
+            )
+        }
+
+        if (showAddAppToHomePicker) {
+            val allApps = remember(state.appsLoadState) {
+                when (val load = state.appsLoadState) {
+                    is AppsLoadState.Ready -> load.apps
+                    AppsLoadState.Loading -> emptyList()
+                }
+            }
+            val (ox, oy) = pendingHomeInsertPosDp ?: (0f to 240f)
+            SingleAppPickerDialog(
+                title = stringResource(R.string.picker_add_app_home_title),
+                allApps = allApps,
+                selectedKey = null,
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                appPackIcons = state.appPackIcons,
+                onDismiss = { onShowAddAppToHomePickerChange(false) },
+                onSelect = { key ->
+                    if (key != null) {
+                        viewModel.addFavoriteApp(key, ox, oy)
+                    }
+                    onShowAddAppToHomePickerChange(false)
+                },
+            )
+        }
+
+        if (showAddFolderOnHomeDialog) {
+            val allApps = remember(state.appsLoadState) {
+                when (val load = state.appsLoadState) {
+                    is AppsLoadState.Ready -> load.apps
+                    AppsLoadState.Loading -> emptyList()
+                }
+            }
+            val otherFolderAppKeys = remember(state.preferences.folders) {
+                state.preferences.folders
+                    .asSequence()
+                    .flatMap { it.appKeys.asSequence() }
+                    .toSet()
+            }
+            FolderEditorDialog(
+                existing = null,
+                allApps = allApps,
+                otherFolderAppKeys = otherFolderAppKeys,
+                installedIconPacks = state.installedIconPacks,
+                defaultIconPackPackage = state.preferences.iconPackPackage,
+                globalFolderColorArgb = state.preferences.globalFolderColorArgb,
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                appPackIcons = state.appPackIcons,
+                loadPackDrawableNames = viewModel::loadPackDrawableNames,
+                loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
+                systemWidgetProviders = viewModel::loadSystemWidgetProviders,
+                hasWidgetConflictOnHome = viewModel::hasWidgetConflictOnHome,
+                onClearHomeWidgetConflicts = viewModel::clearHomeWidgetConflicts,
+                onBindSystemWidget = { provider, onBound ->
+                    startBindSystemWidget(provider, onBound = onBound)
+                },
+                onDismiss = { onShowAddFolderOnHomeDialogChange(false) },
+                onSave = { created ->
+                    val (ox, oy) = pendingHomeInsertPosDp ?: (null to null)
+                    viewModel.saveFolder(
+                        created.copy(
+                            offsetXdp = ox,
+                            offsetYdp = oy,
+                            showOnDesktop = true,
+                            showInRadialFan = false,
+                        ),
+                    )
+                    onShowAddFolderOnHomeDialogChange(false)
+                },
+            )
+        }
+
+        if (showAddFanFolderDialog) {
+            val allApps = remember(state.appsLoadState) {
+                when (val load = state.appsLoadState) {
+                    is AppsLoadState.Ready -> load.apps
+                    AppsLoadState.Loading -> emptyList()
+                }
+            }
+            val otherFolderAppKeys = remember(state.preferences.folders) {
+                state.preferences.folders
+                    .asSequence()
+                    .flatMap { it.appKeys.asSequence() }
+                    .toSet()
+            }
+            FolderEditorDialog(
+                existing = null,
+                allApps = allApps,
+                otherFolderAppKeys = otherFolderAppKeys,
+                installedIconPacks = state.installedIconPacks,
+                defaultIconPackPackage = state.preferences.iconPackPackage,
+                globalFolderColorArgb = state.preferences.globalFolderColorArgb,
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                appPackIcons = state.appPackIcons,
+                loadPackDrawableNames = viewModel::loadPackDrawableNames,
+                loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
+                systemWidgetProviders = viewModel::loadSystemWidgetProviders,
+                hasWidgetConflictOnHome = viewModel::hasWidgetConflictOnHome,
+                onClearHomeWidgetConflicts = viewModel::clearHomeWidgetConflicts,
+                onBindSystemWidget = { provider, onBound ->
+                    startBindSystemWidget(provider, onBound = onBound)
+                },
+                onDismiss = { onShowAddFanFolderDialogChange(false) },
+                onSave = { created ->
+                    viewModel.saveFolder(
+                        created.copy(
+                            showOnDesktop = false,
+                            showInRadialFan = true,
+                        ),
+                    )
+                    onShowAddFanFolderDialogChange(false)
+                },
+            )
+        }
+
+        val renameTarget = renameAppTarget
+        if (renameTarget != null) {
+            RenameAppDialog(
+                app = renameTarget,
+                onSave = { newLabel ->
+                    viewModel.renameApp(renameTarget.componentKey, newLabel)
+                    onRenameAppTargetChange(null)
+                },
+                onReset = {
+                    viewModel.renameApp(renameTarget.componentKey, null)
+                    onRenameAppTargetChange(null)
+                },
+                onDismiss = { onRenameAppTargetChange(null) },
+            )
+        }
+
+        val iconTarget = changeAppIconTarget
+        if (iconTarget != null) {
+            val existingOverride = state.preferences.customAppIcons[iconTarget.componentKey]
+            IconPackDrawablePickerDialog(
+                title = stringResource(R.string.picker_app_pack_icon_title, iconTarget.label),
+                installedPacks = state.installedIconPacks,
+                initialPackPackage = existingOverride?.packPackage
+                    ?: state.preferences.iconPackPackage,
+                hasOverride = existingOverride != null,
+                loadPackDrawableNames = viewModel::loadPackDrawableNames,
+                loadPackDrawableBitmap = viewModel::loadPackDrawableBitmap,
+                onSelect = { packPkg, drawableName ->
+                    viewModel.setCustomAppIcon(iconTarget.componentKey, packPkg, drawableName)
+                    onChangeAppIconTargetChange(null)
+                },
+                onResetToDefault = {
+                    viewModel.setCustomAppIcon(iconTarget.componentKey, null, null)
+                    onChangeAppIconTargetChange(null)
+                },
+                onDismiss = { onChangeAppIconTargetChange(null) },
+            )
+        }
+
+        val conflictProvider = externalLauncherConflictProvider
+        if (conflictProvider != null) {
+            AnotherLauncherWidgetDialog(
+                widgetLabel = conflictProvider.label,
+                onDismiss = { externalLauncherConflictProvider = null },
+            )
+        }
+
+        if (showAccessibilityLockDialog || showAccessibilityScreenshotDialog) {
+            val isScreenshotPrompt = showAccessibilityScreenshotDialog && !showAccessibilityLockDialog
+            AccessibilityLockPermissionDialog(
+                titleResId = if (isScreenshotPrompt) {
+                    R.string.accessibility_screenshot_dialog_title
+                } else {
+                    R.string.accessibility_lock_dialog_title
+                },
+                bodyResId = if (isScreenshotPrompt) {
+                    R.string.accessibility_screenshot_dialog_body
+                } else {
+                    R.string.accessibility_lock_dialog_body
+                },
+                onOpenAccessibilitySettings = {
+                    showAccessibilityLockDialog = false
+                    showAccessibilityScreenshotDialog = false
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                },
+                onDismiss = {
+                    showAccessibilityLockDialog = false
+                    showAccessibilityScreenshotDialog = false
+                },
+            )
+        }
+
+        if (state.isBedtimeSpotifySettingsOpen) {
+            BedtimeSpotifySettingsDialog(
+                playlists = state.preferences.spotifySleepPlaylists,
+                defaultPlaylistId = state.preferences.defaultSpotifySleepPlaylistId,
+                onAddPlaylist = { name, urlOrUri, setAsDefault ->
+                    viewModel.addSpotifySleepPlaylist(
+                        name = name,
+                        rawUrlOrUri = urlOrUri,
+                        setAsDefault = setAsDefault,
+                    )
+                },
+                onSetDefaultPlaylist = viewModel::setDefaultSpotifySleepPlaylist,
+                onRemovePlaylist = viewModel::removeSpotifySleepPlaylist,
+                onDismiss = viewModel::closeBedtimeSpotifySettings,
+            )
         }
     }
 }

@@ -328,6 +328,16 @@ fun MyApplicationTheme(
         }
         mutableStateOf(computeRawWallpaperTint(initial))
     }
+    var wallpaperPrimaryColor by remember(wallpaperManager) {
+        val initial = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperManager != null) {
+            runCatching {
+                wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+            }.getOrNull()
+        } else {
+            null
+        }
+        mutableStateOf(computeRawWallpaperPrimaryColor(initial))
+    }
     var isLightWallpaper by remember(wallpaperManager) {
         val initial = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperManager != null) {
             runCatching {
@@ -465,6 +475,7 @@ fun MyApplicationTheme(
                 if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
                     veilAccent = computeVeilAccentFromWallpaperColors(colors)
                     wallpaperTint = computeRawWallpaperTint(colors)
+                    wallpaperPrimaryColor = computeRawWallpaperPrimaryColor(colors)
                     isLightWallpaper = computeIsLightWallpaper(colors)
                     brightnessTick++
                     wallpaperSampler.refreshAsync()
@@ -530,6 +541,7 @@ fun MyApplicationTheme(
     CompositionLocalProvider(
         LocalVeilAccent provides activeAccent,
         LocalWallpaperTint provides wallpaperTint,
+        LocalWallpaperPrimaryColor provides wallpaperPrimaryColor,
         LocalIsLightWallpaper provides effectiveIsLightWallpaper,
         LocalAdaptiveContrast provides adaptiveContrast,
         LocalWallpaperLuminanceSampler provides wallpaperSampler,

@@ -644,6 +644,53 @@ object QuickReplyBubbleDefaults {
     const val DEFAULT_ANCHOR_Y_FRACTION = 0.57f
 }
 
+object BedtimeSpotifyDefaults {
+    const val SPOTIFY_PACKAGE_NAME = "com.spotify.music"
+    const val CLIENT_ID = "00986aa9b63b4ca5bdda53331c065bbc"
+    const val REDIRECT_URI = "com.aistudio.veil_launcher.krmxvp://callback"
+    const val MAX_PLAYLISTS = 4
+
+    private val playlistIdRegex = Regex("^[A-Za-z0-9]{10,40}$")
+    private val openSpotifyPlaylistRegex = Regex(
+        pattern = "(?:https?://)?open\\.spotify\\.com/(?:intl-[A-Za-z-]+/)?playlist/([A-Za-z0-9]+)(?:[/?#].*)?",
+        options = setOf(RegexOption.IGNORE_CASE),
+    )
+    private val spotifyUriRegex = Regex(
+        pattern = "^spotify:(?:user:[^:]+:)?playlist:([A-Za-z0-9]+)$",
+        options = setOf(RegexOption.IGNORE_CASE),
+    )
+
+    /**
+     * Parses a Spotify share URL (e.g. `https://open.spotify.com/playlist/<id>?si=...`)
+     * or Spotify URI (`spotify:playlist:<id>` or `spotify:user:<user>:playlist:<id>`)
+     * and returns a canonical `spotify:playlist:<id>` URI, or null if invalid.
+     */
+    fun parsePlaylistUri(rawInput: String): String? {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return null
+
+        spotifyUriRegex.matchEntire(trimmed)?.let { match ->
+            val id = match.groupValues[1]
+            return if (playlistIdRegex.matches(id)) "spotify:playlist:$id" else null
+        }
+
+        openSpotifyPlaylistRegex.matchEntire(trimmed)?.let { match ->
+            val id = match.groupValues[1]
+            return if (playlistIdRegex.matches(id)) "spotify:playlist:$id" else null
+        }
+
+        return null
+    }
+}
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class SpotifySleepPlaylist(
+    val id: String,
+    val name: String,
+    val spotifyUri: String,
+)
+
 object HealthEdgeSide {
     const val LEFT = "LEFT"
     const val RIGHT = "RIGHT"
@@ -843,6 +890,8 @@ data class LauncherPreferences(
     val healthCalorieGoal: Int = HealthEdgePillDefaults.DEFAULT_CALORIE_GOAL,
     val googlePlacesApiKey: String = "",
     val placesUseLocationBias: Boolean = true,
+    val spotifySleepPlaylists: List<SpotifySleepPlaylist> = emptyList(),
+    val defaultSpotifySleepPlaylistId: String? = null,
     val hasInitializedDefaults: Boolean = false,
 )
 
@@ -947,6 +996,8 @@ data class LauncherBackupSnapshot(
     val healthStepGoal: Int = HealthEdgePillDefaults.DEFAULT_STEP_GOAL,
     val healthCalorieGoal: Int = HealthEdgePillDefaults.DEFAULT_CALORIE_GOAL,
     val placesUseLocationBias: Boolean = true,
+    val spotifySleepPlaylists: List<SpotifySleepPlaylist> = emptyList(),
+    val defaultSpotifySleepPlaylistId: String? = null,
 )
 
 @Immutable
@@ -1100,5 +1151,7 @@ data class LauncherUiState(
     val healthMetrics: HealthMetricsSnapshot = HealthMetricsSnapshot(),
     val placePredictions: List<PlacePredictionItem> = emptyList(),
     val hasLocationPermission: Boolean = false,
+    val isBedtimeSpotifyDismissedForSession: Boolean = false,
+    val isBedtimeSpotifySettingsOpen: Boolean = false,
     val statusMessage: String? = null,
 )
