@@ -487,7 +487,12 @@ fun FlipForecastClockWidget(
                 .fillMaxWidth()
                 .padding(bottom = fourDayClearance),
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+            // Outermost root Box (no clip/clipToBounds)
+Box(
+    modifier = Modifier
+        .fillMaxWidth()
+        .padding(bottom = 6.dp),
+) {
                 // Inner housing + metadata strip; padding reserves unclipped protrusion below glass edge
                 Box(
                     modifier = Modifier
@@ -1054,7 +1059,7 @@ fun CompactFlipGlassClockWidget(
             val estFooter = (50f * safeScale).dp
             val estProtrusion = (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
             val estOverlap = (tileHeight * 0.46f).coerceIn(34.dp, 58.dp)
-            (estFooter + estProtrusion + estOverlap).coerceIn(74.dp, minOf(maxWidth * 0.44f, (144f * safeScale).dp))
+            (estFooter + estProtrusion + estOverlap).coerceIn(74.dp, minOf(maxWidth * 0.48f, (144f * safeScale).dp))
         }
         val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
         val footerOuterPad = if (compact) 6.dp else 14.dp
@@ -1458,7 +1463,7 @@ fun CompactFlipGlassClockWidget(
                 isDay = loaded?.isDay ?: !isNightMode,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(y = bottomProtrusion + 10.dp)
+                    .offset(x = 8.dp, y = bottomProtrusion + 14.dp)
                     .size(weatherIconSize)
                     .zIndex(10f),
             )
@@ -1601,7 +1606,7 @@ fun ConvexFlipGlassClockWidget(
             val estFooter = (50f * safeScale).dp
             val estProtrusion = (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
             val estOverlap = (tileHeight * 0.46f).coerceIn(34.dp, 58.dp)
-            (estFooter + estProtrusion + estOverlap).coerceIn(74.dp, minOf(maxWidth * 0.44f, (144f * safeScale).dp))
+            (estFooter + estProtrusion + estOverlap).coerceIn(74.dp, minOf(maxWidth * 0.48f, (168f * safeScale).dp)) * 1.15f
         }
         val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
         val footerOuterPad = if (compact) 6.dp else 14.dp
@@ -1663,7 +1668,11 @@ fun ConvexFlipGlassClockWidget(
         )
 
         // Outermost root Box (no clip/clipToBounds)
-        Box(modifier = Modifier.fillMaxWidth()) {
+Box(
+    modifier = Modifier
+        .fillMaxWidth()
+        .padding(bottom = 6.dp),
+) {
             // Inner plate + cards container; bottomProtrusion guarantees unclipped icon overhang below glass edge
             Box(
                 modifier = Modifier
@@ -1930,7 +1939,8 @@ fun ConvexFlipGlassClockWidget(
                 isDay = loaded?.isDay ?: !isNightMode,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(y = bottomProtrusion + 8.dp)                    
+                    //.offset(y = bottomProtrusion + 8.dp) 
+                    .offset(x = 8.dp, y = bottomProtrusion + 14.dp)                   
                     .size(weatherIconSize)
                     .zIndex(10f),
             )
