@@ -31,6 +31,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -41,11 +42,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -79,6 +83,8 @@ fun HomeMusicPlayerCard(
     onPlayPause: () -> Unit,
     onFastForward15: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onScrubberBoundsInRootChanged: ((Rect) -> Unit)? = null,
+    onScrubbingChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val accentColor = LocalVeilAccent.current
@@ -359,6 +365,17 @@ fun HomeMusicPlayerCard(
                     }
                 }
 
+                DisposableEffect(playback.durationMs > 0L) {
+                    if (playback.durationMs <= 0L) {
+                        onScrubberBoundsInRootChanged?.invoke(Rect.Zero)
+                        onScrubbingChanged?.invoke(false)
+                    }
+                    onDispose {
+                        onScrubberBoundsInRootChanged?.invoke(Rect.Zero)
+                        onScrubbingChanged?.invoke(false)
+                    }
+                }
+
                 if (playback.durationMs > 0L) {
                     Spacer(modifier = Modifier.height(4.dp))
                     val sliderFraction = (displayPositionMs.toFloat() / playback.durationMs.toFloat())
@@ -366,12 +383,16 @@ fun HomeMusicPlayerCard(
                     Slider(
                         value = sliderFraction,
                         onValueChange = { fraction ->
-                            isScrubbing = true
+                            if (!isScrubbing) {
+                                isScrubbing = true
+                                onScrubbingChanged?.invoke(true)
+                            }
                             scrubPositionMs = (fraction.coerceIn(0f, 1f) * playback.durationMs).toLong()
                         },
                         onValueChangeFinished = {
                             val target = scrubPositionMs
                             isScrubbing = false
+                            onScrubbingChanged?.invoke(false)
                             onSeekTo(target)
                         },
                         colors = SliderDefaults.colors(
@@ -382,6 +403,23 @@ fun HomeMusicPlayerCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(26.dp)
+                            .onGloballyPositioned { coords ->
+                                if (onScrubberBoundsInRootChanged != null) {
+                                    val raw = coords.boundsInRoot()
+                                    val padX = with(density) { 12.dp.toPx() }
+                                    val minTargetPx = with(density) { 48.dp.toPx() }
+                                    val extraY = ((minTargetPx - raw.height) / 2f)
+                                        .coerceAtLeast(with(density) { 8.dp.toPx() })
+                                    onScrubberBoundsInRootChanged(
+                                        Rect(
+                                            left = raw.left - padX,
+                                            top = raw.top - extraY,
+                                            right = raw.right + padX,
+                                            bottom = raw.bottom + extraY,
+                                        ),
+                                    )
+                                }
+                            }
                             .semantics { contentDescription = cdSeekSlider }
                             .testTag("music_progress_slider"),
                     )

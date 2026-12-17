@@ -563,4 +563,32 @@ class MediaPlaybackRepository(
         val controller = findActiveMediaController(targetPackageName) ?: return
         runCatching { controller.transportControls.skipToPrevious() }
     }
+
+    fun stopAndCloseSession(targetPackageName: String? = null) {
+        val controller = findActiveMediaController(targetPackageName)
+        val resolvedPkg = controller?.packageName?.takeIf { it.isNotBlank() }
+            ?: targetPackageName?.takeIf { it.isNotBlank() }
+        if (controller != null) {
+            val pbState = controller.playbackState?.state
+            val actions = controller.playbackState?.actions ?: 0L
+            if (isPlayingPlaybackState(pbState) || (actions and PlaybackState.ACTION_PAUSE) != 0L) {
+                runCatching { controller.transportControls.pause() }
+            }
+            if ((actions and PlaybackState.ACTION_STOP) != 0L || !isPlayingPlaybackState(pbState)) {
+                runCatching { controller.transportControls.stop() }
+            }
+        }
+        if (resolvedPkg != null) {
+            VeilNotificationListener.dismissMediaNotificationsForPackage(resolvedPkg)
+            mainHandler.postDelayed({
+                val current = findActiveMediaController(resolvedPkg)
+                val stillPlaying = isPlayingPlaybackState(current?.playbackState?.state)
+                if (!stillPlaying) {
+                    VeilNotificationListener.dismissMediaNotificationsForPackage(resolvedPkg)
+                }
+                refreshSessions()
+            }, 250L)
+        }
+        refreshSessions()
+    }
 }

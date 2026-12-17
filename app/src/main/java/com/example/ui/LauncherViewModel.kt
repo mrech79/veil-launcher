@@ -145,6 +145,7 @@ private data class InteractionState(
     val isNotificationAccessPromptDismissed: Boolean = false,
     val dismissedMediaSignature: String? = null,
     val dismissedMediaWasPaused: Boolean = false,
+    val dismissedMediaGraceUntilElapsedMs: Long = 0L,
     val expandedContactBubbleId: String? = null,
     val bubbleReplyDrafts: Map<String, String> = emptyMap(),
     val isBedtimeSpotifyDismissedForSession: Boolean = false,
@@ -524,9 +525,10 @@ class LauncherViewModel(
         } else {
             null
         }
+        val inDismissGrace = SystemClock.elapsedRealtime() < ui.dismissedMediaGraceUntilElapsedMs
         val isDismissedForCurrentSession = currentMediaSig != null &&
             ui.dismissedMediaSignature == currentMediaSig &&
-            (!ui.dismissedMediaWasPaused || !nativeSession.isPlaying)
+            (inDismissGrace || !ui.dismissedMediaWasPaused || !nativeSession.isPlaying)
         val musicPlayback = if (isDismissedForCurrentSession) MusicPlaybackState() else rawMusicPlayback
 
         // Apply user-defined custom app labels cleanly while keeping originalLabel intact
@@ -1192,14 +1194,40 @@ class LauncherViewModel(
 
     fun dismissHomeMediaCard() {
         val snap = nativeSessionFlow.value
-        val pkg = snap.packageName?.takeIf { it.isNotBlank() } ?: return
-        val sig = "$pkg|${snap.title.orEmpty()}|${snap.artist.orEmpty()}"
+        val currentPlayback = uiState.value.musicPlayback
+        val pkg = snap.packageName?.takeIf { it.isNotBlank() }
+            ?: currentPlayback.activePackageName?.takeIf { it.isNotBlank() }
+            ?: return
+        val title = snap.title ?: currentPlayback.mediaTitle
+        val artist = snap.artist ?: currentPlayback.mediaArtist
+        val sig = "$pkg|${title.orEmpty()}|${artist.orEmpty()}"
         interactionStateFlow.update {
             it.copy(
                 dismissedMediaSignature = sig,
-                dismissedMediaWasPaused = !snap.isPlaying,
+                dismissedMediaWasPaused = !(snap.hasBoundController && snap.isPlaying || currentPlayback.isPlaying),
+                dismissedMediaGraceUntilElapsedMs = 0L,
             )
         }
+    }
+
+    fun stopAndCloseHomeMediaCard() {
+        val snap = nativeSessionFlow.value
+        val currentPlayback = uiState.value.musicPlayback
+        val pkg = snap.packageName?.takeIf { it.isNotBlank() }
+            ?: currentPlayback.activePackageName?.takeIf { it.isNotBlank() }
+        if (pkg != null) {
+            val title = snap.title ?: currentPlayback.mediaTitle
+            val artist = snap.artist ?: currentPlayback.mediaArtist
+            val sig = "$pkg|${title.orEmpty()}|${artist.orEmpty()}"
+            interactionStateFlow.update {
+                it.copy(
+                    dismissedMediaSignature = sig,
+                    dismissedMediaWasPaused = true,
+                    dismissedMediaGraceUntilElapsedMs = SystemClock.elapsedRealtime() + 1_500L,
+                )
+            }
+        }
+        mediaPlaybackRepository.stopAndCloseSession(pkg)
     }
 
     private fun launchButtonAppOrOpenSettings(app: AppItem?) {

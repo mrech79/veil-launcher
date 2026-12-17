@@ -292,6 +292,27 @@ class VeilNotificationListener : NotificationListenerService() {
             cancelOnService(sbnKeys)
         }
 
+        fun dismissMediaNotificationsForPackage(packageName: String) {
+            val pkg = packageName.trim()
+            if (pkg.isEmpty()) return
+            val service = activeInstance ?: return
+            val active = runCatching { service.activeNotifications }.getOrNull() ?: return
+            val mediaKeys = active.mapNotNull { sbn ->
+                if (sbn.packageName != pkg) return@mapNotNull null
+                val notification = sbn.notification ?: return@mapNotNull null
+                val extras = notification.extras
+                val template = extras?.getString(Notification.EXTRA_TEMPLATE)
+                val isMediaStyle = template == Notification.MediaStyle::class.java.name ||
+                    template?.endsWith(".MediaStyle") == true ||
+                    extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true ||
+                    notification.category == Notification.CATEGORY_TRANSPORT
+                if (isMediaStyle) sbn.key?.takeIf { it.isNotBlank() } else null
+            }
+            if (mediaKeys.isNotEmpty()) {
+                cancelOnService(mediaKeys)
+            }
+        }
+
         fun openConversationThread(
             context: Context,
             primarySbnKey: String,

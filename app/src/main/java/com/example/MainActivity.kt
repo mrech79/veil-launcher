@@ -819,6 +819,7 @@ class MainActivity : ComponentActivity() {
                             onMediaFastForward15 = viewModel::mediaFastForward15,
                             onMediaSeekTo = viewModel::mediaSeekTo,
                             onDismissMusicPlayer = viewModel::dismissHomeMediaCard,
+                            onStopAndCloseMusicPlayer = viewModel::stopAndCloseHomeMediaCard,
                             onSetMusicPlayerPosition = viewModel::setMusicPlayerPosition,
                             onOpenNotificationAccessSettings = viewModel::openNotificationListenerSettings,
                             onDismissNotificationAccessPrompt = viewModel::dismissNotificationAccessPrompt,
