@@ -847,6 +847,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onSendContactBubbleReply = viewModel::sendContactBubbleReply,
+                            onOpenContactBubbleConversation = viewModel::openContactBubbleConversation,
                             onPersistHealthEdgePillPosition = viewModel::setHealthEdgePillPosition,
                             onRefreshHealthMetrics = viewModel::refreshHealthMetrics,
                             onConnectHealthConnect = launchHealthConnectFlow,

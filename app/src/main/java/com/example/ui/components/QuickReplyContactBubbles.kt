@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,7 +85,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -127,6 +131,7 @@ fun QuickReplyContactBubblesOverlay(
     onDraftChange: (String, String) -> Unit,
     onLaunchVoiceInput: (ContactBubbleThread) -> Unit,
     onSendReply: (ContactBubbleThread, String) -> Unit,
+    onOpenConversation: (ContactBubbleThread) -> Unit = {},
     onOverlayBoundsChanged: (List<Rect>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -367,6 +372,31 @@ fun QuickReplyContactBubblesOverlay(
                 rescueDarkOnDarkSurface = useDarkCard,
             )
 
+            val cardScope = rememberCoroutineScope()
+            val cardOffsetX = remember(activeBubble.threadId) { Animatable(0f) }
+            var isCardDismissing by remember(activeBubble.threadId) { mutableStateOf(false) }
+            val dismissThresholdPx = (estimatedWidthPx * 0.30f).coerceIn(
+                with(density) { 84.dp.toPx() },
+                with(density) { 100.dp.toPx() },
+            )
+            val halfThresholdPx = dismissThresholdPx * 0.5f
+            val absCardOffset = abs(cardOffsetX.value)
+            val cardDragAlpha = if (absCardOffset <= halfThresholdPx) {
+                1f
+            } else {
+                val fadeProgress = ((absCardOffset - halfThresholdPx) / dismissThresholdPx.coerceAtLeast(1f))
+                    .coerceIn(0f, 1f)
+                1f - fadeProgress * 0.65f
+            }
+
+            val latestActiveBubble by rememberUpdatedState(activeBubble)
+            val latestThresholdPx by rememberUpdatedState(dismissThresholdPx)
+            val latestContainerWidthPx by rememberUpdatedState(containerWidthPx)
+            val latestOnSwipeLeftBubble by rememberUpdatedState(onSwipeLeftBubble)
+            val latestOnSwipeRightBubble by rememberUpdatedState(onSwipeRightBubble)
+            val latestOnCollapseBubble by rememberUpdatedState(onCollapseBubble)
+            val latestOnOpenConversation by rememberUpdatedState(onOpenConversation)
+
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = frostedCardColor,
@@ -375,16 +405,82 @@ fun QuickReplyContactBubblesOverlay(
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            x = clampedCardX.roundToInt(),
+                            x = (clampedCardX + cardOffsetX.value).roundToInt(),
                             y = clampedCardY.roundToInt(),
                         )
                     }
+                    .graphicsLayer { alpha = cardDragAlpha }
                     .widthIn(min = 216.dp, max = maxCardWidthDp)
                     .onSizeChanged { cardSizePx = it }
                     .onGloballyPositioned { coords ->
                         val rect = coords.boundsInRoot()
                         cardBounds = rect
                         interactiveBoundsMap["card_${activeBubble.threadId}"] = rect
+                    }
+                    .pointerInput(activeBubble.threadId) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, dragAmount ->
+                                if (isCardDismissing) return@detectHorizontalDragGestures
+                                change.consume()
+                                cardScope.launch {
+                                    cardOffsetX.snapTo(cardOffsetX.value + dragAmount)
+                                }
+                            },
+                            onDragEnd = {
+                                if (isCardDismissing) return@detectHorizontalDragGestures
+                                val currentOffset = cardOffsetX.value
+                                val threshold = latestThresholdPx
+                                when {
+                                    currentOffset > threshold -> {
+                                        isCardDismissing = true
+                                        cardScope.launch {
+                                            val offscreenRight = maxOf(latestContainerWidthPx, threshold * 3.5f)
+                                            cardOffsetX.animateTo(
+                                                targetValue = offscreenRight,
+                                                animationSpec = tween(durationMillis = 160),
+                                            )
+                                            latestOnSwipeRightBubble(latestActiveBubble)
+                                            latestOnCollapseBubble()
+                                        }
+                                    }
+                                    currentOffset < -threshold -> {
+                                        isCardDismissing = true
+                                        cardScope.launch {
+                                            val offscreenLeft = -maxOf(latestContainerWidthPx, threshold * 3.5f)
+                                            cardOffsetX.animateTo(
+                                                targetValue = offscreenLeft,
+                                                animationSpec = tween(durationMillis = 160),
+                                            )
+                                            latestOnSwipeLeftBubble(latestActiveBubble)
+                                            latestOnCollapseBubble()
+                                        }
+                                    }
+                                    else -> {
+                                        cardScope.launch {
+                                            cardOffsetX.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                    stiffness = Spring.StiffnessMedium,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                if (isCardDismissing) return@detectHorizontalDragGestures
+                                cardScope.launch {
+                                    cardOffsetX.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMedium,
+                                        ),
+                                    )
+                                }
+                            },
+                        )
                     }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -454,13 +550,50 @@ fun QuickReplyContactBubblesOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        val openThreadLabel = stringResource(R.string.quick_reply_type_message)
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = pillBgColor,
                             border = BorderStroke(1.dp, pillBorderColor),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 42.dp),
+                                .heightIn(min = 42.dp)
+                                .clip(RoundedCornerShape(50))
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    onClick(label = openThreadLabel) {
+                                        if (!isCardDismissing) {
+                                            latestOnOpenConversation(latestActiveBubble)
+                                        }
+                                        true
+                                    }
+                                }
+                                .pointerInput(activeBubble.threadId) {
+                                    val touchSlop = viewConfiguration.touchSlop
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(
+                                            requireUnconsumed = false,
+                                            pass = PointerEventPass.Initial,
+                                        )
+                                        var movedPastSlop = false
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                            val dist = (change.position - down.position).getDistance()
+                                            if (dist > touchSlop) {
+                                                movedPastSlop = true
+                                            }
+                                            if (!change.pressed) {
+                                                if (!movedPastSlop && !isCardDismissing) {
+                                                    change.consume()
+                                                    latestOnOpenConversation(latestActiveBubble)
+                                                }
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                                .testTag("quick_reply_input_container_${activeBubble.threadId}"),
                         ) {
                             Box(
                                 contentAlignment = Alignment.CenterStart,

@@ -1,5 +1,6 @@
 package com.example.service
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
@@ -50,6 +51,7 @@ data class ReplyableMessagingNotification(
     val avatarBitmap: ImageBitmap?,
     val replyAction: Notification.Action,
     val markAsReadAction: Notification.Action?,
+    val contentIntent: PendingIntent? = null,
 )
 
 data class NotificationListenerSnapshot(
@@ -231,6 +233,41 @@ class VeilNotificationListener : NotificationListenerService() {
                 publishSnapshotLocked(isConnected = activeInstance != null)
             }
             cancelOnService(sbnKeys)
+        }
+
+        fun openConversationThread(
+            context: Context,
+            primarySbnKey: String,
+            fallbackPackageName: String,
+        ): Boolean {
+            val pendingIntent = synchronized(lock) {
+                activeReplyableByKey[primarySbnKey]?.contentIntent
+            }
+            val appContext = context.applicationContext
+            if (pendingIntent != null) {
+                val launched = runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val options = ActivityOptions.makeBasic()
+                            .setPendingIntentBackgroundActivityStartMode(
+                                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                            )
+                        pendingIntent.send(appContext, 0, null, null, null, null, options.toBundle())
+                    } else {
+                        pendingIntent.send()
+                    }
+                    true
+                }.getOrDefault(false)
+                if (launched) return true
+            }
+            val launchIntent = fallbackPackageName.takeIf { it.isNotBlank() }?.let { pkg ->
+                appContext.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            } ?: return false
+            return runCatching {
+                appContext.startActivity(launchIntent)
+                true
+            }.getOrDefault(false)
         }
 
         private fun cancelOnService(sbnKeys: List<String>) {
@@ -491,6 +528,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 avatarBitmap = avatarBitmap,
                 replyAction = replyAction,
                 markAsReadAction = markAsReadAction,
+                contentIntent = notification.contentIntent,
             )
         }
 

@@ -3259,6 +3259,15 @@ class LauncherViewModel(
         }
     }
 
+    fun openContactBubbleConversation(bubble: ContactBubbleThread) {
+        VeilNotificationListener.openConversationThread(
+            context = appContext,
+            primarySbnKey = bubble.latestSbnKey,
+            fallbackPackageName = bubble.packageName,
+        )
+        collapseContactBubble()
+    }
+
     fun setGooglePlacesApiKey(apiKey: String) {
         viewModelScope.launch {
             prefsRepository.setGooglePlacesApiKey(apiKey)

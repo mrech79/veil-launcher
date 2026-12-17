@@ -353,6 +353,7 @@ fun HomeScreen(
     onContactBubbleDraftChange: (String, String) -> Unit = { _, _ -> },
     onLaunchContactBubbleVoice: (ContactBubbleThread) -> Unit = {},
     onSendContactBubbleReply: (ContactBubbleThread, String) -> Unit = { _, _ -> },
+    onOpenContactBubbleConversation: (ContactBubbleThread) -> Unit = {},
     onPersistHealthEdgePillPosition: (side: String, offsetYFraction: Float) -> Unit = { _, _ -> },
     onRefreshHealthMetrics: () -> Unit = {},
     onConnectHealthConnect: () -> Unit = {},
@@ -2083,6 +2084,7 @@ fun HomeScreen(
                 onDraftChange = onContactBubbleDraftChange,
                 onLaunchVoiceInput = onLaunchContactBubbleVoice,
                 onSendReply = onSendContactBubbleReply,
+                onOpenConversation = onOpenContactBubbleConversation,
                 onOverlayBoundsChanged = { bounds -> quickReplyBoundsInRoot = bounds },
             )
         } else if (quickReplyBoundsInRoot.isNotEmpty()) {
