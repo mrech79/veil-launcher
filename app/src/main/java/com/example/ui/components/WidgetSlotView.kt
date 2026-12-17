@@ -1355,7 +1355,8 @@ private fun BuiltInMinimalWidgetCard(
     val textShadow = if (compact) null else resolveSmartDesktopTextShadow(effectiveOpenColor)
     val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
         clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
-        clockStyleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD
+        clockStyleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD ||
+        clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
     val isFullBleedGlassCard = !compact && (isForecastCardStyle || builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST)
 
     // Header widgets (compact == false) are 100% transparent and unclipped so protruding weather artwork isn't sliced;

@@ -342,6 +342,7 @@ class ExampleRobolectricTest {
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.ANALOG_FORECAST_CARD))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.FLIP_FORECAST_CARD))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.COMPACT_FLIP_GLASS_CARD))
+    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.CONVEX_FLIP_GLASS_CARD))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.STACKED_SOFT))
     assertTrue(BuiltInWidgetId.allIds.contains(BuiltInWidgetId.FOUR_DAY_FORECAST))
   }
@@ -2234,11 +2235,12 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `flip forecast and compact flip glass add strictly two clock styles without light dark duplicates`() {
-    assertEquals(8, ClockStyleId.allIds.size)
-    assertEquals(8, ClockStyleId.allIds.distinct().size)
+  fun `flip forecast compact and convex flip glass clock styles exist without light dark duplicates`() {
+    assertEquals(9, ClockStyleId.allIds.size)
+    assertEquals(9, ClockStyleId.allIds.distinct().size)
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.FLIP_FORECAST_CARD))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.COMPACT_FLIP_GLASS_CARD))
+    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.CONVEX_FLIP_GLASS_CARD))
   }
 
   @Test

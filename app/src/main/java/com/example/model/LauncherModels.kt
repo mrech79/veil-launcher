@@ -134,6 +134,7 @@ object ClockStyleId {
     const val ANALOG_FORECAST_CARD = "analog_forecast_card"
     const val FLIP_FORECAST_CARD = "flip_forecast_card"
     const val COMPACT_FLIP_GLASS_CARD = "compact_flip_glass_card"
+    const val CONVEX_FLIP_GLASS_CARD = "convex_flip_glass_card"
     const val STACKED_SOFT = "stacked_soft"
     const val CURSIVE = "cursive"
     const val BOLD_BLOCK = "bold_block"
@@ -153,6 +154,7 @@ object ClockStyleId {
         ANALOG_FORECAST_CARD,
         FLIP_FORECAST_CARD,
         COMPACT_FLIP_GLASS_CARD,
+        CONVEX_FLIP_GLASS_CARD,
         STACKED_SOFT,
         CURSIVE,
         BOLD_BLOCK,

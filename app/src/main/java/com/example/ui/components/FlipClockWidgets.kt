@@ -50,7 +50,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -1459,6 +1461,584 @@ fun CompactFlipGlassClockWidget(
                     .offset(y = bottomProtrusion + 10.dp)
                     .size(weatherIconSize)
                     .zIndex(10f),
+            )
+        }
+    }
+}
+
+private fun deriveWallpaperHslColor(
+    wallpaperTint: Color,
+    minSaturation: Float,
+    maxSaturation: Float,
+    minLightness: Float,
+    maxLightness: Float,
+): Color {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(wallpaperTint.copy(alpha = 1f).toArgb(), hsl)
+    hsl[1] = if (hsl[1] < 0.05f) {
+        hsl[1]
+    } else {
+        hsl[1].coerceIn(minSaturation, maxSaturation)
+    }
+    hsl[2] = hsl[2].coerceIn(minLightness, maxLightness)
+    return Color(ColorUtils.HSLToColor(hsl))
+}
+
+@Composable
+fun ConvexFlipGlassClockWidget(
+    timeText: String,
+    weatherState: WeatherState,
+    useFahrenheit: Boolean,
+    primaryFont: FontFamily,
+    secondaryFont: FontFamily,
+    scale: Float,
+    isPreview: Boolean = false,
+    glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    showBattery: Boolean = false,
+    batteryPercent: Int = 100,
+    isCharging: Boolean = false,
+    onClockClick: () -> Unit,
+    onRequestWeatherPermission: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val locale = Locale.getDefault()
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val isNightMode = LocalAdaptiveContrast.current.isOverrideActive
+    val wallpaperTint = LocalWallpaperTint.current
+    val glassFraction = glassOpacity.coerceIn(
+        ClockWidgetDefaults.MIN_GLASS_OPACITY,
+        ClockWidgetDefaults.MAX_GLASS_OPACITY,
+    )
+
+    val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
+    val dynamicDarkGlassTintRaw = remember(wallpaperTint) {
+        deriveWallpaperHslColor(
+            wallpaperTint = wallpaperTint,
+            minSaturation = 0.25f,
+            maxSaturation = 0.45f,
+            minLightness = 0.14f,
+            maxLightness = 0.22f,
+        )
+    }
+    val dynamicDarkTextColorRaw = remember(wallpaperTint) {
+        deriveWallpaperHslColor(
+            wallpaperTint = wallpaperTint,
+            minSaturation = 0.30f,
+            maxSaturation = 0.55f,
+            minLightness = 0.10f,
+            maxLightness = 0.16f,
+        )
+    }
+    val dynamicDarkGlassTint by animateColorAsState(
+        targetValue = dynamicDarkGlassTintRaw,
+        animationSpec = animSpec,
+        label = "convex_flip_glass_tint",
+    )
+    val dynamicDarkTextColor by animateColorAsState(
+        targetValue = dynamicDarkTextColorRaw,
+        animationSpec = animSpec,
+        label = "convex_flip_text_tint",
+    )
+
+    val defaultGlass = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY
+    val smokedTopAlpha = if (glassFraction <= defaultGlass) {
+        lerpGlassAlpha(0.04f, 0.22f, glassFraction / defaultGlass)
+    } else {
+        lerpGlassAlpha(0.22f, 0.56f, (glassFraction - defaultGlass) / (1f - defaultGlass))
+    }
+    val smokedBottomAlpha = if (glassFraction <= defaultGlass) {
+        lerpGlassAlpha(0.18f, 0.78f, glassFraction / defaultGlass)
+    } else {
+        lerpGlassAlpha(0.78f, 0.96f, (glassFraction - defaultGlass) / (1f - defaultGlass))
+    }
+    val smokedGlassTop by animateColorAsState(
+        targetValue = dynamicDarkGlassTint.copy(alpha = smokedTopAlpha),
+        animationSpec = animSpec,
+        label = "convex_flip_glass_top",
+    )
+    val smokedGlassBottom by animateColorAsState(
+        targetValue = dynamicDarkGlassTint.copy(alpha = smokedBottomAlpha),
+        animationSpec = animSpec,
+        label = "convex_flip_glass_bottom",
+    )
+    val footerLightShadow = resolveSmartDesktopTextShadow(Color.White)
+
+    val timeParts = remember(timeText, is24Hour, locale) {
+        extractFlipClockTimeParts(timeText = timeText, is24Hour = is24Hour, locale = locale)
+    }
+    val safeScale = scale.coerceIn(0.42f, 1.25f)
+    val fallbackCity = stringResource(R.string.weather_local_fallback)
+    val loaded = weatherState as? WeatherState.Loaded
+    val (shortCity, _) = remember(loaded?.cityName, loaded?.countryCode, fallbackCity) {
+        formatCityLabels(loaded?.cityName, loaded?.countryCode, fallbackCity)
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClockClick,
+            )
+            .testTag("convex_flip_glass_clock_widget"),
+    ) {
+        val compact = isPreview || maxWidth < 210.dp || scale <= 0.50f
+        val topCardInset = if (compact) 8.dp else 16.dp
+        val tileHorizontalInset = if (compact) 8.dp else 14.dp
+        val tileGap = if (compact) 8.dp else 16.dp
+        val smokedCorner = if (compact) 10.dp else (18f * safeScale).dp
+        val tileCorner = if (compact) 8.dp else (16f * safeScale).dp.coerceIn(10.dp, 18.dp)
+        val tileWidthApprox = ((maxWidth - tileHorizontalInset * 2 - tileGap) / 2f).coerceAtLeast(36.dp)
+        val tileHeight = if (compact) 44.dp else minOf((114f * safeScale).dp, tileWidthApprox * 0.92f)
+
+        val weatherIconSize = if (compact) {
+            minOf(maxWidth * 0.40f, tileHeight * 1.05f).coerceIn(36.dp, 52.dp)
+        } else {
+            val estFooter = (50f * safeScale).dp
+            val estProtrusion = (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
+            val estOverlap = (tileHeight * 0.46f).coerceIn(34.dp, 58.dp)
+            (estFooter + estProtrusion + estOverlap).coerceIn(74.dp, minOf(maxWidth * 0.44f, (144f * safeScale).dp))
+        }
+        val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
+        val footerOuterPad = if (compact) 6.dp else 14.dp
+        val centerSpacerWidth = if (compact) 36.dp else maxOf(72.dp, weatherIconSize * 0.66f)
+        val sideColumnWidth = ((maxWidth - centerSpacerWidth) / 2f - footerOuterPad)
+            .coerceAtLeast(if (compact) 26.dp else 54.dp)
+        val sideColumnMaxWidthPx = with(density) { sideColumnWidth.toPx() }
+
+        val cityBaseStyle = MaterialTheme.typography.titleSmall.copy(
+            fontFamily = secondaryFont,
+            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.SemiBold),
+            shadow = footerLightShadow,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        )
+        val displayedLeftTitle = when (weatherState) {
+            is WeatherState.NeedsPermission -> stringResource(R.string.weather_tap_enable)
+            is WeatherState.Loaded -> shortCity
+            WeatherState.Loading -> stringResource(R.string.weather_loading)
+            WeatherState.Unavailable -> stringResource(R.string.weather_unavailable)
+        }
+        val maximizedCityFontSize = rememberMaxFitSingleLineFontSize(
+            text = displayedLeftTitle,
+            style = cityBaseStyle,
+            maxWidthPx = sideColumnMaxWidthPx,
+            minSp = if (compact) 6f else 10f,
+            maxSp = if (compact) 10f else 20f * safeScale,
+        )
+
+        val batteryWidthDp = if (compact) 20.dp else (34f * safeScale).dp
+        val batteryHeightDp = if (compact) 9.5.dp else (15f * safeScale).dp
+        val batteryGapDp = if (compact) 3.dp else (5f * safeScale).dp
+        val leftSummaryMaxWidthPx = with(density) {
+            (sideColumnWidth - (if (showBattery) batteryWidthDp + batteryGapDp else 0.dp))
+                .coerceAtLeast(18.dp)
+                .toPx()
+        }
+        val summaryStyle = MaterialTheme.typography.bodySmall.copy(
+            fontFamily = secondaryFont,
+            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
+            shadow = footerLightShadow,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        )
+        val summaryFontSize = rememberMaxFitSingleLineFontSize(
+            text = loaded?.summary.orEmpty(),
+            style = summaryStyle,
+            maxWidthPx = leftSummaryMaxWidthPx,
+            minSp = if (compact) 5.5f else 9.5f,
+            maxSp = if (compact) 6f else 12.5f * safeScale,
+        )
+
+        val isCityTight = sideColumnWidth < (if (compact) 46.dp else (92f * safeScale).dp) ||
+            maximizedCityFontSize.value < (if (compact) 6.5f else 11.5f)
+        val replaceCityWithBattery = showBattery && loaded != null && (compact || isCityTight)
+
+        val smokedShape = RoundedCornerShape(smokedCorner)
+        val smokedBrush = Brush.verticalGradient(
+            0.00f to smokedGlassTop,
+            1.00f to smokedGlassBottom,
+        )
+
+        // Outermost root Box (no clip/clipToBounds)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Inner plate + cards container; bottomProtrusion guarantees unclipped icon overhang below glass edge
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = bottomProtrusion),
+            ) {
+                // Wider Dynamic Wallpaper-Tinted Smoked-Glass Backing Plate
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = topCardInset)
+                        .drawBehind {
+                            val radiusPx = smokedCorner.toPx()
+                            val shadowInset = if (compact) 3.dp.toPx() else 7.dp.toPx()
+                            val shadowDrop = if (compact) 3.dp.toPx() else 6.dp.toPx()
+                            val shadowW = (size.width - shadowInset * 2f).coerceAtLeast(2f)
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.08f),
+                                        Color.Black.copy(alpha = 0.42f),
+                                    ),
+                                    startY = size.height * 0.45f,
+                                    endY = size.height + shadowDrop,
+                                ),
+                                topLeft = Offset(shadowInset, shadowDrop),
+                                size = Size(shadowW, size.height),
+                                cornerRadius = CornerRadius(radiusPx, radiusPx),
+                            )
+                        },
+                ) {
+                    Surface(
+                        shape = smokedShape,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(smokedShape)
+                            .background(smokedBrush)
+                            .drawBehind {
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.28f),
+                                    start = Offset(smokedCorner.toPx() * 0.45f, 1.dp.toPx()),
+                                    end = Offset(size.width - smokedCorner.toPx() * 0.45f, 1.dp.toPx()),
+                                    strokeWidth = 1.dp.toPx(),
+                                )
+                            },
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Spacer(
+                                modifier = Modifier.height(
+                                    (tileHeight - topCardInset + (if (compact) 1.dp else (3f * safeScale).dp))
+                                        .coerceAtLeast(20.dp),
+                                ),
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            when (weatherState) {
+                                                is WeatherState.NeedsPermission -> onRequestWeatherPermission()
+                                                else -> onOpenWeatherApp()
+                                            }
+                                        },
+                                    )
+                                    .padding(
+                                        start = footerOuterPad,
+                                        end = footerOuterPad,
+                                        top = if (compact) 2.dp else 4.dp,
+                                        bottom = if (compact) 4.dp else 7.dp,
+                                    )
+                                    .testTag("convex_flip_weather_footer"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    if (replaceCityWithBattery) {
+                                        HorizontalBatteryBadge(
+                                            batteryPercent = batteryPercent,
+                                            isCharging = isCharging,
+                                            contentColor = Color.White,
+                                            fontFamily = secondaryFont,
+                                            fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
+                                            width = batteryWidthDp,
+                                            height = batteryHeightDp,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = displayedLeftTitle,
+                                            style = cityBaseStyle.copy(
+                                                fontSize = maximizedCityFontSize,
+                                                lineHeight = (maximizedCityFontSize.value * 1.08f).sp,
+                                            ),
+                                            color = Color.White.copy(alpha = 0.96f),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (loaded != null) {
+                                        Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(batteryGapDp),
+                                        ) {
+                                            Text(
+                                                text = weatherState.summary,
+                                                style = summaryStyle.copy(fontSize = summaryFontSize),
+                                                color = Color.White.copy(alpha = 0.84f),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (showBattery && !replaceCityWithBattery) {
+                                                HorizontalBatteryBadge(
+                                                    batteryPercent = batteryPercent,
+                                                    isCharging = isCharging,
+                                                    contentColor = Color.White,
+                                                    fontFamily = secondaryFont,
+                                                    fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
+                                                    width = batteryWidthDp,
+                                                    height = batteryHeightDp,
+                                                )
+                                            }
+                                        }
+                                    } else if (showBattery) {
+                                        Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
+                                        HorizontalBatteryBadge(
+                                            batteryPercent = batteryPercent,
+                                            isCharging = isCharging,
+                                            contentColor = Color.White,
+                                            fontFamily = secondaryFont,
+                                            fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
+                                            width = batteryWidthDp,
+                                            height = batteryHeightDp,
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(centerSpacerWidth))
+
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    if (loaded != null) {
+                                        val today = loaded.dailyForecasts.firstOrNull()
+                                        val todayHigh = today?.temperatureMaxC ?: loaded.temperatureC
+                                        val todayLow = today?.temperatureMinC ?: loaded.temperatureC
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp, Alignment.End),
+                                        ) {
+                                            Text(
+                                                text = formatCompactDegree(loaded.temperatureC, useFahrenheit, includeUnit = false),
+                                                style = MaterialTheme.typography.headlineMedium.copy(
+                                                    fontFamily = secondaryFont,
+                                                    fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
+                                                    fontSize = (if (compact) 10.5f else 24f * safeScale).sp,
+                                                    shadow = footerLightShadow,
+                                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                ),
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                Text(
+                                                    text = formatCompactDegree(todayHigh, useFahrenheit, includeUnit = false),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = secondaryFont,
+                                                        fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
+                                                        fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
+                                                        shadow = footerLightShadow,
+                                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                    ),
+                                                    color = Color.White.copy(alpha = 0.92f),
+                                                    maxLines = 1,
+                                                )
+                                                Text(
+                                                    text = formatCompactDegree(todayLow, useFahrenheit, includeUnit = false),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = secondaryFont,
+                                                        fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
+                                                        fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
+                                                        shadow = footerLightShadow,
+                                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                    ),
+                                                    color = Color.White.copy(alpha = 0.72f),
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Horizontal Convex Bowed Card Time Tiles (no split line, no hinges)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(tileGap),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = tileHorizontalInset)
+                        .zIndex(1f),
+                ) {
+                    val convexDigitSize = minOf(
+                        if (compact) 29f else 80f * safeScale,
+                        tileHeight.value * 0.70f,
+                    ).sp
+                    val convexHeaderSize = (if (compact) 6f else 12.5f * safeScale).sp
+                    val convexAmPmSize = (if (compact) 6f else 11.5f * safeScale).sp
+                    val digitTopOffset = if (compact) 7.dp else (14f * safeScale).dp
+
+                    ConvexBowedTimeTile(
+                        digitText = timeParts.hourCompact,
+                        topHeaderText = timeParts.weekdayFullText,
+                        digitColor = dynamicDarkTextColor,
+                        headerColor = dynamicDarkTextColor.copy(alpha = 0.76f),
+                        cornerRadius = tileCorner,
+                        fontFamily = primaryFont,
+                        headerFontFamily = secondaryFont,
+                        digitFontSize = convexDigitSize,
+                        digitTopPadding = digitTopOffset,
+                        headerFontSize = convexHeaderSize,
+                        amPmText = null,
+                        amPmSize = convexAmPmSize,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(tileHeight),
+                    )
+                    ConvexBowedTimeTile(
+                        digitText = timeParts.minute2Digit,
+                        topHeaderText = timeParts.monthDayText,
+                        digitColor = dynamicDarkTextColor,
+                        headerColor = dynamicDarkTextColor.copy(alpha = 0.76f),
+                        cornerRadius = tileCorner,
+                        fontFamily = primaryFont,
+                        headerFontFamily = secondaryFont,
+                        digitFontSize = convexDigitSize,
+                        digitTopPadding = digitTopOffset,
+                        headerFontSize = convexHeaderSize,
+                        amPmText = timeParts.amPm,
+                        amPmSize = convexAmPmSize,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(tileHeight),
+                    )
+                }
+            }
+
+            // Top-level sibling on highest zIndex: exact breakout pattern from Flip Forecast & Compact Flip Glass
+            VolumetricWeatherArtwork(
+                weatherCode = loaded?.weatherCode ?: 3,
+                isDay = loaded?.isDay ?: !isNightMode,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = bottomProtrusion + 10.dp)
+                    .size(weatherIconSize)
+                    .zIndex(10f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConvexBowedTimeTile(
+    digitText: String,
+    digitColor: Color,
+    cornerRadius: Dp,
+    fontFamily: FontFamily,
+    digitFontSize: TextUnit,
+    amPmText: String?,
+    amPmSize: TextUnit,
+    modifier: Modifier = Modifier,
+    digitTopPadding: Dp = 0.dp,
+    topHeaderText: String? = null,
+    headerColor: Color = digitColor.copy(alpha = 0.76f),
+    headerFontFamily: FontFamily = fontFamily,
+    headerFontSize: TextUnit = amPmSize,
+) {
+    val tileShape = RoundedCornerShape(cornerRadius)
+    val cylindricalBrush = Brush.verticalGradient(
+        0.00f to Color(0xFFE2E4E8),
+        0.38f to Color(0xFFFFFFFF),
+        0.78f to Color(0xFFD1D5DB),
+        1.00f to Color(0xFF9CA3AF),
+    )
+
+    Box(
+        modifier = modifier
+            .drawBehind {
+                val radiusPx = cornerRadius.toPx()
+                val shadowScale = if (cornerRadius < 10.dp) 0.55f else 1f
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.30f),
+                    topLeft = Offset(0f, 3.2.dp.toPx() * shadowScale),
+                    size = size,
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
+                )
+            }
+            .clip(tileShape)
+            .background(cylindricalBrush)
+            .drawBehind {
+                val radiusPx = cornerRadius.toPx()
+                drawLine(
+                    color = Color.White.copy(alpha = 0.75f),
+                    start = Offset(radiusPx * 0.45f, 1.dp.toPx()),
+                    end = Offset(size.width - radiusPx * 0.45f, 1.dp.toPx()),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            },
+    ) {
+        if (topHeaderText != null) {
+            Text(
+                text = topHeaderText,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = headerFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = headerFontSize,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
+                color = headerColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(
+                        top = if (cornerRadius < 10.dp) 3.dp else 6.dp,
+                        start = 4.dp,
+                        end = 4.dp,
+                    ),
+            )
+        }
+
+        Text(
+            text = digitText,
+            style = MaterialTheme.typography.displayLarge.copy(
+                fontFamily = fontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = digitFontSize,
+                lineHeight = digitFontSize,
+                letterSpacing = (-1.5).sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+            ),
+            color = digitColor,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(top = if (topHeaderText != null) digitTopPadding else 0.dp),
+        )
+
+        if (!amPmText.isNullOrBlank()) {
+            Text(
+                text = amPmText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = headerFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = amPmSize,
+                ),
+                color = digitColor.copy(alpha = 0.78f),
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 6.dp, bottom = 4.dp),
             )
         }
     }

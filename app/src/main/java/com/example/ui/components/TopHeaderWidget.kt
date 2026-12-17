@@ -618,7 +618,8 @@ fun BuiltInHeaderCard(
                 val isForecastCardStyle = showBuiltInClock && (
                     clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
                         clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
-                        clockStyleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD
+                        clockStyleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD ||
+                        clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
                     )
                 val headerScrimColor = Color.Transparent
                 Column(
@@ -1338,6 +1339,27 @@ fun StyledClockContent(
                 )
             }
 
+            ClockStyleId.CONVEX_FLIP_GLASS_CARD -> {
+                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, PlusJakartaFontFamily)
+                ConvexFlipGlassClockWidget(
+                    timeText = timeText,
+                    weatherState = weatherState,
+                    useFahrenheit = useFahrenheit,
+                    glassOpacity = clockGlassOpacity,
+                    showBattery = showBattery,
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
+                    primaryFont = primaryFont,
+                    secondaryFont = secondaryFont,
+                    scale = scale,
+                    isPreview = scale <= 0.50f,
+                    onClockClick = onClick,
+                    onRequestWeatherPermission = onRequestWeatherPermission,
+                    onOpenWeatherApp = onOpenWeatherApp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             ClockStyleId.STACKED_SOFT -> {
                 val isSoft = true
                 val density = LocalDensity.current
@@ -1816,6 +1838,7 @@ fun ClockSettingsDialog(
         ClockStyleId.ANALOG_FORECAST_CARD to stringResource(R.string.clock_style_analog_forecast),
         ClockStyleId.FLIP_FORECAST_CARD to stringResource(R.string.clock_style_flip_forecast),
         ClockStyleId.COMPACT_FLIP_GLASS_CARD to stringResource(R.string.clock_style_compact_flip_glass),
+        ClockStyleId.CONVEX_FLIP_GLASS_CARD to stringResource(R.string.clock_style_convex_flip_glass),
         ClockStyleId.STACKED_SOFT to stringResource(R.string.clock_style_stacked_soft),
         ClockStyleId.CURSIVE to stringResource(R.string.clock_style_cursive),
         ClockStyleId.BOLD_BLOCK to stringResource(R.string.clock_style_bold_block),
@@ -1942,7 +1965,8 @@ fun ClockSettingsDialog(
                             val isStackedPreview = styleId == ClockStyleId.STACKED_SOFT
                             val isCardPreview = styleId == ClockStyleId.ANALOG_FORECAST_CARD ||
                                 styleId == ClockStyleId.FLIP_FORECAST_CARD ||
-                                styleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD
+                                styleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD ||
+                                styleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()

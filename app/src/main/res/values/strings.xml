@@ -202,6 +202,7 @@
     <string name="clock_style_digital_forecast">Digital Forecast</string>
     <string name="clock_style_flip_forecast">Flip Forecast</string>
     <string name="clock_style_compact_flip_glass">Compact Flip Glass</string>
+    <string name="clock_style_convex_flip_glass">Convex Flip Glass</string>
     <string name="clock_style_bold_numeric_day">Bold Numeric</string>
     <string name="clock_style_chrono_mono">Chrono Mono</string>
     <string name="clock_style_stacked_thin">Stacked Thin</string>
