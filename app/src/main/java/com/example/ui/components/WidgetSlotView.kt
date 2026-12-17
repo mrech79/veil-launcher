@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -137,6 +138,8 @@ private class InterceptableWidgetFrame(context: Context) : FrameLayout(context) 
 
     init {
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        clipChildren = false
+        clipToPadding = false
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
@@ -1355,20 +1358,24 @@ private fun BuiltInMinimalWidgetCard(
         clockStyleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD
     val isFullBleedGlassCard = !compact && (isForecastCardStyle || builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST)
 
-    // Header widgets (compact == false) are 100% transparent with zero opaque fill or border;
+    // Header widgets (compact == false) are 100% transparent and unclipped so protruding weather artwork isn't sliced;
     // folder widgets inside dark folder card keep a barely-visible tint for contrast.
-    Surface(
-        shape = if (compact) RoundedCornerShape(14.dp) else androidx.compose.ui.graphics.RectangleShape,
-        color = if (compact) Color.White.copy(alpha = 0.05f) else Color.Transparent,
-        border = if (compact) BorderStroke(0.75.dp, VeilHairline) else null,
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (explicitHeightDp != null) Modifier.height(explicitHeightDp.dp) else Modifier)
-            .onGloballyPositioned { coords ->
-                widgetBoundsInRoot = coords.boundsInRoot()
-            }
-            .testTag("builtin_widget_$builtInId"),
-    ) {
+    val slotModifier = modifier
+        .fillMaxWidth()
+        .then(
+            if (explicitHeightDp != null) {
+                if (isForecastCardStyle && !compact) Modifier.heightIn(min = explicitHeightDp.dp)
+                else Modifier.height(explicitHeightDp.dp)
+            } else {
+                Modifier
+            },
+        )
+        .onGloballyPositioned { coords ->
+            widgetBoundsInRoot = coords.boundsInRoot()
+        }
+        .testTag("builtin_widget_$builtInId")
+
+    val innerContent: @Composable () -> Unit = {
         Column(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = horizontalAlign,
@@ -1536,6 +1543,21 @@ private fun BuiltInMinimalWidgetCard(
                     }
                 }
             }
+        }
+    }
+
+    if (compact) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color.White.copy(alpha = 0.05f),
+            border = BorderStroke(0.75.dp, VeilHairline),
+            modifier = slotModifier,
+        ) {
+            innerContent()
+        }
+    } else {
+        Box(modifier = slotModifier) {
+            innerContent()
         }
     }
 }

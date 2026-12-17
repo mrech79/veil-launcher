@@ -227,26 +227,6 @@ private class HalfBowedTileShape(
 }
 
 @Composable
-private fun rememberSingleLineWidthPx(
-    text: String,
-    style: TextStyle,
-): Float {
-    val textMeasurer = rememberTextMeasurer()
-    return remember(text, style.fontFamily, style.fontWeight, style.fontSize) {
-        if (text.isBlank()) {
-            0f
-        } else {
-            textMeasurer.measure(
-                text = text,
-                style = style,
-                maxLines = 1,
-                softWrap = false,
-            ).size.width.toFloat()
-        }
-    }
-}
-
-@Composable
 private fun rememberMaxFitSingleLineFontSize(
     text: String,
     style: TextStyle,
@@ -391,17 +371,18 @@ fun FlipForecastClockWidget(
         val glassCorner = if (compact) 9.dp else (18f * safeScale).dp
 
         val weatherIconSize = if (compact) {
-            minOf(maxWidth * 0.40f, tileHeight * 1.06f).coerceIn(36.dp, 54.dp)
+            minOf(maxWidth * 0.40f, tileHeight * 1.06f).coerceIn(38.dp, 54.dp)
         } else {
-            minOf(maxWidth * 0.43f, tileHeight * 1.12f).coerceIn(72.dp, 152.dp)
+            val estStrip = (46f * safeScale).dp
+            val estProtrusion = (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
+            val estOverlap = (tileHeight * 0.46f).coerceIn(34.dp, 64.dp)
+            (estStrip + estProtrusion + estOverlap).coerceIn(76.dp, minOf(maxWidth * 0.44f, 148.dp))
         }
-        val iconUpwardOverlap = weatherIconSize * 0.44f
-        val estimatedStripHeight = if (compact) 23.dp else (46f * safeScale).dp
-        val bottomBreachReserve = (weatherIconSize - iconUpwardOverlap - estimatedStripHeight + (if (compact) 2.dp else 4.dp))
-            .coerceAtLeast(weatherIconSize * 0.22f)
+        val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
+        val fourDayClearance = if (compact) 2.dp else 6.dp
         val stripOuterPad = if (compact) 5.dp else 12.dp
-        val iconSideClearance = if (compact) 2.dp else 4.dp
-        val sideColumnWidth = ((maxWidth - weatherIconSize) / 2f - stripOuterPad - iconSideClearance)
+        val centerSpacerWidth = if (compact) 36.dp else maxOf(72.dp, weatherIconSize * 0.66f)
+        val sideColumnWidth = ((maxWidth - centerSpacerWidth) / 2f - stripOuterPad)
             .coerceAtLeast(if (compact) 26.dp else 54.dp)
         val sideColumnMaxWidthPx = with(density) { sideColumnWidth.toPx() }
 
@@ -424,8 +405,17 @@ fun FlipForecastClockWidget(
             style = cityBaseStyle,
             maxWidthPx = sideColumnMaxWidthPx,
             minSp = cityMinSp,
-            maxSp = if (compact) 9.5f else 20f * safeScale,
+            maxSp = if (compact) 9.5f else 19f * safeScale,
         )
+
+        val batteryWidthDp = if (compact) 20.dp else (34f * safeScale).dp
+        val batteryHeightDp = if (compact) 9.5.dp else (15f * safeScale).dp
+        val batteryGapDp = if (compact) 3.dp else (5f * safeScale).dp
+        val leftDateMaxWidthPx = with(density) {
+            (sideColumnWidth - (if (showBattery) batteryWidthDp + batteryGapDp else 0.dp))
+                .coerceAtLeast(18.dp)
+                .toPx()
+        }
 
         val dateStyle = MaterialTheme.typography.titleMedium.copy(
             fontFamily = secondaryFont,
@@ -436,7 +426,7 @@ fun FlipForecastClockWidget(
         val dateFontSize = rememberMaxFitSingleLineFontSize(
             text = timeParts.dateShortText,
             style = dateStyle,
-            maxWidthPx = sideColumnMaxWidthPx,
+            maxWidthPx = leftDateMaxWidthPx,
             minSp = if (compact) 5.5f else 9.5f,
             maxSp = if (compact) 6.5f else 13.5f * safeScale,
         )
@@ -483,151 +473,194 @@ fun FlipForecastClockWidget(
             minSp = if (compact) 7.5f else 13f,
             maxSp = if (compact) 9f else 20f * safeScale,
         )
-        val tempWidthPx = rememberSingleLineWidthPx(
-            text = tempText,
-            style = tempStyle.copy(fontSize = tempFontSize),
-        )
-        val batteryWidthDp = if (compact) 20.dp else (36f * safeScale).dp
-        val batteryHeightDp = if (compact) 10.dp else (17f * safeScale).dp
-        val batteryGapDp = if (compact) 3.dp else (5f * safeScale).dp
-        val batteryAndTempFitSideBySide = with(density) {
-            (tempWidthPx + (batteryWidthDp + batteryGapDp).toPx()) <= sideColumnMaxWidthPx
-        }
-        val isCityTight = sideColumnWidth < (if (compact) 46.dp else (98f * safeScale).dp) ||
-            !batteryAndTempFitSideBySide ||
-            maximizedCityFontSize.value < (if (compact) 6.5f else 11.5f)
-        val replaceCityWithBattery = showBattery && isCityTight
 
-        Box(modifier = Modifier.fillMaxWidth()) {
-            // Inner housing + metadata strip; outer padding reserves unclipped room for bottom icon breach
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = bottomBreachReserve),
-            ) {
-                val unifiedGlassShape = RoundedCornerShape(glassCorner)
-                val unifiedGlassBrush = Brush.verticalGradient(colors = listOf(glassTop, glassBottom))
-                val unifiedGlassBorder = if (isNightMode) {
-                    Color.White.copy(alpha = 0.16f)
-                } else {
-                    Color.White.copy(alpha = 0.30f)
-                }
+        val isTightForBatteryAndCity = showBattery && (
+            sideColumnWidth < (if (compact) 46.dp else (92f * safeScale).dp) ||
+                maximizedCityFontSize.value < (if (compact) 6.5f else 11.5f)
+            )
 
+        // Outermost root Box (no clip/clipToBounds) with bottom breathing gap above 4-day forecast cards
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = fourDayClearance),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // Inner housing + metadata strip; padding reserves unclipped protrusion below glass edge
                 Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .padding(top = tileHeight * 0.45f)
-                        .clip(unifiedGlassShape)
-                        .background(unifiedGlassBrush)
-                        .border(width = 1.dp, color = unifiedGlassBorder, shape = unifiedGlassShape)
-                        .drawBehind {
-                            drawLine(
-                                color = Color.White.copy(alpha = if (isNightMode) 0.14f else 0.34f),
-                                start = Offset(glassCorner.toPx() * 0.45f, 1.dp.toPx()),
-                                end = Offset(size.width - glassCorner.toPx() * 0.45f, 1.dp.toPx()),
-                                strokeWidth = 1.dp.toPx(),
-                            )
-                        },
-                )
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(tileGap),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = tileHorizontalInset),
-                    ) {
-                        MechanicalSplitFlapTile(
-                            digitText = timeParts.hour2Digit,
-                            digitColor = tileDigitColor,
-                            topSurfaceColor = tileTop,
-                            bottomSurfaceColor = tileBottom,
-                            borderColor = tileBorderColor,
-                            isNightMode = isNightMode,
-                            showMechanicalHinges = true,
-                            showLayeredCardStack = true,
-                            cornerRadius = tileCorner,
-                            fontFamily = primaryFont,
-                            digitFontSize = digitFontSize,
-                            digitFontWeight = FontWeight.Black,
-                            amPmText = null,
-                            amPmSize = amPmSize,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(tileHeight),
-                        )
-                        MechanicalSplitFlapTile(
-                            digitText = timeParts.minute2Digit,
-                            digitColor = tileDigitColor,
-                            topSurfaceColor = tileTop,
-                            bottomSurfaceColor = tileBottom,
-                            borderColor = tileBorderColor,
-                            isNightMode = isNightMode,
-                            showMechanicalHinges = true,
-                            showLayeredCardStack = true,
-                            cornerRadius = tileCorner,
-                            fontFamily = primaryFont,
-                            digitFontSize = digitFontSize,
-                            digitFontWeight = FontWeight.Black,
-                            amPmText = timeParts.amPm,
-                            amPmSize = amPmSize,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(tileHeight),
-                        )
+                        .fillMaxWidth()
+                        .padding(bottom = bottomProtrusion),
+                ) {
+                    val unifiedGlassShape = RoundedCornerShape(glassCorner)
+                    val unifiedGlassBrush = Brush.verticalGradient(colors = listOf(glassTop, glassBottom))
+                    val unifiedGlassBorder = if (isNightMode) {
+                        Color.White.copy(alpha = 0.16f)
+                    } else {
+                        Color.White.copy(alpha = 0.30f)
                     }
 
-                    // Weather & Date Metadata Strip inside the transparent glass
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {
-                                    when (weatherState) {
-                                        is WeatherState.NeedsPermission -> onRequestWeatherPermission()
-                                        else -> onOpenWeatherApp()
-                                    }
-                                },
-                            )
-                            .padding(
-                                start = stripOuterPad,
-                                end = stripOuterPad,
-                                top = if (compact) 3.dp else (5f * safeScale).dp,
-                                bottom = if (compact) 4.dp else (7f * safeScale).dp,
-                            )
-                            .testTag("flip_forecast_weather_strip"),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.width(sideColumnWidth),
-                            ) {
-                                Text(
-                                    text = timeParts.dateShortText,
-                                    style = dateStyle.copy(fontSize = dateFontSize),
-                                    color = stripTextPrimary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
+                            .matchParentSize()
+                            .padding(top = tileHeight * 0.45f)
+                            .clip(unifiedGlassShape)
+                            .background(unifiedGlassBrush)
+                            .border(width = 1.dp, color = unifiedGlassBorder, shape = unifiedGlassShape)
+                            .drawBehind {
+                                drawLine(
+                                    color = Color.White.copy(alpha = if (isNightMode) 0.14f else 0.34f),
+                                    start = Offset(glassCorner.toPx() * 0.45f, 1.dp.toPx()),
+                                    end = Offset(size.width - glassCorner.toPx() * 0.45f, 1.dp.toPx()),
+                                    strokeWidth = 1.dp.toPx(),
                                 )
-                                Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
-                                when (weatherState) {
-                                    is WeatherState.NeedsPermission -> {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.LocationOn,
-                                                contentDescription = stringResource(R.string.cd_weather_icon),
-                                                tint = stripTextSecondary,
-                                                modifier = Modifier.size(if (compact) 7.dp else 12.dp),
+                            },
+                    )
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(tileGap),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = tileHorizontalInset),
+                        ) {
+                            MechanicalSplitFlapTile(
+                                digitText = timeParts.hour2Digit,
+                                digitColor = tileDigitColor,
+                                topSurfaceColor = tileTop,
+                                bottomSurfaceColor = tileBottom,
+                                borderColor = tileBorderColor,
+                                isNightMode = isNightMode,
+                                showMechanicalHinges = true,
+                                showLayeredCardStack = true,
+                                cornerRadius = tileCorner,
+                                fontFamily = primaryFont,
+                                digitFontSize = digitFontSize,
+                                digitFontWeight = FontWeight.Black,
+                                amPmText = null,
+                                amPmSize = amPmSize,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(tileHeight),
+                            )
+                            MechanicalSplitFlapTile(
+                                digitText = timeParts.minute2Digit,
+                                digitColor = tileDigitColor,
+                                topSurfaceColor = tileTop,
+                                bottomSurfaceColor = tileBottom,
+                                borderColor = tileBorderColor,
+                                isNightMode = isNightMode,
+                                showMechanicalHinges = true,
+                                showLayeredCardStack = true,
+                                cornerRadius = tileCorner,
+                                fontFamily = primaryFont,
+                                digitFontSize = digitFontSize,
+                                digitFontWeight = FontWeight.Black,
+                                amPmText = timeParts.amPm,
+                                amPmSize = amPmSize,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(tileHeight),
+                            )
+                        }
+
+                        // Weather & Date Metadata Strip inside the transparent glass
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {
+                                        when (weatherState) {
+                                            is WeatherState.NeedsPermission -> onRequestWeatherPermission()
+                                            else -> onOpenWeatherApp()
+                                        }
+                                    },
+                                )
+                                .padding(
+                                    start = stripOuterPad,
+                                    end = stripOuterPad,
+                                    top = if (compact) 3.dp else (5f * safeScale).dp,
+                                    bottom = if (compact) 4.dp else (7f * safeScale).dp,
+                                )
+                                .testTag("flip_forecast_weather_strip"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(batteryGapDp),
+                                    ) {
+                                        Text(
+                                            text = timeParts.dateShortText,
+                                            style = dateStyle.copy(fontSize = dateFontSize),
+                                            color = stripTextPrimary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (showBattery && !isTightForBatteryAndCity) {
+                                            HorizontalBatteryBadge(
+                                                batteryPercent = batteryPercent,
+                                                isCharging = isCharging,
+                                                contentColor = stripTextPrimary,
+                                                fontFamily = secondaryFont,
+                                                fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
+                                                width = batteryWidthDp,
+                                                height = batteryHeightDp,
                                             )
-                                            Spacer(modifier = Modifier.width(2.dp))
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
+                                    when (weatherState) {
+                                        is WeatherState.NeedsPermission -> {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.LocationOn,
+                                                    contentDescription = stringResource(R.string.cd_weather_icon),
+                                                    tint = stripTextSecondary,
+                                                    modifier = Modifier.size(if (compact) 7.dp else 12.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(2.dp))
+                                                Text(
+                                                    text = stringResource(R.string.weather_tap_enable),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = secondaryFont,
+                                                        fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
+                                                        fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
+                                                        shadow = stripSecondaryTextShadow,
+                                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                    ),
+                                                    color = stripTextSecondary,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+
+                                        is WeatherState.Loaded -> {
                                             Text(
-                                                text = stringResource(R.string.weather_tap_enable),
+                                                text = windText,
+                                                style = windStyle.copy(fontSize = windFontSize),
+                                                color = stripTextSecondary,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+
+                                        WeatherState.Loading -> {
+                                            Text(
+                                                text = stringResource(R.string.weather_loading),
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontFamily = secondaryFont,
                                                     fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
@@ -637,75 +670,37 @@ fun FlipForecastClockWidget(
                                                 ),
                                                 color = stripTextSecondary,
                                                 maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+
+                                        WeatherState.Unavailable -> {
+                                            Text(
+                                                text = stringResource(R.string.weather_unavailable),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = secondaryFont,
+                                                    fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
+                                                    fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
+                                                    shadow = stripSecondaryTextShadow,
+                                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                ),
+                                                color = stripTextSecondary,
+                                                maxLines = 1,
+                                                softWrap = false,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
-
-                                    is WeatherState.Loaded -> {
-                                        Text(
-                                            text = windText,
-                                            style = windStyle.copy(fontSize = windFontSize),
-                                            color = stripTextSecondary,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-
-                                    WeatherState.Loading -> {
-                                        Text(
-                                            text = stringResource(R.string.weather_loading),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = secondaryFont,
-                                                fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
-                                                fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
-                                                shadow = stripSecondaryTextShadow,
-                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                            ),
-                                            color = stripTextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-
-                                    WeatherState.Unavailable -> {
-                                        Text(
-                                            text = stringResource(R.string.weather_unavailable),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = secondaryFont,
-                                                fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
-                                                fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
-                                                shadow = stripSecondaryTextShadow,
-                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                            ),
-                                            color = stripTextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
                                 }
-                            }
 
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                modifier = Modifier.width(sideColumnWidth),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(batteryGapDp, Alignment.End),
+                                // Reserved center clearance so floating weather artwork never overlaps metadata
+                                Spacer(modifier = Modifier.width(centerSpacerWidth))
+
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    modifier = Modifier.weight(1f),
                                 ) {
-                                    if (showBattery && !replaceCityWithBattery) {
-                                        HorizontalBatteryBadge(
-                                            batteryPercent = batteryPercent,
-                                            isCharging = isCharging,
-                                            contentColor = stripTextPrimary,
-                                            fontFamily = secondaryFont,
-                                            fontSize = (if (compact) 5.5f else 9.5f * safeScale).sp,
-                                            width = batteryWidthDp,
-                                            height = batteryHeightDp,
-                                        )
-                                    }
                                     Text(
                                         text = tempText,
                                         style = tempStyle.copy(fontSize = tempFontSize),
@@ -714,48 +709,47 @@ fun FlipForecastClockWidget(
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                }
-                                if (replaceCityWithBattery) {
-                                    Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
-                                    HorizontalBatteryBadge(
-                                        batteryPercent = batteryPercent,
-                                        isCharging = isCharging,
-                                        contentColor = stripTextPrimary,
-                                        fontFamily = secondaryFont,
-                                        fontSize = (if (compact) 5.5f else 9.5f * safeScale).sp,
-                                        width = batteryWidthDp,
-                                        height = batteryHeightDp,
-                                    )
-                                } else {
-                                    Text(
-                                        text = displayedCity,
-                                        style = cityBaseStyle.copy(
-                                            fontSize = maximizedCityFontSize,
-                                            lineHeight = (maximizedCityFontSize.value * 1.08f).sp,
-                                        ),
-                                        color = stripTextSecondary,
-                                        textAlign = TextAlign.End,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    if (isTightForBatteryAndCity) {
+                                        Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
+                                        HorizontalBatteryBadge(
+                                            batteryPercent = batteryPercent,
+                                            isCharging = isCharging,
+                                            contentColor = stripTextPrimary,
+                                            fontFamily = secondaryFont,
+                                            fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
+                                            width = batteryWidthDp,
+                                            height = batteryHeightDp,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = displayedCity,
+                                            style = cityBaseStyle.copy(
+                                                fontSize = maximizedCityFontSize,
+                                                lineHeight = (maximizedCityFontSize.value * 1.08f).sp,
+                                            ),
+                                            color = stripTextSecondary,
+                                            textAlign = TextAlign.End,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // Enlarged centered Volumetric Weather Icon: top ~44% overlaps into cards, bottom breaches beyond glass edge
-            VolumetricWeatherArtwork(
-                weatherCode = heroWeatherCode,
-                isDay = heroIsDay,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = tileHeight - iconUpwardOverlap)
-                    .size(weatherIconSize)
-                    .zIndex(2f),
-            )
+                // Top-level sibling on highest zIndex: top half overlaps flip tiles, bottom protrudes 8-12dp past glass
+                VolumetricWeatherArtwork(
+                    weatherCode = heroWeatherCode,
+                    isDay = heroIsDay,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .size(weatherIconSize)
+                        .zIndex(10f),
+                )
+            }
         }
     }
 }
@@ -835,7 +829,11 @@ fun FlipFourDayForecastWidget(
         horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = if (compact) 2.dp else 4.dp)
+            .padding(
+                start = if (compact) 2.dp else 4.dp,
+                end = if (compact) 2.dp else 4.dp,
+                top = if (compact) 2.dp else 4.dp,
+            )
             .testTag("flip_forecast_daily_row"),
     ) {
         nextDays.forEachIndexed { idx, dayAbbr ->
@@ -1050,15 +1048,15 @@ fun CompactFlipGlassClockWidget(
         val weatherIconSize = if (compact) {
             minOf(maxWidth * 0.40f, tileHeight * 1.05f).coerceIn(36.dp, 52.dp)
         } else {
-            minOf(maxWidth * 0.43f, tileHeight * 1.14f).coerceIn(72.dp, (144f * safeScale).dp)
+            val estFooter = (50f * safeScale).dp
+            val estProtrusion = (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
+            val estOverlap = (tileHeight * 0.46f).coerceIn(34.dp, 58.dp)
+            (estFooter + estProtrusion + estOverlap).coerceIn(74.dp, minOf(maxWidth * 0.44f, (144f * safeScale).dp))
         }
-        val iconUpwardOverlap = weatherIconSize * 0.42f
-        val estimatedFooterHeight = if (compact) 24.dp else (50f * safeScale).dp
-        val bottomBreachReserve = (weatherIconSize - iconUpwardOverlap - estimatedFooterHeight + (if (compact) 2.dp else 4.dp))
-            .coerceAtLeast(weatherIconSize * 0.22f)
+        val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
         val footerOuterPad = if (compact) 6.dp else 14.dp
-        val iconSideClearance = if (compact) 2.dp else 4.dp
-        val sideColumnWidth = ((maxWidth - weatherIconSize) / 2f - footerOuterPad - iconSideClearance)
+        val centerSpacerWidth = if (compact) 36.dp else maxOf(72.dp, weatherIconSize * 0.66f)
+        val sideColumnWidth = ((maxWidth - centerSpacerWidth) / 2f - footerOuterPad)
             .coerceAtLeast(if (compact) 26.dp else 54.dp)
         val sideColumnMaxWidthPx = with(density) { sideColumnWidth.toPx() }
 
@@ -1079,8 +1077,17 @@ fun CompactFlipGlassClockWidget(
             style = cityBaseStyle,
             maxWidthPx = sideColumnMaxWidthPx,
             minSp = if (compact) 6f else 10f,
-            maxSp = if (compact) 10f else 21f * safeScale,
+            maxSp = if (compact) 10f else 20f * safeScale,
         )
+
+        val batteryWidthDp = if (compact) 20.dp else (34f * safeScale).dp
+        val batteryHeightDp = if (compact) 9.5.dp else (15f * safeScale).dp
+        val batteryGapDp = if (compact) 3.dp else (5f * safeScale).dp
+        val leftSummaryMaxWidthPx = with(density) {
+            (sideColumnWidth - (if (showBattery) batteryWidthDp + batteryGapDp else 0.dp))
+                .coerceAtLeast(18.dp)
+                .toPx()
+        }
         val summaryStyle = MaterialTheme.typography.bodySmall.copy(
             fontFamily = secondaryFont,
             fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
@@ -1090,14 +1097,12 @@ fun CompactFlipGlassClockWidget(
         val summaryFontSize = rememberMaxFitSingleLineFontSize(
             text = loaded?.summary.orEmpty(),
             style = summaryStyle,
-            maxWidthPx = sideColumnMaxWidthPx,
+            maxWidthPx = leftSummaryMaxWidthPx,
             minSp = if (compact) 5.5f else 9.5f,
             maxSp = if (compact) 6f else 12.5f * safeScale,
         )
 
-        val batteryWidthDp = if (compact) 20.dp else (36f * safeScale).dp
-        val batteryHeightDp = if (compact) 10.dp else (17f * safeScale).dp
-        val isCityTight = sideColumnWidth < (if (compact) 46.dp else (102f * safeScale).dp) ||
+        val isCityTight = sideColumnWidth < (if (compact) 46.dp else (92f * safeScale).dp) ||
             maximizedCityFontSize.value < (if (compact) 6.5f else 11.5f)
         val replaceCityWithBattery = showBattery && loaded != null && (compact || isCityTight)
 
@@ -1110,12 +1115,13 @@ fun CompactFlipGlassClockWidget(
             1.00f to smokedGlassBottom,
         )
 
+        // Outermost root Box (no clip/clipToBounds)
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Inner plate + cards container; bottomBreachReserve leaves room below glass for bottom icon breach
+            // Inner plate + cards container; bottomProtrusion guarantees unclipped 8-12dp icon overhang below glass edge
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = bottomBreachReserve),
+                    .padding(bottom = bottomProtrusion),
             ) {
                 // Lower Convex-Bowed Dark Smoked-Glass Backing Plate
                 Box(
@@ -1244,7 +1250,7 @@ fun CompactFlipGlassClockWidget(
                                     .testTag("compact_flip_weather_footer"),
                             ) {
                                 Column(
-                                    modifier = Modifier.width(sideColumnWidth),
+                                    modifier = Modifier.weight(1f),
                                 ) {
                                     if (replaceCityWithBattery) {
                                         HorizontalBatteryBadge(
@@ -1252,7 +1258,7 @@ fun CompactFlipGlassClockWidget(
                                             isCharging = isCharging,
                                             contentColor = Color.White,
                                             fontFamily = secondaryFont,
-                                            fontSize = (if (compact) 5.5f else 9.5f * safeScale).sp,
+                                            fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
                                             width = batteryWidthDp,
                                             height = batteryHeightDp,
                                         )
@@ -1271,20 +1277,51 @@ fun CompactFlipGlassClockWidget(
                                     }
                                     if (loaded != null) {
                                         Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
-                                        Text(
-                                            text = weatherState.summary,
-                                            style = summaryStyle.copy(fontSize = summaryFontSize),
-                                            color = Color.White.copy(alpha = 0.82f),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(batteryGapDp),
+                                        ) {
+                                            Text(
+                                                text = weatherState.summary,
+                                                style = summaryStyle.copy(fontSize = summaryFontSize),
+                                                color = Color.White.copy(alpha = 0.82f),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (showBattery && !replaceCityWithBattery) {
+                                                HorizontalBatteryBadge(
+                                                    batteryPercent = batteryPercent,
+                                                    isCharging = isCharging,
+                                                    contentColor = Color.White,
+                                                    fontFamily = secondaryFont,
+                                                    fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
+                                                    width = batteryWidthDp,
+                                                    height = batteryHeightDp,
+                                                )
+                                            }
+                                        }
+                                    } else if (showBattery) {
+                                        Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
+                                        HorizontalBatteryBadge(
+                                            batteryPercent = batteryPercent,
+                                            isCharging = isCharging,
+                                            contentColor = Color.White,
+                                            fontFamily = secondaryFont,
+                                            fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
+                                            width = batteryWidthDp,
+                                            height = batteryHeightDp,
                                         )
                                     }
                                 }
 
+                                // Reserved center clearance so floating weather artwork never overlaps metadata
+                                Spacer(modifier = Modifier.width(centerSpacerWidth))
+
                                 Column(
                                     horizontalAlignment = Alignment.End,
-                                    modifier = Modifier.width(sideColumnWidth),
+                                    modifier = Modifier.weight(1f),
                                 ) {
                                     if (loaded != null) {
                                         val today = loaded.dailyForecasts.firstOrNull()
@@ -1334,20 +1371,6 @@ fun CompactFlipGlassClockWidget(
                                                 )
                                             }
                                         }
-                                    }
-                                    if (showBattery && !replaceCityWithBattery) {
-                                        if (loaded != null) {
-                                            Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
-                                        }
-                                        HorizontalBatteryBadge(
-                                            batteryPercent = batteryPercent,
-                                            isCharging = isCharging,
-                                            contentColor = Color.White,
-                                            fontFamily = secondaryFont,
-                                            fontSize = (if (compact) 5.5f else 9.5f * safeScale).sp,
-                                            width = batteryWidthDp,
-                                            height = batteryHeightDp,
-                                        )
                                     }
                                 }
                             }
@@ -1426,15 +1449,14 @@ fun CompactFlipGlassClockWidget(
                 }
             }
 
-            // Enlarged centered Volumetric Weather Icon: top ~42% overlaps into cards, bottom breaches beyond glass edge
+            // Top-level sibling on highest zIndex: top half overlaps flip tiles, bottom protrudes 8-12dp past glass
             VolumetricWeatherArtwork(
                 weatherCode = loaded?.weatherCode ?: 3,
                 isDay = loaded?.isDay ?: !isNightMode,
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = tileHeight - iconUpwardOverlap)
+                    .align(Alignment.BottomCenter)
                     .size(weatherIconSize)
-                    .zIndex(2f),
+                    .zIndex(10f),
             )
         }
     }
@@ -1457,11 +1479,7 @@ private fun HorizontalBatteryBadge(
     } else {
         "${stringResource(R.string.cd_battery_level)} $clamped%"
     }
-    val fillTint = when {
-        isCharging -> Color(0xFF4ADE80)
-        clamped <= 15 -> Color(0xFFF87171)
-        else -> contentColor
-    }
+    val fillTint = contentColor
 
     Box(
         contentAlignment = Alignment.Center,
