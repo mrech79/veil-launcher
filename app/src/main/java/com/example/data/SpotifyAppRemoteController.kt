@@ -2,10 +2,17 @@ package com.example.data
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.TypedValue
+import android.widget.TextView
 import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.example.R
 import com.example.model.BedtimeSpotifyDefaults
 import com.spotify.android.appremote.api.ConnectionParams
@@ -66,6 +73,7 @@ class SpotifyAppRemoteController(
     private var pendingPlaylistLabel: String? = null
     private var autoConnectSuppressedUntilUserAction: Boolean = false
     private var activeToast: Toast? = null
+    private var pendingToastCleanup: (() -> Unit)? = null
 
     fun isSpotifyInstalled(context: Context = applicationContext): Boolean {
         val sdkCheck = runCatching { SpotifyAppRemote.isSpotifyInstalled(context) }.getOrNull()
@@ -381,7 +389,7 @@ class SpotifyAppRemoteController(
             is NotLoggedInException -> context.getString(R.string.bedtime_spotify_not_logged_in)
             else -> context.getString(R.string.bedtime_spotify_connect_failed)
         }
-        showBriefToast(formatSpotifyConnectionErrorMessage(baseMessage, throwable))
+        showFullErrorToast(context, formatSpotifyConnectionErrorMessage(baseMessage, throwable))
     }
 
     private fun handlePlaybackError(
@@ -405,7 +413,7 @@ class SpotifyAppRemoteController(
             is NotLoggedInException -> context.getString(R.string.bedtime_spotify_not_logged_in)
             else -> context.getString(R.string.bedtime_spotify_playback_failed)
         }
-        showBriefToast(formatSpotifyConnectionErrorMessage(baseMessage, throwable))
+        showFullErrorToast(context, formatSpotifyConnectionErrorMessage(baseMessage, throwable))
     }
 
     private fun syncConnectionState() {
@@ -417,10 +425,100 @@ class SpotifyAppRemoteController(
     }
 
     private fun showBriefToast(message: String) {
+        clearPendingToast()
         activeToast?.cancel()
         activeToast = Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).also {
             it.show()
         }
+    }
+
+    private fun showFullErrorToast(
+        context: Context,
+        message: String,
+    ) {
+        clearPendingToast()
+        val lifecycleOwner = context as? LifecycleOwner
+        if (lifecycleOwner == null ||
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        ) {
+            showUntruncatedCustomToast(message)
+            return
+        }
+
+        val lifecycle = lifecycleOwner.lifecycle
+        var observer: LifecycleEventObserver? = null
+        val fallbackRunnable = Runnable {
+            observer?.let { lifecycle.removeObserver(it) }
+            observer = null
+            pendingToastCleanup = null
+            activeToast?.cancel()
+            activeToast = Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).also {
+                it.show()
+            }
+        }
+        observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    mainHandler.removeCallbacks(fallbackRunnable)
+                    observer?.let { lifecycle.removeObserver(it) }
+                    observer = null
+                    pendingToastCleanup = null
+                    showUntruncatedCustomToast(message)
+                }
+                Lifecycle.Event.ON_DESTROY -> {
+                    mainHandler.removeCallbacks(fallbackRunnable)
+                    observer?.let { lifecycle.removeObserver(it) }
+                    observer = null
+                    pendingToastCleanup = null
+                }
+                else -> Unit
+            }
+        }
+        pendingToastCleanup = {
+            mainHandler.removeCallbacks(fallbackRunnable)
+            observer?.let { lifecycle.removeObserver(it) }
+            observer = null
+        }
+        observer?.let { lifecycle.addObserver(it) }
+        mainHandler.postDelayed(fallbackRunnable, 1500L)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showUntruncatedCustomToast(message: String) {
+        activeToast?.cancel()
+        val metrics = applicationContext.resources.displayMetrics
+        val density = metrics.density
+        val maxWidthPx = (metrics.widthPixels * 0.9f).toInt()
+            .coerceAtLeast((240 * density).toInt())
+        val horizontalPadding = (18 * density).toInt()
+        val verticalPadding = (14 * density).toInt()
+        val textView = TextView(applicationContext).apply {
+            text = message
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            isSingleLine = false
+            maxLines = Int.MAX_VALUE
+            ellipsize = null
+            maxWidth = maxWidthPx
+            setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+            background = GradientDrawable().apply {
+                setColor(0xF01C222B.toInt())
+                cornerRadius = 18f * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), 0x4DFFFFFF)
+            }
+            elevation = 6f * density
+        }
+        activeToast = Toast(applicationContext).apply {
+            duration = Toast.LENGTH_LONG
+            view = textView
+        }.also {
+            it.show()
+        }
+    }
+
+    private fun clearPendingToast() {
+        pendingToastCleanup?.invoke()
+        pendingToastCleanup = null
     }
 
     private inline fun runOnMainThread(crossinline block: () -> Unit) {
