@@ -198,6 +198,7 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshLocationPermission()
         viewModel.refreshHealthMetrics()
         viewModel.refreshAdaptiveContrast()
+        viewModel.onLauncherResumed()
         viewModel.syncSystemWideStatusBarPolicy()
         val resumeSnapshot = viewModel.uiState.value
         syncSystemBars(

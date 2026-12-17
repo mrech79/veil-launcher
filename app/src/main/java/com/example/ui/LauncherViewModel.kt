@@ -143,8 +143,8 @@ private data class InteractionState(
     val isReorderingFavorites: Boolean = false,
     val shadeStage: Int = 0,
     val isNotificationAccessPromptDismissed: Boolean = false,
+    val isMiniPlayerDismissed: Boolean = false,
     val dismissedMediaSignature: String? = null,
-    val dismissedMediaWasPaused: Boolean = false,
     val dismissedMediaGraceUntilElapsedMs: Long = 0L,
     val expandedContactBubbleId: String? = null,
     val bubbleReplyDrafts: Map<String, String> = emptyMap(),
@@ -520,16 +520,7 @@ class LauncherViewModel(
         } else {
             MusicPlaybackState()
         }
-        val currentMediaSig = if (rawMusicPlayback.hasActiveSession) {
-            "${nativeSession.packageName}|${nativeSession.title.orEmpty()}|${nativeSession.artist.orEmpty()}"
-        } else {
-            null
-        }
-        val inDismissGrace = SystemClock.elapsedRealtime() < ui.dismissedMediaGraceUntilElapsedMs
-        val isDismissedForCurrentSession = currentMediaSig != null &&
-            ui.dismissedMediaSignature == currentMediaSig &&
-            (inDismissGrace || !ui.dismissedMediaWasPaused || !nativeSession.isPlaying)
-        val musicPlayback = if (isDismissedForCurrentSession) MusicPlaybackState() else rawMusicPlayback
+        val musicPlayback = if (ui.isMiniPlayerDismissed) MusicPlaybackState() else rawMusicPlayback
 
         // Apply user-defined custom app labels cleanly while keeping originalLabel intact
         val labeledApps = rawApps.map { app ->
@@ -714,6 +705,7 @@ class LauncherViewModel(
             isCharging = battery.isCharging,
             weatherState = weather,
             musicPlayback = musicPlayback,
+            isMiniPlayerDismissed = ui.isMiniPlayerDismissed,
             musicApp = musicApp,
             appsLoadState = if (labeledApps.isEmpty()) AppsLoadState.Loading else AppsLoadState.Ready(labeledApps),
             preferences = prefs,
@@ -842,6 +834,59 @@ class LauncherViewModel(
                         it.copy(isBedtimeSpotifyDismissedForSession = nextDismissed)
                     }
                 }
+            }
+        }
+        viewModelScope.launch {
+            var wasPlaying = false
+            combine(
+                nativeSessionFlow,
+                VeilNotificationListener.snapshotFlow
+                    .map { it.activeNotificationPackages }
+                    .distinctUntilChanged(),
+            ) { nativeSession, activeNotificationPackages ->
+                val isQualifying = nativeSession.hasBoundController &&
+                    MediaPlaybackRepository.isQualifyingHomeMediaSession(
+                        packageName = nativeSession.packageName,
+                        playbackStateCode = nativeSession.playbackStateCode,
+                        activeNotificationPackages = activeNotificationPackages,
+                    )
+                val currentSig = if (isQualifying) {
+                    buildMediaSessionSignature(
+                        packageName = nativeSession.packageName,
+                        title = nativeSession.title,
+                        artist = nativeSession.artist,
+                    )
+                } else {
+                    null
+                }
+                Triple(isQualifying, isQualifying && nativeSession.isPlaying, currentSig)
+            }.collect { (isQualifying, isPlaying, currentSig) ->
+                val nowElapsed = SystemClock.elapsedRealtime()
+                interactionStateFlow.update { ui ->
+                    val resolution = resolveMiniPlayerAutoRestore(
+                        isCurrentlyDismissed = ui.isMiniPlayerDismissed,
+                        dismissedSignature = ui.dismissedMediaSignature,
+                        dismissedGraceUntilElapsedMs = ui.dismissedMediaGraceUntilElapsedMs,
+                        wasPlaying = wasPlaying,
+                        isQualifyingSession = isQualifying,
+                        isPlaying = isPlaying,
+                        currentSignature = currentSig,
+                        nowElapsedMs = nowElapsed,
+                    )
+                    if (resolution.isMiniPlayerDismissed != ui.isMiniPlayerDismissed ||
+                        (resolution.clearDismissedState &&
+                            (ui.dismissedMediaSignature != null || ui.dismissedMediaGraceUntilElapsedMs != 0L))
+                    ) {
+                        ui.copy(
+                            isMiniPlayerDismissed = resolution.isMiniPlayerDismissed,
+                            dismissedMediaSignature = if (resolution.clearDismissedState) null else ui.dismissedMediaSignature,
+                            dismissedMediaGraceUntilElapsedMs = if (resolution.clearDismissedState) 0L else ui.dismissedMediaGraceUntilElapsedMs,
+                        )
+                    } else {
+                        ui
+                    }
+                }
+                wasPlaying = isPlaying
             }
         }
         refreshAdaptiveContrast()
@@ -1200,11 +1245,11 @@ class LauncherViewModel(
             ?: return
         val title = snap.title ?: currentPlayback.mediaTitle
         val artist = snap.artist ?: currentPlayback.mediaArtist
-        val sig = "$pkg|${title.orEmpty()}|${artist.orEmpty()}"
+        val sig = buildMediaSessionSignature(pkg, title, artist)
         interactionStateFlow.update {
             it.copy(
+                isMiniPlayerDismissed = true,
                 dismissedMediaSignature = sig,
-                dismissedMediaWasPaused = !(snap.hasBoundController && snap.isPlaying || currentPlayback.isPlaying),
                 dismissedMediaGraceUntilElapsedMs = 0L,
             )
         }
@@ -1215,19 +1260,59 @@ class LauncherViewModel(
         val currentPlayback = uiState.value.musicPlayback
         val pkg = snap.packageName?.takeIf { it.isNotBlank() }
             ?: currentPlayback.activePackageName?.takeIf { it.isNotBlank() }
-        if (pkg != null) {
-            val title = snap.title ?: currentPlayback.mediaTitle
-            val artist = snap.artist ?: currentPlayback.mediaArtist
-            val sig = "$pkg|${title.orEmpty()}|${artist.orEmpty()}"
-            interactionStateFlow.update {
-                it.copy(
-                    dismissedMediaSignature = sig,
-                    dismissedMediaWasPaused = true,
-                    dismissedMediaGraceUntilElapsedMs = SystemClock.elapsedRealtime() + 1_500L,
-                )
-            }
+        val title = snap.title ?: currentPlayback.mediaTitle
+        val artist = snap.artist ?: currentPlayback.mediaArtist
+        val sig = buildMediaSessionSignature(pkg, title, artist)
+        interactionStateFlow.update {
+            it.copy(
+                isMiniPlayerDismissed = true,
+                dismissedMediaSignature = sig,
+                dismissedMediaGraceUntilElapsedMs = SystemClock.elapsedRealtime() + 1_500L,
+            )
         }
         mediaPlaybackRepository.stopAndCloseSession(pkg)
+    }
+
+    fun onLauncherResumed() {
+        mediaPlaybackRepository.refreshSessions()
+        val snap = nativeSessionFlow.value
+        val activeNotificationPackages = VeilNotificationListener.snapshotFlow.value.activeNotificationPackages
+        val isQualifyingPlaying = snap.hasBoundController &&
+            snap.isPlaying &&
+            MediaPlaybackRepository.isQualifyingHomeMediaSession(
+                packageName = snap.packageName,
+                playbackStateCode = snap.playbackStateCode,
+                activeNotificationPackages = activeNotificationPackages,
+            )
+        val currentSig = if (isQualifyingPlaying) {
+            buildMediaSessionSignature(
+                packageName = snap.packageName,
+                title = snap.title,
+                artist = snap.artist,
+            )
+        } else {
+            null
+        }
+        val nowElapsed = SystemClock.elapsedRealtime()
+        interactionStateFlow.update { ui ->
+            val shouldRestore = shouldRestoreMiniPlayerOnResume(
+                isCurrentlyDismissed = ui.isMiniPlayerDismissed,
+                dismissedSignature = ui.dismissedMediaSignature,
+                dismissedGraceUntilElapsedMs = ui.dismissedMediaGraceUntilElapsedMs,
+                isQualifyingPlaying = isQualifyingPlaying,
+                currentSignature = currentSig,
+                nowElapsedMs = nowElapsed,
+            )
+            if (shouldRestore) {
+                ui.copy(
+                    isMiniPlayerDismissed = false,
+                    dismissedMediaSignature = null,
+                    dismissedMediaGraceUntilElapsedMs = 0L,
+                )
+            } else {
+                ui
+            }
+        }
     }
 
     private fun launchButtonAppOrOpenSettings(app: AppItem?) {
@@ -3448,4 +3533,70 @@ internal fun resolveBedtimeSpotifyDismissedFlag(
     if (!isBedtimeActive) return false
     if (!wasBedtimeActive && isBedtimeActive) return false
     return currentlyDismissed
+}
+
+internal fun buildMediaSessionSignature(
+    packageName: String?,
+    title: String?,
+    artist: String?,
+): String? {
+    val pkg = packageName?.takeIf { it.isNotBlank() } ?: return null
+    return "$pkg|${title.orEmpty()}|${artist.orEmpty()}"
+}
+
+internal data class MiniPlayerAutoRestoreResult(
+    val isMiniPlayerDismissed: Boolean,
+    val clearDismissedState: Boolean,
+)
+
+internal fun resolveMiniPlayerAutoRestore(
+    isCurrentlyDismissed: Boolean,
+    dismissedSignature: String?,
+    dismissedGraceUntilElapsedMs: Long,
+    wasPlaying: Boolean,
+    isQualifyingSession: Boolean,
+    isPlaying: Boolean,
+    currentSignature: String?,
+    nowElapsedMs: Long,
+): MiniPlayerAutoRestoreResult {
+    if (!isCurrentlyDismissed) {
+        return MiniPlayerAutoRestoreResult(
+            isMiniPlayerDismissed = false,
+            clearDismissedState = dismissedSignature != null || dismissedGraceUntilElapsedMs != 0L,
+        )
+    }
+    if (!isQualifyingSession || currentSignature == null) {
+        return MiniPlayerAutoRestoreResult(
+            isMiniPlayerDismissed = true,
+            clearDismissedState = false,
+        )
+    }
+    val inGraceWindow = nowElapsedMs < dismissedGraceUntilElapsedMs
+    val playbackStarted = !wasPlaying && isPlaying && (!inGraceWindow || currentSignature != dismissedSignature)
+    val trackOrSourceChanged = isPlaying && dismissedSignature != null && currentSignature != dismissedSignature
+    return if (playbackStarted || trackOrSourceChanged) {
+        MiniPlayerAutoRestoreResult(
+            isMiniPlayerDismissed = false,
+            clearDismissedState = true,
+        )
+    } else {
+        MiniPlayerAutoRestoreResult(
+            isMiniPlayerDismissed = true,
+            clearDismissedState = false,
+        )
+    }
+}
+
+internal fun shouldRestoreMiniPlayerOnResume(
+    isCurrentlyDismissed: Boolean,
+    dismissedSignature: String?,
+    dismissedGraceUntilElapsedMs: Long,
+    isQualifyingPlaying: Boolean,
+    currentSignature: String?,
+    nowElapsedMs: Long,
+): Boolean {
+    if (!isCurrentlyDismissed || !isQualifyingPlaying) return false
+    val inGraceWindow = nowElapsedMs < dismissedGraceUntilElapsedMs
+    val isSameDismissedSession = dismissedSignature == null || currentSignature == dismissedSignature
+    return !inGraceWindow || !isSameDismissedSession
 }

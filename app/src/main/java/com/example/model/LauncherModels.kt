@@ -1104,6 +1104,7 @@ data class LauncherUiState(
     val isCharging: Boolean = false,
     val weatherState: WeatherState = WeatherState.NeedsPermission,
     val musicPlayback: MusicPlaybackState = MusicPlaybackState(),
+    val isMiniPlayerDismissed: Boolean = false,
     val musicApp: AppItem? = null,
     val appsLoadState: AppsLoadState = AppsLoadState.Loading,
     val preferences: LauncherPreferences = LauncherPreferences(),
