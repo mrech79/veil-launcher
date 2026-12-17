@@ -69,6 +69,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -85,10 +87,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -397,6 +396,7 @@ fun QuickReplyContactBubblesOverlay(
             val latestOnCollapseBubble by rememberUpdatedState(onCollapseBubble)
             val latestOnOpenConversation by rememberUpdatedState(onOpenConversation)
 
+            val openConversationLabel = stringResource(R.string.cd_quick_reply_open_conversation)
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = frostedCardColor,
@@ -417,6 +417,16 @@ fun QuickReplyContactBubblesOverlay(
                         cardBounds = rect
                         interactiveBoundsMap["card_${activeBubble.threadId}"] = rect
                     }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = openConversationLabel,
+                        onClick = {
+                            if (!isCardDismissing) {
+                                latestOnOpenConversation(latestActiveBubble)
+                            }
+                        },
+                    )
                     .pointerInput(activeBubble.threadId) {
                         detectHorizontalDragGestures(
                             onHorizontalDrag = { change, dragAmount ->
@@ -482,11 +492,6 @@ fun QuickReplyContactBubblesOverlay(
                             },
                         )
                     }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    )
                     .testTag("quick_reply_expanded_card_${activeBubble.threadId}"),
             ) {
                 Column(
@@ -550,7 +555,7 @@ fun QuickReplyContactBubblesOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        val openThreadLabel = stringResource(R.string.quick_reply_type_message)
+                        val inputFocusRequester = remember(activeBubble.threadId) { FocusRequester() }
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = pillBgColor,
@@ -559,82 +564,59 @@ fun QuickReplyContactBubblesOverlay(
                                 .weight(1f)
                                 .heightIn(min = 42.dp)
                                 .clip(RoundedCornerShape(50))
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    onClick(label = openThreadLabel) {
-                                        if (!isCardDismissing) {
-                                            latestOnOpenConversation(latestActiveBubble)
-                                        }
-                                        true
-                                    }
-                                }
-                                .pointerInput(activeBubble.threadId) {
-                                    val touchSlop = viewConfiguration.touchSlop
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(
-                                            requireUnconsumed = false,
-                                            pass = PointerEventPass.Initial,
-                                        )
-                                        var movedPastSlop = false
-                                        while (true) {
-                                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                            val dist = (change.position - down.position).getDistance()
-                                            if (dist > touchSlop) {
-                                                movedPastSlop = true
-                                            }
-                                            if (!change.pressed) {
-                                                if (!movedPastSlop && !isCardDismissing) {
-                                                    change.consume()
-                                                    latestOnOpenConversation(latestActiveBubble)
-                                                }
-                                                break
-                                            }
-                                        }
-                                    }
-                                }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { inputFocusRequester.requestFocus() },
+                                )
                                 .testTag("quick_reply_input_container_${activeBubble.threadId}"),
                         ) {
-                            Box(
-                                contentAlignment = Alignment.CenterStart,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            ) {
-                                if (draftText.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.quick_reply_type_message),
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                                        color = secondaryInk.copy(alpha = 0.85f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                BasicTextField(
-                                    value = draftText,
-                                    onValueChange = { value ->
-                                        onDraftChange(activeBubble.threadId, value)
+                            BasicTextField(
+                                value = draftText,
+                                onValueChange = { value ->
+                                    onDraftChange(activeBubble.threadId, value)
+                                },
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = primaryInk,
+                                    fontSize = 14.sp,
+                                ),
+                                cursorBrush = SolidColor(accentColor),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Send,
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        if (draftText.isNotBlank()) {
+                                            onSendReply(activeBubble, draftText)
+                                        }
                                     },
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        color = primaryInk,
-                                        fontSize = 14.sp,
-                                    ),
-                                    cursorBrush = SolidColor(accentColor),
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.Sentences,
-                                        imeAction = ImeAction.Send,
-                                    ),
-                                    keyboardActions = KeyboardActions(
-                                        onSend = {
-                                            if (draftText.isNotBlank()) {
-                                                onSendReply(activeBubble, draftText)
-                                            }
-                                        },
-                                    ),
-                                    maxLines = 3,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("quick_reply_input_${activeBubble.threadId}"),
-                                )
-                            }
+                                ),
+                                maxLines = 3,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(inputFocusRequester)
+                                    .testTag("quick_reply_input_${activeBubble.threadId}"),
+                                decorationBox = { innerTextField ->
+                                    Box(
+                                        contentAlignment = Alignment.CenterStart,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    ) {
+                                        if (draftText.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.quick_reply_type_message),
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                                color = secondaryInk.copy(alpha = 0.85f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                },
+                            )
                         }
 
                         // Microphone icon button (48dp touch target)
