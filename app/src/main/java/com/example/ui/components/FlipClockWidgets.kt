@@ -746,6 +746,7 @@ fun FlipForecastClockWidget(
                     isDay = heroIsDay,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .offset(y = bottomProtrusion + 10.dp)
                         .size(weatherIconSize)
                         .zIndex(10f),
                 )
@@ -1455,6 +1456,7 @@ fun CompactFlipGlassClockWidget(
                 isDay = loaded?.isDay ?: !isNightMode,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .offset(y = bottomProtrusion + 10.dp)
                     .size(weatherIconSize)
                     .zIndex(10f),
             )
