@@ -28,11 +28,13 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasParent
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -53,9 +55,11 @@ import com.example.data.formatSpotifyConnectionErrorMessage
 import com.example.data.selectPreferredSpotifyDevice
 import com.example.data.wakeSpotifyInBackground
 import com.example.model.AppFolder
+import com.example.model.AppsLoadState
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockStyleId
 import com.example.model.DeviceContact
+import com.example.model.DrawerProfileFilter
 import com.example.model.BuiltInLandscapeCatalog
 import com.example.model.DualWallpaperConfig
 import com.example.model.DynamicPreviewWeatherMode
@@ -140,9 +144,12 @@ import com.example.data.LauncherWidgetHost
 import com.example.model.AdaptiveNightContrastStatus
 import com.example.model.LauncherUiState
 import com.example.ui.resolveBedtimeSpotifyDismissedFlag
+import com.example.ui.screens.AllAppsDrawer
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsBottomSheet
 import com.example.ui.screens.SettingsGroupId
+import com.example.ui.screens.buildSystemSettingIntentCandidates
+import com.example.ui.screens.matchDrawerSystemSettings
 import com.example.ui.screens.shouldShowBedtimeSpotifyButton
 import com.example.ui.screens.shouldShowWorkProfileToggle
 import com.example.ui.screens.snapToHomeGrid5x8
@@ -4052,6 +4059,153 @@ class ExampleRobolectricTest {
       it.action == Intent.ACTION_MEDIA_BUTTON && it.`package` == "com.spotify.music"
     }
     assertEquals(2, broadcasts.size)
+  }
+
+  @Test
+  fun `drawer search for bedtime returns Bedtime mode, Schedule, and Grayscale with filters above search bar and consistent state`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+
+    val bedtimeResults = matchDrawerSystemSettings("bedtime")
+    assertEquals(
+      listOf("Bedtime mode", "Grayscale", "Schedule"),
+      bedtimeResults.map { it.title }.sorted(),
+    )
+    assertEquals(
+      mapOf(
+        "Bedtime mode" to "Digital Wellbeing & parental controls",
+        "Schedule" to "Bedtime mode",
+        "Grayscale" to "Bedtime mode",
+      ),
+      bedtimeResults.associate { it.title to it.subtitle },
+    )
+    bedtimeResults.forEach { setting ->
+      val candidates = buildSystemSettingIntentCandidates(context, setting)
+      assertTrue(candidates.isNotEmpty())
+      assertTrue(candidates.any { it.action == Settings.ACTION_SETTINGS })
+    }
+
+    val expectedSubSettings = listOf(
+      "do not disturb" to ("Do Not Disturb" to "Sound & vibration"),
+      "night light" to ("Night Light" to "Display"),
+      "adaptive brightness" to ("Adaptive Brightness" to "Display"),
+      "dark theme" to ("Dark Theme" to "Display"),
+      "battery saver" to ("Battery Saver" to "Battery"),
+      "app battery usage" to ("App Battery Usage" to "Apps"),
+      "default apps" to ("Default Apps" to "Apps"),
+      "notification history" to ("Notification History" to "Notifications"),
+      "bluetooth" to ("Bluetooth / Connected Devices" to "Connected devices"),
+      "wifi" to ("Wi-Fi / Internet" to "Network & internet"),
+      "vpn" to ("VPN" to "Network & internet"),
+      "location" to ("Location" to "Location"),
+      "developer" to ("Developer Options" to "System"),
+    )
+    expectedSubSettings.forEach { (query, expected) ->
+      val matches = matchDrawerSystemSettings(query)
+      assertTrue(
+        "Expected '${expected.first}' (${expected.second}) for query '$query', got ${matches.map { it.title to it.subtitle }}",
+        matches.any { it.title == expected.first && it.subtitle == expected.second },
+      )
+    }
+
+    val myHandle = Process.myUserHandle()
+    val personalApp = AppItem(
+      componentKey = "com.example.personal/.Main|0",
+      packageName = "com.example.personal",
+      className = "com.example.personal.Main",
+      label = "Notes",
+      userHandle = myHandle,
+      userSerialNumber = 0L,
+      isWorkProfile = false,
+      iconBitmap = null,
+    )
+    val workApp = AppItem(
+      componentKey = "com.example.work/.Main|10",
+      packageName = "com.example.work",
+      className = "com.example.work.Main",
+      label = "WorkMail",
+      userHandle = myHandle,
+      userSerialNumber = 10L,
+      isWorkProfile = true,
+      iconBitmap = null,
+    )
+
+    var searchQuery by mutableStateOf("")
+    var profileFilter by mutableStateOf(DrawerProfileFilter.ALL)
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        AllAppsDrawer(
+          isOpen = true,
+          appsLoadState = AppsLoadState.Ready(listOf(personalApp, workApp)),
+          searchQuery = searchQuery,
+          profileFilter = profileFilter,
+          hasWorkProfile = true,
+          favoriteKeys = emptySet(),
+          showNotificationDots = false,
+          unreadAppKeys = emptySet(),
+          menuIconScale = 1f,
+          useMonochromeIcons = false,
+          appPackIcons = emptyMap(),
+          folders = emptyList(),
+          onSearchQueryChange = { searchQuery = it },
+          onProfileFilterChange = { profileFilter = it },
+          onLaunchApp = {},
+          onToggleFavorite = {},
+          onDismissAlert = {},
+          onRenameApp = {},
+          onChangeAppIcon = {},
+          onAddAppToFolder = { _, _ -> },
+          onOpenAppInfo = {},
+          onUninstallApp = {},
+          onClose = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+
+    // Filter pill row is above the full-width frosted search bar
+    val filterRowBounds = composeTestRule.onNodeWithTag("drawer_profile_filter_row").getBoundsInRoot()
+    val searchBarBounds = composeTestRule.onNodeWithTag("drawer_search_bar").getBoundsInRoot()
+    assertTrue(
+      "Expected filter row (${filterRowBounds.bottom}) to be above search bar (${searchBarBounds.top})",
+      filterRowBounds.bottom <= searchBarBounds.top,
+    )
+    composeTestRule.onNodeWithTag("drawer_voice_search_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("drawer_container_surface").assertIsDisplayed()
+
+    // Switch filter to Work and verify only work app shows
+    composeTestRule.onNodeWithTag("drawer_filter_work").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(DrawerProfileFilter.WORK, profileFilter)
+    composeTestRule.onNodeWithTag("drawer_app_com.example.work").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("drawer_app_com.example.personal").assertDoesNotExist()
+
+    // Search "bedtime" -> quick-results card sits directly below search bar with all 3 bedtime settings
+    composeTestRule.onNodeWithTag("drawer_search_input").performTextInput("bedtime")
+    composeTestRule.waitForIdle()
+    assertEquals("bedtime", searchQuery)
+    assertEquals(DrawerProfileFilter.WORK, profileFilter)
+
+    val settingsSectionNode = composeTestRule.onNodeWithTag("drawer_settings_section")
+    settingsSectionNode.assertIsDisplayed()
+    val settingsBounds = settingsSectionNode.getBoundsInRoot()
+    assertTrue(
+      "Expected settings quick-results card (${settingsBounds.top}) below search bar (${searchBarBounds.bottom})",
+      settingsBounds.top >= searchBarBounds.bottom,
+    )
+    composeTestRule.onNodeWithTag("drawer_setting_row_bedtime_mode").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("drawer_setting_row_bedtime_schedule").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("drawer_setting_row_bedtime_grayscale").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Digital Wellbeing & parental controls").assertIsDisplayed()
+
+    // Clear search -> Work filter remains active and WorkMail reappears
+    composeTestRule.onNodeWithTag("drawer_search_clear").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("", searchQuery)
+    assertEquals(DrawerProfileFilter.WORK, profileFilter)
+    composeTestRule.onNodeWithTag("drawer_app_com.example.work").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("drawer_app_com.example.personal").assertDoesNotExist()
   }
 }
 

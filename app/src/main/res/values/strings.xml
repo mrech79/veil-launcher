@@ -606,6 +606,9 @@
     <string name="drawer_section_system_settings">System Settings</string>
     <string name="drawer_setting_unavailable">Unable to open this setting</string>
     <string name="cd_drawer_open_setting">Open %1$s settings</string>
+    <string name="cd_drawer_voice_search">Voice search</string>
+    <string name="drawer_voice_search_prompt">Search apps or settings</string>
+    <string name="drawer_voice_search_unavailable">Voice search is unavailable on this device</string>
     <string name="drawer_contacts_section_label">Contacts</string>
     <string name="drawer_contacts_permission_title">Search &amp; call contacts directly</string>
     <string name="drawer_contacts_permission_action">Allow</string>

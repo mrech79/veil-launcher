@@ -9,12 +9,20 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AppShortcut
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Schedule
@@ -28,6 +36,19 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
 import java.util.Locale
 
+private const val WELLBEING_PACKAGE = "com.google.android.apps.wellbeing"
+private const val ACTION_WELLBEING_BEDTIME = "com.google.android.apps.wellbeing.action.BEDTIME_SETTINGS"
+private const val WELLBEING_BEDTIME_ACTIVITY = "com.google.android.apps.wellbeing.bedtime.ui.BedtimeSettingsActivity"
+private const val ACTION_DIGITAL_WELLBEING_SETTINGS = "android.settings.DIGITAL_WELLBEING_SETTINGS"
+private const val ACTION_ZEN_MODE_PRIORITY_SETTINGS = "android.settings.ZEN_MODE_PRIORITY_SETTINGS"
+private const val ACTION_ZEN_MODE_SETTINGS = "android.settings.ZEN_MODE_SETTINGS"
+private const val ACTION_NIGHT_DISPLAY_SETTINGS = "android.settings.NIGHT_DISPLAY_SETTINGS"
+private const val ACTION_ADAPTIVE_BRIGHTNESS_SETTINGS = "android.settings.ADAPTIVE_BRIGHTNESS_SETTINGS"
+private const val ACTION_DARK_THEME_SETTINGS = "android.settings.DARK_THEME_SETTINGS"
+private const val ACTION_NOTIFICATION_HISTORY = "android.settings.NOTIFICATION_HISTORY"
+private const val ACTION_COLOR_DALTONIZER_SETTINGS = "android.settings.COLOR_DALTONIZER_SETTINGS"
+private const val ACTION_CONNECTED_DEVICES_SETTINGS = "android.settings.CONNECTED_DEVICES_SETTINGS"
+
 internal data class SystemSettingSearchItem(
     val id: String,
     val title: String,
@@ -36,6 +57,7 @@ internal data class SystemSettingSearchItem(
     val keywords: List<String>,
     val actionResolver: () -> String,
     val fallbackAction: String = Settings.ACTION_SETTINGS,
+    val intentCandidatesResolver: ((Context) -> List<Intent>)? = null,
 )
 
 private data class IndexedSystemSetting(
@@ -43,6 +65,8 @@ private data class IndexedSystemSetting(
     val titleLower: String,
     val titleCompact: String,
     val titleWords: List<String>,
+    val subtitleLower: String,
+    val subtitleWords: List<String>,
     val keywordsLower: List<String>,
     val keywordsCompact: List<String>,
     val searchableBlob: String,
@@ -57,27 +81,240 @@ private fun compactToken(text: String): String =
         }
     }
 
+private fun buildWellbeingBedtimeIntents(context: Context): List<Intent> = buildList {
+    add(Intent(ACTION_WELLBEING_BEDTIME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    add(
+        Intent()
+            .setClassName(WELLBEING_PACKAGE, WELLBEING_BEDTIME_ACTIVITY)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+    add(Intent(ACTION_DIGITAL_WELLBEING_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.packageManager.getLaunchIntentForPackage(WELLBEING_PACKAGE)?.let { launchIntent ->
+        add(launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    add(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    add(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
 private val SYSTEM_SETTINGS_CATALOG: List<SystemSettingSearchItem> = listOf(
     SystemSettingSearchItem(
-        id = "wifi",
-        title = "Wi-Fi",
-        subtitle = "Wireless networks & saved connections",
-        icon = Icons.Rounded.Wifi,
+        id = "bedtime_mode",
+        title = "Bedtime mode",
+        subtitle = "Digital Wellbeing & parental controls",
+        icon = Icons.Rounded.Bedtime,
         keywords = listOf(
-            "wifi",
-            "wi-fi",
-            "wlan",
-            "wireless",
-            "internet",
-            "ssid",
-            "connection",
+            "bedtime",
+            "bedtime mode",
+            "digital wellbeing",
+            "parental controls",
+            "wind down",
+            "sleep",
+            "sleep mode",
         ),
-        actionResolver = { Settings.ACTION_WIFI_SETTINGS },
+        actionResolver = { ACTION_WELLBEING_BEDTIME },
+        fallbackAction = ACTION_DIGITAL_WELLBEING_SETTINGS,
+        intentCandidatesResolver = ::buildWellbeingBedtimeIntents,
+    ),
+    SystemSettingSearchItem(
+        id = "bedtime_schedule",
+        title = "Schedule",
+        subtitle = "Bedtime mode",
+        icon = Icons.Rounded.Schedule,
+        keywords = listOf(
+            "schedule",
+            "bedtime",
+            "bedtime schedule",
+            "wind down schedule",
+            "sleep schedule",
+        ),
+        actionResolver = { ACTION_WELLBEING_BEDTIME },
+        fallbackAction = ACTION_DIGITAL_WELLBEING_SETTINGS,
+        intentCandidatesResolver = ::buildWellbeingBedtimeIntents,
+    ),
+    SystemSettingSearchItem(
+        id = "bedtime_grayscale",
+        title = "Grayscale",
+        subtitle = "Bedtime mode",
+        icon = Icons.Rounded.Contrast,
+        keywords = listOf(
+            "grayscale",
+            "greyscale",
+            "bedtime",
+            "bedtime grayscale",
+            "black and white",
+            "monochrome",
+            "wind down",
+            "color correction",
+        ),
+        actionResolver = { ACTION_WELLBEING_BEDTIME },
+        fallbackAction = Settings.ACTION_ACCESSIBILITY_SETTINGS,
+        intentCandidatesResolver = { context ->
+            buildList {
+                add(Intent(ACTION_WELLBEING_BEDTIME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                add(
+                    Intent()
+                        .setClassName(WELLBEING_PACKAGE, WELLBEING_BEDTIME_ACTIVITY)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                add(Intent(ACTION_DIGITAL_WELLBEING_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                add(Intent(ACTION_COLOR_DALTONIZER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                add(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                add(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                add(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        },
+    ),
+    SystemSettingSearchItem(
+        id = "do_not_disturb",
+        title = "Do Not Disturb",
+        subtitle = "Sound & vibration",
+        icon = Icons.Rounded.DoNotDisturbOn,
+        keywords = listOf(
+            "do not disturb",
+            "dnd",
+            "silent",
+            "mute",
+            "focus",
+            "quiet mode",
+            "interruptions",
+        ),
+        actionResolver = { ACTION_ZEN_MODE_PRIORITY_SETTINGS },
+        fallbackAction = Settings.ACTION_SOUND_SETTINGS,
+        intentCandidatesResolver = {
+            listOf(
+                Intent(ACTION_ZEN_MODE_PRIORITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                Intent(ACTION_ZEN_MODE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                Intent(Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        },
+    ),
+    SystemSettingSearchItem(
+        id = "night_light",
+        title = "Night Light",
+        subtitle = "Display",
+        icon = Icons.Rounded.NightlightRound,
+        keywords = listOf(
+            "night light",
+            "blue light",
+            "eye comfort",
+            "amber",
+            "warm screen",
+            "night display",
+        ),
+        actionResolver = { ACTION_NIGHT_DISPLAY_SETTINGS },
+        fallbackAction = Settings.ACTION_DISPLAY_SETTINGS,
+    ),
+    SystemSettingSearchItem(
+        id = "adaptive_brightness",
+        title = "Adaptive Brightness",
+        subtitle = "Display",
+        icon = Icons.Rounded.BrightnessAuto,
+        keywords = listOf(
+            "adaptive brightness",
+            "auto brightness",
+            "brightness",
+            "screen brightness",
+            "dim",
+        ),
+        actionResolver = { ACTION_ADAPTIVE_BRIGHTNESS_SETTINGS },
+        fallbackAction = Settings.ACTION_DISPLAY_SETTINGS,
+    ),
+    SystemSettingSearchItem(
+        id = "dark_theme",
+        title = "Dark Theme",
+        subtitle = "Display",
+        icon = Icons.Rounded.DarkMode,
+        keywords = listOf(
+            "dark theme",
+            "dark mode",
+            "night mode",
+            "light theme",
+            "appearance",
+        ),
+        actionResolver = { ACTION_DARK_THEME_SETTINGS },
+        fallbackAction = Settings.ACTION_DISPLAY_SETTINGS,
+    ),
+    SystemSettingSearchItem(
+        id = "battery_saver",
+        title = "Battery Saver",
+        subtitle = "Battery",
+        icon = Icons.Rounded.BatterySaver,
+        keywords = listOf(
+            "battery saver",
+            "power saving",
+            "low power",
+            "extreme battery saver",
+            "battery",
+        ),
+        actionResolver = { Settings.ACTION_BATTERY_SAVER_SETTINGS },
+        fallbackAction = Intent.ACTION_POWER_USAGE_SUMMARY,
+    ),
+    SystemSettingSearchItem(
+        id = "app_battery_usage",
+        title = "App Battery Usage",
+        subtitle = "Apps",
+        icon = Icons.Rounded.BatteryChargingFull,
+        keywords = listOf(
+            "app battery usage",
+            "battery usage",
+            "background restriction",
+            "unrestricted battery",
+            "battery optimization",
+            "drain",
+        ),
+        actionResolver = { Intent.ACTION_POWER_USAGE_SUMMARY },
+        fallbackAction = Settings.ACTION_APPLICATION_SETTINGS,
+        intentCandidatesResolver = {
+            listOf(
+                Intent(Intent.ACTION_POWER_USAGE_SUMMARY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                Intent(Settings.ACTION_APPLICATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        },
+    ),
+    SystemSettingSearchItem(
+        id = "default_apps",
+        title = "Default Apps",
+        subtitle = "Apps",
+        icon = Icons.Rounded.AppShortcut,
+        keywords = listOf(
+            "default apps",
+            "default",
+            "launcher",
+            "home app",
+            "browser",
+            "dialer",
+            "assistant",
+            "sms",
+        ),
+        actionResolver = { Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS },
+        fallbackAction = Settings.ACTION_APPLICATION_SETTINGS,
+    ),
+    SystemSettingSearchItem(
+        id = "notification_history",
+        title = "Notification History",
+        subtitle = "Notifications",
+        icon = Icons.Rounded.History,
+        keywords = listOf(
+            "notification history",
+            "notifications",
+            "snoozed",
+            "recent alerts",
+            "dismissed notifications",
+        ),
+        actionResolver = { ACTION_NOTIFICATION_HISTORY },
+        fallbackAction = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS
+        } else {
+            Settings.ACTION_SETTINGS
+        },
     ),
     SystemSettingSearchItem(
         id = "bluetooth",
-        title = "Bluetooth",
-        subtitle = "Connected devices, headphones & pairing",
+        title = "Bluetooth / Connected Devices",
+        subtitle = "Connected devices",
         icon = Icons.Rounded.Bluetooth,
         keywords = listOf(
             "bluetooth",
@@ -89,8 +326,28 @@ private val SYSTEM_SETTINGS_CATALOG: List<SystemSettingSearchItem> = listOf(
             "speaker",
             "connected devices",
             "wireless audio",
+            "nfc",
+            "cast",
         ),
         actionResolver = { Settings.ACTION_BLUETOOTH_SETTINGS },
+        fallbackAction = ACTION_CONNECTED_DEVICES_SETTINGS,
+    ),
+    SystemSettingSearchItem(
+        id = "wifi",
+        title = "Wi-Fi / Internet",
+        subtitle = "Network & internet",
+        icon = Icons.Rounded.Wifi,
+        keywords = listOf(
+            "wifi",
+            "wi-fi",
+            "wlan",
+            "wireless",
+            "internet",
+            "ssid",
+            "connection",
+        ),
+        actionResolver = { Settings.ACTION_WIFI_SETTINGS },
+        fallbackAction = Settings.ACTION_WIRELESS_SETTINGS,
     ),
     SystemSettingSearchItem(
         id = "network",
@@ -118,7 +375,7 @@ private val SYSTEM_SETTINGS_CATALOG: List<SystemSettingSearchItem> = listOf(
     SystemSettingSearchItem(
         id = "vpn",
         title = "VPN",
-        subtitle = "Virtual private network profiles",
+        subtitle = "Network & internet",
         icon = Icons.Rounded.VpnKey,
         keywords = listOf(
             "vpn",
@@ -243,23 +500,6 @@ private val SYSTEM_SETTINGS_CATALOG: List<SystemSettingSearchItem> = listOf(
         fallbackAction = Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS,
     ),
     SystemSettingSearchItem(
-        id = "default_apps",
-        title = "Default Apps",
-        subtitle = "Home launcher, browser, phone & SMS defaults",
-        icon = Icons.Rounded.AppShortcut,
-        keywords = listOf(
-            "default apps",
-            "default",
-            "launcher",
-            "home app",
-            "browser",
-            "dialer",
-            "assistant",
-        ),
-        actionResolver = { Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS },
-        fallbackAction = Settings.ACTION_APPLICATION_SETTINGS,
-    ),
-    SystemSettingSearchItem(
         id = "storage",
         title = "Storage",
         subtitle = "Available space, cache & device files",
@@ -322,7 +562,7 @@ private val SYSTEM_SETTINGS_CATALOG: List<SystemSettingSearchItem> = listOf(
     SystemSettingSearchItem(
         id = "location",
         title = "Location",
-        subtitle = "GPS, location accuracy & app access",
+        subtitle = "Location",
         icon = Icons.Rounded.LocationOn,
         keywords = listOf(
             "location",
@@ -421,7 +661,7 @@ private val SYSTEM_SETTINGS_CATALOG: List<SystemSettingSearchItem> = listOf(
     SystemSettingSearchItem(
         id = "developer",
         title = "Developer Options",
-        subtitle = "USB debugging, animation scale & developer tools",
+        subtitle = "System",
         icon = Icons.Rounded.Code,
         keywords = listOf(
             "developer",
@@ -447,6 +687,8 @@ private val INDEXED_SYSTEM_SETTINGS: List<IndexedSystemSetting> = SYSTEM_SETTING
         titleLower = titleLower,
         titleCompact = compactToken(titleLower),
         titleWords = titleLower.split(WHITESPACE_REGEX).filter { it.isNotEmpty() },
+        subtitleLower = subtitleLower,
+        subtitleWords = subtitleLower.split(WHITESPACE_REGEX).filter { it.isNotEmpty() },
         keywordsLower = keywordsLower,
         keywordsCompact = keywordsLower.map { compactToken(it) },
         searchableBlob = buildString {
@@ -486,7 +728,8 @@ internal fun matchDrawerSystemSettings(
             indexed.titleLower.contains(lower) ||
                 (compact.isNotEmpty() && indexed.titleCompact.contains(compact)) ||
                 indexed.keywordsLower.any { it.contains(lower) } ||
-                (compact.isNotEmpty() && indexed.keywordsCompact.any { it.contains(compact) }) -> 3
+                (compact.isNotEmpty() && indexed.keywordsCompact.any { it.contains(compact) }) ||
+                indexed.subtitleLower.contains(lower) -> 3
             tokens.size > 1 && tokens.all { token -> indexed.searchableBlob.contains(token) } -> 4
             else -> return@mapNotNull null
         }
@@ -502,21 +745,34 @@ internal fun matchDrawerSystemSettings(
         .map { it.second.item }
 }
 
+internal fun buildSystemSettingIntentCandidates(
+    context: Context,
+    item: SystemSettingSearchItem,
+): List<Intent> {
+    item.intentCandidatesResolver?.let { resolver ->
+        val custom = resolver(context)
+        if (custom.isNotEmpty()) return custom
+    }
+    val primaryAction = item.actionResolver()
+    return buildList {
+        add(Intent(primaryAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (item.fallbackAction != primaryAction) {
+            add(Intent(item.fallbackAction).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        if (Settings.ACTION_SETTINGS != primaryAction && Settings.ACTION_SETTINGS != item.fallbackAction) {
+            add(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+}
+
 internal fun launchSystemSettingIntent(
     context: Context,
     item: SystemSettingSearchItem,
 ): Boolean {
-    val primaryAction = item.actionResolver()
-    val candidates = buildList {
-        add(primaryAction)
-        if (item.fallbackAction != primaryAction) add(item.fallbackAction)
-        if (Settings.ACTION_SETTINGS != primaryAction && Settings.ACTION_SETTINGS != item.fallbackAction) {
-            add(Settings.ACTION_SETTINGS)
-        }
-    }
-    for (action in candidates) {
+    val candidates = buildSystemSettingIntentCandidates(context, item)
+    for (intent in candidates) {
         val launched = runCatching {
-            context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(intent)
             true
         }.getOrDefault(false)
         if (launched) return true

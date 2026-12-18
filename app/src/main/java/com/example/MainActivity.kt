@@ -635,6 +635,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val drawerSpeechRecognizerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                if (result.resultCode == Activity.RESULT_OK) {
+                    val spoken = result.data
+                        ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    if (spoken.isNotEmpty()) {
+                        viewModel.updateDrawerSearchQuery(spoken)
+                    }
+                }
+            }
+
             val exportBackupLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.CreateDocument("application/json"),
             ) { uri ->
@@ -1027,6 +1042,25 @@ class MainActivity : ComponentActivity() {
                             },
                             onSearchQueryChange = viewModel::updateDrawerSearchQuery,
                             onProfileFilterChange = viewModel::updateDrawerProfileFilter,
+                            onVoiceSearchClick = {
+                                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(
+                                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                    )
+                                    putExtra(
+                                        RecognizerIntent.EXTRA_PROMPT,
+                                        getString(R.string.drawer_voice_search_prompt),
+                                    )
+                                }
+                                runCatching {
+                                    drawerSpeechRecognizerLauncher.launch(speechIntent)
+                                }.onFailure {
+                                    viewModel.showStatusMessage(
+                                        getString(R.string.drawer_voice_search_unavailable),
+                                    )
+                                }
+                            },
                             onLaunchApp = viewModel::launchApp,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onDismissAlert = viewModel::dismissAppAlert,

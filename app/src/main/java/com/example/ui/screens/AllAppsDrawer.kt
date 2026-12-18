@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -22,12 +23,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,11 +40,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -73,6 +82,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -100,6 +110,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
@@ -187,6 +198,7 @@ fun AllAppsDrawer(
     onNavigateToPlace: ((com.example.model.PlacePredictionItem) -> Unit)? = null,
     onSearchQueryChange: (String) -> Unit,
     onProfileFilterChange: (DrawerProfileFilter) -> Unit,
+    onVoiceSearchClick: (() -> Unit)? = null,
     onLaunchApp: (AppItem) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onDismissAlert: (String) -> Unit,
@@ -440,54 +452,183 @@ fun AllAppsDrawer(
             }
         }
 
+        val drawerSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        val frostedOuterBorderColor = if (isLightSurface) {
+            Color.White.copy(alpha = 0.56f)
+        } else {
+            Color.White.copy(alpha = 0.22f)
+        }
+        val frostedOuterBorderBrush = Brush.verticalGradient(
+            colors = listOf(
+                frostedOuterBorderColor,
+                frostedOuterBorderColor.copy(alpha = 0.30f),
+            ),
+        )
+        val frostedSearchFill = if (isLightSurface) {
+            Color.White.copy(alpha = 0.56f)
+        } else {
+            Color.White.copy(alpha = 0.11f)
+        }
+        val frostedSearchBorder = if (isLightSurface) {
+            Color.Black.copy(alpha = 0.14f)
+        } else {
+            Color.White.copy(alpha = 0.24f)
+        }
+        val quickResultsCardColor = if (isLightSurface) {
+            Color.White.copy(alpha = maxOf(clampedOpacity, 0.72f))
+        } else {
+            Color(0xFF171E2B).copy(alpha = maxOf(clampedOpacity * 0.88f, 0.66f))
+        }
+        val quickResultsBorderColor = if (isLightSurface) {
+            Color.Black.copy(alpha = 0.14f)
+        } else {
+            Color.White.copy(alpha = 0.22f)
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(drawerSurface.cardColor)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
+                .background(Color.Black.copy(alpha = if (isLightSurface) 0.08f else 0.16f))
+                .windowInsetsPadding(
+                    WindowInsets.statusBars
+                        .union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                )
+                .padding(top = 6.dp)
                 .testTag("all_apps_drawer"),
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .clip(drawerSheetShape)
+                    .background(drawerSurface.cardColor)
+                    .border(
+                        width = 1.dp,
+                        brush = frostedOuterBorderBrush,
+                        shape = drawerSheetShape,
+                    )
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .testTag("drawer_container_surface"),
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Top bar with search input + close button
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth(),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 560.dp),
                     ) {
-                        val searchBarColor = VeilCardGlass
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // 1. Header row: All / Personal / Work filter pills above the search bar + close button
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("drawer_header_controls"),
+                        ) {
+                            if (hasWorkProfile) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .horizontalScroll(rememberScrollState())
+                                        .testTag("drawer_profile_filter_row"),
+                                ) {
+                                    DrawerFilterChip(
+                                        label = stringResource(R.string.drawer_filter_all),
+                                        selected = profileFilter == DrawerProfileFilter.ALL,
+                                        isLightSurface = isLightSurface,
+                                        primaryInkColor = primaryInkColor,
+                                        mutedInkColor = mutedInkColor,
+                                        onClick = { onProfileFilterChange(DrawerProfileFilter.ALL) },
+                                        testTag = "drawer_filter_all",
+                                    )
+                                    DrawerFilterChip(
+                                        label = stringResource(R.string.drawer_filter_personal),
+                                        selected = profileFilter == DrawerProfileFilter.PERSONAL,
+                                        isLightSurface = isLightSurface,
+                                        primaryInkColor = primaryInkColor,
+                                        mutedInkColor = mutedInkColor,
+                                        onClick = { onProfileFilterChange(DrawerProfileFilter.PERSONAL) },
+                                        testTag = "drawer_filter_personal",
+                                    )
+                                    DrawerFilterChip(
+                                        label = stringResource(R.string.drawer_filter_work),
+                                        selected = profileFilter == DrawerProfileFilter.WORK,
+                                        isLightSurface = isLightSurface,
+                                        primaryInkColor = primaryInkColor,
+                                        mutedInkColor = mutedInkColor,
+                                        onClick = { onProfileFilterChange(DrawerProfileFilter.WORK) },
+                                        testTag = "drawer_filter_work",
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                            } else {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(start = 48.dp)
+                                            .width(38.dp)
+                                            .height(4.dp)
+                                            .clip(CircleShape)
+                                            .background(mutedInkColor.copy(alpha = 0.34f)),
+                                    )
+                                }
+                            }
+
+                            IconButton(
+                                onClick = onClose,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(frostedSearchFill)
+                                    .border(1.dp, frostedSearchBorder, CircleShape)
+                                    .testTag("drawer_close_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.cd_close_drawer),
+                                    tint = primaryInkColor,
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // 2. Full-width frosted glass search bar directly below filter pills
+                        val voiceSearchUnavailableMsg = stringResource(R.string.drawer_voice_search_unavailable)
+                        val voicePrompt = stringResource(R.string.drawer_voice_search_prompt)
                         Surface(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(24.dp),
-                            color = searchBarColor,
-                            border = BorderStroke(1.dp, drawerSurface.borderColor),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("drawer_search_bar"),
+                            shape = RoundedCornerShape(28.dp),
+                            color = frostedSearchFill,
+                            border = BorderStroke(1.dp, frostedSearchBorder),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .padding(horizontal = 14.dp),
+                                    .heightIn(min = 56.dp)
+                                    .padding(start = 18.dp, end = 6.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
                                     contentDescription = null,
                                     tint = mutedInkColor,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(22.dp),
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
+                                Spacer(modifier = Modifier.width(12.dp))
                                 var searchFieldValue by remember {
                                     mutableStateOf(
                                         TextFieldValue(
@@ -508,57 +649,59 @@ fun AllAppsDrawer(
                                             text = stringResource(R.string.drawer_search_placeholder),
                                             style = MaterialTheme.typography.bodyLarge,
                                             color = mutedInkColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                        val settingUnavailableOnImeMsg = stringResource(R.string.drawer_setting_unavailable)
-                                        BasicTextField(
-                                            value = searchFieldValue,
-                                            onValueChange = { incoming ->
-                                                val normalized = normalizeDrawerDecimalPeriodInput(
-                                                    previous = searchFieldValue,
-                                                    incoming = incoming,
-                                                )
-                                                searchFieldValue = normalized
-                                                if (normalized.text != searchQuery) {
-                                                    onSearchQueryChange(normalized.text)
-                                                }
-                                            },
-                                            singleLine = true,
-                                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = primaryInkColor),
-                                            cursorBrush = SolidColor(accentColor),
-                                            keyboardOptions = KeyboardOptions(
-                                                capitalization = KeyboardCapitalization.None,
-                                                autoCorrectEnabled = false,
-                                                keyboardType = KeyboardType.Text,
-                                                imeAction = ImeAction.Search,
-                                            ),
-                                            keyboardActions = KeyboardActions(
-                                                onSearch = {
-                                                    if (instantAnswer == null) {
-                                                        val topApp = filteredApps.firstOrNull()
-                                                        if (topApp != null) {
+                                    val settingUnavailableOnImeMsg = stringResource(R.string.drawer_setting_unavailable)
+                                    BasicTextField(
+                                        value = searchFieldValue,
+                                        onValueChange = { incoming ->
+                                            val normalized = normalizeDrawerDecimalPeriodInput(
+                                                previous = searchFieldValue,
+                                                incoming = incoming,
+                                            )
+                                            searchFieldValue = normalized
+                                            if (normalized.text != searchQuery) {
+                                                onSearchQueryChange(normalized.text)
+                                            }
+                                        },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = primaryInkColor),
+                                        cursorBrush = SolidColor(accentColor),
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.None,
+                                            autoCorrectEnabled = false,
+                                            keyboardType = KeyboardType.Text,
+                                            imeAction = ImeAction.Search,
+                                        ),
+                                        keyboardActions = KeyboardActions(
+                                            onSearch = {
+                                                if (instantAnswer == null) {
+                                                    val topApp = filteredApps.firstOrNull()
+                                                    if (topApp != null) {
+                                                        keyboardController?.hide()
+                                                        onLaunchApp(topApp)
+                                                    } else {
+                                                        matchedSettings.firstOrNull()?.let { setting ->
                                                             keyboardController?.hide()
-                                                            onLaunchApp(topApp)
-                                                        } else {
-                                                            matchedSettings.firstOrNull()?.let { setting ->
-                                                                keyboardController?.hide()
-                                                                if (!launchSystemSettingIntent(context, setting)) {
-                                                                    Toast.makeText(
-                                                                        context,
-                                                                        settingUnavailableOnImeMsg,
-                                                                        Toast.LENGTH_SHORT,
-                                                                    ).show()
-                                                                }
+                                                            if (!launchSystemSettingIntent(context, setting)) {
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    settingUnavailableOnImeMsg,
+                                                                    Toast.LENGTH_SHORT,
+                                                                ).show()
                                                             }
                                                         }
                                                     }
-                                                },
-                                            ),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .focusRequester(searchFocusRequester)
-                                                .testTag("drawer_search_input"),
-                                        )
+                                                }
+                                            },
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(searchFocusRequester)
+                                            .testTag("drawer_search_input"),
+                                    )
                                 }
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(
@@ -566,7 +709,7 @@ fun AllAppsDrawer(
                                             searchFieldValue = TextFieldValue("")
                                             onSearchQueryChange("")
                                         },
-                                        modifier = Modifier.size(36.dp),
+                                        modifier = Modifier.testTag("drawer_search_clear"),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
@@ -576,264 +719,258 @@ fun AllAppsDrawer(
                                         )
                                     }
                                 }
+                                IconButton(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (onVoiceSearchClick != null) {
+                                            onVoiceSearchClick()
+                                        } else {
+                                            val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                                putExtra(
+                                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                                )
+                                                putExtra(RecognizerIntent.EXTRA_PROMPT, voicePrompt)
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            val launched = runCatching {
+                                                context.startActivity(speechIntent)
+                                                true
+                                            }.getOrDefault(false)
+                                            if (!launched) {
+                                                Toast.makeText(
+                                                    context,
+                                                    voiceSearchUnavailableMsg,
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("drawer_voice_search_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Mic,
+                                        contentDescription = stringResource(R.string.cd_drawer_voice_search),
+                                        tint = mutedInkColor,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                             }
                         }
 
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
-                        IconButton(
-                            onClick = onClose,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(VeilCardGlass)
-                                .testTag("drawer_close_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = stringResource(R.string.cd_close_drawer),
-                                tint = primaryInkColor,
-                            )
-                        }
-                    }
-
-                    if (hasWorkProfile) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            DrawerFilterChip(
-                                label = stringResource(R.string.drawer_filter_all),
-                                selected = profileFilter == DrawerProfileFilter.ALL,
-                                onClick = { onProfileFilterChange(DrawerProfileFilter.ALL) },
-                            )
-                            DrawerFilterChip(
-                                label = stringResource(R.string.drawer_filter_personal),
-                                selected = profileFilter == DrawerProfileFilter.PERSONAL,
-                                onClick = { onProfileFilterChange(DrawerProfileFilter.PERSONAL) },
-                            )
-                            DrawerFilterChip(
-                                label = stringResource(R.string.drawer_filter_work),
-                                selected = profileFilter == DrawerProfileFilter.WORK,
-                                onClick = { onProfileFilterChange(DrawerProfileFilter.WORK) },
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    val obsidianCardColor = VeilPopupBase.copy(alpha = maxOf(clampedOpacity, 0.88f))
-                    val obsidianBorderColor = drawerSurface.borderColor.copy(
-                        alpha = maxOf(drawerSurface.borderColor.alpha, 0.28f),
-                    )
-                    val actionUnavailableMsg = stringResource(R.string.drawer_contact_action_unavailable)
-                    val settingUnavailableMsg = stringResource(R.string.drawer_setting_unavailable)
-                    val placesUnavailableMsg = stringResource(R.string.drawer_places_navigation_unavailable)
-                    val handlePlaceClick: (com.example.model.PlacePredictionItem) -> Unit = { place ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (onNavigateToPlace != null) {
-                            onNavigateToPlace(place)
-                        } else if (!launchPlaceNavigationIntent(context, place.fullText)) {
-                            Toast.makeText(context, placesUnavailableMsg, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    val handleSettingClick: (SystemSettingSearchItem) -> Unit = { setting ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (!launchSystemSettingIntent(context, setting)) {
-                            Toast.makeText(context, settingUnavailableMsg, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    val handleDialContact: (DeviceContact, String) -> Unit = { contact, number ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (onDialContact != null) {
-                            onDialContact(contact, number)
-                        } else {
-                            val dialIntent = Intent(
-                                Intent.ACTION_DIAL,
-                                Uri.fromParts("tel", number, null),
-                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            runCatching {
-                                context.startActivity(dialIntent)
-                            }.onFailure {
-                                Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                    val handleMessageContact: (DeviceContact, String) -> Unit = { contact, number ->
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (onMessageContact != null) {
-                            onMessageContact(contact, number)
-                        } else {
-                            val smsIntent = Intent(
-                                Intent.ACTION_SENDTO,
-                                Uri.parse("smsto:${Uri.encode(number)}"),
-                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            runCatching {
-                                context.startActivity(smsIntent)
-                            }.onFailure {
-                                Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                    val handleCopyInstantAnswer: () -> Unit = {
-                        instantAnswer?.let { answer ->
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(
-                                ClipData.newPlainText(
-                                    answer.expressionLabel,
-                                    answer.copyText,
-                                ),
-                            )
-                            copiedAnswerText = answer.copyText
+                        val obsidianCardColor = VeilPopupBase.copy(alpha = maxOf(clampedOpacity, 0.88f))
+                        val obsidianBorderColor = drawerSurface.borderColor.copy(
+                            alpha = maxOf(drawerSurface.borderColor.alpha, 0.28f),
+                        )
+                        val actionUnavailableMsg = stringResource(R.string.drawer_contact_action_unavailable)
+                        val settingUnavailableMsg = stringResource(R.string.drawer_setting_unavailable)
+                        val placesUnavailableMsg = stringResource(R.string.drawer_places_navigation_unavailable)
+                        val handlePlaceClick: (com.example.model.PlacePredictionItem) -> Unit = { place ->
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (onNavigateToPlace != null) {
+                                onNavigateToPlace(place)
+                            } else if (!launchPlaceNavigationIntent(context, place.fullText)) {
+                                Toast.makeText(context, placesUnavailableMsg, Toast.LENGTH_SHORT).show()
+                            }
                         }
-                    }
-
-                    val hasContactsResults = isSearching && (matchedContacts.isNotEmpty() || showContactsPermissionCard)
-                    val hasAnyResults = filteredApps.isNotEmpty() ||
-                        (isSearching && (instantAnswer != null || matchedSettings.isNotEmpty() || hasContactsResults || visiblePlacePredictions.isNotEmpty()))
-                    val effectiveTopPadding = if (isSearching) 6.dp else topSectionOffsetDp.dp
-
-                    if (!hasAnyResults) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.drawer_empty_results),
-                                style = MaterialTheme.typography.bodyLarge.copy(shadow = textShadow),
-                                color = mutedInkColor,
-                                modifier = Modifier.testTag("drawer_empty_results"),
-                            )
+                        val handleSettingClick: (SystemSettingSearchItem) -> Unit = { setting ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (!launchSystemSettingIntent(context, setting)) {
+                                Toast.makeText(context, settingUnavailableMsg, Toast.LENGTH_SHORT).show()
+                            }
                         }
-                    } else if (isTileLayout) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(safeTileColumns),
-                            state = gridState,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .nestedScroll(drawerNestedScroll)
-                                .testTag("drawer_app_grid"),
-                            contentPadding = PaddingValues(top = effectiveTopPadding, bottom = 24.dp),
-                            horizontalArrangement = Arrangement.spacedBy(if (safeTileColumns == 4) 8.dp else 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(if (showAppNames) 10.dp else 8.dp),
-                        ) {
-                            if (isSearching && instantAnswer != null) {
-                                item(
-                                    key = "header_instant_answer",
-                                    span = { GridItemSpan(maxLineSpan) },
-                                ) {
-                                    DrawerSearchSectionHeader(
-                                        title = stringResource(R.string.drawer_section_instant_answer),
-                                        icon = Icons.Rounded.Calculate,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        textShadow = textShadow,
-                                        testTag = "drawer_section_header_instant_answer",
-                                    )
-                                }
-                                item(
-                                    key = "card_instant_answer",
-                                    span = { GridItemSpan(maxLineSpan) },
-                                ) {
-                                    DrawerInstantAnswerCard(
-                                        result = instantAnswer,
-                                        isCopied = copiedAnswerText == instantAnswer.copyText,
-                                        cardColor = obsidianCardColor,
-                                        borderColor = obsidianBorderColor,
-                                        primaryInkColor = primaryInkColor,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        onCopy = handleCopyInstantAnswer,
-                                    )
+                        val handleDialContact: (DeviceContact, String) -> Unit = { contact, number ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (onDialContact != null) {
+                                onDialContact(contact, number)
+                            } else {
+                                val dialIntent = Intent(
+                                    Intent.ACTION_DIAL,
+                                    Uri.fromParts("tel", number, null),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching {
+                                    context.startActivity(dialIntent)
+                                }.onFailure {
+                                    Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
                                 }
                             }
+                        }
+                        val handleMessageContact: (DeviceContact, String) -> Unit = { contact, number ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (onMessageContact != null) {
+                                onMessageContact(contact, number)
+                            } else {
+                                val smsIntent = Intent(
+                                    Intent.ACTION_SENDTO,
+                                    Uri.parse("smsto:${Uri.encode(number)}"),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching {
+                                    context.startActivity(smsIntent)
+                                }.onFailure {
+                                    Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                        val handleCopyInstantAnswer: () -> Unit = {
+                            instantAnswer?.let { answer ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        answer.expressionLabel,
+                                        answer.copyText,
+                                    ),
+                                )
+                                copiedAnswerText = answer.copyText
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
 
-                            if (filteredApps.isNotEmpty()) {
-                                if (isSearching) {
+                        val hasContactsResults = isSearching && (matchedContacts.isNotEmpty() || showContactsPermissionCard)
+                        val hasAnyResults = filteredApps.isNotEmpty() ||
+                            (isSearching && (instantAnswer != null || matchedSettings.isNotEmpty() || hasContactsResults || visiblePlacePredictions.isNotEmpty()))
+                        val effectiveTopPadding = if (isSearching) 6.dp else topSectionOffsetDp.dp
+
+                        if (!hasAnyResults) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.drawer_empty_results),
+                                    style = MaterialTheme.typography.bodyLarge.copy(shadow = textShadow),
+                                    color = mutedInkColor,
+                                    modifier = Modifier.testTag("drawer_empty_results"),
+                                )
+                            }
+                        } else if (isTileLayout) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(safeTileColumns),
+                                state = gridState,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .nestedScroll(drawerNestedScroll)
+                                    .testTag("drawer_app_grid"),
+                                contentPadding = PaddingValues(top = effectiveTopPadding, bottom = 24.dp),
+                                horizontalArrangement = Arrangement.spacedBy(if (safeTileColumns == 4) 8.dp else 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (showAppNames) 10.dp else 8.dp),
+                            ) {
+                                if (isSearching && instantAnswer != null) {
                                     item(
-                                        key = "header_apps",
+                                        key = "header_instant_answer",
                                         span = { GridItemSpan(maxLineSpan) },
                                     ) {
                                         DrawerSearchSectionHeader(
-                                            title = stringResource(R.string.drawer_section_apps),
-                                            icon = Icons.Rounded.Apps,
-                                            count = filteredApps.size,
+                                            title = stringResource(R.string.drawer_section_instant_answer),
+                                            icon = Icons.Rounded.Calculate,
                                             mutedInkColor = mutedInkColor,
                                             accentColor = accentColor,
                                             textShadow = textShadow,
-                                            testTag = "drawer_section_header_apps",
+                                            testTag = "drawer_section_header_instant_answer",
+                                        )
+                                    }
+                                    item(
+                                        key = "card_instant_answer",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                    ) {
+                                        DrawerInstantAnswerCard(
+                                            result = instantAnswer,
+                                            isCopied = copiedAnswerText == instantAnswer.copyText,
+                                            cardColor = obsidianCardColor,
+                                            borderColor = obsidianBorderColor,
+                                            primaryInkColor = primaryInkColor,
+                                            mutedInkColor = mutedInkColor,
+                                            accentColor = accentColor,
+                                            onCopy = handleCopyInstantAnswer,
                                         )
                                     }
                                 }
-                                gridItems(
-                                    items = filteredApps,
-                                    key = { it.componentKey },
-                                ) { app ->
-                                    DrawerAppTile(
-                                        app = app,
-                                        columns = safeTileColumns,
-                                        showLabel = showAppNames,
-                                        textShadow = textShadow,
-                                        isFavorite = app.componentKey in favoriteKeys,
-                                        hasUnread = showNotificationDots && app.badgeKey() in unreadAppKeys,
-                                        useMonochromeIcons = useMonochromeIcons,
-                                        appIconTint = customAppIconTint,
-                                        defaultIconTint = primaryInkColor,
-                                        labelColor = effectiveLabelColor,
-                                        packBitmap = appPackIcons[app.componentKey],
-                                        folders = folders,
-                                        onLaunch = { onLaunchApp(app) },
-                                        onToggleFavorite = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onToggleFavorite(app.componentKey)
-                                        },
-                                        onDismissUnread = { onDismissAlert(app.badgeKey()) },
-                                        onRenameApp = { onRenameApp(app) },
-                                        onChangeAppIcon = { onChangeAppIcon(app) },
-                                        onAddToFolder = { folderId ->
-                                            onAddAppToFolder(folderId, app.componentKey)
-                                        },
-                                        onOpenAppInfo = { onOpenAppInfo(app) },
-                                        onUninstallApp = { onUninstallApp(app) },
-                                    )
-                                }
-                            }
 
-                            if (isSearching && matchedSettings.isNotEmpty()) {
-                                item(
-                                    key = "header_settings",
-                                    span = { GridItemSpan(maxLineSpan) },
-                                ) {
-                                    DrawerSearchSectionHeader(
-                                        title = stringResource(R.string.drawer_section_system_settings),
-                                        icon = Icons.Rounded.Settings,
-                                        count = matchedSettings.size,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        textShadow = textShadow,
-                                        testTag = "drawer_section_header_settings",
-                                    )
+                                if (isSearching && matchedSettings.isNotEmpty()) {
+                                    item(
+                                        key = "header_settings",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                    ) {
+                                        DrawerSearchSectionHeader(
+                                            title = stringResource(R.string.drawer_section_system_settings),
+                                            icon = Icons.Rounded.Settings,
+                                            count = matchedSettings.size,
+                                            mutedInkColor = mutedInkColor,
+                                            accentColor = accentColor,
+                                            textShadow = textShadow,
+                                            testTag = "drawer_section_header_settings",
+                                        )
+                                    }
+                                    item(
+                                        key = "card_settings",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                    ) {
+                                        DrawerSystemSettingsSection(
+                                            settings = matchedSettings,
+                                            cardColor = quickResultsCardColor,
+                                            borderColor = quickResultsBorderColor,
+                                            primaryInkColor = primaryInkColor,
+                                            mutedInkColor = mutedInkColor,
+                                            accentColor = accentColor,
+                                            onSettingClick = handleSettingClick,
+                                        )
+                                    }
                                 }
-                                item(
-                                    key = "card_settings",
-                                    span = { GridItemSpan(maxLineSpan) },
-                                ) {
-                                    DrawerSystemSettingsSection(
-                                        settings = matchedSettings,
-                                        cardColor = obsidianCardColor,
-                                        borderColor = obsidianBorderColor,
-                                        primaryInkColor = primaryInkColor,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        onSettingClick = handleSettingClick,
-                                    )
+
+                                if (filteredApps.isNotEmpty()) {
+                                    if (isSearching) {
+                                        item(
+                                            key = "header_apps",
+                                            span = { GridItemSpan(maxLineSpan) },
+                                        ) {
+                                            DrawerSearchSectionHeader(
+                                                title = stringResource(R.string.drawer_section_apps),
+                                                icon = Icons.Rounded.Apps,
+                                                count = filteredApps.size,
+                                                mutedInkColor = mutedInkColor,
+                                                accentColor = accentColor,
+                                                textShadow = textShadow,
+                                                testTag = "drawer_section_header_apps",
+                                            )
+                                        }
+                                    }
+                                    gridItems(
+                                        items = filteredApps,
+                                        key = { it.componentKey },
+                                    ) { app ->
+                                        DrawerAppTile(
+                                            app = app,
+                                            columns = safeTileColumns,
+                                            showLabel = showAppNames,
+                                            textShadow = textShadow,
+                                            isFavorite = app.componentKey in favoriteKeys,
+                                            hasUnread = showNotificationDots && app.badgeKey() in unreadAppKeys,
+                                            useMonochromeIcons = useMonochromeIcons,
+                                            appIconTint = customAppIconTint,
+                                            defaultIconTint = primaryInkColor,
+                                            labelColor = effectiveLabelColor,
+                                            packBitmap = appPackIcons[app.componentKey],
+                                            folders = folders,
+                                            onLaunch = { onLaunchApp(app) },
+                                            onToggleFavorite = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onToggleFavorite(app.componentKey)
+                                            },
+                                            onDismissUnread = { onDismissAlert(app.badgeKey()) },
+                                            onRenameApp = { onRenameApp(app) },
+                                            onChangeAppIcon = { onChangeAppIcon(app) },
+                                            onAddToFolder = { folderId ->
+                                                onAddAppToFolder(folderId, app.componentKey)
+                                            },
+                                            onOpenAppInfo = { onOpenAppInfo(app) },
+                                            onUninstallApp = { onUninstallApp(app) },
+                                        )
+                                    }
                                 }
-                            }
 
                             if (hasContactsResults) {
                                 item(
@@ -949,6 +1086,31 @@ fun AllAppsDrawer(
                                 }
                             }
 
+                            if (isSearching && matchedSettings.isNotEmpty()) {
+                                item(key = "header_settings") {
+                                    DrawerSearchSectionHeader(
+                                        title = stringResource(R.string.drawer_section_system_settings),
+                                        icon = Icons.Rounded.Settings,
+                                        count = matchedSettings.size,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        textShadow = textShadow,
+                                        testTag = "drawer_section_header_settings",
+                                    )
+                                }
+                                item(key = "card_settings") {
+                                    DrawerSystemSettingsSection(
+                                        settings = matchedSettings,
+                                        cardColor = quickResultsCardColor,
+                                        borderColor = quickResultsBorderColor,
+                                        primaryInkColor = primaryInkColor,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        onSettingClick = handleSettingClick,
+                                    )
+                                }
+                            }
+
                             if (filteredApps.isNotEmpty()) {
                                 if (isSearching) {
                                     item(key = "header_apps") {
@@ -993,31 +1155,6 @@ fun AllAppsDrawer(
                                         },
                                         onOpenAppInfo = { onOpenAppInfo(app) },
                                         onUninstallApp = { onUninstallApp(app) },
-                                    )
-                                }
-                            }
-
-                            if (isSearching && matchedSettings.isNotEmpty()) {
-                                item(key = "header_settings") {
-                                    DrawerSearchSectionHeader(
-                                        title = stringResource(R.string.drawer_section_system_settings),
-                                        icon = Icons.Rounded.Settings,
-                                        count = matchedSettings.size,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        textShadow = textShadow,
-                                        testTag = "drawer_section_header_settings",
-                                    )
-                                }
-                                item(key = "card_settings") {
-                                    DrawerSystemSettingsSection(
-                                        settings = matchedSettings,
-                                        cardColor = obsidianCardColor,
-                                        borderColor = obsidianBorderColor,
-                                        primaryInkColor = primaryInkColor,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        onSettingClick = handleSettingClick,
                                     )
                                 }
                             }
@@ -1093,35 +1230,54 @@ fun AllAppsDrawer(
         }
     }
 }
+}
 
 @Composable
 private fun DrawerFilterChip(
     label: String,
     selected: Boolean,
+    isLightSurface: Boolean,
+    primaryInkColor: Color,
+    mutedInkColor: Color,
     onClick: () -> Unit,
+    testTag: String,
 ) {
     val accentColor = LocalVeilAccent.current
+    val unselectedContainer = if (isLightSurface) {
+        Color.White.copy(alpha = 0.42f)
+    } else {
+        Color.White.copy(alpha = 0.08f)
+    }
+    val unselectedBorder = if (isLightSurface) {
+        Color.Black.copy(alpha = 0.14f)
+    } else {
+        Color.White.copy(alpha = 0.18f)
+    }
     FilterChip(
         selected = selected,
         onClick = onClick,
+        shape = RoundedCornerShape(50),
         label = {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
             )
         },
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = Color.Transparent,
-            labelColor = VeilMutedSilver,
-            selectedContainerColor = accentColor.copy(alpha = 0.20f),
-            selectedLabelColor = accentColor,
+            containerColor = unselectedContainer,
+            labelColor = mutedInkColor,
+            selectedContainerColor = accentColor.copy(alpha = 0.24f),
+            selectedLabelColor = if (isLightSurface) primaryInkColor else accentColor,
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
-            borderColor = VeilHairline,
-            selectedBorderColor = accentColor.copy(alpha = 0.6f),
+            borderColor = unselectedBorder,
+            selectedBorderColor = accentColor.copy(alpha = 0.68f),
         ),
+        modifier = Modifier.testTag(testTag),
     )
 }
 
