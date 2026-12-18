@@ -15,34 +15,31 @@ import android.util.Base64
 import android.util.TypedValue
 import android.widget.TextView
 import android.widget.Toast
-import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
-import okhttp3.FormBody
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONObject
 import com.example.R
 import com.example.model.BedtimeSpotifyDefaults
 import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
-import com.spotify.sdk.android.auth.AuthorizationClient
-import com.spotify.sdk.android.auth.AuthorizationRequest
-import com.spotify.sdk.android.auth.AuthorizationResponse
 import com.spotify.android.appremote.api.error.AuthenticationFailedException
 import com.spotify.android.appremote.api.error.CouldNotFindSpotifyApp
 import com.spotify.android.appremote.api.error.NotLoggedInException
 import com.spotify.android.appremote.api.error.SpotifyConnectionTerminatedException
 import com.spotify.android.appremote.api.error.SpotifyDisconnectedException
 import com.spotify.android.appremote.api.error.UserNotAuthorizedException
+import com.spotify.sdk.android.auth.AuthorizationClient
+import com.spotify.sdk.android.auth.AuthorizationRequest
+import com.spotify.sdk.android.auth.AuthorizationResponse
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.OkHttpClient
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 enum class SpotifyConnectionState {
     NOT_AUTHORIZED,
@@ -65,12 +62,12 @@ internal fun formatSpotifyConnectionErrorMessage(
 }
 
 /**
- * Lifecycle-aware background controller for the Spotify App Remote Android SDK.
+ * Lifecycle-aware controller for Spotify playback and OAuth authorization.
  *
- * Connects in the foreground using [ConnectionParams] with `showAuthView(true)` for one-time
- * authorization, guards against duplicate connections, disconnects cleanly in `onStop()`, and
- * plays playlists via `playerApi.play(spotifyUri)` without firing `ACTION_VIEW` intents that open
- * the Spotify UI.
+ * Uses [SpotifyAppRemote] when the native Spotify binder/auth service is available, and falls back
+ * cleanly to Spotify Web API (`/v1/me/player/play`, `/v1/me/player/pause`, `/v1/me/playlists`,
+ * etc.) with PKCE tokens (`https://accounts.spotify.com/api/token`) whenever `SpotifyAppRemote`
+ * reports `AUTHENTICATION_SERVICE_UNAVAILABLE` or `AUTHENTICATION_SERVICE_UNKNOWN_ERROR`.
  */
 class SpotifyAppRemoteController(
     appContext: Context,
@@ -80,7 +77,7 @@ class SpotifyAppRemoteController(
         private const val AUTH_SERVICE_UNKNOWN_ERROR = "AUTHENTICATION_SERVICE_UNKNOWN_ERROR"
         private const val AUTH_SERVICE_UNAVAILABLE_ERROR = "AUTHENTICATION_SERVICE_UNAVAILABLE"
         private const val BROWSER_AUTH_RESUME_GRACE_MS = 800L
-        private const val SPOTIFY_TOKEN_ENDPOINT = "https://accounts.spotify.com/api/token"
+        private const val TOKEN_EXPIRY_REFRESH_BUFFER_MS = 60_000L
         private const val PREFS_NAME = "veil_spotify_auth"
         private const val KEY_PENDING_AUTH_STATE = "pending_auth_state"
         private const val KEY_PENDING_CODE_VERIFIER = "pending_code_verifier"
@@ -103,21 +100,29 @@ class SpotifyAppRemoteController(
     private val authPrefs by lazy {
         applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
-    private val tokenExchangeExecutor by lazy { Executors.newSingleThreadExecutor() }
+    private val webApiExecutor by lazy { Executors.newSingleThreadExecutor() }
     private val httpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .build()
     }
+    private val webApiClient by lazy { SpotifyWebApiClient(httpClient) }
 
-    private val _connectionState = MutableStateFlow(SpotifyConnectionState.NOT_AUTHORIZED)
+    private val _connectionState = MutableStateFlow(
+        if (hasAuthorizedWebApiSession()) {
+            SpotifyConnectionState.CONNECTED
+        } else {
+            SpotifyConnectionState.NOT_AUTHORIZED
+        },
+    )
     val connectionState: StateFlow<SpotifyConnectionState> = _connectionState.asStateFlow()
 
     private var spotifyAppRemote: SpotifyAppRemote? = null
     private var isConnecting: Boolean = false
     private var isForegroundAllowed: Boolean = false
     private var isExplicitAuthInProgress: Boolean = false
+    private var isTokenExchangeInProgress: Boolean = false
     private var isAwaitingBrowserAuth: Boolean = false
     private var browserAuthLaunchedAtMs: Long = 0L
     private var pendingAuthState: String? = null
@@ -127,12 +132,22 @@ class SpotifyAppRemoteController(
     private var allowBrowserFallbackForCurrentFlow: Boolean = true
     private var allowNextAuthActivityResultBrowserFallback: Boolean = true
     private var hasAttemptedNativeAuthForCurrentFlow: Boolean = false
+    private var isAppRemoteAuthServiceUnavailable: Boolean = false
     private var connectionAttemptId: Long = 0L
     private var pendingPlaylistUri: String? = null
     private var pendingPlaylistLabel: String? = null
     private var autoConnectSuppressedUntilUserAction: Boolean = false
     private var activeToast: Toast? = null
     private var pendingToastCleanup: (() -> Unit)? = null
+
+    fun hasAuthorizedWebApiSession(): Boolean {
+        val refreshToken = authPrefs.getString(KEY_REFRESH_TOKEN, null)?.trim()
+        if (!refreshToken.isNullOrEmpty()) return true
+        val accessToken = authPrefs.getString(KEY_ACCESS_TOKEN, null)?.trim()
+        if (accessToken.isNullOrEmpty()) return false
+        val expiresAtMs = authPrefs.getLong(KEY_TOKEN_EXPIRES_AT_MS, 0L)
+        return expiresAtMs <= 0L || System.currentTimeMillis() < expiresAtMs
+    }
 
     fun isSpotifyInstalled(context: Context = applicationContext): Boolean {
         val sdkCheck = runCatching { SpotifyAppRemote.isSpotifyInstalled(context) }.getOrNull()
@@ -160,8 +175,9 @@ class SpotifyAppRemoteController(
     }
 
     /**
-     * Connects to [SpotifyAppRemote] when the launcher is in the foreground and Bedtime Mode is active.
-     * Safe to call repeatedly across lifecycle resumes; guards against duplicate connections.
+     * Connects to [SpotifyAppRemote] silently in the foreground when Bedtime Mode is active and
+     * the native App Remote auth service is available. Never triggers `showAuthView(true)` in a
+     * background/resume loop or after Web API browser authorization.
      */
     fun connectForegroundIfNeeded(
         activityContext: Context,
@@ -169,7 +185,7 @@ class SpotifyAppRemoteController(
     ) {
         runOnMainThread {
             isForegroundAllowed = true
-            if (hasPendingPostRedirectConnect) {
+            if (hasPendingPostRedirectConnect || isTokenExchangeInProgress) {
                 return@runOnMainThread
             }
             if (isAwaitingBrowserAuth) {
@@ -183,7 +199,7 @@ class SpotifyAppRemoteController(
                 isExplicitAuthInProgress = false
             }
             syncConnectionState()
-            if (!isBedtimeActive || autoConnectSuppressedUntilUserAction) {
+            if (!isBedtimeActive || autoConnectSuppressedUntilUserAction || isAppRemoteAuthServiceUnavailable) {
                 return@runOnMainThread
             }
             if (!isSpotifyInstalled(activityContext)) {
@@ -196,6 +212,8 @@ class SpotifyAppRemoteController(
                 activityContext = activityContext,
                 showErrorToastOnFailure = false,
                 notifyOnConnected = false,
+                allowBrowserFallback = false,
+                showAuthView = false,
             )
         }
     }
@@ -211,6 +229,7 @@ class SpotifyAppRemoteController(
             clearPendingPostRedirectObserver()
             isForegroundAllowed = true
             autoConnectSuppressedUntilUserAction = false
+            isAppRemoteAuthServiceUnavailable = false
             allowBrowserFallbackForCurrentFlow = true
             allowNextAuthActivityResultBrowserFallback = true
             hasAttemptedNativeAuthForCurrentFlow = false
@@ -232,7 +251,7 @@ class SpotifyAppRemoteController(
             runCatching {
                 AuthorizationClient.openLoginActivity(activity, REQUEST_CODE_AUTH, request)
             }.onFailure {
-                launchBrowserAuth(activity)
+                launchBrowserAuth(activity, preservePendingPlaylist = false)
             }
         }
     }
@@ -242,7 +261,10 @@ class SpotifyAppRemoteController(
      * [AuthorizationClient.openLoginInBrowser]. Redirect result is delivered to
      * [handleAuthRedirectIntent].
      */
-    fun launchBrowserAuth(activity: Activity) {
+    fun launchBrowserAuth(
+        activity: Activity,
+        preservePendingPlaylist: Boolean = false,
+    ) {
         runOnMainThread {
             clearPendingPostRedirectObserver()
             isForegroundAllowed = true
@@ -260,8 +282,10 @@ class SpotifyAppRemoteController(
             isExplicitAuthInProgress = true
             isAwaitingBrowserAuth = true
             browserAuthLaunchedAtMs = SystemClock.elapsedRealtime()
-            pendingPlaylistUri = null
-            pendingPlaylistLabel = null
+            if (!preservePendingPlaylist) {
+                pendingPlaylistUri = null
+                pendingPlaylistLabel = null
+            }
             _connectionState.value = SpotifyConnectionState.CONNECTING
 
             val request = buildAuthRequest()
@@ -271,7 +295,9 @@ class SpotifyAppRemoteController(
                 isAwaitingBrowserAuth = false
                 isConnecting = false
                 isExplicitAuthInProgress = false
-                _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                pendingPlaylistUri = null
+                pendingPlaylistLabel = null
+                syncConnectionState()
                 showFullErrorToast(
                     context = activity,
                     message = formatSpotifyConnectionErrorMessage(
@@ -284,11 +310,10 @@ class SpotifyAppRemoteController(
     }
 
     /**
-     * Handles the result from [AuthorizationClient.openLoginActivity]. Connects [SpotifyAppRemote]
-     * immediately on [AuthorizationResponse.Type.CODE] (or [AuthorizationResponse.Type.TOKEN]),
-     * falls back to [AuthorizationClient.openLoginInBrowser] on
-     * `AUTHENTICATION_SERVICE_UNKNOWN_ERROR` or `AUTHENTICATION_SERVICE_UNAVAILABLE`, or shows an
-     * untruncated error toast on other errors.
+     * Handles the result from [AuthorizationClient.openLoginActivity]. Exchanges any PKCE `code`
+     * with `https://accounts.spotify.com/api/token`, connects [SpotifyAppRemote] if available, or
+     * falls back to [AuthorizationClient.openLoginInBrowser] on `AUTHENTICATION_SERVICE_UNKNOWN_ERROR`
+     * or `AUTHENTICATION_SERVICE_UNAVAILABLE`.
      */
     fun handleAuthActivityResult(
         activityContext: Context,
@@ -309,15 +334,16 @@ class SpotifyAppRemoteController(
                 activityContext = activityContext,
                 response = response,
                 allowBrowserFallback = allowBrowserFallback,
+                fromBrowserRedirect = false,
             )
         }
     }
 
     /**
-     * Handles the incoming `veillauncher://callback` redirect [Intent] from
-     * [AuthorizationClient.openLoginInBrowser]. Extracts the authorization `code` (and `error`/`state`)
-     * via [AuthorizationClient.getResponse] / [AuthorizationResponse.fromUri] /
-     * [Uri.getQueryParameter] and triggers [SpotifyAppRemote.connect] on authorization success.
+     * Handles the incoming `veillauncher://callback` redirect [Intent] from Spotify's browser
+     * OAuth flow. Exchanges the `code` + `code_verifier` directly with
+     * `https://accounts.spotify.com/api/token` and treats a successful Web API token exchange as
+     * authorized without re-triggering `SpotifyAppRemote.connect(..., showAuthView(true))` in a loop.
      */
     fun handleAuthRedirectIntent(
         activityContext: Context,
@@ -355,6 +381,7 @@ class SpotifyAppRemoteController(
                 activityContext = activityContext,
                 response = response,
                 allowBrowserFallback = false,
+                fromBrowserRedirect = true,
                 fallbackCode = queryCode,
                 fallbackError = listOfNotNull(queryError, queryErrorDescription)
                     .distinct()
@@ -370,6 +397,7 @@ class SpotifyAppRemoteController(
         activityContext: Context,
         response: AuthorizationResponse,
         allowBrowserFallback: Boolean,
+        fromBrowserRedirect: Boolean,
         fallbackCode: String? = null,
         fallbackError: String? = null,
         fallbackState: String? = null,
@@ -386,17 +414,23 @@ class SpotifyAppRemoteController(
                     response.type != AuthorizationResponse.Type.TOKEN &&
                     resolvedError != null) -> {
                 val shouldFallbackToBrowser = isAuthServiceFallbackError(resolvedError)
+                if (shouldFallbackToBrowser) {
+                    isAppRemoteAuthServiceUnavailable = true
+                }
                 val activity = activityContext as? Activity
                 if (allowBrowserFallback && allowBrowserFallbackForCurrentFlow && shouldFallbackToBrowser && activity != null) {
-                    launchBrowserAuth(activity)
+                    launchBrowserAuth(activity, preservePendingPlaylist = !pendingPlaylistUri.isNullOrBlank())
                     return
                 }
                 clearPendingOAuthParams()
                 isAwaitingBrowserAuth = false
                 isConnecting = false
                 isExplicitAuthInProgress = false
+                isTokenExchangeInProgress = false
+                pendingPlaylistUri = null
+                pendingPlaylistLabel = null
                 autoConnectSuppressedUntilUserAction = true
-                _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                syncConnectionState()
                 val baseMessage = activityContext.getString(R.string.bedtime_spotify_not_authorized)
                 val fullMessage = if (resolvedError != null) "$baseMessage ($resolvedError)" else baseMessage
                 showFullErrorToast(activityContext, fullMessage)
@@ -409,8 +443,11 @@ class SpotifyAppRemoteController(
                     isAwaitingBrowserAuth = false
                     isConnecting = false
                     isExplicitAuthInProgress = false
+                    isTokenExchangeInProgress = false
+                    pendingPlaylistUri = null
+                    pendingPlaylistLabel = null
                     autoConnectSuppressedUntilUserAction = true
-                    _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                    syncConnectionState()
                     showFullErrorToast(
                         activityContext,
                         activityContext.getString(R.string.bedtime_spotify_not_authorized),
@@ -422,8 +459,11 @@ class SpotifyAppRemoteController(
                     isAwaitingBrowserAuth = false
                     isConnecting = false
                     isExplicitAuthInProgress = false
+                    isTokenExchangeInProgress = false
+                    pendingPlaylistUri = null
+                    pendingPlaylistLabel = null
                     autoConnectSuppressedUntilUserAction = true
-                    _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                    syncConnectionState()
                     showFullErrorToast(
                         activityContext,
                         "${activityContext.getString(R.string.bedtime_spotify_not_authorized)} (state_mismatch)",
@@ -435,18 +475,39 @@ class SpotifyAppRemoteController(
                 browserAuthLaunchedAtMs = 0L
                 allowBrowserFallbackForCurrentFlow = false
                 allowNextAuthActivityResultBrowserFallback = false
+
                 if (resolvedCode != null) {
-                    storeAndExchangeAuthorizationCode(
-                        code = resolvedCode,
-                        codeVerifier = activeCodeVerifier,
-                    )
-                } else if (response.type == AuthorizationResponse.Type.TOKEN && !response.accessToken.isNullOrBlank()) {
+                    if (fromBrowserRedirect) {
+                        // Browser OAuth completed via veillauncher://callback: exchange PKCE code
+                        // for Web API tokens and do NOT re-trigger SpotifyAppRemote.connect(showAuthView(true)).
+                        exchangeCodeAndCompleteBrowserAuth(
+                            activityContext = activityContext,
+                            code = resolvedCode,
+                            codeVerifier = activeCodeVerifier,
+                        )
+                    } else {
+                        // Native SSO returned an auth code: exchange it for Web API tokens first so
+                        // Web API fallback is ready, then connect App Remote if available.
+                        exchangeCodeThenConnectAppRemote(
+                            activityContext = activityContext,
+                            code = resolvedCode,
+                            codeVerifier = activeCodeVerifier,
+                        )
+                    }
+                    return
+                }
+
+                if (response.type == AuthorizationResponse.Type.TOKEN && !response.accessToken.isNullOrBlank()) {
                     storeAccessToken(
                         accessToken = response.accessToken,
                         refreshToken = null,
                         expiresInSeconds = response.expiresIn.toLong().coerceAtLeast(0L),
                         scope = null,
                     )
+                    if (fromBrowserRedirect) {
+                        completeAuthorizedWebApiFlow(activityContext)
+                        return
+                    }
                 }
                 connectAfterAuthWhenResumed(
                     activityContext = activityContext,
@@ -458,9 +519,146 @@ class SpotifyAppRemoteController(
                 isAwaitingBrowserAuth = false
                 isConnecting = false
                 isExplicitAuthInProgress = false
+                isTokenExchangeInProgress = false
+                pendingPlaylistUri = null
+                pendingPlaylistLabel = null
                 autoConnectSuppressedUntilUserAction = true
-                _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                syncConnectionState()
             }
+        }
+    }
+
+    private fun exchangeCodeAndCompleteBrowserAuth(
+        activityContext: Context,
+        code: String,
+        codeVerifier: String?,
+    ) {
+        authPrefs.edit()
+            .putString(KEY_AUTHORIZATION_CODE, code)
+            .putLong(KEY_AUTH_CODE_RECEIVED_AT_MS, System.currentTimeMillis())
+            .apply()
+
+        if (codeVerifier.isNullOrBlank()) {
+            isExplicitAuthInProgress = false
+            isTokenExchangeInProgress = false
+            isConnecting = false
+            pendingPlaylistUri = null
+            pendingPlaylistLabel = null
+            autoConnectSuppressedUntilUserAction = true
+            syncConnectionState()
+            showFullErrorToast(
+                activityContext,
+                "${activityContext.getString(R.string.bedtime_spotify_not_authorized)} (missing_code_verifier)",
+            )
+            return
+        }
+
+        isTokenExchangeInProgress = true
+        isExplicitAuthInProgress = true
+        _connectionState.value = SpotifyConnectionState.CONNECTING
+
+        webApiExecutor.execute {
+            val exchangeResult = webApiClient.exchangeAuthorizationCode(
+                code = code,
+                codeVerifier = codeVerifier,
+            )
+            exchangeResult.onSuccess { tokenResponse ->
+                storeAccessToken(
+                    accessToken = tokenResponse.accessToken,
+                    refreshToken = tokenResponse.refreshToken,
+                    expiresInSeconds = tokenResponse.expiresInSeconds,
+                    scope = tokenResponse.scope,
+                )
+            }
+            runOnMainThread {
+                isTokenExchangeInProgress = false
+                isConnecting = false
+                exchangeResult.onSuccess {
+                    completeAuthorizedWebApiFlow(activityContext)
+                }.onFailure { throwable ->
+                    isExplicitAuthInProgress = false
+                    pendingPlaylistUri = null
+                    pendingPlaylistLabel = null
+                    autoConnectSuppressedUntilUserAction = true
+                    syncConnectionState()
+                    showFullErrorToast(
+                        context = activityContext,
+                        message = formatSpotifyConnectionErrorMessage(
+                            activityContext.getString(R.string.bedtime_spotify_not_authorized),
+                            throwable,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun exchangeCodeThenConnectAppRemote(
+        activityContext: Context,
+        code: String,
+        codeVerifier: String?,
+    ) {
+        authPrefs.edit()
+            .putString(KEY_AUTHORIZATION_CODE, code)
+            .putLong(KEY_AUTH_CODE_RECEIVED_AT_MS, System.currentTimeMillis())
+            .apply()
+
+        if (codeVerifier.isNullOrBlank()) {
+            connectAfterAuthWhenResumed(
+                activityContext = activityContext,
+                clearPendingPlaylist = false,
+            )
+            return
+        }
+
+        isTokenExchangeInProgress = true
+        isExplicitAuthInProgress = true
+        _connectionState.value = SpotifyConnectionState.CONNECTING
+
+        webApiExecutor.execute {
+            val exchangeResult = webApiClient.exchangeAuthorizationCode(
+                code = code,
+                codeVerifier = codeVerifier,
+            )
+            exchangeResult.onSuccess { tokenResponse ->
+                storeAccessToken(
+                    accessToken = tokenResponse.accessToken,
+                    refreshToken = tokenResponse.refreshToken,
+                    expiresInSeconds = tokenResponse.expiresInSeconds,
+                    scope = tokenResponse.scope,
+                )
+            }
+            runOnMainThread {
+                isTokenExchangeInProgress = false
+                if (isAppRemoteAuthServiceUnavailable && hasAuthorizedWebApiSession()) {
+                    completeAuthorizedWebApiFlow(activityContext)
+                } else {
+                    connectAfterAuthWhenResumed(
+                        activityContext = activityContext,
+                        clearPendingPlaylist = false,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun completeAuthorizedWebApiFlow(activityContext: Context) {
+        isExplicitAuthInProgress = false
+        isConnecting = false
+        autoConnectSuppressedUntilUserAction = false
+        _connectionState.value = SpotifyConnectionState.CONNECTED
+        val queuedUri = pendingPlaylistUri
+        val queuedName = pendingPlaylistLabel
+        pendingPlaylistUri = null
+        pendingPlaylistLabel = null
+        if (!queuedUri.isNullOrBlank()) {
+            playPlaylistViaWebApi(
+                context = activityContext,
+                spotifyUri = queuedUri,
+                playlistName = queuedName,
+            )
+        } else {
+            showBriefToast(activityContext.getString(R.string.bedtime_spotify_connected_toast))
         }
     }
 
@@ -495,49 +693,6 @@ class SpotifyAppRemoteController(
             .apply()
     }
 
-    private fun storeAndExchangeAuthorizationCode(
-        code: String,
-        codeVerifier: String?,
-    ) {
-        authPrefs.edit()
-            .putString(KEY_AUTHORIZATION_CODE, code)
-            .putLong(KEY_AUTH_CODE_RECEIVED_AT_MS, System.currentTimeMillis())
-            .apply()
-        if (codeVerifier.isNullOrBlank()) return
-
-        tokenExchangeExecutor.execute {
-            runCatching {
-                val formBody = FormBody.Builder()
-                    .add("grant_type", "authorization_code")
-                    .add("code", code)
-                    .add("redirect_uri", BedtimeSpotifyDefaults.REDIRECT_URI)
-                    .add("client_id", BedtimeSpotifyDefaults.CLIENT_ID)
-                    .add("code_verifier", codeVerifier)
-                    .build()
-                val request = Request.Builder()
-                    .url(SPOTIFY_TOKEN_ENDPOINT)
-                    .post(formBody)
-                    .build()
-                httpClient.newCall(request).execute().use { httpResponse ->
-                    val rawBody = httpResponse.body?.string()?.trim().orEmpty()
-                    if (!httpResponse.isSuccessful || rawBody.isEmpty()) return@use
-                    val json = JSONObject(rawBody)
-                    val accessToken = json.optString("access_token").takeIf { it.isNotBlank() }
-                        ?: return@use
-                    val refreshToken = json.optString("refresh_token").takeIf { it.isNotBlank() }
-                    val expiresInSec = json.optLong("expires_in", 3600L).coerceAtLeast(0L)
-                    val scope = json.optString("scope").takeIf { it.isNotBlank() }
-                    storeAccessToken(
-                        accessToken = accessToken,
-                        refreshToken = refreshToken,
-                        expiresInSeconds = expiresInSec,
-                        scope = scope,
-                    )
-                }
-            }
-        }
-    }
-
     private fun storeAccessToken(
         accessToken: String,
         refreshToken: String?,
@@ -548,14 +703,23 @@ class SpotifyAppRemoteController(
         authPrefs.edit().apply {
             putString(KEY_ACCESS_TOKEN, accessToken)
             putLong(KEY_TOKEN_EXPIRES_AT_MS, expiresAtMs)
-            if (refreshToken != null) {
+            if (!refreshToken.isNullOrBlank()) {
                 putString(KEY_REFRESH_TOKEN, refreshToken)
             }
-            if (scope != null) {
+            if (!scope.isNullOrBlank()) {
                 putString(KEY_TOKEN_SCOPE, scope)
             }
             apply()
         }
+    }
+
+    private fun clearStoredWebApiTokens() {
+        authPrefs.edit()
+            .remove(KEY_ACCESS_TOKEN)
+            .remove(KEY_REFRESH_TOKEN)
+            .remove(KEY_TOKEN_EXPIRES_AT_MS)
+            .remove(KEY_TOKEN_SCOPE)
+            .apply()
     }
 
     private fun connectAfterAuthWhenResumed(
@@ -654,9 +818,9 @@ class SpotifyAppRemoteController(
     }
 
     /**
-     * Actively triggers [SpotifyAppRemote.connect] with `showAuthView(true)` so Spotify's
-     * one-time Agree/Authorize prompt opens (or reconnects an existing session). Shows the actual
-     * [Throwable] message in a brief toast if connection fails.
+     * Connects [SpotifyAppRemote] (with `showAuthView(false)` if already authorized via Web API,
+     * otherwise `showAuthView(true)`). Falls back to Web API if App Remote fails with
+     * `AUTHENTICATION_SERVICE_UNAVAILABLE` or `AUTHENTICATION_SERVICE_UNKNOWN_ERROR`.
      */
     fun authorizeAndConnect(
         activityContext: Context,
@@ -668,18 +832,28 @@ class SpotifyAppRemoteController(
             isForegroundAllowed = true
             autoConnectSuppressedUntilUserAction = false
 
-            if (!isSpotifyInstalled(activityContext)) {
+            if (isAppRemoteAuthServiceUnavailable && hasAuthorizedWebApiSession()) {
                 isConnecting = false
                 isExplicitAuthInProgress = false
-                _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
-                showFullErrorToast(
-                    activityContext,
-                    activityContext.getString(R.string.bedtime_spotify_not_installed),
-                )
+                completeAuthorizedWebApiFlow(activityContext)
                 return@runOnMainThread
             }
 
-            // Disconnect any existing remote and clear pending state so connect() runs freshly
+            if (!isSpotifyInstalled(activityContext)) {
+                isConnecting = false
+                isExplicitAuthInProgress = false
+                if (hasAuthorizedWebApiSession()) {
+                    completeAuthorizedWebApiFlow(activityContext)
+                } else {
+                    _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                    showFullErrorToast(
+                        activityContext,
+                        activityContext.getString(R.string.bedtime_spotify_not_installed),
+                    )
+                }
+                return@runOnMainThread
+            }
+
             spotifyAppRemote?.let { existing ->
                 runCatching { SpotifyAppRemote.disconnect(existing) }
                 spotifyAppRemote = null
@@ -696,14 +870,16 @@ class SpotifyAppRemoteController(
                 showErrorToastOnFailure = true,
                 notifyOnConnected = true,
                 allowBrowserFallback = allowBrowserFallback,
+                showAuthView = !hasAuthorizedWebApiSession(),
             )
         }
     }
 
     /**
-     * Starts background playback of [spotifyUri] (e.g. `spotify:playlist:<id>`) without opening
-     * Spotify's UI window. If not connected yet, connects with `showAuthView(true)` and plays once
-     * connected.
+     * Starts background playback of [spotifyUri] (e.g. `spotify:playlist:<id>`). Uses
+     * [SpotifyAppRemote] when connected/available, and automatically falls back to Spotify Web API
+     * (`/v1/me/player/play`) whenever `SpotifyAppRemote` returns `AUTHENTICATION_SERVICE_UNAVAILABLE`
+     * or `AUTHENTICATION_SERVICE_UNKNOWN_ERROR` or when authorized via browser OAuth.
      */
     fun playPlaylist(
         activityContext: Context,
@@ -724,12 +900,6 @@ class SpotifyAppRemoteController(
                 return@runOnMainThread
             }
 
-            if (!isSpotifyInstalled(activityContext)) {
-                _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
-                showBriefToast(activityContext.getString(R.string.bedtime_spotify_not_installed))
-                return@runOnMainThread
-            }
-
             val connectedRemote = spotifyAppRemote?.takeIf { it.isConnected }
             if (connectedRemote != null) {
                 _connectionState.value = SpotifyConnectionState.CONNECTED
@@ -743,7 +913,31 @@ class SpotifyAppRemoteController(
                 return@runOnMainThread
             }
 
-            // Clear stale disconnected instance before connecting
+            if (isAppRemoteAuthServiceUnavailable && hasAuthorizedWebApiSession()) {
+                _connectionState.value = SpotifyConnectionState.CONNECTED
+                playPlaylistViaWebApi(
+                    context = activityContext,
+                    spotifyUri = normalizedUri,
+                    playlistName = playlistName,
+                )
+                return@runOnMainThread
+            }
+
+            if (!isSpotifyInstalled(activityContext)) {
+                if (hasAuthorizedWebApiSession()) {
+                    _connectionState.value = SpotifyConnectionState.CONNECTED
+                    playPlaylistViaWebApi(
+                        context = activityContext,
+                        spotifyUri = normalizedUri,
+                        playlistName = playlistName,
+                    )
+                } else {
+                    _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                    showBriefToast(activityContext.getString(R.string.bedtime_spotify_not_installed))
+                }
+                return@runOnMainThread
+            }
+
             spotifyAppRemote?.let { stale ->
                 runCatching { SpotifyAppRemote.disconnect(stale) }
                 spotifyAppRemote = null
@@ -752,12 +946,82 @@ class SpotifyAppRemoteController(
             pendingPlaylistUri = normalizedUri
             pendingPlaylistLabel = playlistName
             if (!isConnecting) {
+                val hasWebSession = hasAuthorizedWebApiSession()
                 connectInternal(
                     activityContext = activityContext,
                     showErrorToastOnFailure = true,
                     notifyOnConnected = false,
-                    allowBrowserFallback = true,
+                    allowBrowserFallback = !hasWebSession,
+                    showAuthView = !hasWebSession,
                 )
+            }
+        }
+    }
+
+    /**
+     * Pauses active Spotify playback via [SpotifyAppRemote], falling back to Spotify Web API
+     * (`/v1/me/player/pause`) when App Remote is unavailable or fails with
+     * `AUTHENTICATION_SERVICE_UNAVAILABLE` / `AUTHENTICATION_SERVICE_UNKNOWN_ERROR`.
+     */
+    fun pausePlayback(activityContext: Context) {
+        runOnMainThread {
+            val connectedRemote = spotifyAppRemote?.takeIf { it.isConnected }
+            if (connectedRemote != null) {
+                runCatching {
+                    connectedRemote.playerApi.pause()
+                        .setErrorCallback { error ->
+                            runOnMainThread {
+                                if (hasAuthServiceFallbackError(error)) {
+                                    isAppRemoteAuthServiceUnavailable = true
+                                }
+                                if ((hasAuthServiceFallbackError(error) || isUserNotAuthorized(error)) &&
+                                    hasAuthorizedWebApiSession()
+                                ) {
+                                    pausePlaybackViaWebApi(activityContext)
+                                } else {
+                                    handlePlaybackError(activityContext, error)
+                                }
+                            }
+                        }
+                }.onFailure { error ->
+                    if (hasAuthorizedWebApiSession()) {
+                        pausePlaybackViaWebApi(activityContext)
+                    } else {
+                        handlePlaybackError(activityContext, error)
+                    }
+                }
+                return@runOnMainThread
+            }
+
+            if (hasAuthorizedWebApiSession()) {
+                pausePlaybackViaWebApi(activityContext)
+            } else {
+                showFullErrorToast(
+                    activityContext,
+                    activityContext.getString(R.string.bedtime_spotify_not_authorized),
+                )
+            }
+        }
+    }
+
+    /**
+     * Fetches the user's Spotify playlists via Web API (`/v1/me/playlists`) using the persisted
+     * PKCE `access_token` / `refresh_token`.
+     */
+    fun fetchUserPlaylists(
+        limit: Int = 20,
+        offset: Int = 0,
+        onResult: (Result<List<SpotifyWebPlaylist>>) -> Unit,
+    ) {
+        webApiExecutor.execute {
+            val result = executeWithValidAccessToken { token ->
+                webApiClient.getCurrentPlaylists(token, limit = limit, offset = offset)
+            }
+            runOnMainThread {
+                when (result) {
+                    is SpotifyWebApiResult.Success -> onResult(Result.success(result.data))
+                    is SpotifyWebApiResult.Error -> onResult(Result.failure(IllegalStateException(result.message)))
+                }
             }
         }
     }
@@ -773,7 +1037,7 @@ class SpotifyAppRemoteController(
             if (current != null) {
                 runCatching { SpotifyAppRemote.disconnect(current) }
             }
-            if (!isExplicitAuthInProgress) {
+            if (!isExplicitAuthInProgress && !isTokenExchangeInProgress) {
                 isConnecting = false
                 pendingPlaylistUri = null
                 pendingPlaylistLabel = null
@@ -787,6 +1051,7 @@ class SpotifyAppRemoteController(
         showErrorToastOnFailure: Boolean,
         notifyOnConnected: Boolean,
         allowBrowserFallback: Boolean = false,
+        showAuthView: Boolean = true,
     ) {
         if (spotifyAppRemote?.isConnected == true || isConnecting) return
         isConnecting = true
@@ -795,7 +1060,7 @@ class SpotifyAppRemoteController(
 
         val connectionParams = ConnectionParams.Builder(BedtimeSpotifyDefaults.CLIENT_ID)
             .setRedirectUri(BedtimeSpotifyDefaults.REDIRECT_URI)
-            .showAuthView(true)
+            .showAuthView(showAuthView)
             .build()
 
         runCatching {
@@ -812,6 +1077,7 @@ class SpotifyAppRemoteController(
                             isConnecting = false
                             val allowWhileReturningFromAuth = isExplicitAuthInProgress
                             isExplicitAuthInProgress = false
+                            isAppRemoteAuthServiceUnavailable = false
                             hasAttemptedNativeAuthForCurrentFlow = false
                             allowBrowserFallbackForCurrentFlow = true
                             allowNextAuthActivityResultBrowserFallback = true
@@ -850,15 +1116,18 @@ class SpotifyAppRemoteController(
                             isConnecting = false
                             isExplicitAuthInProgress = false
                             spotifyAppRemote = null
-                            _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
-                            val hadQueuedPlay = pendingPlaylistUri != null
+                            val queuedUri = pendingPlaylistUri
+                            val queuedName = pendingPlaylistLabel
                             pendingPlaylistUri = null
                             pendingPlaylistLabel = null
                             handleConnectionFailure(
                                 context = activityContext,
                                 throwable = throwable,
-                                shouldNotifyUser = showErrorToastOnFailure || hadQueuedPlay,
+                                shouldNotifyUser = showErrorToastOnFailure || !queuedUri.isNullOrBlank(),
+                                notifyOnWebFallbackConnected = notifyOnConnected,
                                 allowBrowserFallback = allowBrowserFallback,
+                                queuedPlaylistUri = queuedUri,
+                                queuedPlaylistLabel = queuedName,
                             )
                         }
                     }
@@ -869,15 +1138,18 @@ class SpotifyAppRemoteController(
             isConnecting = false
             isExplicitAuthInProgress = false
             spotifyAppRemote = null
-            _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
-            val hadQueuedPlay = pendingPlaylistUri != null
+            val queuedUri = pendingPlaylistUri
+            val queuedName = pendingPlaylistLabel
             pendingPlaylistUri = null
             pendingPlaylistLabel = null
             handleConnectionFailure(
                 context = activityContext,
                 throwable = throwable,
-                shouldNotifyUser = showErrorToastOnFailure || hadQueuedPlay,
+                shouldNotifyUser = showErrorToastOnFailure || !queuedUri.isNullOrBlank(),
+                notifyOnWebFallbackConnected = notifyOnConnected,
                 allowBrowserFallback = allowBrowserFallback,
+                queuedPlaylistUri = queuedUri,
+                queuedPlaylistLabel = queuedName,
             )
         }
     }
@@ -901,11 +1173,25 @@ class SpotifyAppRemoteController(
                 }
                 .setErrorCallback { error ->
                     runOnMainThread {
-                        if (allowReconnectRetry &&
+                        if (hasAuthServiceFallbackError(error)) {
+                            isAppRemoteAuthServiceUnavailable = true
+                        }
+                        if ((hasAuthServiceFallbackError(error) || isUserNotAuthorized(error)) &&
+                            hasAuthorizedWebApiSession()
+                        ) {
+                            spotifyAppRemote = null
+                            runCatching { SpotifyAppRemote.disconnect(remote) }
+                            _connectionState.value = SpotifyConnectionState.CONNECTED
+                            playPlaylistViaWebApi(
+                                context = activityContext,
+                                spotifyUri = spotifyUri,
+                                playlistName = playlistName,
+                            )
+                        } else if (allowReconnectRetry &&
                             (error is SpotifyDisconnectedException || error is SpotifyConnectionTerminatedException)
                         ) {
                             spotifyAppRemote = null
-                            _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                            syncConnectionState()
                             runCatching { SpotifyAppRemote.disconnect(remote) }
                             pendingPlaylistUri = spotifyUri
                             pendingPlaylistLabel = playlistName
@@ -913,11 +1199,12 @@ class SpotifyAppRemoteController(
                                 activityContext = activityContext,
                                 showErrorToastOnFailure = true,
                                 notifyOnConnected = false,
-                                allowBrowserFallback = true,
+                                allowBrowserFallback = !hasAuthorizedWebApiSession(),
+                                showAuthView = !hasAuthorizedWebApiSession(),
                             )
                         } else if (isUserNotAuthorized(error)) {
                             spotifyAppRemote = null
-                            _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+                            syncConnectionState()
                             runCatching { SpotifyAppRemote.disconnect(remote) }
                             pendingPlaylistUri = spotifyUri
                             pendingPlaylistLabel = playlistName
@@ -928,7 +1215,15 @@ class SpotifyAppRemoteController(
                     }
                 }
         }.onFailure { error ->
-            handlePlaybackError(activityContext, error)
+            if (hasAuthorizedWebApiSession()) {
+                playPlaylistViaWebApi(
+                    context = activityContext,
+                    spotifyUri = spotifyUri,
+                    playlistName = playlistName,
+                )
+            } else {
+                handlePlaybackError(activityContext, error)
+            }
         }
     }
 
@@ -936,9 +1231,48 @@ class SpotifyAppRemoteController(
         context: Context,
         throwable: Throwable,
         shouldNotifyUser: Boolean,
+        notifyOnWebFallbackConnected: Boolean = false,
         allowBrowserFallback: Boolean = false,
+        queuedPlaylistUri: String? = null,
+        queuedPlaylistLabel: String? = null,
     ) {
         val activity = context as? Activity
+        val isAuthServiceError = hasAuthServiceFallbackError(throwable)
+        if (isAuthServiceError) {
+            isAppRemoteAuthServiceUnavailable = true
+        }
+
+        // If we already have valid Web API tokens (from browser OAuth PKCE), use Spotify Web API
+        // seamlessly instead of failing or looping App Remote auth views.
+        if (hasAuthorizedWebApiSession()) {
+            _connectionState.value = SpotifyConnectionState.CONNECTED
+            if (!queuedPlaylistUri.isNullOrBlank()) {
+                playPlaylistViaWebApi(
+                    context = context,
+                    spotifyUri = queuedPlaylistUri,
+                    playlistName = queuedPlaylistLabel,
+                )
+            } else if (notifyOnWebFallbackConnected && shouldNotifyUser) {
+                showBriefToast(context.getString(R.string.bedtime_spotify_connected_toast))
+            }
+            return
+        }
+
+        if (isAuthServiceError &&
+            allowBrowserFallback &&
+            allowBrowserFallbackForCurrentFlow &&
+            shouldNotifyUser &&
+            activity != null
+        ) {
+            pendingPlaylistUri = queuedPlaylistUri
+            pendingPlaylistLabel = queuedPlaylistLabel
+            launchBrowserAuth(
+                activity = activity,
+                preservePendingPlaylist = !queuedPlaylistUri.isNullOrBlank(),
+            )
+            return
+        }
+
         if (isUserNotAuthorized(throwable)) {
             if (shouldNotifyUser &&
                 activity != null &&
@@ -946,6 +1280,8 @@ class SpotifyAppRemoteController(
                 !hasAttemptedNativeAuthForCurrentFlow
             ) {
                 hasAttemptedNativeAuthForCurrentFlow = true
+                pendingPlaylistUri = queuedPlaylistUri
+                pendingPlaylistLabel = queuedPlaylistLabel
                 promptNativeSpotifyAuthView(activity, throwable)
                 return
             }
@@ -962,15 +1298,7 @@ class SpotifyAppRemoteController(
             }
             return
         }
-        if (allowBrowserFallback &&
-            allowBrowserFallbackForCurrentFlow &&
-            shouldNotifyUser &&
-            activity != null &&
-            hasAuthServiceFallbackError(throwable)
-        ) {
-            launchBrowserAuth(activity)
-            return
-        }
+
         if (throwable is AuthenticationFailedException) {
             autoConnectSuppressedUntilUserAction = true
         }
@@ -983,6 +1311,138 @@ class SpotifyAppRemoteController(
             else -> context.getString(R.string.bedtime_spotify_connect_failed)
         }
         showFullErrorToast(context, formatSpotifyConnectionErrorMessage(baseMessage, throwable))
+    }
+
+    private fun playPlaylistViaWebApi(
+        context: Context,
+        spotifyUri: String,
+        playlistName: String?,
+    ) {
+        webApiExecutor.execute {
+            val result = executeWithValidAccessToken { accessToken ->
+                val initialPlay = webApiClient.play(accessToken = accessToken, spotifyUri = spotifyUri)
+                if (initialPlay is SpotifyWebApiResult.Error && initialPlay.isNoActiveDevice) {
+                    val devicesResult = webApiClient.getDevices(accessToken)
+                    if (devicesResult is SpotifyWebApiResult.Success) {
+                        val targetDevice = devicesResult.data.firstOrNull { it.isActive && !it.isRestricted }
+                            ?: devicesResult.data.firstOrNull {
+                                !it.isRestricted && it.type.equals("Smartphone", ignoreCase = true)
+                            }
+                            ?: devicesResult.data.firstOrNull { !it.isRestricted }
+                        if (targetDevice != null) {
+                            return@executeWithValidAccessToken webApiClient.play(
+                                accessToken = accessToken,
+                                spotifyUri = spotifyUri,
+                                deviceId = targetDevice.id,
+                            )
+                        }
+                    }
+                }
+                initialPlay
+            }
+
+            runOnMainThread {
+                when (result) {
+                    is SpotifyWebApiResult.Success -> {
+                        _connectionState.value = SpotifyConnectionState.CONNECTED
+                        val label = playlistName?.trim().orEmpty()
+                        if (label.isNotEmpty()) {
+                            showBriefToast(
+                                context.getString(R.string.bedtime_spotify_playing_playlist, label),
+                            )
+                        }
+                    }
+                    is SpotifyWebApiResult.Error -> {
+                        syncConnectionState()
+                        val baseMessage = if (result.isUnauthorized) {
+                            context.getString(R.string.bedtime_spotify_not_authorized)
+                        } else {
+                            context.getString(R.string.bedtime_spotify_playback_failed)
+                        }
+                        showFullErrorToast(context, "$baseMessage (${result.message})")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun pausePlaybackViaWebApi(context: Context) {
+        webApiExecutor.execute {
+            val result = executeWithValidAccessToken { accessToken ->
+                webApiClient.pause(accessToken = accessToken)
+            }
+            runOnMainThread {
+                when (result) {
+                    is SpotifyWebApiResult.Success -> {
+                        _connectionState.value = SpotifyConnectionState.CONNECTED
+                    }
+                    is SpotifyWebApiResult.Error -> {
+                        syncConnectionState()
+                        val baseMessage = if (result.isUnauthorized) {
+                            context.getString(R.string.bedtime_spotify_not_authorized)
+                        } else {
+                            context.getString(R.string.bedtime_spotify_playback_failed)
+                        }
+                        showFullErrorToast(context, "$baseMessage (${result.message})")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun <T> executeWithValidAccessToken(
+        call: (accessToken: String) -> SpotifyWebApiResult<T>,
+    ): SpotifyWebApiResult<T> {
+        val currentToken = resolveOrRefreshAccessToken()
+            ?: return SpotifyWebApiResult.Error(
+                statusCode = 401,
+                message = "No valid Spotify access token",
+                isUnauthorized = true,
+            )
+
+        val firstAttempt = call(currentToken)
+        if (firstAttempt is SpotifyWebApiResult.Error && firstAttempt.isUnauthorized) {
+            val refreshedToken = refreshAccessTokenLocked()
+            if (refreshedToken != null) {
+                return call(refreshedToken)
+            }
+        }
+        return firstAttempt
+    }
+
+    private fun resolveOrRefreshAccessToken(): String? {
+        val storedAccessToken = authPrefs.getString(KEY_ACCESS_TOKEN, null)?.trim()?.takeIf { it.isNotEmpty() }
+        val expiresAtMs = authPrefs.getLong(KEY_TOKEN_EXPIRES_AT_MS, 0L)
+        val isTokenFresh = storedAccessToken != null &&
+            (expiresAtMs <= 0L || System.currentTimeMillis() < expiresAtMs - TOKEN_EXPIRY_REFRESH_BUFFER_MS)
+        if (isTokenFresh) {
+            return storedAccessToken
+        }
+        return refreshAccessTokenLocked()
+    }
+
+    private fun refreshAccessTokenLocked(): String? {
+        val refreshToken = authPrefs.getString(KEY_REFRESH_TOKEN, null)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val refreshResult = webApiClient.refreshAccessToken(refreshToken)
+        refreshResult.onSuccess { tokenResponse ->
+            storeAccessToken(
+                accessToken = tokenResponse.accessToken,
+                refreshToken = tokenResponse.refreshToken ?: refreshToken,
+                expiresInSeconds = tokenResponse.expiresInSeconds,
+                scope = tokenResponse.scope,
+            )
+            return tokenResponse.accessToken
+        }.onFailure { error ->
+            val msg = error.message.orEmpty()
+            if (msg.contains("invalid_grant", ignoreCase = true) ||
+                msg.contains("HTTP 400", ignoreCase = true) ||
+                msg.contains("HTTP 401", ignoreCase = true)
+            ) {
+                clearStoredWebApiTokens()
+            }
+        }
+        return null
     }
 
     private fun promptNativeSpotifyAuthView(
@@ -1011,7 +1471,7 @@ class SpotifyAppRemoteController(
         }.onFailure {
             isExplicitAuthInProgress = false
             autoConnectSuppressedUntilUserAction = true
-            _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+            syncConnectionState()
             showFullErrorToast(
                 context = activity,
                 message = formatSpotifyConnectionErrorMessage(
@@ -1058,9 +1518,23 @@ class SpotifyAppRemoteController(
         context: Context,
         throwable: Throwable,
     ) {
+        if (hasAuthServiceFallbackError(throwable)) {
+            isAppRemoteAuthServiceUnavailable = true
+        }
+        if (hasAuthorizedWebApiSession()) {
+            _connectionState.value = SpotifyConnectionState.CONNECTED
+            val queuedUri = pendingPlaylistUri
+            val queuedLabel = pendingPlaylistLabel
+            pendingPlaylistUri = null
+            pendingPlaylistLabel = null
+            if (!queuedUri.isNullOrBlank()) {
+                playPlaylistViaWebApi(context, queuedUri, queuedLabel)
+                return
+            }
+        }
         if (isUserNotAuthorized(throwable)) {
             spotifyAppRemote = null
-            _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+            syncConnectionState()
             val activity = context as? Activity
             if (activity != null && isSpotifyInstalled(activity) && !hasAttemptedNativeAuthForCurrentFlow) {
                 hasAttemptedNativeAuthForCurrentFlow = true
@@ -1083,7 +1557,7 @@ class SpotifyAppRemoteController(
             throwable is NotLoggedInException
         ) {
             spotifyAppRemote = null
-            _connectionState.value = SpotifyConnectionState.NOT_AUTHORIZED
+            syncConnectionState()
         }
         val baseMessage = when (throwable) {
             is CouldNotFindSpotifyApp -> context.getString(R.string.bedtime_spotify_not_installed)
@@ -1097,7 +1571,8 @@ class SpotifyAppRemoteController(
     private fun syncConnectionState() {
         _connectionState.value = when {
             spotifyAppRemote?.isConnected == true -> SpotifyConnectionState.CONNECTED
-            isConnecting || hasPendingPostRedirectConnect -> SpotifyConnectionState.CONNECTING
+            isConnecting || hasPendingPostRedirectConnect || isTokenExchangeInProgress -> SpotifyConnectionState.CONNECTING
+            hasAuthorizedWebApiSession() -> SpotifyConnectionState.CONNECTED
             else -> SpotifyConnectionState.NOT_AUTHORIZED
         }
     }
