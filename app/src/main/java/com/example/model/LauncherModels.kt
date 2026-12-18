@@ -337,6 +337,7 @@ object FolderIconKey {
     const val FINANCE_CARDS_GROWTH = "finance_cards_growth"
     const val WORK_BRIEFCASE_OUTLINE = "work_briefcase_outline"
     const val WORK_DOCUMENT_FOLDER = "work_document_folder"
+    const val CALENDAR = "calendar"
 
     val allKeys = listOf(
         UTILITIES_WRENCH_SLIDER,
@@ -348,6 +349,7 @@ object FolderIconKey {
         FINANCE_CARDS_GROWTH,
         WORK_BRIEFCASE_OUTLINE,
         WORK_DOCUMENT_FOLDER,
+        CALENDAR,
         MUSIC,
         HOME,
         SOCIAL,
@@ -837,6 +839,7 @@ data class LauncherPreferences(
     val customAppIcons: Map<String, CustomAppIconOverride> = emptyMap(),
     val menuIconScale: Float = 1.0f,
     val useMonochromeIcons: Boolean = true,
+    val useFilledColorIcons: Boolean = false,
     val iconPackPackage: String? = null,
     val showSystemBars: Boolean = false,
     val headerFontScale: Float = 1.0f,
@@ -953,6 +956,7 @@ data class LauncherBackupSnapshot(
     val customAppIcons: Map<String, CustomAppIconOverride> = emptyMap(),
     val menuIconScale: Float = 1.0f,
     val useMonochromeIcons: Boolean = true,
+    val useFilledColorIcons: Boolean = false,
     val iconPackPackage: String? = null,
     val showSystemBars: Boolean = false,
     val headerFontScale: Float = 1.0f,

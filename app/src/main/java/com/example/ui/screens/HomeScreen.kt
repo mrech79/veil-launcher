@@ -211,6 +211,7 @@ import com.example.ui.components.EdgePanelOverlay
 import com.example.ui.components.EdgePanelTriggerHandle
 import com.example.ui.components.FloatingGlassActionMenuPopup
 import com.example.ui.components.FloatingMenuAction
+import com.example.ui.components.FolderVectorGlyph
 import com.example.ui.components.HealthEdgePillOverlay
 import com.example.ui.components.HomeMusicPlayerCard
 import com.example.ui.components.MonochromeAppIcon
@@ -1583,6 +1584,7 @@ fun HomeScreen(
                             showNotificationDots = state.preferences.showNotificationDots,
                             notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
                             iconScale = preferredScale,
+                            useFilledColorIcons = state.preferences.useFilledColorIcons,
                             isRightAligned = isRightAligned,
                             savedXdp = folderUi.folder.offsetXdp,
                             savedYdp = resolvedY,
@@ -1776,6 +1778,10 @@ fun HomeScreen(
                 activeSlotId = activeRadialSlotId,
                 showNotificationDots = state.preferences.showNotificationDots,
                 surfaceOpacity = state.preferences.folderPopupOpacity,
+                globalFolderColorArgb = state.preferences.globalFolderColorArgb,
+                menuIconScale = state.preferences.menuIconScale,
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                useFilledColorIcons = state.preferences.useFilledColorIcons,
                 safeInsets = radialSafeInsets,
             )
 
@@ -1985,6 +1991,7 @@ fun HomeScreen(
                             density = density.density,
                             entryIds = radialEntryIds,
                             safeInsets = radialSafeInsets,
+                            iconScale = state.preferences.menuIconScale,
                         )
                         val nextSlot = hitTestRadialSlot(layout, pointerRootPx)?.entryId
                         if (nextSlot != activeRadialSlotId) {
@@ -2003,6 +2010,7 @@ fun HomeScreen(
                                 density = density.density,
                                 entryIds = radialEntryIds,
                                 safeInsets = radialSafeInsets,
+                                iconScale = state.preferences.menuIconScale,
                             )
                             val slot = layout.slots.firstOrNull { it.entryId == activeRadialSlotId }
                             resolveRadialTarget(slot, radialFanFolders)
@@ -3629,6 +3637,7 @@ private fun FreeformHomeFolderItem(
     showNotificationDots: Boolean,
     notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
     iconScale: Float,
+    useFilledColorIcons: Boolean = false,
     isRightAligned: Boolean,
     savedXdp: Float?,
     savedYdp: Float,
@@ -4052,6 +4061,7 @@ private fun FreeformHomeFolderItem(
                         hasExplicitColor = hasExplicitFolderColor,
                         folderIconSize = folderIconSize,
                         showFolderUnread = showFolderUnread,
+                        useFilledColorIcons = useFilledColorIcons,
                         tightShadow = folderUnifiedContrast.isNightOverrideActive,
                         glyphScale = alignedGlyphScale,
                         onIconPositioned = onIconPositioned,
@@ -4163,6 +4173,7 @@ private fun FreeformHomeFolderItem(
                         hasExplicitColor = hasExplicitFolderColor,
                         folderIconSize = folderIconSize,
                         showFolderUnread = showFolderUnread,
+                        useFilledColorIcons = useFilledColorIcons,
                         tightShadow = folderUnifiedContrast.isNightOverrideActive,
                         glyphScale = alignedGlyphScale,
                         onIconPositioned = onIconPositioned,
@@ -4301,6 +4312,7 @@ private fun FolderGlyphBox(
     hasExplicitColor: Boolean,
     folderIconSize: Dp,
     showFolderUnread: Boolean,
+    useFilledColorIcons: Boolean = false,
     tightShadow: Boolean = false,
     glyphScale: Float = 1f,
     onIconPositioned: (Offset) -> Unit = {},
@@ -4361,22 +4373,13 @@ private fun FolderGlyphBox(
                     modifier = Modifier.size(folderIconSize),
                 )
             } else {
-                val vector = folderIconForKey(folderUi.folder.iconKey)
-                if (tightShadow) {
-                    Icon(
-                        imageVector = vector,
-                        contentDescription = null,
-                        tint = tightShadowColor,
-                        modifier = Modifier
-                            .offset(y = 0.8.dp)
-                            .size(folderIconSize),
-                    )
-                }
-                Icon(
-                    imageVector = vector,
-                    contentDescription = stringResource(R.string.cd_folder_icon),
+                FolderVectorGlyph(
+                    iconKey = folderUi.folder.iconKey,
+                    useFilledColor = useFilledColorIcons,
                     tint = effectiveGlyphColor,
+                    contentDescription = stringResource(R.string.cd_folder_icon),
                     modifier = Modifier.size(folderIconSize),
+                    shadowTint = if (tightShadow) tightShadowColor else null,
                 )
             }
         }
@@ -4938,10 +4941,11 @@ private fun PinnedOpenFolderOverlay(
                                         modifier = Modifier.size(20.dp),
                                     )
                                 } else {
-                                    Icon(
-                                        imageVector = folderIconForKey(folderUi.folder.iconKey),
-                                        contentDescription = null,
+                                    FolderVectorGlyph(
+                                        iconKey = folderUi.folder.iconKey,
+                                        useFilledColor = state.preferences.useFilledColorIcons,
                                         tint = effectiveOpenFolderTint,
+                                        contentDescription = null,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }

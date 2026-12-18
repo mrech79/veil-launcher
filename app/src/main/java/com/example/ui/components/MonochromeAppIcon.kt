@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FitnessCenter
@@ -370,5 +371,50 @@ fun folderIconForKey(iconKey: String): ImageVector = when (iconKey) {
     FolderIconKey.FINANCE_CARDS_GROWTH -> CustomFolderIcons.CardsGrowth
     FolderIconKey.WORK_BRIEFCASE_OUTLINE -> CustomFolderIcons.BriefcaseOutline
     FolderIconKey.WORK_DOCUMENT_FOLDER -> CustomFolderIcons.DocumentFolder
+    FolderIconKey.CALENDAR -> Icons.Outlined.CalendarMonth
     else -> Icons.Outlined.Folder
+}
+
+@Composable
+fun FolderVectorGlyph(
+    iconKey: String,
+    useFilledColor: Boolean,
+    tint: Color,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    shadowTint: Color? = null,
+) {
+    if (useFilledColor) {
+        Image(
+            imageVector = filledFolderIconForKey(iconKey),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = modifier,
+        )
+    } else {
+        val vector = folderIconForKey(iconKey)
+        if (shadowTint != null) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = vector,
+                    contentDescription = null,
+                    tint = shadowTint,
+                    modifier = modifier.offset(y = 0.8.dp),
+                )
+                Icon(
+                    imageVector = vector,
+                    contentDescription = contentDescription,
+                    tint = tint,
+                    modifier = modifier,
+                )
+            }
+        } else {
+            Icon(
+                imageVector = vector,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = modifier,
+            )
+        }
+    }
 }

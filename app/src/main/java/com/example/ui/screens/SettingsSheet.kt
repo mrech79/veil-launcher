@@ -193,11 +193,11 @@ import com.example.model.WidgetSlotConfig
 import java.text.NumberFormat
 import java.util.Locale
 import com.example.ui.components.BackTapSettingsContent
+import com.example.ui.components.FolderVectorGlyph
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.SelectedContactsPickerDialog
 import com.example.ui.components.WidgetPickerDialog
 import com.example.ui.components.dualButtonVectorForKey
-import com.example.ui.components.folderIconForKey
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
@@ -261,6 +261,7 @@ fun SettingsBottomSheet(
     onSetFolderPopupOpacity: (Float) -> Unit = {},
     onSetMenuIconScale: (Float) -> Unit,
     onSetIconStyle: (useMonochrome: Boolean, iconPackPackage: String?) -> Unit,
+    onSelectFilledColorIconStyle: () -> Unit = {},
     onSetUseMonochromeIcons: (Boolean) -> Unit,
     onSetGlobalFolderColorArgb: (Long?) -> Unit = {},
     onSetAppIconColorArgb: (Long?) -> Unit = {},
@@ -531,7 +532,7 @@ fun SettingsBottomSheet(
         "fog",
         "storm",
     )
-    val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw")
+    val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw", "filled", "color", "style")
     val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale", "folder", "color", "palette")
     val adaptiveNightContrastMatch = iconsThemeHeaderMatch || matchesFilter(
         trimmedQuery,
@@ -757,6 +758,7 @@ fun SettingsBottomSheet(
                 ?.label ?: state.preferences.iconPackPackage
             stringResource(R.string.settings_icon_style_pack_prefix, packLabel)
         }
+        state.preferences.useFilledColorIcons -> stringResource(R.string.settings_icon_style_filled_color)
         state.preferences.useMonochromeIcons -> stringResource(R.string.settings_icon_style_monochrome)
         else -> stringResource(R.string.settings_icon_style_original)
     }
@@ -1293,10 +1295,11 @@ fun SettingsBottomSheet(
                                             .semantics { contentDescription = previewCd }
                                             .testTag("setting_global_folder_color_preview"),
                                     ) {
-                                        Icon(
-                                            imageVector = folderIconForKey(FolderIconKey.DEFAULT),
-                                            contentDescription = null,
+                                        FolderVectorGlyph(
+                                            iconKey = FolderIconKey.DEFAULT,
+                                            useFilledColor = state.preferences.useFilledColorIcons,
                                             tint = resolved,
+                                            contentDescription = null,
                                             modifier = Modifier.size(24.dp),
                                         )
                                     }
@@ -1781,10 +1784,11 @@ fun SettingsBottomSheet(
                                                             modifier = Modifier.size(20.dp),
                                                         )
                                                     } else {
-                                                        Icon(
-                                                            imageVector = folderIconForKey(folder.iconKey),
-                                                            contentDescription = null,
+                                                        FolderVectorGlyph(
+                                                            iconKey = folder.iconKey,
+                                                            useFilledColor = state.preferences.useFilledColorIcons,
                                                             tint = accentColor,
+                                                            contentDescription = null,
                                                             modifier = Modifier.size(20.dp),
                                                         )
                                                     }
@@ -2875,10 +2879,15 @@ fun SettingsBottomSheet(
         SettingsSubDialog.PickIconStyle -> {
             IconStylePickerDialog(
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
+                useFilledColorIcons = state.preferences.useFilledColorIcons,
                 selectedPackPackage = state.preferences.iconPackPackage,
                 installedPacks = state.installedIconPacks,
                 onSelect = { monochrome, packPkg ->
                     onSetIconStyle(monochrome, packPkg)
+                    subDialog = null
+                },
+                onSelectFilledColor = {
+                    onSelectFilledColorIconStyle()
                     subDialog = null
                 },
                 onDismiss = { subDialog = null },
@@ -4621,6 +4630,7 @@ fun FolderEditorDialog(
     defaultIconPackPackage: String?,
     globalFolderColorArgb: Long? = null,
     useMonochromeIcons: Boolean,
+    useFilledColorIcons: Boolean = false,
     appPackIcons: Map<String, ImageBitmap>,
     loadPackDrawableNames: suspend (String) -> List<String>,
     loadPackDrawableBitmap: suspend (String, String) -> ImageBitmap?,
@@ -4780,10 +4790,11 @@ fun FolderEditorDialog(
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        imageVector = folderIconForKey(key),
-                                        contentDescription = key,
+                                    FolderVectorGlyph(
+                                        iconKey = key,
+                                        useFilledColor = useFilledColorIcons,
                                         tint = if (selected) previewTint else VeilSilver,
+                                        contentDescription = key,
                                         modifier = Modifier.size(21.dp),
                                     )
                                 }
@@ -5258,9 +5269,11 @@ fun FolderEditorDialog(
 @Composable
 private fun IconStylePickerDialog(
     useMonochromeIcons: Boolean,
+    useFilledColorIcons: Boolean = false,
     selectedPackPackage: String?,
     installedPacks: List<IconPackInfo>,
     onSelect: (useMonochrome: Boolean, iconPackPackage: String?) -> Unit,
+    onSelectFilledColor: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     Dialog(
@@ -5285,14 +5298,23 @@ private fun IconStylePickerDialog(
 
                 IconStyleChoiceRow(
                     title = stringResource(R.string.settings_icon_style_monochrome),
-                    selected = selectedPackPackage == null && useMonochromeIcons,
+                    selected = selectedPackPackage == null && useMonochromeIcons && !useFilledColorIcons,
                     onClick = { onSelect(true, null) },
+                    modifier = Modifier.testTag("setting_icon_style_monochrome"),
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                IconStyleChoiceRow(
+                    title = stringResource(R.string.settings_icon_style_filled_color),
+                    selected = selectedPackPackage == null && useFilledColorIcons,
+                    onClick = onSelectFilledColor,
+                    modifier = Modifier.testTag("setting_icon_style_filled_color"),
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 IconStyleChoiceRow(
                     title = stringResource(R.string.settings_icon_style_original),
-                    selected = selectedPackPackage == null && !useMonochromeIcons,
+                    selected = selectedPackPackage == null && !useMonochromeIcons && !useFilledColorIcons,
                     onClick = { onSelect(false, null) },
+                    modifier = Modifier.testTag("setting_icon_style_original"),
                 )
 
                 HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
@@ -5346,10 +5368,11 @@ private fun IconStyleChoiceRow(
     title: String,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))

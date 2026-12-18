@@ -91,6 +91,7 @@ import com.example.ui.components.RadialArcTarget
 import com.example.ui.components.buildHealthPillDisplayMetrics
 import com.example.ui.components.computeRadialArcLayout
 import com.example.ui.components.extractFlipClockTimeParts
+import com.example.ui.components.filledFolderIconForKey
 import com.example.ui.components.folderIconForKey
 import com.example.ui.components.formatCityLabels
 import com.example.ui.components.formatCompactDegree
@@ -3202,6 +3203,147 @@ class ExampleRobolectricTest {
         currentlyDismissed = false,
       ),
     )
+  }
+
+  @Test
+  fun `radial fan expanded radius branches further out and stays clamped near left, right, and bottom edges`() {
+    val entries = listOf(
+      RADIAL_BUTTON_SETTINGS_ID,
+      "folder_f1",
+      "folder_f2",
+      "folder_f3",
+      "folder_f4",
+      "folder_f5",
+    )
+
+    val centerLayout = computeRadialArcLayout(
+      originPx = Offset(206f, 760f),
+      screenWidthPx = 412f,
+      screenHeightPx = 892f,
+      density = 1f,
+      entryIds = entries,
+    )
+    // Expanded radius >= 170dp (at 1f density) and generous chord distance between slots
+    assertTrue(centerLayout.radiusPx >= 170f)
+    val minAdjacentChordPx = centerLayout.slots.zipWithNext { a, b ->
+      (b.centerPx - a.centerPx).getDistance()
+    }.minOrNull() ?: 0f
+    assertTrue(minAdjacentChordPx >= 52f)
+
+    // Left-edge, right-edge, and bottom-edge origins never clip any slot off-screen
+    val leftEdgeLayout = computeRadialArcLayout(
+      originPx = Offset(48f, 760f),
+      screenWidthPx = 412f,
+      screenHeightPx = 892f,
+      density = 1f,
+      entryIds = entries,
+    )
+    assertTrue(leftEdgeLayout.slots.all { it.centerPx.x in 38f..374f && it.centerPx.y in 40f..852f })
+
+    val rightEdgeLayout = computeRadialArcLayout(
+      originPx = Offset(364f, 760f),
+      screenWidthPx = 412f,
+      screenHeightPx = 892f,
+      density = 1f,
+      entryIds = entries,
+    )
+    assertTrue(rightEdgeLayout.slots.all { it.centerPx.x in 38f..374f && it.centerPx.y in 40f..852f })
+
+    val bottomEdgeLayout = computeRadialArcLayout(
+      originPx = Offset(206f, 848f),
+      screenWidthPx = 412f,
+      screenHeightPx = 892f,
+      density = 1f,
+      entryIds = entries,
+    )
+    assertTrue(bottomEdgeLayout.slots.all { it.centerPx.x in 38f..374f && it.centerPx.y in 40f..852f })
+  }
+
+  @Test
+  fun `radial fan folder icon style binds to global color and preserves contrast on blurred dark backdrop`() {
+    val customSkyColor = Color(0xFF4FC3F7)
+    val blurredLightWallpaperStyle = resolveRadialFolderIconStyle(
+      isLightWallpaper = true,
+      adaptiveContrast = AdaptiveContrastState(
+        isLowBrightness = false,
+        isDimOrBedtime = false,
+        adaptiveNightContrastEnabled = true,
+      ),
+      globalFolderColor = customSkyColor,
+      hasBlurredDarkBackdrop = true,
+    )
+    // Against the blurred dark backdrop even on light wallpaper, icon stays bright & tinted to global color
+    assertEquals(customSkyColor, blurredLightWallpaperStyle.untargetedIconTint)
+    assertTrue(blurredLightWallpaperStyle.untargetedIconTint.luminance() > 0.35f)
+    assertTrue(blurredLightWallpaperStyle.untargetedShadowTint.luminance() < 0.05f)
+
+    // Without a custom global color on a blurred dark backdrop, defaults to crisp White instead of dark charcoal
+    val defaultBlurredStyle = resolveRadialFolderIconStyle(
+      isLightWallpaper = true,
+      adaptiveContrast = AdaptiveContrastState(),
+      globalFolderColor = null,
+      hasBlurredDarkBackdrop = true,
+    )
+    assertEquals(Color.White, defaultBlurredStyle.untargetedIconTint)
+
+    // Adaptive Night Contrast overrides to crisp high-contrast White in dim/bedtime conditions
+    val nightOverrideStyle = resolveRadialFolderIconStyle(
+      isLightWallpaper = true,
+      adaptiveContrast = AdaptiveContrastState(
+        isLowBrightness = true,
+        isDimOrBedtime = true,
+        adaptiveNightContrastEnabled = true,
+      ),
+      globalFolderColor = Color(0xFF1565C0),
+      hasBlurredDarkBackdrop = true,
+    )
+    assertEquals(Color.White, nightOverrideStyle.untargetedIconTint)
+  }
+
+  @Test
+  fun `filled color folder icons cover all requested categories with distinct multi-color vectors`() {
+    val requestedKeys = listOf(
+      FolderIconKey.ENTERTAINMENT_HEADPHONES,
+      FolderIconKey.SOCIAL_CHAT_BUBBLES,
+      FolderIconKey.SHOPPING,
+      FolderIconKey.HEALTH_ECG,
+      FolderIconKey.WORK,
+      FolderIconKey.HOME,
+      FolderIconKey.TOOLS,
+      FolderIconKey.STAR,
+      FolderIconKey.CALENDAR,
+      FolderIconKey.FINANCE,
+      FolderIconKey.TRAVEL,
+      FolderIconKey.CAMERA,
+      FolderIconKey.CLOUD,
+    )
+    assertTrue(FolderIconKey.allKeys.contains(FolderIconKey.CALENDAR))
+    val filledVectors = requestedKeys.map { filledFolderIconForKey(it) }
+    assertEquals(requestedKeys.size, filledVectors.map { it.name }.toSet().size)
+    // Outline folder icon for Calendar also resolves cleanly
+    assertEquals("Outlined.CalendarMonth", folderIconForKey(FolderIconKey.CALENDAR).name)
+  }
+
+  @Test
+  fun `filled color icon style preference persists and round-trips through backup json`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    assertFalse(repo.preferencesFlow.first().useFilledColorIcons)
+    repo.setFilledColorIconStyle()
+    val filledPrefs = repo.preferencesFlow.first()
+    assertTrue(filledPrefs.useFilledColorIcons)
+    assertFalse(filledPrefs.useMonochromeIcons)
+    assertNull(filledPrefs.iconPackPackage)
+
+    val backupJson = repo.exportBackupJson()
+    repo.setIconStyle(useMonochrome = true, iconPackPackage = null)
+    assertFalse(repo.preferencesFlow.first().useFilledColorIcons)
+
+    assertTrue(repo.importBackupJson(backupJson))
+    val restoredPrefs = repo.preferencesFlow.first()
+    assertTrue(restoredPrefs.useFilledColorIcons)
+    assertFalse(restoredPrefs.useMonochromeIcons)
   }
 }
 

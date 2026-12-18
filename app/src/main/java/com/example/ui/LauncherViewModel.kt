@@ -2823,6 +2823,10 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setIconStyle(useMonochrome, iconPackPackage) }
     }
 
+    fun setFilledColorIconStyle() {
+        viewModelScope.launch { prefsRepository.setFilledColorIconStyle() }
+    }
+
     fun setUseMonochromeIcons(useMonochrome: Boolean) {
         viewModelScope.launch { prefsRepository.setUseMonochromeIcons(useMonochrome) }
     }

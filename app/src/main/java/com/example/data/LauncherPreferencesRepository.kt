@@ -140,6 +140,7 @@ class LauncherPreferencesRepository(
         val CUSTOM_APP_ICONS_JSON = stringPreferencesKey("custom_app_icons_json")
         val MENU_ICON_SCALE = floatPreferencesKey("menu_icon_scale")
         val USE_MONOCHROME_ICONS = booleanPreferencesKey("use_monochrome_icons")
+        val USE_FILLED_COLOR_ICONS = booleanPreferencesKey("use_filled_color_icons")
         val ICON_PACK_PACKAGE = stringPreferencesKey("icon_pack_package")
         val SHOW_SYSTEM_BARS = booleanPreferencesKey("show_system_bars")
         val HEADER_FONT_SCALE = floatPreferencesKey("header_font_scale")
@@ -369,6 +370,7 @@ class LauncherPreferencesRepository(
             customAppIcons = customAppIcons,
             menuIconScale = (prefs[Keys.MENU_ICON_SCALE] ?: 1.0f).coerceIn(0.80f, 2.20f),
             useMonochromeIcons = prefs[Keys.USE_MONOCHROME_ICONS] ?: true,
+            useFilledColorIcons = prefs[Keys.USE_FILLED_COLOR_ICONS] ?: false,
             iconPackPackage = prefs[Keys.ICON_PACK_PACKAGE]?.takeIf { it.isNotBlank() },
             showSystemBars = prefs[Keys.SHOW_SYSTEM_BARS] ?: false,
             headerFontScale = (prefs[Keys.HEADER_FONT_SCALE] ?: 1.0f).coerceIn(0.75f, 1.45f),
@@ -663,6 +665,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.LIST_ALIGNMENT] = ListAlignment.LEFT
             prefs[Keys.MENU_ICON_SCALE] = 1.0f
             prefs[Keys.USE_MONOCHROME_ICONS] = true
+            prefs[Keys.USE_FILLED_COLOR_ICONS] = false
             prefs[Keys.SHOW_SYSTEM_BARS] = false
             prefs[Keys.HEADER_FONT_SCALE] = 1.0f
             prefs[Keys.USE_FAHRENHEIT] = true
@@ -720,6 +723,7 @@ class LauncherPreferencesRepository(
             customAppIcons = current.customAppIcons,
             menuIconScale = current.menuIconScale,
             useMonochromeIcons = current.useMonochromeIcons,
+            useFilledColorIcons = current.useFilledColorIcons,
             iconPackPackage = current.iconPackPackage,
             showSystemBars = current.showSystemBars,
             headerFontScale = current.headerFontScale,
@@ -854,6 +858,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.CUSTOM_APP_ICONS_JSON] = customAppIconMapAdapter.toJson(parsed.customAppIcons)
             prefs[Keys.MENU_ICON_SCALE] = parsed.menuIconScale.coerceIn(0.80f, 2.20f)
             prefs[Keys.USE_MONOCHROME_ICONS] = parsed.useMonochromeIcons
+            prefs[Keys.USE_FILLED_COLOR_ICONS] = parsed.useFilledColorIcons
             if (parsed.iconPackPackage.isNullOrBlank()) prefs.remove(Keys.ICON_PACK_PACKAGE)
             else prefs[Keys.ICON_PACK_PACKAGE] = parsed.iconPackPackage
             prefs[Keys.SHOW_SYSTEM_BARS] = parsed.showSystemBars
@@ -1449,8 +1454,17 @@ class LauncherPreferencesRepository(
     suspend fun setIconStyle(useMonochrome: Boolean, iconPackPackage: String?) {
         context.launcherDataStore.edit {
             it[Keys.USE_MONOCHROME_ICONS] = useMonochrome
+            it[Keys.USE_FILLED_COLOR_ICONS] = false
             if (iconPackPackage.isNullOrBlank()) it.remove(Keys.ICON_PACK_PACKAGE)
             else it[Keys.ICON_PACK_PACKAGE] = iconPackPackage
+        }
+    }
+
+    suspend fun setFilledColorIconStyle() {
+        context.launcherDataStore.edit {
+            it[Keys.USE_FILLED_COLOR_ICONS] = true
+            it[Keys.USE_MONOCHROME_ICONS] = false
+            it.remove(Keys.ICON_PACK_PACKAGE)
         }
     }
 

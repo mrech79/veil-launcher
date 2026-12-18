@@ -62,12 +62,14 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.FolderPopupDefaults
 import com.example.model.HomeFolderUi
+import com.example.model.UnifiedVeilColorScale
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.UnreadFolderOrange
+import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
@@ -202,30 +204,39 @@ fun computeRadialArcLayout(
     density: Float,
     entryIds: List<String>,
     safeInsets: RadialArcSafeInsets = RadialArcSafeInsets(),
+    iconScale: Float = 1.0f,
 ): RadialArcLayout {
     val safeWidth = screenWidthPx.coerceAtLeast(180f * density)
     val safeHeight = screenHeightPx.coerceAtLeast(320f * density)
-    val slotClearancePx = 36f * density
-    val leftLimitPx = maxOf(36f * density, safeInsets.leftPx + slotClearancePx)
-    val rightLimitPx = minOf(safeWidth - 36f * density, safeWidth - safeInsets.rightPx - slotClearancePx)
+    val clampedScale = iconScale.coerceIn(0.85f, 1.45f)
+    val slotClearancePx = maxOf(42f, 38f * clampedScale) * density
+    val leftLimitPx = maxOf(42f * density, safeInsets.leftPx + slotClearancePx)
+    val rightLimitPx = minOf(safeWidth - 42f * density, safeWidth - safeInsets.rightPx - slotClearancePx)
         .coerceAtLeast(leftLimitPx)
-    val topLimitPx = maxOf(42f * density, safeInsets.topPx + slotClearancePx)
-    val bottomLimitPx = minOf(safeHeight - 40f * density, safeHeight - safeInsets.bottomPx - slotClearancePx)
+    val topLimitPx = maxOf(48f * density, safeInsets.topPx + slotClearancePx)
+    val bottomLimitPx = minOf(safeHeight - 44f * density, safeHeight - safeInsets.bottomPx - slotClearancePx)
         .coerceAtLeast(topLimitPx)
 
-    val minPreferredChordPx = 48f * density
+    // If the center button sits near/past an edge or system bar inset, shift the arc anchor
+    // inward into safe bounds so the expanded fan never clips off-screen.
+    val arcAnchorPx = Offset(
+        x = originPx.x.coerceIn(leftLimitPx, rightLimitPx),
+        y = originPx.y.coerceIn(topLimitPx, bottomLimitPx),
+    )
+
+    val minPreferredChordPx = maxOf(58f, 54f * clampedScale) * density
     val desiredSpanDeg = when {
         entryIds.size <= 1 -> 0f
-        entryIds.size <= 6 -> 156f
-        else -> ((entryIds.size - 1) * 30f).coerceIn(156f, 224f)
+        entryIds.size <= 6 -> 166f
+        else -> ((entryIds.size - 1) * 31f).coerceIn(166f, 228f)
     }
 
-    val candidateRadii = listOf(136f, 156f, 176f, 196f, 118f, 102f, 88f).map { it * density }
+    val candidateRadii = listOf(176f, 194f, 212f, 160f, 144f, 126f, 108f, 92f).map { it * density }
     val evaluatedCandidates = mutableListOf<RadialArcCandidate>()
 
     for (radiusPx in candidateRadii) {
         val interval = findLongestValidAngleInterval(
-            originPx = originPx,
+            originPx = arcAnchorPx,
             radiusPx = radiusPx,
             leftLimitPx = leftLimitPx,
             rightLimitPx = rightLimitPx,
@@ -279,16 +290,16 @@ fun computeRadialArcLayout(
     val chosen = evaluatedCandidates.firstOrNull {
         it.chordDistancePx >= minPreferredChordPx && (entryIds.size <= 1 || (it.maxAngleDeg - it.minAngleDeg) >= 36f)
     } ?: evaluatedCandidates.maxByOrNull {
-        minOf(it.chordDistancePx, 52f * density) + (it.maxAngleDeg - it.minAngleDeg) * 0.1f
+        minOf(it.chordDistancePx, 64f * density) + (it.maxAngleDeg - it.minAngleDeg) * 0.12f
     } ?: run {
         val centerTargetX = (leftLimitPx + rightLimitPx) * 0.5f
         val centerTargetY = (topLimitPx + bottomLimitPx) * 0.5f
         val towardCenterDeg = Math.toDegrees(
-            atan2((centerTargetY - originPx.y).toDouble(), (centerTargetX - originPx.x).toDouble()),
+            atan2((centerTargetY - arcAnchorPx.y).toDouble(), (centerTargetX - arcAnchorPx.x).toDouble()),
         ).toFloat()
         val fallbackSpan = if (entryIds.size <= 1) 0f else 96f
         RadialArcCandidate(
-            radiusPx = 96f * density,
+            radiusPx = 104f * density,
             minAngleDeg = towardCenterDeg - fallbackSpan * 0.5f,
             maxAngleDeg = towardCenterDeg + fallbackSpan * 0.5f,
             chordDistancePx = minPreferredChordPx,
@@ -296,41 +307,57 @@ fun computeRadialArcLayout(
     }
 
     val radiusPx = chosen.radiusPx
-    val minAngleDeg = chosen.minAngleDeg
-    val maxAngleDeg = chosen.maxAngleDeg
+    val chosenMinAngleDeg = chosen.minAngleDeg
+    val chosenMaxAngleDeg = chosen.maxAngleDeg
 
-    val slots = when {
+    val rawPositions = when {
         entryIds.isEmpty() -> emptyList()
         entryIds.size == 1 -> {
-            val midAngle = (minAngleDeg + maxAngleDeg) * 0.5f
+            val midAngle = (chosenMinAngleDeg + chosenMaxAngleDeg) * 0.5f
             val rad = midAngle * PI.toFloat() / 180f
             listOf(
-                RadialArcSlot(
-                    entryId = entryIds.first(),
-                    angleDeg = midAngle,
-                    centerPx = Offset(
-                        x = (originPx.x + radiusPx * cos(rad)).coerceIn(leftLimitPx, rightLimitPx),
-                        y = (originPx.y + radiusPx * sin(rad)).coerceIn(topLimitPx, bottomLimitPx),
-                    ),
+                entryIds.first() to Offset(
+                    x = (arcAnchorPx.x + radiusPx * cos(rad)).coerceIn(leftLimitPx, rightLimitPx),
+                    y = (arcAnchorPx.y + radiusPx * sin(rad)).coerceIn(topLimitPx, bottomLimitPx),
                 ),
             )
         }
         else -> {
-            val step = (maxAngleDeg - minAngleDeg) / (entryIds.size - 1).toFloat()
+            val step = (chosenMaxAngleDeg - chosenMinAngleDeg) / (entryIds.size - 1).toFloat()
             entryIds.mapIndexed { index, id ->
-                val angleDeg = minAngleDeg + step * index
+                val angleDeg = chosenMinAngleDeg + step * index
                 val rad = angleDeg * PI.toFloat() / 180f
-                RadialArcSlot(
-                    entryId = id,
-                    angleDeg = angleDeg,
-                    centerPx = Offset(
-                        x = (originPx.x + radiusPx * cos(rad)).coerceIn(leftLimitPx, rightLimitPx),
-                        y = (originPx.y + radiusPx * sin(rad)).coerceIn(topLimitPx, bottomLimitPx),
-                    ),
+                id to Offset(
+                    x = (arcAnchorPx.x + radiusPx * cos(rad)).coerceIn(leftLimitPx, rightLimitPx),
+                    y = (arcAnchorPx.y + radiusPx * sin(rad)).coerceIn(topLimitPx, bottomLimitPx),
                 )
             }
         }
     }
+
+    val chosenMidAngle = (chosenMinAngleDeg + chosenMaxAngleDeg) * 0.5f
+    val slots = rawPositions.map { (id, centerPx) ->
+        var slotAngleDeg = if (arcAnchorPx == originPx) {
+            // Preserve exact arc parameterization when unshifted
+            val idx = rawPositions.indexOfFirst { it.first == id }
+            if (rawPositions.size <= 1) chosenMidAngle
+            else chosenMinAngleDeg + ((chosenMaxAngleDeg - chosenMinAngleDeg) / (rawPositions.size - 1).toFloat()) * idx
+        } else {
+            Math.toDegrees(
+                atan2((centerPx.y - originPx.y).toDouble(), (centerPx.x - originPx.x).toDouble()),
+            ).toFloat()
+        }
+        while (slotAngleDeg - chosenMidAngle > 180f) slotAngleDeg -= 360f
+        while (slotAngleDeg - chosenMidAngle < -180f) slotAngleDeg += 360f
+        RadialArcSlot(
+            entryId = id,
+            angleDeg = slotAngleDeg,
+            centerPx = centerPx,
+        )
+    }
+
+    val minAngleDeg = slots.minOfOrNull { it.angleDeg } ?: chosenMinAngleDeg
+    val maxAngleDeg = slots.maxOfOrNull { it.angleDeg } ?: chosenMaxAngleDeg
 
     return RadialArcLayout(
         originPx = originPx,
@@ -338,7 +365,7 @@ fun computeRadialArcLayout(
         minAngleDeg = minAngleDeg,
         maxAngleDeg = maxAngleDeg,
         innerDeadzonePx = 42f * density,
-        outerCancelRadiusPx = radiusPx + 118f * density,
+        outerCancelRadiusPx = radiusPx + 124f * density,
         slots = slots,
     )
 }
@@ -400,14 +427,26 @@ internal data class RadialFolderIconStyle(
 internal fun resolveRadialFolderIconStyle(
     isLightWallpaper: Boolean,
     adaptiveContrast: AdaptiveContrastState,
+    globalFolderColor: Color? = null,
+    hasBlurredDarkBackdrop: Boolean = false,
+    useFilledColorIcons: Boolean = false,
 ): RadialFolderIconStyle {
     val untargetedTint = when {
         adaptiveContrast.isOverrideActive -> Color.White
+        globalFolderColor != null -> resolveAdaptiveColor(
+            baseColor = globalFolderColor,
+            backgroundLuminance = if (hasBlurredDarkBackdrop) 0.20f else if (isLightWallpaper) 0.78f else 0.18f,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = !hasBlurredDarkBackdrop && isLightWallpaper,
+            rescueDarkOnDarkSurface = hasBlurredDarkBackdrop,
+        )
+        hasBlurredDarkBackdrop -> Color(0xFFF3F6FC)
         isLightWallpaper -> Color(0xFF10151E)
         else -> Color(0xFFF3F6FC)
     }
     val untargetedShadow = when {
         adaptiveContrast.isOverrideActive -> Color.Black.copy(alpha = 0.78f)
+        hasBlurredDarkBackdrop -> Color.Black.copy(alpha = 0.58f)
         isLightWallpaper -> Color.White.copy(alpha = 0.45f)
         else -> Color.Black.copy(alpha = 0.55f)
     }
@@ -415,7 +454,8 @@ internal fun resolveRadialFolderIconStyle(
         untargetedIconTint = untargetedTint,
         untargetedShadowTint = untargetedShadow,
         targetedIconTint = Color(0xFF10151E),
-        shouldTintUntargetedPackBitmap = adaptiveContrast.isOverrideActive,
+        shouldTintUntargetedPackBitmap = adaptiveContrast.isOverrideActive ||
+            (!useFilledColorIcons && globalFolderColor != null),
     )
 }
 
@@ -430,15 +470,24 @@ fun RadialFolderMenuOverlay(
     showNotificationDots: Boolean,
     surfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     safeInsets: RadialArcSafeInsets = RadialArcSafeInsets(),
+    globalFolderColorArgb: Long? = null,
+    menuIconScale: Float = 1.0f,
+    useMonochromeIcons: Boolean = true,
+    useFilledColorIcons: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val accentColor = LocalMasterAccentColor.current ?: LocalVeilAccent.current
+    val masterAccent = LocalMasterAccentColor.current
+    val accentColor = masterAccent ?: LocalVeilAccent.current
     val isLightWallpaper = LocalIsLightWallpaper.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val resolvedOpacity = resolveUnifiedSurfaceOpacity(surfaceOpacity, adaptiveContrast)
     val surfacePalette = remember(resolvedOpacity) {
         resolveUnifiedObsidianSurfacePalette(opacity = resolvedOpacity)
+    }
+    val clampedIconScale = menuIconScale.coerceIn(0.80f, 1.50f)
+    val effectiveGlobalFolderColor = remember(globalFolderColorArgb, masterAccent) {
+        UnifiedVeilColorScale.colorFromArgb(globalFolderColorArgb) ?: masterAccent
     }
 
     val entryIds = remember(folders) {
@@ -448,7 +497,7 @@ fun RadialFolderMenuOverlay(
         }
     }
 
-    val layout = remember(originInRootPx, screenSizePx, density.density, entryIds, safeInsets) {
+    val layout = remember(originInRootPx, screenSizePx, density.density, entryIds, safeInsets, clampedIconScale) {
         computeRadialArcLayout(
             originPx = originInRootPx,
             screenWidthPx = screenSizePx.first,
@@ -456,6 +505,7 @@ fun RadialFolderMenuOverlay(
             density = density.density,
             entryIds = entryIds,
             safeInsets = safeInsets,
+            iconScale = clampedIconScale,
         )
     }
 
@@ -499,10 +549,13 @@ fun RadialFolderMenuOverlay(
         label = "radial_beam_y",
     )
 
-    val iconStyle = remember(isLightWallpaper, adaptiveContrast) {
+    val iconStyle = remember(isLightWallpaper, adaptiveContrast, effectiveGlobalFolderColor, useFilledColorIcons) {
         resolveRadialFolderIconStyle(
             isLightWallpaper = isLightWallpaper,
             adaptiveContrast = adaptiveContrast,
+            globalFolderColor = effectiveGlobalFolderColor,
+            hasBlurredDarkBackdrop = true,
+            useFilledColorIcons = useFilledColorIcons,
         )
     }
     val untargetedIconTint = iconStyle.untargetedIconTint
@@ -525,16 +578,17 @@ fun RadialFolderMenuOverlay(
             .testTag("radial_folder_menu_overlay"),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            val haloScale = clampedIconScale.coerceIn(0.95f, 1.30f)
             // Soft frosted circular backdrop + spotlight cone + shimmering target halo
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val origin = layout.originPx
 
                 // 1) Wide circular frosted radial scrim
-                val outerBackdropRadius = layout.radiusPx + 84.dp.toPx()
+                val outerBackdropRadius = layout.radiusPx + 88.dp.toPx()
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            surfacePalette.cardColor.copy(alpha = 0.44f),
+                            surfacePalette.cardColor.copy(alpha = 0.48f),
                             Color.White.copy(alpha = 0.14f),
                             Color.Transparent,
                         ),
@@ -578,8 +632,9 @@ fun RadialFolderMenuOverlay(
                         val perpX = -dirY
                         val perpY = dirX
 
+                        val haloRadius = (33f * haloScale).dp.toPx()
                         val baseHalfWidth = 10.dp.toPx()
-                        val endHalfWidth = 31.dp.toPx()
+                        val endHalfWidth = haloRadius
                         val startLeft = Offset(origin.x + perpX * baseHalfWidth, origin.y + perpY * baseHalfWidth)
                         val startRight = Offset(origin.x - perpX * baseHalfWidth, origin.y - perpY * baseHalfWidth)
                         val endLeft = Offset(beamTip.x + perpX * endHalfWidth, beamTip.y + perpY * endHalfWidth)
@@ -611,8 +666,8 @@ fun RadialFolderMenuOverlay(
                             origin.y + dirY * 36.dp.toPx(),
                         )
                         val dashEnd = Offset(
-                            beamTip.x - dirX * 33.dp.toPx(),
-                            beamTip.y - dirY * 33.dp.toPx(),
+                            beamTip.x - dirX * (haloRadius + 2.dp.toPx()),
+                            beamTip.y - dirY * (haloRadius + 2.dp.toPx()),
                         )
                         if (hypot(dashEnd.x - dashStart.x, dashEnd.y - dashStart.y) > 8f) {
                             drawLine(
@@ -626,7 +681,7 @@ fun RadialFolderMenuOverlay(
                         }
 
                         // Soft outer bloom behind targeted icon
-                        val bloomRadius = 52.dp.toPx() * shimmerPulse
+                        val bloomRadius = (54f * haloScale).dp.toPx() * shimmerPulse
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
@@ -642,7 +697,6 @@ fun RadialFolderMenuOverlay(
                         )
 
                         // Bright luminous halo orb around targeted icon
-                        val haloRadius = 31.dp.toPx()
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
@@ -697,7 +751,32 @@ fun RadialFolderMenuOverlay(
             }
 
             // 4) Arc item icons (index 0 = Button Settings at far-left; remaining = homeFolders)
-            val iconBoxPx = with(density) { 48.dp.roundToPx() }
+            val slotBoxDp = (if (useFilledColorIcons) 54f else 50f) * clampedIconScale
+            val slotBoxSize = slotBoxDp.coerceAtLeast(48f).dp
+            val iconBoxPx = with(density) { slotBoxSize.roundToPx() }
+            val filledBadgeSize = (48f * clampedIconScale).dp
+            val filledPadding = (7f * clampedIconScale).dp
+            val filledGlyphSize = (34f * clampedIconScale).dp
+            val outlineGlyphSize = (30f * clampedIconScale).dp
+            val filledUntargetedBackingColor = when {
+                adaptiveContrast.isOverrideActive -> Color(0xFF080B12).copy(alpha = 0.78f)
+                isLightWallpaper -> Color(0xFF0E131D).copy(alpha = 0.64f)
+                else -> Color(0xFF0E131D).copy(alpha = 0.48f)
+            }
+            val filledUntargetedBorderColor = when {
+                adaptiveContrast.isOverrideActive -> Color.White.copy(alpha = 0.36f)
+                effectiveGlobalFolderColor != null -> effectiveGlobalFolderColor.copy(alpha = 0.42f)
+                isLightWallpaper -> Color.White.copy(alpha = 0.32f)
+                else -> Color.White.copy(alpha = 0.24f)
+            }
+            val outlineUntargetedBackingColor = when {
+                adaptiveContrast.isOverrideActive -> Color(0xFF080B12).copy(alpha = 0.56f)
+                else -> Color(0xFF0E131D).copy(alpha = 0.32f)
+            }
+            val outlineUntargetedBorderColor = untargetedIconTint.copy(
+                alpha = if (adaptiveContrast.isOverrideActive) 0.32f else 0.22f,
+            )
+
             layout.slots.forEach { slot ->
                 val isTargeted = slot.entryId == activeSlotId
                 val itemScale by animateFloatAsState(
@@ -717,29 +796,71 @@ fun RadialFolderMenuOverlay(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .offset { IntOffset(slotX, slotY) }
-                            .size(48.dp)
+                            .size(slotBoxSize)
                             .graphicsLayer {
                                 scaleX = itemScale
                                 scaleY = itemScale
                             }
                             .testTag("radial_slot_button_settings"),
                     ) {
-                        if (!isTargeted) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = null,
-                                tint = untargetedShadowTint,
+                        if (useFilledColorIcons) {
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .offset(y = 0.8.dp)
-                                    .size(28.dp),
-                            )
+                                    .size(filledBadgeSize)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (!isTargeted) {
+                                            Modifier
+                                                .background(filledUntargetedBackingColor)
+                                                .border(1.dp, filledUntargetedBorderColor, CircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .padding(filledPadding),
+                            ) {
+                                Image(
+                                    imageVector = FilledFolderIcons.SettingsGear,
+                                    contentDescription = stringResource(R.string.radial_menu_button_settings_title),
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(filledGlyphSize),
+                                )
+                            }
+                        } else {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size((42f * clampedIconScale).dp)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (!isTargeted) {
+                                            Modifier
+                                                .background(outlineUntargetedBackingColor)
+                                                .border(0.75.dp, outlineUntargetedBorderColor, CircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            ) {
+                                if (!isTargeted) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Settings,
+                                        contentDescription = null,
+                                        tint = untargetedShadowTint,
+                                        modifier = Modifier
+                                            .offset(y = 0.8.dp)
+                                            .size(outlineGlyphSize),
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = stringResource(R.string.radial_menu_button_settings_title),
+                                    tint = if (isTargeted) targetedIconTint else untargetedIconTint,
+                                    modifier = Modifier.size(outlineGlyphSize),
+                                )
+                            }
                         }
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = stringResource(R.string.radial_menu_button_settings_title),
-                            tint = if (isTargeted) targetedIconTint else untargetedIconTint,
-                            modifier = Modifier.size(28.dp),
-                        )
                     }
                 } else {
                     val folderId = slot.entryId.removePrefix("folder_")
@@ -754,54 +875,99 @@ fun RadialFolderMenuOverlay(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .offset { IntOffset(slotX, slotY) }
-                                .size(48.dp)
+                                .size(slotBoxSize)
                                 .graphicsLayer {
                                     scaleX = itemScale
                                     scaleY = itemScale
                                 }
                                 .testTag("radial_slot_folder_${folderUi.folder.id}"),
                         ) {
-                            if (packBitmap != null) {
-                                if (!isTargeted && iconStyle.shouldTintUntargetedPackBitmap) {
+                            when {
+                                packBitmap != null -> {
+                                    val packSize = (32f * clampedIconScale).dp
+                                    if (!isTargeted && iconStyle.shouldTintUntargetedPackBitmap) {
+                                        Image(
+                                            bitmap = packBitmap,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Fit,
+                                            colorFilter = monochromeTintColorFilter(untargetedShadowTint),
+                                            modifier = Modifier
+                                                .offset(y = 0.8.dp)
+                                                .size(packSize),
+                                        )
+                                    }
                                     Image(
                                         bitmap = packBitmap,
-                                        contentDescription = null,
+                                        contentDescription = folderUi.folder.name,
                                         contentScale = ContentScale.Fit,
-                                        colorFilter = monochromeTintColorFilter(untargetedShadowTint),
-                                        modifier = Modifier
-                                            .offset(y = 0.8.dp)
-                                            .size(30.dp),
+                                        colorFilter = when {
+                                            isTargeted -> monochromeTintColorFilter(targetedIconTint)
+                                            iconStyle.shouldTintUntargetedPackBitmap ->
+                                                monochromeTintColorFilter(untargetedIconTint)
+                                            else -> null
+                                        },
+                                        modifier = Modifier.size(packSize),
                                     )
                                 }
-                                Image(
-                                    bitmap = packBitmap,
-                                    contentDescription = folderUi.folder.name,
-                                    contentScale = ContentScale.Fit,
-                                    colorFilter = when {
-                                        isTargeted -> monochromeTintColorFilter(targetedIconTint)
-                                        iconStyle.shouldTintUntargetedPackBitmap ->
-                                            monochromeTintColorFilter(untargetedIconTint)
-                                        else -> null
-                                    },
-                                    modifier = Modifier.size(30.dp),
-                                )
-                            } else {
-                                if (!isTargeted) {
-                                    Icon(
-                                        imageVector = vector,
-                                        contentDescription = null,
-                                        tint = untargetedShadowTint,
+                                useFilledColorIcons -> {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .offset(y = 0.8.dp)
-                                            .size(29.dp),
-                                    )
+                                            .size(filledBadgeSize)
+                                            .clip(CircleShape)
+                                            .then(
+                                                if (!isTargeted) {
+                                                    Modifier
+                                                        .background(filledUntargetedBackingColor)
+                                                        .border(1.dp, filledUntargetedBorderColor, CircleShape)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .padding(filledPadding),
+                                    ) {
+                                        Image(
+                                            imageVector = filledFolderIconForKey(folderUi.folder.iconKey),
+                                            contentDescription = folderUi.folder.name,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(filledGlyphSize),
+                                        )
+                                    }
                                 }
-                                Icon(
-                                    imageVector = vector,
-                                    contentDescription = folderUi.folder.name,
-                                    tint = if (isTargeted) targetedIconTint else untargetedIconTint,
-                                    modifier = Modifier.size(29.dp),
-                                )
+                                else -> {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size((42f * clampedIconScale).dp)
+                                            .clip(CircleShape)
+                                            .then(
+                                                if (!isTargeted) {
+                                                    Modifier
+                                                        .background(outlineUntargetedBackingColor)
+                                                        .border(0.75.dp, outlineUntargetedBorderColor, CircleShape)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                    ) {
+                                        if (!isTargeted) {
+                                            Icon(
+                                                imageVector = vector,
+                                                contentDescription = null,
+                                                tint = untargetedShadowTint,
+                                                modifier = Modifier
+                                                    .offset(y = 0.8.dp)
+                                                    .size(outlineGlyphSize),
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = vector,
+                                            contentDescription = folderUi.folder.name,
+                                            tint = if (isTargeted) targetedIconTint else untargetedIconTint,
+                                            modifier = Modifier.size(outlineGlyphSize),
+                                        )
+                                    }
+                                }
                             }
 
                             if (showFolderUnread) {
@@ -809,7 +975,7 @@ fun RadialFolderMenuOverlay(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .padding(top = 6.dp, end = 6.dp)
+                                        .padding(top = 4.dp, end = 4.dp)
                                         .size(if (totalUnreadInFolder > 9) 13.dp else 10.dp)
                                         .clip(CircleShape)
                                         .background(UnreadFolderOrange)

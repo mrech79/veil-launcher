@@ -258,6 +258,7 @@
     <string name="settings_icon_style">App icons &amp; icon pack</string>
     <string name="settings_icon_style_monochrome">Veil Monochrome (Default)</string>
     <string name="settings_icon_style_original">Original app colors</string>
+    <string name="settings_icon_style_filled_color">Filled Color</string>
     <string name="settings_icon_style_pack_prefix">Icon pack: %1$s</string>
     <string name="picker_icon_style_title">App Icons &amp; Icon Pack</string>
     <string name="picker_icon_pack_section">Installed Icon Packs</string>
