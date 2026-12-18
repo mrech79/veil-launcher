@@ -15,6 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
 import com.example.data.WallpaperConfigStore
@@ -144,6 +146,108 @@ class WallpaperLuminanceSampler {
         val bmpBottom = ((clampedBottom - offsetY) / scale).roundToInt().coerceIn(bmpTop + 1, bmH)
 
         return averageLuminanceInRect(bitmap, bmpLeft, bmpTop, bmpRight, bmpBottom)
+    }
+
+    /**
+     * Extracts and refracts a circular patch of the active wallpaper directly beneath
+     * [boundsInScreen] using convex spherical lens optics (center magnification, outer barrel
+     * refraction, and subtle chromatic dispersion near the curved glass rim).
+     */
+    fun extractRefractedDomePatch(
+        boundsInScreen: Rect,
+        screenSize: IntSize,
+        outputSizePx: Int = 96,
+    ): ImageBitmap? {
+        val bitmap = sampledBitmap
+        if (bitmap == null || bitmap.isRecycled || bitmap.width <= 1 || bitmap.height <= 1) {
+            return null
+        }
+        if (screenSize.width <= 0 || screenSize.height <= 0 || boundsInScreen.isEmpty) {
+            return null
+        }
+        val size = outputSizePx.coerceIn(48, 128)
+        val screenW = screenSize.width.toFloat()
+        val screenH = screenSize.height.toFloat()
+        val bmW = bitmap.width
+        val bmH = bitmap.height
+
+        // Center-crop scale mapping matching Android's WallpaperManager surface crop
+        val scale = max(screenW / bmW.toFloat(), screenH / bmH.toFloat())
+        val scaledW = bmW * scale
+        val scaledH = bmH * scale
+        val offsetX = (screenW - scaledW) / 2f
+        val offsetY = (screenH - scaledH) / 2f
+
+        val centerBmpX = (boundsInScreen.center.x - offsetX) / scale
+        val centerBmpY = (boundsInScreen.center.y - offsetY) / scale
+        val radiusBmp = ((boundsInScreen.width + boundsInScreen.height) * 0.25f / scale).coerceAtLeast(4f)
+
+        val srcPixels = IntArray(bmW * bmH)
+        bitmap.getPixels(srcPixels, 0, bmW, 0, 0, bmW, bmH)
+        val outPixels = IntArray(size * size)
+        val half = (size - 1) * 0.5f
+        val invHalf = 1f / half
+
+        fun sampleChannel(fx: Float, fy: Float, shift: Int): Int {
+            val cx = fx.coerceIn(0f, (bmW - 1).toFloat())
+            val cy = fy.coerceIn(0f, (bmH - 1).toFloat())
+            val x0 = cx.toInt()
+            val y0 = cy.toInt()
+            val x1 = (x0 + 1).coerceAtMost(bmW - 1)
+            val y1 = (y0 + 1).coerceAtMost(bmH - 1)
+            val tx = cx - x0
+            val ty = cy - y0
+
+            val c00 = (srcPixels[y0 * bmW + x0] ushr shift) and 0xFF
+            val c10 = (srcPixels[y0 * bmW + x1] ushr shift) and 0xFF
+            val c01 = (srcPixels[y1 * bmW + x0] ushr shift) and 0xFF
+            val c11 = (srcPixels[y1 * bmW + x1] ushr shift) and 0xFF
+
+            val top = c00 + (c10 - c00) * tx
+            val bottom = c01 + (c11 - c01) * tx
+            return (top + (bottom - top) * ty).roundToInt().coerceIn(0, 255)
+        }
+
+        for (py in 0 until size) {
+            val ny = (py - half) * invHalf
+            val ny2 = ny * ny
+            val rowOffset = py * size
+            for (px in 0 until size) {
+                val nx = (px - half) * invHalf
+                val r2 = nx * nx + ny2
+                if (r2 > 1.0f) {
+                    outPixels[rowOffset + px] = 0
+                    continue
+                }
+                val r = kotlin.math.sqrt(r2)
+                // Convex dome refraction: ~1.28x center magnification transitioning into steep
+                // spherical bending near the glass rim (r -> 1.0 pulls surrounding rays inward).
+                val domeBend = 0.78f + 0.34f * r2 * r2
+                val refractedX = centerBmpX + nx * radiusBmp * domeBend
+                val refractedY = centerBmpY + ny * radiusBmp * domeBend
+
+                // Subtle chromatic dispersion near steep outer curvature (r > 0.68)
+                val dispersion = ((r - 0.68f).coerceAtLeast(0f) / 0.32f) * 0.045f * radiusBmp
+                val dirX = if (r > 0.001f) nx / r else 0f
+                val dirY = if (r > 0.001f) ny / r else 0f
+
+                val red = sampleChannel(refractedX + dirX * dispersion, refractedY + dirY * dispersion, 16)
+                val green = sampleChannel(refractedX, refractedY, 8)
+                val blue = sampleChannel(refractedX - dirX * dispersion, refractedY - dirY * dispersion, 0)
+
+                val edgeAlpha = if (r > 0.96f) {
+                    ((1f - r) / 0.04f).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+                val alpha = (edgeAlpha * 255f).roundToInt().coerceIn(0, 255)
+                outPixels[rowOffset + px] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+            }
+        }
+
+        val outBmp = createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        outBmp.setPixels(outPixels, 0, size, 0, 0, size, size)
+        return outBmp.asImageBitmap()
     }
 
     private fun sampleFullBitmapLuminance(bitmap: Bitmap): Float =

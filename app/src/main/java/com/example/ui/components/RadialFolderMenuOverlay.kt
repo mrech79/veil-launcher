@@ -930,14 +930,14 @@ fun RadialFolderMenuOverlay(
                     center = origin,
                 )
 
-                // 2) Inner frosted translucent orb right behind the 5-way button
+                // 2) Subtle optical glass refraction ring framing the 5-way convex dome
                 val innerOrbRadius = 104.dp.toPx()
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.24f),
-                            Color.White.copy(alpha = 0.14f),
-                            Color.White.copy(alpha = 0.06f),
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (isLightWallpaper) 0.14f else 0.10f),
+                            Color.White.copy(alpha = 0.04f),
                         ),
                         center = origin,
                         radius = innerOrbRadius,
@@ -946,7 +946,7 @@ fun RadialFolderMenuOverlay(
                     center = origin,
                 )
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.22f),
+                    color = Color.White.copy(alpha = if (isLightWallpaper) 0.30f else 0.20f),
                     radius = innerOrbRadius,
                     center = origin,
                     style = Stroke(width = 0.9.dp.toPx()),
@@ -1059,24 +1059,6 @@ fun RadialFolderMenuOverlay(
                                 style = Stroke(width = 2.4.dp.toPx()),
                             )
                         }
-
-                        // Accent sparkles along the halo rim
-                        drawSparkleStar(
-                            center = Offset(
-                                beamTip.x + haloRadius * cos((shimmerAngle - 45f) * PI.toFloat() / 180f),
-                                beamTip.y + haloRadius * sin((shimmerAngle - 45f) * PI.toFloat() / 180f),
-                            ),
-                            armPx = 6.dp.toPx(),
-                            alpha = spotlightAlpha * 0.92f,
-                        )
-                        drawSparkleStar(
-                            center = Offset(
-                                beamTip.x + haloRadius * cos((shimmerAngle + 145f) * PI.toFloat() / 180f),
-                                beamTip.y + haloRadius * sin((shimmerAngle + 145f) * PI.toFloat() / 180f),
-                            ),
-                            armPx = 4.5.dp.toPx(),
-                            alpha = spotlightAlpha * 0.78f,
-                        )
                     }
                 }
             }

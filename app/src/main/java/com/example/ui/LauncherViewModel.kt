@@ -2999,6 +2999,61 @@ class LauncherViewModel(
         if (!opened) {
             launchApp(item.app)
         }
+
+        val matchingSnapshotEntries = VeilNotificationListener.snapshotFlow.value.notifications
+            .filter { entry ->
+                entry.packageName == item.packageName ||
+                    entry.badgeKey == item.badgeKey ||
+                    entry.sbnKey == item.sbnKey ||
+                    (!item.groupKey.isNullOrBlank() && entry.groupKey == item.groupKey)
+            }
+        val matchingVisibleItems = uiState.value.radialFanNotificationsByFolderId.values
+            .flatten()
+            .filter { candidate ->
+                candidate.packageName == item.packageName ||
+                    candidate.badgeKey == item.badgeKey ||
+                    candidate.sbnKey == item.sbnKey ||
+                    (!item.groupKey.isNullOrBlank() && candidate.groupKey == item.groupKey)
+            }
+
+        val canceledKeys = if (!item.groupKey.isNullOrBlank()) {
+            VeilNotificationListener.cancelGroup(
+                packageName = item.packageName,
+                groupKey = item.groupKey,
+                fallbackSbnKey = item.sbnKey,
+            )
+        } else {
+            VeilNotificationListener.cancelAllNotificationsForPackage(
+                packageName = item.packageName,
+                userSerial = item.app.userSerialNumber,
+                groupKey = item.groupKey,
+                fallbackSbnKey = item.sbnKey,
+            )
+        }
+
+        val maxObservedTs = maxOf(
+            item.timestampMs,
+            matchingSnapshotEntries.maxOfOrNull { it.timestampMs } ?: item.timestampMs,
+            matchingVisibleItems.maxOfOrNull { it.timestampMs } ?: item.timestampMs,
+        )
+        interactionStateFlow.update { current ->
+            val nextDismissed = current.dismissedRadialFanNotificationTimestamps.toMutableMap()
+            val prevItem = nextDismissed[item.sbnKey] ?: Long.MIN_VALUE
+            nextDismissed[item.sbnKey] = maxOf(prevItem, maxObservedTs)
+            matchingSnapshotEntries.forEach { entry ->
+                val prev = nextDismissed[entry.sbnKey] ?: Long.MIN_VALUE
+                nextDismissed[entry.sbnKey] = maxOf(prev, entry.timestampMs)
+            }
+            matchingVisibleItems.forEach { visible ->
+                val prev = nextDismissed[visible.sbnKey] ?: Long.MIN_VALUE
+                nextDismissed[visible.sbnKey] = maxOf(prev, visible.timestampMs)
+            }
+            canceledKeys.forEach { key ->
+                val prev = nextDismissed[key] ?: Long.MIN_VALUE
+                nextDismissed[key] = maxOf(prev, maxObservedTs)
+            }
+            current.copy(dismissedRadialFanNotificationTimestamps = nextDismissed)
+        }
     }
 
     fun setFavoriteApps(keys: List<String>) {
@@ -3768,6 +3823,7 @@ fun buildRadialFanNotificationsByFolderId(
                             timestampMs = entry.timestampMs,
                             conversationId = entry.conversationId,
                             contentIntent = entry.contentIntent,
+                            groupKey = entry.groupKey,
                         )
                     }
                 }

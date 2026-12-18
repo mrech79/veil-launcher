@@ -1091,6 +1091,7 @@ data class RadialFanNotificationItem(
     val timestampMs: Long,
     val conversationId: String? = null,
     val contentIntent: PendingIntent? = null,
+    val groupKey: String? = null,
 )
 
 @Immutable

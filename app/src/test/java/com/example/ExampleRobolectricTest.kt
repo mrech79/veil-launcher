@@ -92,14 +92,19 @@ import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
 import com.example.service.VeilWallpaperService
 import com.example.model.AppItem
+import com.example.model.DualButtonIconKey
 import com.example.model.FolderIconKey
+import com.example.model.RadialFanNotificationItem
 import com.example.ui.LauncherViewModel
 import com.example.ui.buildRadialFanNotificationsByFolderId
 import com.example.ui.filterRadialFanNotifications
 import com.example.data.OpenMeteoResponse
+import com.example.ui.components.DualActionButton
 import com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID
 import com.example.ui.components.RadialArcTarget
 import com.example.ui.components.RadialFanGestureState
+import com.example.ui.components.RadialRimNotificationDot
+import com.example.ui.components.resolveGlassDomeOpticalPalette
 import com.example.ui.components.buildHealthPillDisplayMetrics
 import com.example.ui.components.computeRadialArcLayout
 import com.example.ui.components.computeRadialClearAllPillBounds
@@ -161,6 +166,8 @@ import com.example.ui.theme.AdaptiveNightSoftWhite
 import com.example.ui.theme.AdaptiveOffWhiteNormal
 import com.example.ui.theme.NORMAL_LUMINANCE_THRESHOLD
 import com.example.ui.theme.OVERRIDE_LUMINANCE_THRESHOLD
+import com.example.ui.theme.LocalScreenBoundsSize
+import com.example.ui.theme.LocalWallpaperLuminanceSampler
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.WallpaperLuminanceSampler
@@ -4207,6 +4214,240 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("drawer_app_com.example.work").assertIsDisplayed()
     composeTestRule.onNodeWithTag("drawer_app_com.example.personal").assertDoesNotExist()
   }
+
+  @Test
+  fun `selecting notification in 5-way fan cancels package notifications on listener and clears rim dot`() {
+    val canceledKeys = mutableListOf<String>()
+
+    val myHandle = Process.myUserHandle()
+    val groundNewsApp = AppItem(
+      componentKey = "com.groundnews.app/.Main|0",
+      packageName = "com.groundnews.app",
+      className = "com.groundnews.app.Main",
+      label = "Ground News",
+      userHandle = myHandle,
+      userSerialNumber = 0L,
+      isWorkProfile = false,
+      iconBitmap = null,
+    )
+    val roborockApp = AppItem(
+      componentKey = "com.roborock.smart/.Main|0",
+      packageName = "com.roborock.smart",
+      className = "com.roborock.smart.Main",
+      label = "Roborock",
+      userHandle = myHandle,
+      userSerialNumber = 0L,
+      isWorkProfile = false,
+      iconBitmap = null,
+    )
+    val newsFolderUi = HomeFolderUi(
+      folder = AppFolder(
+        id = "news_folder",
+        name = "News",
+        appKeys = listOf(groundNewsApp.componentKey),
+        iconKey = FolderIconKey.NEWS,
+      ),
+      apps = listOf(groundNewsApp),
+    )
+    val homeFolderUi = HomeFolderUi(
+      folder = AppFolder(
+        id = "home_folder",
+        name = "Home",
+        appKeys = listOf(roborockApp.componentKey),
+        iconKey = FolderIconKey.HOME,
+      ),
+      apps = listOf(roborockApp),
+    )
+    val foldersUi = listOf(newsFolderUi, homeFolderUi)
+
+    val groundNewsEntry1 = ActiveNotificationEntry(
+      sbnKey = "0|com.groundnews.app|101|null|1000",
+      packageName = "com.groundnews.app",
+      userSerial = 0L,
+      badgeKey = "com.groundnews.app|0",
+      title = "Breaking Blindspot",
+      text = "Top headline coverage",
+      previewText = "Breaking Blindspot: Top headline coverage",
+      timestampMs = 10_000L,
+      groupKey = "0|com.groundnews.app|g:news_group",
+    )
+    val groundNewsEntry2 = ActiveNotificationEntry(
+      sbnKey = "0|com.groundnews.app|102|null|1000",
+      packageName = "com.groundnews.app",
+      userSerial = 0L,
+      badgeKey = "com.groundnews.app|0",
+      title = "Daily Briefing",
+      text = "Morning digest ready",
+      previewText = "Daily Briefing: Morning digest ready",
+      timestampMs = 11_000L,
+      groupKey = "0|com.groundnews.app|g:news_group",
+    )
+    val roborockEntry = ActiveNotificationEntry(
+      sbnKey = "0|com.roborock.smart|201|null|1000",
+      packageName = "com.roborock.smart",
+      userSerial = 0L,
+      badgeKey = "com.roborock.smart|0",
+      title = "Roborock",
+      text = "Cleaning finished",
+      previewText = "Roborock: Cleaning finished",
+      timestampMs = 12_000L,
+      groupKey = "0|com.roborock.smart|g:vacuum",
+    )
+
+    try {
+      VeilNotificationListener.cancelOnServiceHookForTesting = { keys ->
+        canceledKeys.addAll(keys)
+      }
+      VeilNotificationListener.seedEntriesForTesting(
+        entries = listOf(groundNewsEntry1, groundNewsEntry2, roborockEntry),
+        isConnected = true,
+      )
+
+      val app = ApplicationProvider.getApplicationContext<Application>()
+      val viewModel = LauncherViewModel(app)
+
+      val layout = computeRadialArcLayout(
+        originPx = Offset(206f, 760f),
+        screenWidthPx = 412f,
+        screenHeightPx = 892f,
+        density = 1f,
+        entryIds = listOf(RADIAL_BUTTON_SETTINGS_ID, "folder_news_folder", "folder_home_folder"),
+      )
+
+      // Before selection: both folders have rim dots
+      val initialByFolder = buildRadialFanNotificationsByFolderId(
+        folders = foldersUi,
+        filteredEntries = VeilNotificationListener.snapshotFlow.value.notifications,
+      )
+      val initialDots = computeRadialRimNotificationDots(
+        layout = layout,
+        unreadCountByFolderId = initialByFolder.mapValues { it.value.size },
+        rimRadiusPx = 29f,
+      )
+      assertEquals(listOf("news_folder", "home_folder"), initialDots.map { it.folderId })
+
+      // Select one Ground News notification from the 5-way fan
+      val selectedGroundNews = initialByFolder.getValue("news_folder").first()
+      viewModel.openRadialFanNotification(selectedGroundNews)
+
+      // Listener cancel method must be called for ALL notifications of com.groundnews.app (and not Roborock)
+      assertTrue(
+        "Expected both Ground News notification keys to be canceled, got $canceledKeys",
+        canceledKeys.containsAll(listOf(groundNewsEntry1.sbnKey, groundNewsEntry2.sbnKey)),
+      )
+      assertFalse(
+        "Roborock notification must not be canceled when selecting Ground News",
+        canceledKeys.contains(roborockEntry.sbnKey),
+      )
+
+      // Snapshot immediately drops all Ground News entries while preserving Roborock
+      val remainingAfterGroundNews = VeilNotificationListener.snapshotFlow.value.notifications
+      assertEquals(listOf(roborockEntry.sbnKey), remainingAfterGroundNews.map { it.sbnKey })
+
+      val afterGroundNewsByFolder = buildRadialFanNotificationsByFolderId(
+        folders = foldersUi,
+        filteredEntries = remainingAfterGroundNews,
+      )
+      val dotsAfterGroundNews = computeRadialRimNotificationDots(
+        layout = layout,
+        unreadCountByFolderId = afterGroundNewsByFolder.mapValues { it.value.size },
+        rimRadiusPx = 29f,
+      )
+      assertEquals(listOf("home_folder"), dotsAfterGroundNews.map { it.folderId })
+
+      // Now select Roborock notification -> cancels Roborock and removes the final rim dot
+      val selectedRoborock = afterGroundNewsByFolder.getValue("home_folder").first()
+      viewModel.openRadialFanNotification(selectedRoborock)
+      assertTrue(canceledKeys.contains(roborockEntry.sbnKey))
+      assertTrue(VeilNotificationListener.snapshotFlow.value.notifications.isEmpty())
+
+      val finalDots = computeRadialRimNotificationDots(
+        layout = layout,
+        unreadCountByFolderId = buildRadialFanNotificationsByFolderId(
+          folders = foldersUi,
+          filteredEntries = VeilNotificationListener.snapshotFlow.value.notifications,
+        ).mapValues { it.value.size },
+        rimRadiusPx = 29f,
+      )
+      assertTrue("Expected all rim dots to disappear once all notifications are dismissed", finalDots.isEmpty())
+    } finally {
+      VeilNotificationListener.cancelOnServiceHookForTesting = null
+      VeilNotificationListener.seedEntriesForTesting(emptyList(), isConnected = false)
+    }
+  }
+
+  @Test
+  fun `glass dome 5-way button adapts to wallpaper brightness and hides rim orange bead when notifications dismissed`() {
+    val brightPalette = resolveGlassDomeOpticalPalette(
+      backgroundLuminance = 0.82f,
+      wallpaperTint = Color(0xFF9AC5F4),
+      adaptiveContrast = AdaptiveContrastState(),
+    )
+    val darkPalette = resolveGlassDomeOpticalPalette(
+      backgroundLuminance = 0.14f,
+      wallpaperTint = Color(0xFF3A5A8C),
+      adaptiveContrast = AdaptiveContrastState(),
+    )
+    assertTrue("Expected daylight palette for bright wallpaper", brightPalette.isBrightBackdrop)
+    assertFalse("Expected dark refraction palette for dark wallpaper", darkPalette.isBrightBackdrop)
+    assertTrue(brightPalette.rimHighlightColor.alpha > darkPalette.rimHighlightColor.alpha)
+
+    // Verify convex optical dome patch extraction works from a synthetic wallpaper bitmap
+    val syntheticWallpaper = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+      eraseColor(android.graphics.Color.rgb(40, 110, 190))
+    }
+    val sampler = WallpaperLuminanceSampler(testBitmap = syntheticWallpaper, fallbackLuminance = 0.25f)
+    val refracted = sampler.extractRefractedDomePatch(
+      boundsInScreen = Rect(160f, 720f, 224f, 784f),
+      screenSize = IntSize(412, 892),
+      outputSizePx = 64,
+    )
+    assertNotNull("Expected refracted wallpaper patch for convex glass dome", refracted)
+
+    val activeDot = RadialRimNotificationDot(
+      folderId = "news_folder",
+      angleDeg = -90f,
+      directionUnit = Offset(0f, -1f),
+      rimOffsetPx = Offset(0f, -29f),
+      unreadCount = 2,
+    )
+    var rimDots by mutableStateOf(listOf(activeDot))
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        androidx.compose.runtime.CompositionLocalProvider(
+          LocalWallpaperLuminanceSampler provides sampler,
+          LocalScreenBoundsSize provides IntSize(412, 892),
+        ) {
+          DualActionButton(
+            primaryApp = null,
+            swipeUpApp = null,
+            swipeLeftApp = null,
+            swipeDownApp = null,
+            swipeRightApp = null,
+            iconKey = DualButtonIconKey.SPARK,
+            rimNotificationDots = rimDots,
+            onTapLaunch = {},
+            onSwipeUpLaunch = {},
+            onSwipeLeftLaunch = {},
+            onSwipeDownLaunch = {},
+            onSwipeRightLaunch = {},
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("dual_action_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dual_action_glass_dome").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dual_action_button_rim_dots").assertIsDisplayed()
+
+    // Dismissing all non-duplicate notifications for the app clears the rim orange glass bead
+    rimDots = emptyList()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("dual_action_button_rim_dots").assertDoesNotExist()
+  }
 }
+
 
 

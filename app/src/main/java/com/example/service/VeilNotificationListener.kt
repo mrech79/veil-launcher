@@ -63,6 +63,7 @@ data class ActiveNotificationEntry(
     val timestampMs: Long,
     val conversationId: String? = null,
     val contentIntent: PendingIntent? = null,
+    val groupKey: String? = null,
 )
 
 data class ReplyableMessagingNotification(
@@ -222,6 +223,118 @@ class VeilNotificationListener : NotificationListenerService() {
             if (keysToCancel.isNotEmpty()) {
                 cancelOnService(keysToCancel)
             }
+        }
+
+        /**
+         * Cancels all clearable notifications for [packageName] (and matching [groupKey] / group
+         * summaries when present) on the Android notification shade and immediately removes them
+         * from the listener snapshot so launcher indicators clear without delay.
+         */
+        fun cancelAllNotificationsForPackage(
+            packageName: String,
+            userSerial: Long? = null,
+            groupKey: String? = null,
+            fallbackSbnKey: String? = null,
+        ): List<String> {
+            val pkg = packageName.trim()
+            val normalizedGroupKey = groupKey?.trim()?.takeIf { it.isNotEmpty() }
+            val normalizedFallbackKey = fallbackSbnKey?.trim()?.takeIf { it.isNotEmpty() }
+            if (pkg.isEmpty() && normalizedGroupKey == null && normalizedFallbackKey == null) {
+                return emptyList()
+            }
+
+            val service = activeInstance
+            val activeSbns = if (service != null) {
+                runCatching { service.activeNotifications }.getOrNull()
+            } else {
+                null
+            }
+
+            val keysToCancel = linkedSetOf<String>()
+            val matchedGroupKeys = linkedSetOf<String>()
+            if (normalizedGroupKey != null) {
+                matchedGroupKeys.add(normalizedGroupKey)
+            }
+            if (normalizedFallbackKey != null) {
+                keysToCancel.add(normalizedFallbackKey)
+            }
+
+            synchronized(lock) {
+                activeEntriesByKey.values.forEach { entry ->
+                    val pkgMatch = pkg.isNotEmpty() &&
+                        entry.packageName == pkg &&
+                        (userSerial == null || entry.userSerial == userSerial)
+                    val groupMatch = normalizedGroupKey != null && entry.groupKey == normalizedGroupKey
+                    if (pkgMatch || groupMatch || entry.sbnKey == normalizedFallbackKey) {
+                        keysToCancel.add(entry.sbnKey)
+                        entry.groupKey?.takeIf { it.isNotBlank() }?.let { matchedGroupKeys.add(it) }
+                    }
+                }
+                activeReplyableByKey.values.forEach { entry ->
+                    val pkgMatch = pkg.isNotEmpty() &&
+                        entry.packageName == pkg &&
+                        (userSerial == null || entry.userSerial == userSerial)
+                    if (pkgMatch || entry.sbnKey == normalizedFallbackKey) {
+                        keysToCancel.add(entry.sbnKey)
+                    }
+                }
+                if (activeSbns != null) {
+                    activeSbns.forEach { sbn ->
+                        val sbnKey = sbn.key?.takeIf { it.isNotBlank() } ?: return@forEach
+                        val sbnPkg = sbn.packageName?.trim().orEmpty()
+                        val sbnGroup = sbn.groupKey?.trim().orEmpty()
+                        val matchesPackage = pkg.isNotEmpty() && sbnPkg == pkg
+                        val matchesGroup = sbnGroup.isNotEmpty() && sbnGroup in matchedGroupKeys
+                        if (!matchesPackage && !matchesGroup && sbnKey != normalizedFallbackKey) {
+                            return@forEach
+                        }
+                        if (!isClearableForPackageDismiss(sbn)) {
+                            return@forEach
+                        }
+                        keysToCancel.add(sbnKey)
+                    }
+                }
+                if (keysToCancel.isNotEmpty()) {
+                    locallyDismissedKeys.addAll(keysToCancel)
+                    keysToCancel.forEach { key ->
+                        activeEntriesByKey.remove(key)
+                        activeReplyableByKey.remove(key)
+                        activeRawPackagesByKey.remove(key)
+                    }
+                    publishSnapshotLocked(isConnected = activeInstance != null)
+                }
+            }
+
+            val canceledList = keysToCancel.toList()
+            if (canceledList.isNotEmpty()) {
+                cancelOnService(canceledList)
+            }
+            return canceledList
+        }
+
+        fun cancelGroup(
+            packageName: String,
+            groupKey: String?,
+            fallbackSbnKey: String? = null,
+        ): List<String> = cancelAllNotificationsForPackage(
+            packageName = packageName,
+            groupKey = groupKey,
+            fallbackSbnKey = fallbackSbnKey,
+        )
+
+        private fun isClearableForPackageDismiss(sbn: StatusBarNotification): Boolean {
+            val notification = sbn.notification ?: return true
+            val flags = notification.flags
+            if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return false
+            if ((flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return false
+            if (sbn.isOngoing) return false
+            val extras = notification.extras
+            val template = extras?.getString(Notification.EXTRA_TEMPLATE)
+            val isMediaStyle = template == Notification.MediaStyle::class.java.name ||
+                template?.endsWith(".MediaStyle") == true ||
+                extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true ||
+                notification.category == Notification.CATEGORY_TRANSPORT
+            return !isMediaStyle
         }
 
         fun sendDirectReply(
@@ -399,7 +512,11 @@ class VeilNotificationListener : NotificationListenerService() {
             }
         }
 
+        @Volatile
+        internal var cancelOnServiceHookForTesting: ((List<String>) -> Unit)? = null
+
         private fun cancelOnService(sbnKeys: List<String>) {
+            cancelOnServiceHookForTesting?.invoke(sbnKeys)
             val service = activeInstance ?: return
             runCatching {
                 service.cancelNotifications(sbnKeys.toTypedArray())
@@ -568,6 +685,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 timestampMs = timestamp,
                 conversationId = shortcutId ?: conversationTitle,
                 contentIntent = sbn.notification.contentIntent,
+                groupKey = sbn.groupKey?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
 
