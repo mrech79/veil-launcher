@@ -142,6 +142,7 @@ import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PacificoFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
@@ -153,13 +154,17 @@ import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSlider
+import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
-import kotlin.math.roundToInt
 import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -187,6 +192,8 @@ fun FloatingGlassActionMenuPopup(
     menuTestTag: String = "floating_action_menu",
 ) {
     if (!expanded || actions.isEmpty()) return
+    val veilTheme = LocalVeilTheme.current
+    val menuShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
     Popup(
         alignment = alignment,
         offset = offset,
@@ -197,13 +204,13 @@ fun FloatingGlassActionMenuPopup(
             dismissOnClickOutside = focusable,
         ),
     ) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = Color(0xEC0D121A),
-            border = BorderStroke(1.dp, VeilHairlineStrong),
-            shadowElevation = 14.dp,
+        Box(
             modifier = Modifier
                 .width(236.dp)
+                .veilSurface(
+                    tier = VeilSurfaceTier.OVERLAY,
+                    shape = menuShape,
+                )
                 .testTag(menuTestTag),
         ) {
             Column(modifier = Modifier.padding(vertical = 6.dp)) {
@@ -1811,6 +1818,7 @@ fun ClockSettingsDialog(
     onDismiss: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
+    val veilTheme = LocalVeilTheme.current
     val context = LocalContext.current
     val styles = listOf(
         ClockStyleId.ANALOG_FORECAST_CARD to stringResource(R.string.clock_style_analog_forecast),
@@ -1830,8 +1838,8 @@ fun ClockSettingsDialog(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(animationSpec = tween(durationMillis = 190)),
-        exit = fadeOut(animationSpec = tween(durationMillis = 170)),
+        enter = fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
+        exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
         modifier = Modifier
             .fillMaxSize()
             .zIndex(40f),
@@ -1840,6 +1848,7 @@ fun ClockSettingsDialog(
             if (isPendingWidgetInsert) onCancelPendingInsert() else onDismiss()
         }
 
+        val dialogShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -1855,19 +1864,20 @@ fun ClockSettingsDialog(
                     },
                 ),
         ) {
-            Surface(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth(0.93f)
                     .heightIn(max = 780.dp)
+                    .veilSurface(
+                        tier = VeilSurfaceTier.OVERLAY,
+                        shape = dialogShape,
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},
                     )
                     .testTag("clock_settings_dialog"),
-                shape = RoundedCornerShape(24.dp),
-                color = VeilDarkGlassDeep,
-                border = BorderStroke(1.dp, VeilHairlineStrong),
             ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -2117,7 +2127,7 @@ fun ClockSettingsDialog(
                             modifier = Modifier.testTag("clock_setting_glass_opacity_value"),
                         )
                     }
-                    Slider(
+                    VeilSlider(
                         value = clampedGlassOpacity,
                         onValueChange = { raw ->
                             val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f).coerceIn(0f, 1f)
@@ -2125,11 +2135,6 @@ fun ClockSettingsDialog(
                         },
                         valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
                         steps = 19,
-                        colors = SliderDefaults.colors(
-                            thumbColor = accentColor,
-                            activeTrackColor = accentColor,
-                            inactiveTrackColor = VeilHairlineStrong,
-                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("clock_setting_glass_opacity_slider"),
@@ -2143,6 +2148,7 @@ fun ClockSettingsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onSetShowAlarm(!showAlarm) }
                         .padding(vertical = 6.dp)
@@ -2161,16 +2167,9 @@ fun ClockSettingsDialog(
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
+                    VeilSwitch(
                         checked = showAlarm,
                         onCheckedChange = onSetShowAlarm,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color(0xFF06131A),
-                            checkedTrackColor = accentColor,
-                            uncheckedThumbColor = VeilMutedSilver,
-                            uncheckedTrackColor = VeilCardGlass,
-                            uncheckedBorderColor = VeilHairlineStrong,
-                        ),
                     )
                 }
 
@@ -2198,16 +2197,9 @@ fun ClockSettingsDialog(
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
+                    VeilSwitch(
                         checked = showBattery,
                         onCheckedChange = onSetShowBattery,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color(0xFF06131A),
-                            checkedTrackColor = accentColor,
-                            uncheckedThumbColor = VeilMutedSilver,
-                            uncheckedTrackColor = VeilCardGlass,
-                            uncheckedBorderColor = VeilHairlineStrong,
-                        ),
                     )
                 }
 
@@ -2235,16 +2227,9 @@ fun ClockSettingsDialog(
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
+                    VeilSwitch(
                         checked = showWeather,
                         onCheckedChange = onSetShowWeather,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color(0xFF06131A),
-                            checkedTrackColor = accentColor,
-                            uncheckedThumbColor = VeilMutedSilver,
-                            uncheckedTrackColor = VeilCardGlass,
-                            uncheckedBorderColor = VeilHairlineStrong,
-                        ),
                     )
                 }
                 }
@@ -2260,32 +2245,26 @@ fun ClockSettingsDialog(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                 ) {
                     if (displayPendingInsert) {
-                        OutlinedButton(
+                        VeilPillButton(
                             onClick = onCancelPendingInsert,
-                            border = BorderStroke(1.dp, VeilHairlineStrong),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("clock_settings_cancel_btn"),
+                            tier = VeilSurfaceTier.SUBTLE,
+                            modifier = Modifier.testTag("clock_settings_cancel_btn"),
                         ) {
                             Text(
                                 text = stringResource(R.string.picker_cancel),
                                 color = VeilSilver,
                             )
                         }
-                        Button(
+                        VeilPillButton(
                             onClick = onConfirmPendingInsert,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accentColor,
-                                contentColor = Color(0xFF06131A),
-                            ),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("clock_settings_apply_btn"),
+                            selected = true,
+                            tier = VeilSurfaceTier.ELEVATED,
+                            modifier = Modifier.testTag("clock_settings_apply_btn"),
                         ) {
                             Text(stringResource(R.string.action_apply))
                         }
                     } else {
-                        OutlinedButton(
+                        VeilPillButton(
                             onClick = {
                                 val alarmIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -2299,8 +2278,7 @@ fun ClockSettingsDialog(
                                         }
                                     }
                             },
-                            border = BorderStroke(1.dp, VeilHairlineStrong),
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            tier = VeilSurfaceTier.SUBTLE,
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Alarm,
@@ -2308,21 +2286,16 @@ fun ClockSettingsDialog(
                                 tint = accentColor,
                                 modifier = Modifier.size(16.dp),
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = stringResource(R.string.clock_open_system_alarms),
                                 color = VeilSilver,
                             )
                         }
-                        Button(
+                        VeilPillButton(
                             onClick = onDismiss,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accentColor,
-                                contentColor = Color(0xFF06131A),
-                            ),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("clock_settings_done_btn"),
+                            selected = true,
+                            tier = VeilSurfaceTier.ELEVATED,
+                            modifier = Modifier.testTag("clock_settings_done_btn"),
                         ) {
                             Text(stringResource(R.string.picker_done))
                         }

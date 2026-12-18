@@ -22,19 +22,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -111,10 +109,12 @@ import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.MyApplicationTheme
-import com.example.ui.theme.VeilDarkGlassDeep
+import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveActiveVeilTheme
 import java.util.UUID
 import kotlinx.coroutines.delay
@@ -2049,64 +2049,48 @@ private fun RenameAppDialog(
     onDismiss: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
-    val dialogShape = RoundedCornerShape(28.dp)
     var text by remember(app.componentKey) { mutableStateOf(app.label) }
     val showReset = app.label != app.originalLabel
 
-    AlertDialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        shape = dialogShape,
-        containerColor = VeilDarkGlassDeep,
-        titleContentColor = VeilSilver,
-        textContentColor = VeilMutedSilver,
-        modifier = Modifier.border(1.dp, VeilHairlineStrong, dialogShape),
-        title = {
-            Text(
-                text = stringResource(R.string.rename_dialog_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(R.string.rename_dialog_original_hint, app.originalLabel),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VeilMutedSilver,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text(stringResource(R.string.rename_dialog_label)) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accentColor,
-                        unfocusedBorderColor = VeilHairlineStrong,
-                        focusedLabelColor = accentColor,
-                        unfocusedLabelColor = VeilMutedSilver,
-                        focusedTextColor = VeilSilver,
-                        unfocusedTextColor = VeilSilver,
-                        cursorColor = accentColor,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("rename_app_input"),
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = text.isNotBlank(),
-                onClick = { onSave(text.trim()) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accentColor,
-                    contentColor = Color(0xFF06131A),
-                ),
-            ) {
-                Text(stringResource(R.string.picker_save))
-            }
-        },
-        dismissButton = {
+        modifier = Modifier.testTag("rename_app_dialog"),
+    ) {
+        Text(
+            text = stringResource(R.string.rename_dialog_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = VeilSilver,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.rename_dialog_original_hint, app.originalLabel),
+            style = MaterialTheme.typography.bodySmall,
+            color = VeilMutedSilver,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            label = { Text(stringResource(R.string.rename_dialog_label)) },
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = accentColor,
+                unfocusedBorderColor = VeilHairlineStrong,
+                focusedLabelColor = accentColor,
+                unfocusedLabelColor = VeilMutedSilver,
+                focusedTextColor = VeilSilver,
+                unfocusedTextColor = VeilSilver,
+                cursorColor = accentColor,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("rename_app_input"),
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Row(
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             if (showReset) {
                 TextButton(onClick = onReset) {
                     Text(stringResource(R.string.rename_dialog_reset), color = accentColor)
@@ -2115,8 +2099,17 @@ private fun RenameAppDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.picker_cancel), color = VeilSilver)
             }
-        },
-    )
+            Spacer(modifier = Modifier.width(8.dp))
+            VeilPillButton(
+                enabled = text.isNotBlank(),
+                selected = true,
+                tier = VeilSurfaceTier.ELEVATED,
+                onClick = { onSave(text.trim()) },
+            ) {
+                Text(stringResource(R.string.picker_save))
+            }
+        }
+    }
 }
 
 @Composable
@@ -2124,137 +2117,119 @@ private fun AnotherLauncherWidgetDialog(
     widgetLabel: String,
     onDismiss: () -> Unit,
 ) {
-    val accentColor = LocalVeilAccent.current
-    val dialogShape = RoundedCornerShape(28.dp)
-    AlertDialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        shape = dialogShape,
-        containerColor = VeilDarkGlassDeep,
-        titleContentColor = VeilSilver,
-        textContentColor = VeilMutedSilver,
-        modifier = Modifier.border(1.dp, VeilHairlineStrong, dialogShape),
-        title = {
-            Text(
-                text = stringResource(R.string.widget_another_launcher_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(R.string.widget_another_launcher_body, widgetLabel),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        },
-        confirmButton = {
-            Button(
+        modifier = Modifier.testTag("another_launcher_widget_dialog"),
+    ) {
+        Text(
+            text = stringResource(R.string.widget_another_launcher_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = VeilSilver,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.widget_another_launcher_body, widgetLabel),
+            style = MaterialTheme.typography.bodyMedium,
+            color = VeilMutedSilver,
+        )
+        Spacer(modifier = Modifier.height(18.dp))
+        Row(
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            VeilPillButton(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accentColor,
-                    contentColor = Color(0xFF06131A),
-                ),
+                selected = true,
+                tier = VeilSurfaceTier.ELEVATED,
             ) {
                 Text(stringResource(R.string.widget_another_launcher_ok))
             }
-        },
-    )
+        }
+    }
 }
 
 @Composable
-private fun AccessibilityLockPermissionDialog(
+internal fun AccessibilityLockPermissionDialog(
     titleResId: Int = R.string.accessibility_lock_dialog_title,
     bodyResId: Int = R.string.accessibility_lock_dialog_body,
     onOpenAccessibilitySettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val accentColor = LocalVeilAccent.current
-    val dialogShape = RoundedCornerShape(28.dp)
-    AlertDialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        shape = dialogShape,
-        containerColor = VeilDarkGlassDeep,
-        titleContentColor = VeilSilver,
-        textContentColor = VeilMutedSilver,
-        modifier = Modifier
-            .border(1.dp, VeilHairlineStrong, dialogShape)
-            .testTag("accessibility_lock_dialog"),
-        title = {
-            Text(
-                text = stringResource(titleResId),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(bodyResId),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        },
-        confirmButton = {
-            Button(
+        modifier = Modifier.testTag("accessibility_lock_dialog"),
+    ) {
+        Text(
+            text = stringResource(titleResId),
+            style = MaterialTheme.typography.titleLarge,
+            color = VeilSilver,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = stringResource(bodyResId),
+            style = MaterialTheme.typography.bodyMedium,
+            color = VeilMutedSilver,
+        )
+        Spacer(modifier = Modifier.height(18.dp))
+        Row(
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            VeilPillButton(
                 onClick = onOpenAccessibilitySettings,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accentColor,
-                    contentColor = Color(0xFF06131A),
-                ),
+                selected = true,
+                tier = VeilSurfaceTier.ELEVATED,
                 modifier = Modifier.testTag("accessibility_lock_open_settings"),
             ) {
                 Text(stringResource(R.string.accessibility_lock_dialog_open_settings))
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
-private fun WakeUpAlarmPermissionDialog(
+internal fun WakeUpAlarmPermissionDialog(
     onOpenAlarmSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val accentColor = LocalVeilAccent.current
-    val dialogShape = RoundedCornerShape(28.dp)
-    AlertDialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        shape = dialogShape,
-        containerColor = VeilDarkGlassDeep,
-        titleContentColor = VeilSilver,
-        textContentColor = VeilMutedSilver,
-        modifier = Modifier
-            .border(1.dp, VeilHairlineStrong, dialogShape)
-            .testTag("wake_up_alarm_permission_dialog"),
-        title = {
-            Text(
-                text = stringResource(R.string.wake_up_alarm_permission_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(R.string.wake_up_alarm_permission_body),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        },
-        confirmButton = {
-            Button(
+        modifier = Modifier.testTag("wake_up_alarm_permission_dialog"),
+    ) {
+        Text(
+            text = stringResource(R.string.wake_up_alarm_permission_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = VeilSilver,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.wake_up_alarm_permission_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = VeilMutedSilver,
+        )
+        Spacer(modifier = Modifier.height(18.dp))
+        Row(
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            VeilPillButton(
                 onClick = onOpenAlarmSettings,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accentColor,
-                    contentColor = Color(0xFF06131A),
-                ),
+                selected = true,
+                tier = VeilSurfaceTier.ELEVATED,
                 modifier = Modifier.testTag("wake_up_alarm_permission_open_settings"),
             ) {
                 Text(stringResource(R.string.wake_up_alarm_permission_open_settings))
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
-            }
-        },
-    )
+        }
+    }
 }
 
 

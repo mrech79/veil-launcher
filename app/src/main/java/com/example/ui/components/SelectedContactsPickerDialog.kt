@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,8 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
@@ -34,7 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,17 +53,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.ContactsRepository
 import com.example.model.DeviceContact
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCardGlass
+import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
 
 @Composable
 fun SelectedContactsPickerDialog(
@@ -99,20 +97,14 @@ fun SelectedContactsPickerDialog(
         }
     }
 
-    Dialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .heightIn(max = 640.dp)
+            .testTag("selected_contacts_picker_dialog"),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 640.dp)
-                .testTag("selected_contacts_picker_dialog"),
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xF210141D),
-            border = BorderStroke(1.dp, VeilHairlineStrong),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
                 Text(
                     text = stringResource(R.string.picker_contacts_title),
                     style = MaterialTheme.typography.headlineSmall,
@@ -286,19 +278,15 @@ fun SelectedContactsPickerDialog(
                         Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
+                    VeilPillButton(
                         onClick = { onSave(selectedKeys.distinct()) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentColor,
-                            contentColor = Color(0xFF06131A),
-                        ),
+                        selected = true,
+                        tier = VeilSurfaceTier.ELEVATED,
                         modifier = Modifier.testTag("contacts_picker_save"),
                     ) {
                         Text(stringResource(R.string.picker_save))
                     }
                 }
-            }
-        }
     }
 }
 

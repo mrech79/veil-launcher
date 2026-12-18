@@ -41,6 +41,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
@@ -156,11 +157,14 @@ import com.example.model.AdaptiveNightContrastStatus
 import com.example.model.LauncherUiState
 import com.example.ui.resolveBedtimeSpotifyDismissedFlag
 import com.example.ui.screens.AllAppsDrawer
+import com.example.ui.screens.FolderEditorDialog
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsBottomSheet
 import com.example.ui.screens.SettingsGroupId
 import com.example.ui.screens.buildSystemSettingIntentCandidates
+import com.example.ui.screens.computeDragReorderTargetIndex
 import com.example.ui.screens.matchDrawerSystemSettings
+import com.example.ui.screens.reorderListMovingIndex
 import com.example.ui.screens.shouldShowBedtimeSpotifyButton
 import com.example.ui.screens.shouldShowWorkProfileToggle
 import com.example.ui.screens.snapToHomeGrid5x8
@@ -5069,6 +5073,397 @@ class ExampleRobolectricTest {
       composeTestRule.onNodeWithTag("flip_forecast_daily_row").assertIsDisplayed()
       composeTestRule.onNodeWithTag("convex_flip_glass_clock_widget").assertIsDisplayed()
     }
+  }
+
+  @Test
+  fun `phase 4 settings sheet, folder editor dialog, and screenshot permission dialog render cleanly under LocalVeilTheme`() {
+    var activeTheme by mutableStateOf(VeilThemePresets.Frosted)
+    var mode by mutableStateOf(0)
+    val uiState = LauncherUiState(
+      isSettingsOpen = true,
+      settingsTargetGroupId = SettingsGroupId.ICONS_THEME,
+      preferences = LauncherPreferences(),
+    )
+
+    composeTestRule.setContent {
+      androidx.compose.runtime.CompositionLocalProvider(LocalVeilTheme provides activeTheme) {
+        MyApplicationTheme {
+          when (mode) {
+            0 -> SettingsBottomSheet(
+              state = uiState,
+              onDismiss = {},
+              onSetShowFolderLabels = {},
+              onSetMenuIconScale = {},
+              onSetIconStyle = { _, _ -> },
+              onSetUseMonochromeIcons = {},
+              onSetDynamicWallpaperAccent = {},
+              onSetShowNotificationDots = {},
+              onSetNotificationPreviewPrivacy = {},
+              onSetShowSystemBars = {},
+              onSetAutoOpenDrawerKeyboard = {},
+              onSetPrimaryButtonApp = {},
+              onSetSecondaryButtonApp = {},
+              onSetButtonSwipeLeftApp = {},
+              onSetButtonSwipeDownApp = {},
+              onSetButtonSwipeRightApp = {},
+              onExportBackup = {},
+              onImportBackup = {},
+            )
+            1 -> FolderEditorDialog(
+              existing = AppFolder(
+                id = "social_edit",
+                name = "Social",
+                iconKey = FolderIconKey.CHAT,
+              ),
+              allApps = emptyList(),
+              installedIconPacks = emptyList(),
+              defaultIconPackPackage = null,
+              useMonochromeIcons = true,
+              appPackIcons = emptyMap(),
+              loadPackDrawableNames = { emptyList() },
+              loadPackDrawableBitmap = { _, _ -> null },
+              systemWidgetProviders = { emptyList() },
+              onBindSystemWidget = { _, _ -> },
+              onDismiss = {},
+              onSave = {},
+            )
+            else -> AccessibilityLockPermissionDialog(
+              titleResId = R.string.accessibility_screenshot_dialog_title,
+              bodyResId = R.string.accessibility_screenshot_dialog_body,
+              onOpenAccessibilitySettings = {},
+              onDismiss = {},
+            )
+          }
+        }
+      }
+    }
+
+    listOf(
+      VeilThemePresets.Frosted,
+      VeilThemePresets.Smoked,
+      VeilThemePresets.Clear,
+    ).forEach { preset ->
+      activeTheme = preset
+      mode = 0
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("settings_sheet").assertIsDisplayed()
+
+      mode = 1
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("folder_editor_dialog").assertIsDisplayed()
+
+      mode = 2
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("accessibility_lock_dialog").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("accessibility_lock_open_settings").assertIsDisplayed()
+    }
+  }
+
+  @Test
+  fun `phase 4 obsolete 5-way button icon setting is removed from settings while legacy backups remain compatible`() = runBlocking {
+    val uiState = LauncherUiState(
+      isSettingsOpen = true,
+      settingsTargetGroupId = SettingsGroupId.ACTION_BUTTON,
+      preferences = LauncherPreferences(dualButtonIconKey = DualButtonIconKey.BOLT),
+    )
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        SettingsBottomSheet(
+          state = uiState,
+          onDismiss = {},
+          onSetShowFolderLabels = {},
+          onSetMenuIconScale = {},
+          onSetIconStyle = { _, _ -> },
+          onSetUseMonochromeIcons = {},
+          onSetDynamicWallpaperAccent = {},
+          onSetShowNotificationDots = {},
+          onSetNotificationPreviewPrivacy = {},
+          onSetShowSystemBars = {},
+          onSetAutoOpenDrawerKeyboard = {},
+          onSetPrimaryButtonApp = {},
+          onSetSecondaryButtonApp = {},
+          onSetButtonSwipeLeftApp = {},
+          onSetButtonSwipeDownApp = {},
+          onSetButtonSwipeRightApp = {},
+          onExportBackup = {},
+          onImportBackup = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("setting_dual_button_icon_picker").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Button Icon").assertDoesNotExist()
+
+    // Searching for the obsolete "Button Icon" setting should also not expose any icon picker.
+    composeTestRule.onNodeWithTag("settings_search_input").performTextInput("Button Icon")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("setting_dual_button_icon_picker").assertDoesNotExist()
+
+    // Legacy backup JSON with dualButtonIconKey must still import cleanly without error.
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = LauncherPreferencesRepository(context)
+    val legacyJson = """{"version":1,"dualButtonIconKey":"bolt","showFolderLabels":false}"""
+    assertTrue(repository.importBackupJson(legacyJson))
+    val restored = repository.preferencesFlow.first()
+    assertEquals(DualButtonIconKey.BOLT, restored.dualButtonIconKey)
+    assertFalse(restored.showFolderLabels)
+  }
+
+  @Test
+  fun `phase 4 fan folder drag handle reordering replaces arrows and persists updated order`() = runBlocking {
+    // 1) Pure target index & list reordering math
+    assertEquals(
+      2,
+      computeDragReorderTargetIndex(
+        fromIndex = 0,
+        dragOffsetY = 170f,
+        itemHeightsPx = listOf(72f, 72f, 72f),
+        spacingPx = 8f,
+      ),
+    )
+    assertEquals(
+      listOf("f2", "f3", "f1"),
+      reorderListMovingIndex(listOf("f1", "f2", "f3"), fromIndex = 0, toIndex = 2),
+    )
+
+    // 2) Settings UI exposes drag handles (no up/down arrows) and commits reordered IDs on drag drop
+    val folders = listOf(
+      AppFolder(id = "f1", name = "Work", iconKey = FolderIconKey.WORK, appKeys = emptyList()),
+      AppFolder(id = "f2", name = "Social", iconKey = FolderIconKey.CHAT, appKeys = emptyList()),
+      AppFolder(id = "f3", name = "Media", iconKey = FolderIconKey.MEDIA, appKeys = emptyList()),
+    )
+    var committedOrder by mutableStateOf<List<String>?>(null)
+    val uiState = LauncherUiState(
+      isSettingsOpen = true,
+      settingsTargetGroupId = SettingsGroupId.ACTION_BUTTON,
+      homeFolders = folders.map { HomeFolderUi(folder = it, apps = emptyList(), isExpanded = false) },
+      preferences = LauncherPreferences(folders = folders),
+    )
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        SettingsBottomSheet(
+          state = uiState,
+          onDismiss = {},
+          onSetShowFolderLabels = {},
+          onSetMenuIconScale = {},
+          onSetIconStyle = { _, _ -> },
+          onSetUseMonochromeIcons = {},
+          onSetDynamicWallpaperAccent = {},
+          onSetShowNotificationDots = {},
+          onSetNotificationPreviewPrivacy = {},
+          onSetShowSystemBars = {},
+          onSetAutoOpenDrawerKeyboard = {},
+          onSetPrimaryButtonApp = {},
+          onSetSecondaryButtonApp = {},
+          onSetButtonSwipeLeftApp = {},
+          onSetButtonSwipeDownApp = {},
+          onSetButtonSwipeRightApp = {},
+          onReorderFanFolders = { committedOrder = it },
+          onExportBackup = {},
+          onImportBackup = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("setting_fan_folder_move_up_f1").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("setting_fan_folder_move_down_f1").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("setting_fan_folder_drag_handle_f1")
+      .performScrollTo()
+      .assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("setting_fan_folder_drag_handle_f1").performTouchInput {
+      down(center)
+      moveBy(Offset(0f, 360f))
+      up()
+    }
+    composeTestRule.waitForIdle()
+
+    assertNotNull(committedOrder)
+    assertEquals("f1", committedOrder?.last())
+    assertEquals(setOf("f1", "f2", "f3"), committedOrder?.toSet())
+
+    // 3) Repository persists updated fan folder order
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repository = LauncherPreferencesRepository(context)
+    val backupJson = """{"version":1,"folders":[
+      {"id":"f1","name":"Work","iconKey":"work","appKeys":[]},
+      {"id":"f2","name":"Social","iconKey":"chat","appKeys":[]},
+      {"id":"f3","name":"Media","iconKey":"media","appKeys":[]}
+    ]}"""
+    assertTrue(repository.importBackupJson(backupJson))
+    repository.reorderFolders(listOf("f3", "f1", "f2"))
+    val persistedIds = repository.preferencesFlow.first().folders.map { it.id }
+    assertEquals(listOf("f3", "f1", "f2"), persistedIds)
+  }
+
+  @Test
+  fun `phase 4 in-folder app icon drag-and-drop commits and persists updated app order`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val widgetHost = LauncherWidgetHost(context)
+    val myHandle = android.os.Process.myUserHandle()
+    val appA = AppItem(
+      componentKey = "com.alpha/com.alpha.Main|0",
+      packageName = "com.alpha",
+      className = "com.alpha.Main",
+      label = "Alpha",
+      userHandle = myHandle,
+      userSerialNumber = 0L,
+      isWorkProfile = false,
+      iconBitmap = null,
+    )
+    val appB = AppItem(
+      componentKey = "com.beta/com.beta.Main|0",
+      packageName = "com.beta",
+      className = "com.beta.Main",
+      label = "Beta",
+      userHandle = myHandle,
+      userSerialNumber = 0L,
+      isWorkProfile = false,
+      iconBitmap = null,
+    )
+    val appC = AppItem(
+      componentKey = "com.gamma/com.gamma.Main|0",
+      packageName = "com.gamma",
+      className = "com.gamma.Main",
+      label = "Gamma",
+      userHandle = myHandle,
+      userSerialNumber = 0L,
+      isWorkProfile = false,
+      iconBitmap = null,
+    )
+    val folder = AppFolder(
+      id = "folder_drag_test",
+      name = "Tools",
+      iconKey = FolderIconKey.TOOLS,
+      appKeys = listOf(appA.componentKey, appB.componentKey, appC.componentKey),
+    )
+    var committedFolderId: String? = null
+    var committedKeys: List<String>? = null
+
+    val uiState = LauncherUiState(
+      appsLoadState = AppsLoadState.Ready(listOf(appA, appB, appC)),
+      homeFolders = listOf(
+        HomeFolderUi(
+          folder = folder,
+          apps = listOf(appA, appB, appC),
+          isExpanded = true,
+        ),
+      ),
+      reorderingFolderId = folder.id,
+      preferences = LauncherPreferences(
+        folders = listOf(folder),
+        folderPopupLayout = FolderPopupLayout.TILE,
+        dynamicWeatherWallpaperEnabled = false,
+        homeWallpaperSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+      ),
+    )
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        HomeScreen(
+          state = uiState,
+          widgetHost = widgetHost,
+          onLaunchApp = {},
+          onToggleFolder = {},
+          onCollapseAllFolders = {},
+          onOpenDrawer = {},
+          onSwipeDown = {},
+          onOpenSettings = {},
+          onOpenClockSettings = {},
+          onOpenAddWidgetAtPosition = { _, _ -> },
+          onOpenAddAppAtPosition = { _, _ -> },
+          onOpenAddFolderAtPosition = { _, _ -> },
+          onOpenWallpaperAndStyle = {},
+          onTapDualButton = {},
+          onSwipeUpButton = {},
+          onSwipeLeftButton = {},
+          onSwipeDownButton = {},
+          onSwipeRightButton = {},
+          onSetActionButtonHorizontalBias = {},
+          onRequestWeatherPermission = {},
+          onOpenWeatherApp = {},
+          onOpenMusicApp = {},
+          onMediaRewind15 = {},
+          onMediaPlayPause = {},
+          onMediaFastForward15 = {},
+          onMediaSeekTo = {},
+          onSetMusicPlayerPosition = { _, _ -> },
+          onEnterWidgetEditMode = {},
+          onExitWidgetEditMode = {},
+          onCommitBuiltInHeaderTransform = { _, _, _, _ -> },
+          onSetBuiltInStackable = {},
+          onRequestAddBuiltInStackPage = {},
+          onRemoveDisplayedBuiltInHeaderPage = {},
+          onUpdateHeaderWidgetLayout = { _, _, _, _, _ -> },
+          onSetHeaderWidgetStackable = { _, _ -> },
+          onRequestAddHeaderStackPage = {},
+          onRemoveHeaderStackPage = { _, _ -> },
+          onMergeHeaderWidgets = { _, _ -> },
+          onRemoveDisplayedHeaderWidget = { _, _ -> },
+          onUpdateFolderWidgetLayout = { _, _, _, _, _ -> },
+          onSetFolderWidgetStackable = { _, _ -> },
+          onRequestAddFolderStackPage = {},
+          onRemoveFolderStackPage = { _, _ -> },
+          onClearFolderWidget = {},
+          onDismissAlert = {},
+          onClearFolderAlerts = {},
+          onSetFavoriteAppPosition = { _, _, _ -> },
+          onRemoveFavoriteApp = {},
+          onRenameApp = {},
+          onChangeAppIcon = {},
+          onSetFolderPosition = { _, _, _ -> },
+          onStartReorderFolderApps = {},
+          onStopReorderFolderApps = {},
+          onCommitFolderOrder = { folderId, orderedKeys ->
+            committedFolderId = folderId
+            committedKeys = orderedKeys
+          },
+          onOpenAppInfo = {},
+          onUninstallApp = {},
+          onRequestEditFolder = {},
+          onRequestEditFolderApps = {},
+          onRequestAddFolderWidget = {},
+          onRequestReplaceFolderWidget = {},
+          onRemoveAppFromFolder = { _, _ -> },
+          onDeleteFolder = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val alphaBounds = composeTestRule.onNodeWithTag("folder_app_com.alpha").getBoundsInRoot()
+    val betaBounds = composeTestRule.onNodeWithTag("folder_app_com.beta").getBoundsInRoot()
+    val deltaX = with(composeTestRule.density) { (betaBounds.left - alphaBounds.left).toPx() } + 16f
+
+    composeTestRule.onNodeWithTag("folder_app_com.alpha").performTouchInput {
+      down(center)
+      moveBy(Offset(deltaX * 0.5f, 0f))
+      moveBy(Offset(deltaX * 0.6f, 0f))
+      up()
+    }
+    composeTestRule.waitForIdle()
+
+    assertEquals(folder.id, committedFolderId)
+    assertNotNull(committedKeys)
+    assertEquals(appB.componentKey, committedKeys?.first())
+    assertEquals(appA.componentKey, committedKeys?.get(1))
+
+    // Repository persists updated in-folder app order
+    val repository = LauncherPreferencesRepository(context)
+    val backupJson = """{"version":1,"folders":[
+      {"id":"folder_drag_test","name":"Tools","iconKey":"grid","appKeys":[
+        "${appA.componentKey}","${appB.componentKey}","${appC.componentKey}"
+      ]}
+    ]}"""
+    assertTrue(repository.importBackupJson(backupJson))
+    val expectedPersistedOrder = listOf(appB.componentKey, appC.componentKey, appA.componentKey)
+    repository.reorderFolderApps(folder.id, expectedPersistedOrder)
+    val persistedFolder = repository.preferencesFlow.first().folders.first { it.id == folder.id }
+    assertEquals(expectedPersistedOrder, persistedFolder.appKeys)
   }
 }
 

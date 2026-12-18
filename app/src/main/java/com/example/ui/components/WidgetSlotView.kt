@@ -122,11 +122,13 @@ import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -858,25 +860,27 @@ fun WidgetSlotView(
                     // Floating Pixel-style Edit Toolbar above the widget
                     Popup(
                         alignment = Alignment.TopCenter,
-                        offset = IntOffset(0, -with(density) { 54.dp.roundToPx() }),
+                        offset = IntOffset(0, -with(density) { 58.dp.roundToPx() }),
                         properties = PopupProperties(focusable = false),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = VeilDarkGlassDeep,
-                            border = BorderStroke(1.dp, VeilHairlineStrong),
-                            shadowElevation = 10.dp,
-                            modifier = Modifier.testTag("widget_edit_toolbar_$widgetKey"),
+                        Box(
+                            modifier = Modifier
+                                .veilSurface(
+                                    tier = VeilSurfaceTier.OVERLAY,
+                                    shape = CircleShape,
+                                )
+                                .testTag("widget_edit_toolbar_$widgetKey"),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .heightIn(min = 48.dp)
+                                        .clip(CircleShape)
                                         .background(
                                             if (showAsStack) VeilIceCyan.copy(alpha = 0.18f) else Color.Transparent,
                                         )
@@ -901,9 +905,7 @@ fun WidgetSlotView(
                                 if (pages.size < maxStackSize) {
                                     IconButton(
                                         onClick = onRequestAddStackPage,
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .testTag("widget_edit_add_stack"),
+                                        modifier = Modifier.testTag("widget_edit_add_stack"),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Add,
@@ -917,9 +919,7 @@ fun WidgetSlotView(
                                 if (pages.size > 1 && currentVisiblePage != null) {
                                     IconButton(
                                         onClick = { onRemoveStackPage(currentVisiblePage) },
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .testTag("widget_edit_remove_page"),
+                                        modifier = Modifier.testTag("widget_edit_remove_page"),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Remove,
@@ -938,9 +938,7 @@ fun WidgetSlotView(
                                             liveOffsetYDp = if (isFreeform) 200f else 0f
                                             onCommitLayout(1.0f, null, 0f, liveOffsetYDp)
                                         },
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .testTag("widget_edit_reset"),
+                                        modifier = Modifier.testTag("widget_edit_reset"),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Refresh,
@@ -953,9 +951,7 @@ fun WidgetSlotView(
 
                                 IconButton(
                                     onClick = { onRemoveDisplayedPage(currentVisiblePage) },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("widget_edit_delete"),
+                                    modifier = Modifier.testTag("widget_edit_delete"),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.DeleteOutline,

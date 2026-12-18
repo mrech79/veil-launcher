@@ -1521,10 +1521,20 @@ private fun DrawerAppContextMenu(
     onOpenAppInfo: () -> Unit,
     onUninstallApp: () -> Unit,
 ) {
+    val veilTheme = LocalVeilTheme.current
+    val menuVisuals = remember(veilTheme) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.OVERLAY,
+            componentKey = VeilComponentKeys.ALL_APPS,
+        )
+    }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        modifier = Modifier.background(Color(0xFF151A24)),
+        shape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp),
+        containerColor = menuVisuals.baseColor,
+        border = BorderStroke(1.dp, menuVisuals.borderHighlightColor),
     ) {
         DropdownMenuItem(
             text = {

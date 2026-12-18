@@ -4,11 +4,10 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,19 +30,10 @@ import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -85,11 +75,16 @@ import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalVeilAccent
-import com.example.ui.theme.VeilCardGlass
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSlider
+import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.VeilSwitch
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -139,55 +134,45 @@ fun BackTapSettingsContent(
 
     // 1) Notification Access prerequisite note when not yet granted
     if (!hasNotificationListenerAccess) {
-        Surface(
+        VeilCard(
+            tier = VeilSurfaceTier.ELEVATED,
             shape = RoundedCornerShape(14.dp),
-            color = accentColor.copy(alpha = 0.08f),
-            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.30f)),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 10.dp),
         ) {
-            Column(
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Notifications,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.settings_back_tap_listener_needed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VeilSilver,
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            VeilPillButton(
+                onClick = onOpenNotificationAccessSettings,
+                selected = true,
+                tier = VeilSurfaceTier.ELEVATED,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .testTag("setting_back_tap_grant_listener_button"),
             ) {
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Notifications,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_back_tap_listener_needed),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VeilSilver,
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = onOpenNotificationAccessSettings,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accentColor,
-                        contentColor = Color(0xFF06131A),
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("setting_back_tap_grant_listener_button"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_back_tap_listener_grant_cta),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.settings_back_tap_listener_grant_cta),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                )
             }
         }
     }
@@ -252,55 +237,45 @@ fun BackTapSettingsContent(
         tripleAction == BackTapAction.TAKE_SCREENSHOT
     if (usesScreenshot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !hasAccessibilityAccess) {
         Spacer(modifier = Modifier.height(10.dp))
-        Surface(
+        VeilCard(
+            tier = VeilSurfaceTier.ELEVATED,
             shape = RoundedCornerShape(14.dp),
-            color = accentColor.copy(alpha = 0.08f),
-            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.30f)),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("setting_back_tap_accessibility_banner"),
         ) {
-            Column(
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AccessibilityNew,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.settings_back_tap_accessibility_needed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VeilSilver,
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            VeilPillButton(
+                onClick = onOpenAccessibilitySettings,
+                selected = true,
+                tier = VeilSurfaceTier.ELEVATED,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .testTag("setting_back_tap_grant_accessibility_button"),
             ) {
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AccessibilityNew,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_back_tap_accessibility_needed),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VeilSilver,
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = onOpenAccessibilitySettings,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accentColor,
-                        contentColor = Color(0xFF06131A),
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("setting_back_tap_grant_accessibility_button"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_back_tap_accessibility_grant_cta),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.settings_back_tap_accessibility_grant_cta),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                )
             }
         }
     }
@@ -360,7 +335,7 @@ fun BackTapSettingsContent(
             }
         }
 
-        Slider(
+        VeilSlider(
             value = threshold,
             onValueChange = { raw ->
                 val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(
@@ -370,11 +345,6 @@ fun BackTapSettingsContent(
                 onSetThreshold(snapped)
             },
             valueRange = BackTapDefaults.MIN_THRESHOLD..BackTapDefaults.MAX_THRESHOLD,
-            colors = SliderDefaults.colors(
-                thumbColor = accentColor,
-                activeTrackColor = accentColor,
-                inactiveTrackColor = VeilHairlineStrong,
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("setting_back_tap_threshold_slider"),
@@ -410,10 +380,10 @@ fun BackTapSettingsContent(
     Spacer(modifier = Modifier.height(10.dp))
 
     // 8) Helper note reminding user to disable Android's native Quick Tap
-    Surface(
+    VeilCard(
+        tier = VeilSurfaceTier.SUBTLE,
         shape = RoundedCornerShape(12.dp),
-        color = Color.White.copy(alpha = 0.035f),
-        border = BorderStroke(0.75.dp, VeilHairline),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("setting_back_tap_quick_tap_note"),
@@ -421,9 +391,7 @@ fun BackTapSettingsContent(
         Row(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(
                 imageVector = Icons.Outlined.Info,
@@ -481,30 +449,26 @@ private fun BackTapGestureActionBlock(
         ) {
             actionOptions.forEach { (actionId, label) ->
                 val selected = selectedAction == actionId
-                FilterChip(
-                    selected = selected,
+                VeilPillButton(
                     onClick = {
                         onSelectAction(actionId)
                         if (actionId == BackTapAction.OPEN_APP && selectedAppPackage.isNullOrBlank()) {
                             onPickApp()
                         }
                     },
-                    label = {
-                        Text(
-                            text = label,
-                            maxLines = 1,
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = Color.Transparent,
-                        labelColor = VeilMutedSilver,
-                        selectedContainerColor = accentColor.copy(alpha = 0.20f),
-                        selectedLabelColor = accentColor,
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("${tagPrefix}_$actionId"),
-                )
+                    selected = selected,
+                    tier = VeilSurfaceTier.SUBTLE,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("${tagPrefix}_$actionId"),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        maxLines = 1,
+                    )
+                }
             }
         }
 
@@ -518,10 +482,10 @@ private fun BackTapGestureActionBlock(
                         ?: allApps.firstOrNull { it.packageName == selectedAppPackage }
                 }
             }
-            Surface(
+            VeilCard(
+                tier = VeilSurfaceTier.ELEVATED,
                 shape = RoundedCornerShape(14.dp),
-                color = VeilCardGlass,
-                border = BorderStroke(0.75.dp, VeilHairlineStrong),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("${tagPrefix}_selected_app_card"),
@@ -529,9 +493,7 @@ private fun BackTapGestureActionBlock(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (resolvedApp != null) {
                         MonochromeAppIcon(
@@ -572,13 +534,12 @@ private fun BackTapGestureActionBlock(
                             )
                         }
                     }
-                    OutlinedButton(
+                    VeilPillButton(
                         onClick = onPickApp,
-                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("${tagPrefix}_pick_app_button"),
+                        selected = true,
+                        tier = VeilSurfaceTier.SUBTLE,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("${tagPrefix}_pick_app_button"),
                     ) {
                         Text(
                             text = stringResource(
@@ -693,54 +654,49 @@ private fun BackTapCalibrationTestArea(
         }
     }
 
+    val veilTheme = LocalVeilTheme.current
     val gestureSuccessAccent = Color(0xFF4ADE80)
     val isGestureSuccessLit = isTripleTapLit || isDoubleTapLit
     val activeHighlightColor = when {
         isGestureSuccessLit -> gestureSuccessAccent
         isSpikeLit -> accentColor
-        else -> VeilHairlineStrong
+        else -> Color.Transparent
     }
     val borderColor by animateColorAsState(
         targetValue = activeHighlightColor,
-        animationSpec = tween(durationMillis = 160),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "back_tap_test_border",
-    )
-    val containerColor by animateColorAsState(
-        targetValue = when {
-            isGestureSuccessLit -> gestureSuccessAccent.copy(alpha = 0.14f)
-            isSpikeLit -> accentColor.copy(alpha = 0.12f)
-            else -> VeilCardGlass
-        },
-        animationSpec = tween(durationMillis = 160),
-        label = "back_tap_test_bg",
     )
     val animatedMeterFraction by animateFloatAsState(
         targetValue = (liveZ / METER_MAX_MPS2).coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "back_tap_z_meter",
     )
 
     val sensorAvailable = detector.isSensorAvailable
     val meterCd = stringResource(R.string.cd_back_tap_test_meter)
+    val testAreaShape = RoundedCornerShape(16.dp)
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = containerColor,
-        border = BorderStroke(width = if (isSpikeLit || isGestureSuccessLit) 1.5.dp else 1.dp, color = borderColor),
+    VeilCard(
+        tier = VeilSurfaceTier.ELEVATED,
+        shape = testAreaShape,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isSpikeLit || isGestureSuccessLit) {
+                    Modifier.border(1.5.dp, borderColor, testAreaShape)
+                } else {
+                    Modifier
+                },
+            )
             .testTag("setting_back_tap_test_area"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -843,7 +799,6 @@ private fun BackTapCalibrationTestArea(
                     else -> VeilMutedSilver
                 },
             )
-        }
     }
 }
 
@@ -879,16 +834,9 @@ private fun BackTapSwitchRow(
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
-        Switch(
+        VeilSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF06131A),
-                checkedTrackColor = accentColor,
-                uncheckedThumbColor = VeilMutedSilver,
-                uncheckedTrackColor = VeilCardGlass,
-                uncheckedBorderColor = VeilHairlineStrong,
-            ),
         )
     }
 }

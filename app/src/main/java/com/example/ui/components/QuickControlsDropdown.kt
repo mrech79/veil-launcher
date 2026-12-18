@@ -7,13 +7,10 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -23,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,12 +89,12 @@ import com.example.model.FolderNotificationItem
 import com.example.model.MusicPlaybackState
 import com.example.model.NotificationPreviewPrivacy
 import com.example.ui.theme.LocalVeilAccent
-import com.example.ui.theme.VeilCardGlass
-import com.example.ui.theme.VeilDarkGlassDeep
-import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilHairlineStrong
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.veilSurface
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -126,6 +124,7 @@ fun QuickControlsDropdown(
     modifier: Modifier = Modifier,
 ) {
     val accentColor = LocalVeilAccent.current
+    val veilTheme = LocalVeilTheme.current
     val isVisible = stage > 0
     BackHandler(enabled = isVisible) {
         onCollapseStep()
@@ -150,8 +149,16 @@ fun QuickControlsDropdown(
 
     AnimatedVisibility(
         visible = isVisible,
-        enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
-        exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
+        enter = fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()) +
+            slideInVertically(
+                initialOffsetY = { -it },
+                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+            ),
+        exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) +
+            slideOutVertically(
+                targetOffsetY = { -it },
+                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+            ),
         modifier = modifier,
     ) {
         Box(
@@ -219,24 +226,26 @@ fun QuickControlsDropdown(
                 }
                 .testTag("quick_controls_dropdown"),
         ) {
-            Surface(
-                shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
-                color = VeilDarkGlassDeep,
-                border = BorderStroke(1.dp, VeilHairlineStrong),
+            val shadeShape = RoundedCornerShape(
+                bottomStart = veilTheme.shape.largeCornerDp.dp,
+                bottomEnd = veilTheme.shape.largeCornerDp.dp,
+            )
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .widthIn(max = 580.dp)
+                    .veilSurface(
+                        tier = VeilSurfaceTier.OVERLAY,
+                        shape = shadeShape,
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},
                     )
                     .animateContentSize(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
+                        animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
                     ),
             ) {
                 Column(
@@ -286,7 +295,6 @@ fun QuickControlsDropdown(
                                 onClick = {
                                     if (stage == 1) onExtendSecondStage() else onCollapseStep()
                                 },
-                                modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
                                     imageVector = if (stage >= 2) {
@@ -437,25 +445,22 @@ fun QuickControlsDropdown(
 
                     if (!hasNotificationListenerAccess && activeAlerts.isEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
+                        VeilCard(
+                            tier = VeilSurfaceTier.ELEVATED,
                             shape = RoundedCornerShape(14.dp),
-                            color = VeilCardGlass,
-                            border = BorderStroke(0.75.dp, VeilHairline),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            onClick = {
+                                onDismiss()
+                                onOpenNotificationAccessSettings()
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    onDismiss()
-                                    onOpenNotificationAccessSettings()
-                                }
                                 .testTag("shade_enable_notification_access"),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
                                     text = stringResource(R.string.shade_enable_notifications_hint),
@@ -512,10 +517,10 @@ fun QuickControlsDropdown(
                             items(activeAlerts, key = { it.app.badgeKey() }) { alert ->
                                 var dragX by remember(alert.app.badgeKey()) { mutableFloatStateOf(0f) }
                                 val dismissThresholdPx = with(density) { 80.dp.toPx() }
-                                Surface(
+                                VeilCard(
+                                    tier = VeilSurfaceTier.ELEVATED,
                                     shape = RoundedCornerShape(14.dp),
-                                    color = VeilCardGlass,
-                                    border = BorderStroke(0.75.dp, VeilHairline),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .graphicsLayer {
@@ -540,7 +545,6 @@ fun QuickControlsDropdown(
                                                 },
                                             )
                                         }
-                                        .clip(RoundedCornerShape(14.dp))
                                         .clickable {
                                             onDismiss()
                                             onOpenAlertApp(alert.app)
@@ -549,9 +553,7 @@ fun QuickControlsDropdown(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Box(
                                             modifier = Modifier
@@ -602,7 +604,6 @@ fun QuickControlsDropdown(
                                         IconButton(
                                             onClick = { onDismissAlert(alert.app.badgeKey()) },
                                             modifier = Modifier
-                                                .size(36.dp)
                                                 .testTag("shade_dismiss_alert_${alert.app.packageName}"),
                                         ) {
                                             Icon(
@@ -654,18 +655,17 @@ private fun CompactShadeTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    VeilCard(
+        tier = VeilSurfaceTier.ELEVATED,
         shape = RoundedCornerShape(16.dp),
-        color = VeilCardGlass,
-        border = BorderStroke(0.75.dp, VeilHairline),
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+        onClick = onClick,
+        modifier = modifier,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(
                 imageVector = icon,
@@ -692,19 +692,16 @@ private fun ExpandedShadeTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    VeilCard(
+        tier = VeilSurfaceTier.ELEVATED,
         shape = RoundedCornerShape(18.dp),
-        color = VeilCardGlass,
-        border = BorderStroke(1.dp, VeilHairline),
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+        onClick = onClick,
+        modifier = modifier,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(
                 imageVector = icon,

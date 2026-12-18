@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -58,17 +58,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.SystemWidgetProviderUi
 import com.example.model.BuiltInWidgetId
-import com.example.ui.theme.VeilCardGlass
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilCard
+import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
 
 private data class AppWidgetGroup(
     val groupKey: String,
@@ -163,22 +165,17 @@ fun WidgetPickerDialog(
             .sortedWith(compareBy({ it.appName.lowercase() }, { it.isWorkProfile }))
     }
 
+    val veilTheme = LocalVeilTheme.current
     val isSearching = search.isNotBlank()
 
-    Dialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .heightIn(max = 680.dp)
+            .testTag("widget_picker_dialog"),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 680.dp)
-                .testTag("widget_picker_dialog"),
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xF210141D),
-            border = BorderStroke(1.dp, VeilHairlineStrong),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
                 Text(
                     text = stringResource(R.string.picker_widget_title),
                     style = MaterialTheme.typography.headlineMedium,
@@ -222,15 +219,20 @@ fun WidgetPickerDialog(
                     if (filteredBuiltIn.isNotEmpty()) {
                         val isVeilExpanded = isSearching || veilGroupExpanded
                         item(key = "group_veil_builtin") {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = VeilCardGlass,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isVeilExpanded) VeilIceCyan.copy(alpha = 0.45f) else VeilHairline,
-                                ),
+                            val groupShape = RoundedCornerShape(16.dp)
+                            VeilCard(
+                                tier = VeilSurfaceTier.ELEVATED,
+                                shape = groupShape,
+                                contentPadding = PaddingValues(0.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(
+                                        if (isVeilExpanded) {
+                                            Modifier.border(1.dp, VeilIceCyan.copy(alpha = 0.45f), groupShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
                                     .testTag("widget_app_group_veil"),
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -296,8 +298,10 @@ fun WidgetPickerDialog(
 
                                     AnimatedVisibility(
                                         visible = isVeilExpanded,
-                                        enter = expandVertically() + fadeIn(),
-                                        exit = shrinkVertically() + fadeOut(),
+                                        enter = expandVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                                            fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+                                        exit = shrinkVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                                            fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
                                     ) {
                                         Column(
                                             modifier = Modifier
@@ -384,15 +388,20 @@ fun WidgetPickerDialog(
                             val isExpanded = isSearching || (expandedSystemGroups[group.groupKey] == true)
                             val head = group.providers.first()
 
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = VeilCardGlass,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isExpanded) VeilIceCyan.copy(alpha = 0.45f) else VeilHairline,
-                                ),
+                            val groupShape = RoundedCornerShape(16.dp)
+                            VeilCard(
+                                tier = VeilSurfaceTier.ELEVATED,
+                                shape = groupShape,
+                                contentPadding = PaddingValues(0.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(
+                                        if (isExpanded) {
+                                            Modifier.border(1.dp, VeilIceCyan.copy(alpha = 0.45f), groupShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
                                     .testTag("widget_app_group_${group.packageName}"),
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -485,8 +494,10 @@ fun WidgetPickerDialog(
 
                                     AnimatedVisibility(
                                         visible = isExpanded,
-                                        enter = expandVertically() + fadeIn(),
-                                        exit = shrinkVertically() + fadeOut(),
+                                        enter = expandVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                                            fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+                                        exit = shrinkVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                                            fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
                                     ) {
                                         Column(
                                             modifier = Modifier
@@ -515,9 +526,9 @@ fun WidgetPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (allowClear) {
-                        OutlinedButton(
+                        VeilPillButton(
                             onClick = onClear,
-                            border = BorderStroke(1.dp, VeilHairlineStrong),
+                            tier = VeilSurfaceTier.SUBTLE,
                         ) {
                             Text(stringResource(R.string.picker_clear), color = VeilMutedSilver)
                         }
@@ -526,8 +537,6 @@ fun WidgetPickerDialog(
                         Text(stringResource(R.string.picker_cancel), color = VeilSilver)
                     }
                 }
-            }
-        }
     }
 }
 

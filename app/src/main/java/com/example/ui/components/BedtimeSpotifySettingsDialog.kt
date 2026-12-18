@@ -2,7 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,14 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -50,19 +47,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.example.R
 import com.example.data.SpotifyConnectionState
 import com.example.model.BedtimeSpotifyDefaults
 import com.example.model.SpotifySleepPlaylist
 import com.example.ui.theme.LocalWallpaperPrimaryColor
-import com.example.ui.theme.VeilCardGlass
-import com.example.ui.theme.VeilDarkGlassDeep
+import com.example.ui.theme.VeilCard
+import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveBedtimeSleepTintPalette
 
 /**
@@ -99,22 +97,20 @@ fun BedtimeSpotifySettingsDialog(
         playlists.any { it.id == defId }
     } ?: playlists.firstOrNull()?.id
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = VeilDarkGlassDeep,
-            border = BorderStroke(1.dp, VeilHairlineStrong),
+    VeilDialog(
+        onDismissRequest = onDismiss,
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 460.dp)
+            .testTag("bedtime_spotify_settings_dialog"),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
-                .testTag("bedtime_spotify_settings_dialog"),
+                .verticalScroll(rememberScrollState()),
         ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .padding(20.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -174,22 +170,26 @@ fun BedtimeSpotifySettingsDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         playlists.forEachIndexed { index, playlist ->
                             val isDefault = playlist.id == effectiveDefaultId
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = VeilCardGlass,
-                                border = BorderStroke(
-                                    width = if (isDefault) 1.1.dp else 0.75.dp,
-                                    color = if (isDefault) sleepPalette.activeRingColor else VeilHairline,
-                                ),
+                            val rowShape = RoundedCornerShape(14.dp)
+                            VeilCard(
+                                tier = VeilSurfaceTier.ELEVATED,
+                                shape = rowShape,
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                onClick = { onSetDefaultPlaylist(playlist.id) },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clickable { onSetDefaultPlaylist(playlist.id) }
+                                    .then(
+                                        if (isDefault) {
+                                            Modifier.border(1.1.dp, sleepPalette.activeRingColor, rowShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
                                     .testTag("bedtime_spotify_playlist_row_$index"),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     IconButton(
                                         onClick = { onSetDefaultPlaylist(playlist.id) },
@@ -337,7 +337,7 @@ fun BedtimeSpotifySettingsDialog(
                         }
                     }
 
-                    Button(
+                    VeilPillButton(
                         onClick = {
                             val cleanUri = BedtimeSpotifyDefaults.parsePlaylistUri(urlInput)
                             val cleanName = nameInput.trim()
@@ -351,16 +351,10 @@ fun BedtimeSpotifySettingsDialog(
                             }
                         },
                         enabled = hasValidName && urlInput.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = sleepPalette.iconColor,
-                            contentColor = Color(0xFF0C1219),
-                            disabledContainerColor = sleepPalette.iconColor.copy(alpha = 0.28f),
-                            disabledContentColor = Color(0xFF0C1219).copy(alpha = 0.55f),
-                        ),
-                        shape = RoundedCornerShape(14.dp),
+                        selected = true,
+                        tier = VeilSurfaceTier.ELEVATED,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
                             .testTag("bedtime_spotify_add_button"),
                     ) {
                         Text(
@@ -395,15 +389,15 @@ fun BedtimeSpotifySettingsDialog(
                     SpotifyConnectionState.NOT_AUTHORIZED -> VeilErrorSoft
                 }
 
-                Surface(
+                VeilCard(
+                    tier = VeilSurfaceTier.ELEVATED,
                     shape = RoundedCornerShape(14.dp),
-                    color = VeilCardGlass,
-                    border = BorderStroke(0.75.dp, VeilHairline),
+                    contentPadding = PaddingValues(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -442,30 +436,22 @@ fun BedtimeSpotifySettingsDialog(
                             }
                         }
 
-                        OutlinedButton(
+                        VeilPillButton(
                             onClick = {
                                 onDismiss()
                                 onAuthorizeSpotify()
                             },
                             enabled = !isConnecting,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = sleepPalette.ringBorderColor,
-                            ),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = sleepPalette.iconColor,
-                                disabledContentColor = sleepPalette.iconColor.copy(alpha = 0.55f),
-                            ),
+                            tier = VeilSurfaceTier.SUBTLE,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
                                 .testTag("bedtime_spotify_authorize_button"),
                         ) {
                             Text(
                                 text = stringResource(R.string.bedtime_spotify_authorize_button),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = sleepPalette.iconColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -494,5 +480,4 @@ fun BedtimeSpotifySettingsDialog(
                 }
             }
         }
-    }
 }

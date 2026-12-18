@@ -7,7 +7,10 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -89,10 +92,10 @@ import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -103,29 +106,32 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -141,14 +147,21 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -164,10 +177,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.zIndex
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.SystemWidgetProviderUi
@@ -176,7 +188,6 @@ import com.example.model.AppItem
 import com.example.model.AppsLoadState
 import com.example.model.BackTapAction
 import com.example.model.ContactBubbleFilterMode
-import com.example.model.DualButtonIconKey
 import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
 import com.example.model.FolderPopupDefaults
@@ -184,6 +195,7 @@ import com.example.model.HealthConnectAvailability
 import com.example.model.HealthEdgePillDefaults
 import com.example.model.HealthMetricType
 import com.example.model.HomeDoubleTapAction
+import com.example.model.HomeFolderUi
 import com.example.model.IconPackInfo
 import com.example.model.LauncherUiState
 import com.example.model.NotificationPreviewPrivacy
@@ -197,21 +209,29 @@ import com.example.ui.components.FolderVectorGlyph
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.SelectedContactsPickerDialog
 import com.example.ui.components.WidgetPickerDialog
-import com.example.ui.components.dualButtonVectorForKey
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
+import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSlider
+import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveAdaptiveContrastColor
+import com.example.ui.theme.veilSurface
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private sealed interface SettingsSubDialog {
@@ -291,7 +311,7 @@ fun SettingsBottomSheet(
     onSetButtonSwipeLeftApp: (String?) -> Unit,
     onSetButtonSwipeDownApp: (String?) -> Unit,
     onSetButtonSwipeRightApp: (String?) -> Unit,
-    onSetDualButtonIconKey: (String) -> Unit,
+    onSetDualButtonIconKey: (String) -> Unit = {},
     onCreateFanFolder: () -> Unit = {},
     onEditFanFolder: (AppFolder) -> Unit = {},
     onMoveFolderToDesktop: (String) -> Unit = {},
@@ -325,6 +345,9 @@ fun SettingsBottomSheet(
 
     val context = LocalContext.current
     val density = LocalDensity.current
+    val veilTheme = LocalVeilTheme.current
+    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
+    val wallpaperLuma = state.adaptiveContrastStatus.wallpaperLuminance
     val accentColor = LocalVeilAccent.current
     val swipeUpThresholdPx = with(density) { 48.dp.toPx() }
     val handleDismissThresholdPx = with(density) { 44.dp.toPx() }
@@ -592,7 +615,6 @@ fun SettingsBottomSheet(
         "tap",
         "shortcut",
         "gesture",
-        "icon",
         "up",
         "down",
         "left",
@@ -780,8 +802,8 @@ fun SettingsBottomSheet(
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = state.isSettingsOpen,
-            enter = fadeIn(animationSpec = tween(durationMillis = 160)),
-            exit = fadeOut(animationSpec = tween(durationMillis = 150)),
+            enter = fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
+            exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(
@@ -796,20 +818,19 @@ fun SettingsBottomSheet(
             )
         }
 
+        val sheetCornerDp = veilTheme.shape.largeCornerDp.dp
+        val sheetShape = RoundedCornerShape(topStart = sheetCornerDp, topEnd = sheetCornerDp)
         AnimatedVisibility(
             visible = state.isSettingsOpen,
             enter = slideInVertically(
                 initialOffsetY = { it },
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+            ) + fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
             exit = slideOutVertically(
                 targetOffsetY = { it },
-                animationSpec = tween(durationMillis = 180),
+                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
             ) + fadeOut(
-                animationSpec = tween(durationMillis = 150),
+                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
             ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -818,21 +839,23 @@ fun SettingsBottomSheet(
                 .statusBarsPadding()
                 .padding(top = 24.dp),
         ) {
-            Surface(
-                color = VeilDarkGlassDeep,
-                contentColor = VeilSilver,
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                border = BorderStroke(1.dp, VeilHairline),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    )
-                    .testTag("settings_bottom_sheet"),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+            CompositionLocalProvider(LocalContentColor provides VeilSilver) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .veilSurface(
+                            tier = VeilSurfaceTier.OVERLAY,
+                            shape = sheetShape,
+                            wallpaperLuminance = wallpaperLuma,
+                            isAdaptiveNightActive = isNightActive,
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .testTag("settings_bottom_sheet"),
+                ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -933,21 +956,15 @@ fun SettingsBottomSheet(
                         color = if (isWakeAlarmOn) accentColor else VeilMutedSilver,
                         maxLines = 1,
                     )
-                    Switch(
+                    VeilSwitch(
                         checked = isWakeAlarmOn,
                         onCheckedChange = onToggleWakeUpAlarm,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color(0xFF06131A),
-                            checkedTrackColor = accentColor,
-                            checkedBorderColor = accentColor,
-                            uncheckedThumbColor = VeilMutedSilver,
-                            uncheckedTrackColor = Color.Transparent,
-                            uncheckedBorderColor = VeilMutedSilver.copy(alpha = 0.72f),
-                        ),
+                        wallpaperLuminance = wallpaperLuma,
+                        isAdaptiveNightActive = isNightActive,
                         modifier = Modifier
                             .graphicsLayer {
-                                scaleX = 0.76f
-                                scaleY = 0.76f
+                                scaleX = 0.78f
+                                scaleY = 0.78f
                             }
                             .semantics { contentDescription = wakeAlarmSwitchCd }
                             .testTag("settings_top_bar_wake_alarm_switch"),
@@ -1010,10 +1027,11 @@ fun SettingsBottomSheet(
             Spacer(modifier = Modifier.height(14.dp))
 
             if (!anyGroupMatched) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = VeilCardGlass,
-                    border = BorderStroke(1.dp, VeilHairline),
+                VeilCard(
+                    tier = VeilSurfaceTier.ELEVATED,
+                    wallpaperLuminance = wallpaperLuma,
+                    isAdaptiveNightActive = isNightActive,
+                    contentPadding = PaddingValues(vertical = 24.dp, horizontal = 16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -1021,9 +1039,7 @@ fun SettingsBottomSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         color = VeilMutedSilver,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp, horizontal = 16.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -1247,15 +1263,12 @@ fun SettingsBottomSheet(
                                     color = accentColor,
                                 )
                             }
-                            Slider(
+                            VeilSlider(
                                 value = state.preferences.menuIconScale,
                                 onValueChange = onSetMenuIconScale,
                                 valueRange = 0.80f..2.20f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = VeilHairlineStrong,
-                                ),
+                                wallpaperLuminance = wallpaperLuma,
+                                isAdaptiveNightActive = isNightActive,
                                 modifier = Modifier.testTag("setting_menu_icon_size_slider"),
                             )
 
@@ -1348,15 +1361,12 @@ fun SettingsBottomSheet(
                                         color = accentColor,
                                     )
                                 }
-                                Slider(
+                                VeilSlider(
                                     value = adaptiveStatus.thresholdPercent.toFloat(),
                                     onValueChange = { onSetAdaptiveContrastBrightnessThresholdPercent(it.roundToInt()) },
                                     valueRange = 5f..50f,
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = accentColor,
-                                        activeTrackColor = accentColor,
-                                        inactiveTrackColor = VeilHairlineStrong,
-                                    ),
+                                    wallpaperLuminance = wallpaperLuma,
+                                    isAdaptiveNightActive = isNightActive,
                                     modifier = Modifier.testTag("setting_adaptive_brightness_threshold_slider"),
                                 )
                             }
@@ -1428,7 +1438,7 @@ fun SettingsBottomSheet(
                     }
                 }
 
-                // 4) 5-Way Action Button (Interactive 5-node cross-pad + Center Icon picker)
+                // 4) 5-Way Action Button (Interactive 5-node cross-pad + Fan folders)
                 if (showGroupActionButton) {
                     val isExpanded = isSearching || SettingsGroupId.ACTION_BUTTON in expandedGroups
                     Box(
@@ -1545,58 +1555,6 @@ fun SettingsBottomSheet(
 
                         HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
 
-                        Text(
-                            text = stringResource(R.string.settings_button_icon_label),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = VeilMutedSilver,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(horizontal = 2.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("setting_dual_button_icon_picker"),
-                        ) {
-                            items(DualButtonIconKey.allKeys) { key ->
-                                val selected = state.preferences.dualButtonIconKey == key
-                                val vector = dualButtonVectorForKey(key)
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (selected) accentColor.copy(alpha = 0.22f) else VeilCardGlass,
-                                        )
-                                        .border(
-                                            width = 1.dp,
-                                            color = if (selected) accentColor else VeilHairline,
-                                            shape = CircleShape,
-                                        )
-                                        .clickable { onSetDualButtonIconKey(key) }
-                                        .testTag("setting_dual_button_icon_$key"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (vector != null) {
-                                        Icon(
-                                            imageVector = vector,
-                                            contentDescription = key,
-                                            tint = if (selected) accentColor else VeilSilver,
-                                            modifier = Modifier.size(21.dp),
-                                        )
-                                    } else {
-                                        Text(
-                                            text = stringResource(R.string.settings_button_icon_auto),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (selected) accentColor else VeilSilver,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
-
                         val isButtonAtDefaultCorner =
                             state.preferences.actionButtonHorizontalBias >= 0.995f &&
                                 state.preferences.actionButtonVerticalBias >= 0.995f
@@ -1634,27 +1592,25 @@ fun SettingsBottomSheet(
                                 }
                                 Spacer(modifier = Modifier.width(4.dp))
                             }
-                            OutlinedButton(
+                            VeilPillButton(
                                 onClick = onMoveActionButtonOnHome,
-                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = accentColor.copy(alpha = 0.14f),
-                                    contentColor = accentColor,
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("setting_action_button_move_position"),
+                                selected = true,
+                                tier = VeilSurfaceTier.SUBTLE,
+                                wallpaperLuminance = wallpaperLuma,
+                                isAdaptiveNightActive = isNightActive,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.testTag("setting_action_button_move_position"),
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.OpenWith,
                                     contentDescription = null,
+                                    tint = accentColor,
                                     modifier = Modifier.size(18.dp),
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = stringResource(R.string.settings_action_button_move_btn),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = accentColor,
                                     maxLines = 1,
                                 )
                             }
@@ -1677,33 +1633,35 @@ fun SettingsBottomSheet(
                                     color = VeilSilver,
                                 )
                                 Text(
-                                    text = stringResource(R.string.settings_fan_folders_desc),
+                                    text = if (fanFolders.size > 1) {
+                                        stringResource(R.string.settings_fan_folder_reorder_hint)
+                                    } else {
+                                        stringResource(R.string.settings_fan_folders_desc)
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = VeilMutedSilver,
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
-                            OutlinedButton(
+                            VeilPillButton(
                                 onClick = onCreateFanFolder,
-                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = accentColor.copy(alpha = 0.14f),
-                                    contentColor = accentColor,
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("setting_fan_folders_new_button"),
+                                selected = true,
+                                tier = VeilSurfaceTier.SUBTLE,
+                                wallpaperLuminance = wallpaperLuma,
+                                isAdaptiveNightActive = isNightActive,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.testTag("setting_fan_folders_new_button"),
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.CreateNewFolder,
                                     contentDescription = null,
+                                    tint = accentColor,
                                     modifier = Modifier.size(18.dp),
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = stringResource(R.string.settings_fan_folders_new),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = accentColor,
                                     maxLines = 1,
                                 )
                             }
@@ -1712,10 +1670,11 @@ fun SettingsBottomSheet(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         if (fanFolders.isEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color.White.copy(alpha = 0.03f),
-                                border = BorderStroke(0.75.dp, VeilHairline),
+                            VeilCard(
+                                tier = VeilSurfaceTier.SUBTLE,
+                                wallpaperLuminance = wallpaperLuma,
+                                isAdaptiveNightActive = isNightActive,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("setting_fan_folders_empty"),
@@ -1724,172 +1683,20 @@ fun SettingsBottomSheet(
                                     text = stringResource(R.string.settings_fan_folders_empty),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = VeilMutedSilver,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                                 )
                             }
                         } else {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("setting_fan_folders_list"),
-                            ) {
-                                val fanFolderIds = remember(fanFolders) {
-                                    fanFolders.map { it.folder.id }
-                                }
-                                fanFolders.forEachIndexed { index, folderUi ->
-                                    val folder = folderUi.folder
-                                    val packBitmap = state.folderPackIcons[folder.id]
-                                    val appCountLabel = if (folderUi.apps.size == 1) {
-                                        stringResource(R.string.settings_fan_folders_app_count_one, 1)
-                                    } else {
-                                        stringResource(R.string.settings_fan_folders_app_count_many, folderUi.apps.size)
-                                    }
-                                    val editCd = stringResource(R.string.settings_fan_folder_edit_cd, folder.name)
-                                    val removeCd = stringResource(R.string.settings_fan_folder_remove_cd, folder.name)
-                                    val moveUpCd = stringResource(R.string.settings_fan_folder_move_up_cd, folder.name)
-                                    val moveDownCd = stringResource(R.string.settings_fan_folder_move_down_cd, folder.name)
-
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = Color.White.copy(alpha = 0.04f),
-                                        border = BorderStroke(0.75.dp, VeilHairline),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("setting_fan_folder_row_${folder.id}"),
-                                    ) {
-                                        Column(modifier = Modifier.fillMaxWidth()) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = 56.dp)
-                                                    .clickable { onEditFanFolder(folder) }
-                                                    .semantics { contentDescription = editCd }
-                                                    .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
-                                            ) {
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier
-                                                        .size(36.dp)
-                                                        .clip(CircleShape)
-                                                        .background(accentColor.copy(alpha = 0.14f))
-                                                        .border(1.dp, accentColor.copy(alpha = 0.32f), CircleShape),
-                                                ) {
-                                                    if (packBitmap != null) {
-                                                        Image(
-                                                            bitmap = packBitmap,
-                                                            contentDescription = null,
-                                                            contentScale = ContentScale.Fit,
-                                                            modifier = Modifier.size(20.dp),
-                                                        )
-                                                    } else {
-                                                        FolderVectorGlyph(
-                                                            iconKey = folder.iconKey,
-                                                            useFilledColor = state.preferences.useFilledColorIcons,
-                                                            tint = accentColor,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(20.dp),
-                                                        )
-                                                    }
-                                                }
-                                                Spacer(modifier = Modifier.width(10.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = folder.name,
-                                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                                        color = VeilSilver,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Text(
-                                                        text = appCountLabel,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = VeilMutedSilver,
-                                                        maxLines = 1,
-                                                    )
-                                                }
-                                                if (fanFolders.size > 1) {
-                                                    IconButton(
-                                                        onClick = {
-                                                            if (index > 0) {
-                                                                val reordered = fanFolderIds.toMutableList()
-                                                                val swapped = reordered[index - 1]
-                                                                reordered[index - 1] = reordered[index]
-                                                                reordered[index] = swapped
-                                                                onReorderFanFolders(reordered)
-                                                            }
-                                                        },
-                                                        enabled = index > 0,
-                                                        modifier = Modifier.testTag("setting_fan_folder_move_up_${folder.id}"),
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.KeyboardArrowUp,
-                                                            contentDescription = moveUpCd,
-                                                            tint = if (index > 0) VeilSilver else VeilMutedSilver.copy(alpha = 0.35f),
-                                                            modifier = Modifier.size(20.dp),
-                                                        )
-                                                    }
-                                                    IconButton(
-                                                        onClick = {
-                                                            if (index < fanFolders.lastIndex) {
-                                                                val reordered = fanFolderIds.toMutableList()
-                                                                val swapped = reordered[index + 1]
-                                                                reordered[index + 1] = reordered[index]
-                                                                reordered[index] = swapped
-                                                                onReorderFanFolders(reordered)
-                                                            }
-                                                        },
-                                                        enabled = index < fanFolders.lastIndex,
-                                                        modifier = Modifier.testTag("setting_fan_folder_move_down_${folder.id}"),
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                                                            contentDescription = moveDownCd,
-                                                            tint = if (index < fanFolders.lastIndex) VeilSilver else VeilMutedSilver.copy(alpha = 0.35f),
-                                                            modifier = Modifier.size(20.dp),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            HorizontalDivider(
-                                                color = VeilHairline.copy(alpha = 0.55f),
-                                                modifier = Modifier.padding(horizontal = 10.dp),
-                                            )
-                                            Row(
-                                                horizontalArrangement = Arrangement.End,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 6.dp),
-                                            ) {
-                                                TextButton(
-                                                    onClick = { onMoveFolderToDesktop(folder.id) },
-                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                    modifier = Modifier
-                                                        .heightIn(min = 48.dp)
-                                                        .semantics { contentDescription = removeCd }
-                                                        .testTag("setting_fan_folder_move_desktop_${folder.id}"),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.Home,
-                                                        contentDescription = null,
-                                                        tint = accentColor,
-                                                        modifier = Modifier.size(16.dp),
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text(
-                                                        text = stringResource(R.string.settings_fan_folder_move_to_desktop),
-                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                        color = accentColor,
-                                                        maxLines = 1,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            ReorderableFanFoldersList(
+                                fanFolders = fanFolders,
+                                folderPackIcons = state.folderPackIcons,
+                                useFilledColorIcons = state.preferences.useFilledColorIcons,
+                                accentColor = accentColor,
+                                wallpaperLuminance = wallpaperLuma,
+                                isAdaptiveNightActive = isNightActive,
+                                onEditFanFolder = onEditFanFolder,
+                                onMoveFolderToDesktop = onMoveFolderToDesktop,
+                                onReorderFanFolders = onReorderFanFolders,
+                            )
                         }
                     }
                     }
@@ -2085,16 +1892,13 @@ fun SettingsBottomSheet(
                                     color = Color(0xFF22C55E),
                                 )
                             }
-                            Slider(
+                            VeilSlider(
                                 value = state.preferences.healthStepGoal.toFloat(),
                                 onValueChange = { onSetHealthStepGoal(it.roundToInt()) },
                                 valueRange = HealthEdgePillDefaults.MIN_STEP_GOAL.toFloat()..HealthEdgePillDefaults.MAX_STEP_GOAL.toFloat(),
                                 steps = 57,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color(0xFF22C55E),
-                                    activeTrackColor = Color(0xFF22C55E),
-                                    inactiveTrackColor = VeilHairlineStrong,
-                                ),
+                                wallpaperLuminance = wallpaperLuma,
+                                isAdaptiveNightActive = isNightActive,
                                 modifier = Modifier.testTag("setting_health_step_goal_slider"),
                             )
 
@@ -2118,16 +1922,13 @@ fun SettingsBottomSheet(
                                     color = Color(0xFFF59E0B),
                                 )
                             }
-                            Slider(
+                            VeilSlider(
                                 value = state.preferences.healthCalorieGoal.toFloat(),
                                 onValueChange = { onSetHealthCalorieGoal(it.roundToInt()) },
                                 valueRange = HealthEdgePillDefaults.MIN_CALORIE_GOAL.toFloat()..HealthEdgePillDefaults.MAX_CALORIE_GOAL.toFloat(),
                                 steps = 57,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color(0xFFF59E0B),
-                                    activeTrackColor = Color(0xFFF59E0B),
-                                    inactiveTrackColor = VeilHairlineStrong,
-                                ),
+                                wallpaperLuminance = wallpaperLuma,
+                                isAdaptiveNightActive = isNightActive,
                                 modifier = Modifier.testTag("setting_health_calorie_goal_slider"),
                             )
                         }
@@ -2180,21 +1981,20 @@ fun SettingsBottomSheet(
 
                             if (!state.hasLocationPermission) {
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Button(
+                                VeilPillButton(
                                     onClick = onRequestPlacesLocationPermission,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = accentColor,
-                                        contentColor = Color(0xFF06131A),
-                                    ),
-                                    shape = RoundedCornerShape(12.dp),
+                                    selected = true,
+                                    tier = VeilSurfaceTier.SUBTLE,
+                                    wallpaperLuminance = wallpaperLuma,
+                                    isAdaptiveNightActive = isNightActive,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
                                         .testTag("setting_places_grant_location_button"),
                                 ) {
                                     Text(
                                         text = stringResource(R.string.settings_places_location_grant),
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = accentColor,
                                     )
                                 }
                             } else {
@@ -2441,8 +2241,10 @@ fun SettingsBottomSheet(
 
                             AnimatedVisibility(
                                 visible = state.preferences.quickReplyBubblesEnabled,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut(),
+                                enter = expandVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                                    fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+                                exit = shrinkVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                                    fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -3031,15 +2833,29 @@ private fun SettingsAccordionCard(
     testTag: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = VeilCardGlass,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (expanded) accentColor.copy(alpha = 0.35f) else VeilHairline,
-        ),
+    val veilTheme = LocalVeilTheme.current
+    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
+    val cardShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
+    val borderColor by animateColorAsState(
+        targetValue = if (expanded) accentColor.copy(alpha = 0.42f) else Color.Transparent,
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+        label = "settings_accordion_border",
+    )
+
+    VeilCard(
+        tier = VeilSurfaceTier.ELEVATED,
+        shape = cardShape,
+        isAdaptiveNightActive = isNightActive,
+        contentPadding = PaddingValues(0.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (expanded) {
+                    Modifier.border(width = 1.dp, color = borderColor, shape = cardShape)
+                } else {
+                    Modifier
+                },
+            )
             .testTag(testTag),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -3094,8 +2910,10 @@ private fun SettingsAccordionCard(
 
             AnimatedVisibility(
                 visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
+                enter = expandVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                    fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+                exit = shrinkVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                    fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
             ) {
                 Column(
                     modifier = Modifier
@@ -3113,6 +2931,451 @@ private fun SettingsAccordionCard(
     }
 }
 
+internal fun computeDragReorderTargetIndex(
+    fromIndex: Int,
+    dragOffsetY: Float,
+    itemHeightsPx: List<Float>,
+    spacingPx: Float,
+): Int {
+    if (itemHeightsPx.size <= 1 || fromIndex !in itemHeightsPx.indices) return fromIndex
+    val centers = FloatArray(itemHeightsPx.size)
+    var cursor = 0f
+    for (i in itemHeightsPx.indices) {
+        val h = itemHeightsPx[i].coerceAtLeast(48f)
+        centers[i] = cursor + h * 0.5f
+        cursor += h + spacingPx
+    }
+    val draggedCenter = centers[fromIndex] + dragOffsetY
+    var target = fromIndex
+    while (target < itemHeightsPx.lastIndex) {
+        val nextMid = (centers[target] + centers[target + 1]) * 0.5f
+        if (draggedCenter >= nextMid) {
+            target++
+        } else {
+            break
+        }
+    }
+    while (target > 0) {
+        val prevMid = (centers[target] + centers[target - 1]) * 0.5f
+        if (draggedCenter <= prevMid) {
+            target--
+        } else {
+            break
+        }
+    }
+    return target
+}
+
+internal fun reorderListMovingIndex(
+    ids: List<String>,
+    fromIndex: Int,
+    toIndex: Int,
+): List<String> {
+    if (fromIndex !in ids.indices || toIndex !in ids.indices || fromIndex == toIndex) {
+        return ids
+    }
+    val mutable = ids.toMutableList()
+    val moved = mutable.removeAt(fromIndex)
+    mutable.add(toIndex, moved)
+    return mutable
+}
+
+@Composable
+private fun ReorderableFanFoldersList(
+    fanFolders: List<HomeFolderUi>,
+    folderPackIcons: Map<String, ImageBitmap>,
+    useFilledColorIcons: Boolean,
+    accentColor: Color,
+    wallpaperLuminance: Float,
+    isAdaptiveNightActive: Boolean,
+    onEditFanFolder: (AppFolder) -> Unit,
+    onMoveFolderToDesktop: (String) -> Unit,
+    onReorderFanFolders: (List<String>) -> Unit,
+) {
+    val veilTheme = LocalVeilTheme.current
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val spacingPx = with(density) { 8.dp.toPx() }
+    val liftedShadowPx = with(density) { 14.dp.toPx() }
+
+    val latestFolders by rememberUpdatedState(fanFolders)
+    val latestOnReorder by rememberUpdatedState(onReorderFanFolders)
+    val latestHapticsEnabled by rememberUpdatedState(veilTheme.motion.hapticsEnabled)
+
+    val rowHeightsPx = remember { mutableStateMapOf<String, Float>() }
+    var activeDragId by remember { mutableStateOf<String?>(null) }
+    var activeFromIndex by remember { mutableIntStateOf(-1) }
+    var targetDropIndex by remember { mutableIntStateOf(-1) }
+    val dragTranslationY = remember { mutableFloatStateOf(0f) }
+    val settlingOffsetY = remember { Animatable(0f) }
+    var settlingId by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("setting_fan_folders_list"),
+    ) {
+        fanFolders.forEachIndexed { index, folderUi ->
+            val folder = folderUi.folder
+            val packBitmap = folderPackIcons[folder.id]
+            val appCountLabel = if (folderUi.apps.size == 1) {
+                stringResource(R.string.settings_fan_folders_app_count_one, 1)
+            } else {
+                stringResource(R.string.settings_fan_folders_app_count_many, folderUi.apps.size)
+            }
+            val editCd = stringResource(R.string.settings_fan_folder_edit_cd, folder.name)
+            val removeCd = stringResource(R.string.settings_fan_folder_remove_cd, folder.name)
+            val dragHandleCd = stringResource(R.string.settings_fan_folder_drag_handle_cd, folder.name)
+
+            val isDraggingAny = activeDragId != null
+            val isDragged = activeDragId == folder.id
+            val isSettling = settlingId == folder.id
+            val showDropAbove = isDraggingAny &&
+                targetDropIndex == index &&
+                targetDropIndex < activeFromIndex
+            val showDropBelow = isDraggingAny &&
+                targetDropIndex == index &&
+                targetDropIndex >= activeFromIndex
+
+            if (showDropAbove) {
+                FanFolderDropTargetDivider(accentColor = accentColor)
+            }
+
+            val cardScale by animateFloatAsState(
+                targetValue = if (isDragged) 1.03f else 1f,
+                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                label = "fan_folder_drag_scale_${folder.id}",
+            )
+            val cardTilt by animateFloatAsState(
+                targetValue = if (isDragged) 1.15f else 0f,
+                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                label = "fan_folder_drag_tilt_${folder.id}",
+            )
+            val cardShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
+            var handleCoords by remember(folder.id) { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+
+            VeilCard(
+                tier = VeilSurfaceTier.ELEVATED,
+                shape = cardShape,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isAdaptiveNightActive,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(if (isDragged) 10f else if (isSettling) 5f else 0f)
+                    .onSizeChanged { size ->
+                        if (size.height > 0) {
+                            rowHeightsPx[folder.id] = size.height.toFloat()
+                        }
+                    }
+                    .graphicsLayer {
+                        translationY = when {
+                            isDragged -> dragTranslationY.floatValue
+                            isSettling -> settlingOffsetY.value
+                            else -> 0f
+                        }
+                        scaleX = cardScale
+                        scaleY = cardScale
+                        rotationZ = cardTilt
+                        shadowElevation = if (isDragged) liftedShadowPx else 0f
+                    }
+                    .then(
+                        if (isDragged) {
+                            Modifier.border(
+                                width = 1.5.dp,
+                                color = accentColor.copy(alpha = 0.78f),
+                                shape = cardShape,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .testTag("setting_fan_folder_row_${folder.id}"),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onEditFanFolder(folder) }
+                                .semantics { contentDescription = editCd }
+                                .padding(horizontal = 2.dp, vertical = 2.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(accentColor.copy(alpha = 0.14f))
+                                    .border(1.dp, accentColor.copy(alpha = 0.32f), CircleShape),
+                            ) {
+                                if (packBitmap != null) {
+                                    Image(
+                                        bitmap = packBitmap,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                } else {
+                                    FolderVectorGlyph(
+                                        iconKey = folder.iconKey,
+                                        useFilledColor = useFilledColorIcons,
+                                        tint = accentColor,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = folder.name,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = VeilSilver,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = appCountLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VeilMutedSilver,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        if (fanFolders.size > 1) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .onGloballyPositioned { coords -> handleCoords = coords }
+                                    .semantics { contentDescription = dragHandleCd }
+                                    .pointerInput(folder.id) {
+                                        val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+                                        val grabSlopPx = 6f
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            var currentLocalPos = down.position
+                                            var dragStarted = false
+                                            var pointerReleased = false
+
+                                            while (!pointerReleased && !dragStarted) {
+                                                val event = withTimeoutOrNull(longPressTimeoutMs) {
+                                                    awaitPointerEvent(PointerEventPass.Main)
+                                                }
+                                                if (event == null) {
+                                                    dragStarted = true
+                                                    break
+                                                }
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                if (change == null || !change.pressed) {
+                                                    pointerReleased = true
+                                                    break
+                                                }
+                                                val deltaY = change.position.y - down.position.y
+                                                currentLocalPos = change.position
+                                                if (abs(deltaY) >= grabSlopPx) {
+                                                    change.consume()
+                                                    dragStarted = true
+                                                    break
+                                                }
+                                            }
+
+                                            if (pointerReleased && !dragStarted) return@awaitEachGesture
+
+                                            val currentList = latestFolders
+                                            val startIdx = currentList.indexOfFirst { it.folder.id == folder.id }
+                                            if (startIdx !in currentList.indices) return@awaitEachGesture
+
+                                            val capturedHeights = currentList.map { item ->
+                                                rowHeightsPx[item.folder.id] ?: with(density) { 104.dp.toPx() }
+                                            }
+                                            if (latestHapticsEnabled) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                            activeDragId = folder.id
+                                            activeFromIndex = startIdx
+                                            targetDropIndex = startIdx
+                                            dragTranslationY.floatValue = 0f
+
+                                            var lastRootY = handleCoords?.localToRoot(currentLocalPos)?.y
+                                                ?: currentLocalPos.y
+                                            if (currentLocalPos.y != down.position.y) {
+                                                val initialDy = currentLocalPos.y - down.position.y
+                                                dragTranslationY.floatValue = initialDy
+                                                targetDropIndex = computeDragReorderTargetIndex(
+                                                    fromIndex = startIdx,
+                                                    dragOffsetY = initialDy,
+                                                    itemHeightsPx = capturedHeights,
+                                                    spacingPx = spacingPx,
+                                                )
+                                            }
+
+                                            while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                if (change == null || !change.pressed) break
+                                                val rootY = handleCoords?.localToRoot(change.position)?.y
+                                                val dy = if (rootY != null) {
+                                                    val d = rootY - lastRootY
+                                                    lastRootY = rootY
+                                                    d
+                                                } else {
+                                                    change.positionChange().y
+                                                }
+                                                change.consume()
+                                                dragTranslationY.floatValue += dy
+                                                val nextTarget = computeDragReorderTargetIndex(
+                                                    fromIndex = startIdx,
+                                                    dragOffsetY = dragTranslationY.floatValue,
+                                                    itemHeightsPx = capturedHeights,
+                                                    spacingPx = spacingPx,
+                                                )
+                                                if (nextTarget != targetDropIndex) {
+                                                    targetDropIndex = nextTarget
+                                                    if (latestHapticsEnabled) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            }
+
+                                            val finalFrom = activeFromIndex
+                                            val finalTo = targetDropIndex
+                                            val releaseOffset = dragTranslationY.floatValue
+                                            activeDragId = null
+                                            activeFromIndex = -1
+                                            targetDropIndex = -1
+                                            dragTranslationY.floatValue = 0f
+
+                                            if (finalFrom != finalTo && finalTo in currentList.indices) {
+                                                val reorderedIds = reorderListMovingIndex(
+                                                    ids = currentList.map { it.folder.id },
+                                                    fromIndex = finalFrom,
+                                                    toIndex = finalTo,
+                                                )
+                                                latestOnReorder(reorderedIds)
+                                                if (latestHapticsEnabled) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                            } else if (abs(releaseOffset) > 1f) {
+                                                settlingId = folder.id
+                                                scope.launch {
+                                                    settlingOffsetY.snapTo(releaseOffset)
+                                                    settlingOffsetY.animateTo(
+                                                        targetValue = 0f,
+                                                        animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                                                    )
+                                                    if (settlingId == folder.id) {
+                                                        settlingId = null
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .testTag("setting_fan_folder_drag_handle_${folder.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DragIndicator,
+                                    contentDescription = null,
+                                    tint = if (isDragged) accentColor else VeilMutedSilver,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(
+                        color = VeilHairline.copy(alpha = 0.55f),
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp),
+                    ) {
+                        TextButton(
+                            onClick = { onMoveFolderToDesktop(folder.id) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics { contentDescription = removeCd }
+                                .testTag("setting_fan_folder_move_desktop_${folder.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Home,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.settings_fan_folder_move_to_desktop),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = accentColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showDropBelow) {
+                FanFolderDropTargetDivider(accentColor = accentColor)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FanFolderDropTargetDivider(
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .testTag("setting_fan_folder_drop_indicator"),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(2.dp)
+                .clip(CircleShape)
+                .background(accentColor.copy(alpha = 0.72f)),
+        )
+        Text(
+            text = stringResource(R.string.settings_fan_folder_drop_here),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = accentColor,
+            maxLines = 1,
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(2.dp)
+                .clip(CircleShape)
+                .background(accentColor.copy(alpha = 0.72f)),
+        )
+    }
+}
+
 @Composable
 private fun CrossPadActionNode(
     directionLabel: String,
@@ -3124,75 +3387,85 @@ private fun CrossPadActionNode(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val veilTheme = LocalVeilTheme.current
+    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
     val isAssigned = app != null
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = when {
-            isCenter && isAssigned -> accentColor.copy(alpha = 0.16f)
-            isCenter -> Color.White.copy(alpha = 0.08f)
-            isAssigned -> Color.White.copy(alpha = 0.06f)
-            else -> Color.White.copy(alpha = 0.03f)
-        },
-        border = BorderStroke(
-            width = if (isCenter) 1.25.dp else 1.dp,
-            color = when {
-                isAssigned -> accentColor.copy(alpha = 0.55f)
-                isCenter -> VeilHairlineStrong
-                else -> VeilHairline
-            },
-        ),
+    val nodeShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
+    val accentBorderColor = when {
+        isAssigned -> accentColor.copy(alpha = 0.62f)
+        isCenter -> VeilHairlineStrong
+        else -> Color.Transparent
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
         modifier = modifier
             .heightIn(min = 74.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-        ) {
-            Text(
-                text = directionLabel.uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = if (isAssigned || isCenter) accentColor else VeilMutedSilver,
-                maxLines = 1,
+            .veilSurface(
+                tier = if (isCenter || isAssigned) VeilSurfaceTier.ELEVATED else VeilSurfaceTier.SUBTLE,
+                shape = nodeShape,
+                isAdaptiveNightActive = isNightActive,
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            if (app != null) {
-                MonochromeAppIcon(
-                    app = app,
-                    size = 24.dp,
-                    packBitmap = packBitmap,
-                    monochrome = useMonochromeIcons,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = app.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VeilSilver,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            } else {
-                Icon(
-                    imageVector = if (isCenter) Icons.Outlined.TouchApp else Icons.Outlined.Add,
-                    contentDescription = null,
-                    tint = VeilMutedSilver,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.settings_button_not_assigned),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VeilMutedSilver,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            .then(
+                if (isAssigned || isCenter) {
+                    Modifier.border(
+                        width = if (isCenter) 1.25.dp else 1.dp,
+                        color = accentBorderColor,
+                        shape = nodeShape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (isCenter && isAssigned) {
+                    Modifier.background(accentColor.copy(alpha = 0.14f), nodeShape)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = directionLabel.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = if (isAssigned || isCenter) accentColor else VeilMutedSilver,
+            maxLines = 1,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        if (app != null) {
+            MonochromeAppIcon(
+                app = app,
+                size = 24.dp,
+                packBitmap = packBitmap,
+                monochrome = useMonochromeIcons,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = app.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = VeilSilver,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            Icon(
+                imageVector = if (isCenter) Icons.Outlined.TouchApp else Icons.Outlined.Add,
+                contentDescription = null,
+                tint = VeilMutedSilver,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_button_not_assigned),
+                style = MaterialTheme.typography.labelSmall,
+                color = VeilMutedSilver,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -3203,40 +3476,51 @@ fun ReplaceFolderWidgetDialog(
     onDismiss: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
-    AlertDialog(
+    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
+    VeilDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xF510141D),
-        titleContentColor = VeilSilver,
-        textContentColor = VeilMutedSilver,
-        title = {
-            Text(
-                text = stringResource(R.string.widget_replace_dialog_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(R.string.widget_replace_dialog_body),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirmReplace,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accentColor,
-                    contentColor = Color(0xFF06131A),
-                ),
+        isAdaptiveNightActive = isNightActive,
+        modifier = Modifier.testTag("replace_folder_widget_dialog"),
+    ) {
+        Text(
+            text = stringResource(R.string.widget_replace_dialog_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = VeilSilver,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.widget_replace_dialog_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = VeilMutedSilver,
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+        Row(
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text(stringResource(R.string.widget_replace_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.picker_cancel), color = VeilSilver)
             }
-        },
-    )
+            Spacer(modifier = Modifier.width(8.dp))
+            VeilPillButton(
+                onClick = onConfirmReplace,
+                selected = true,
+                tier = VeilSurfaceTier.ELEVATED,
+                isAdaptiveNightActive = isNightActive,
+                modifier = Modifier.testTag("replace_folder_widget_confirm"),
+            ) {
+                Text(
+                    text = stringResource(R.string.widget_replace_confirm),
+                    color = accentColor,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -3281,16 +3565,10 @@ private fun SettingsSwitchRow(
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
-        Switch(
+        VeilSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF06131A),
-                checkedTrackColor = accentColor,
-                uncheckedThumbColor = VeilMutedSilver,
-                uncheckedTrackColor = VeilCardGlass,
-                uncheckedBorderColor = VeilHairlineStrong,
-            ),
+            isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
         )
     }
 }
@@ -3373,15 +3651,11 @@ private fun EdgePanelSliderControl(
                 color = accentColor,
             )
         }
-        Slider(
+        VeilSlider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = { onValueChange(it.coerceIn(valueRange.start, valueRange.endInclusive)) },
             valueRange = valueRange,
-            colors = SliderDefaults.colors(
-                thumbColor = accentColor,
-                activeTrackColor = accentColor,
-                inactiveTrackColor = VeilHairlineStrong,
-            ),
+            isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
             modifier = Modifier.testTag(testTag),
         )
     }
@@ -4017,20 +4291,16 @@ fun MultiAppPickerDialog(
         }
     }
 
-    Dialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 680.dp)
+            .imePadding()
+            .testTag("multi_app_picker_dialog"),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 680.dp)
-                .imePadding(),
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xF210141D),
-            border = BorderStroke(1.dp, VeilHairlineStrong),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -4214,7 +4484,7 @@ fun MultiAppPickerDialog(
                         Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
+                    VeilPillButton(
                         onClick = {
                             val result = if (maxSelectionCount != null) {
                                 selectedKeys.take(maxSelectionCount)
@@ -4223,16 +4493,17 @@ fun MultiAppPickerDialog(
                             }
                             onSave(result)
                         },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accentColor,
-                            contentColor = Color(0xFF06131A),
-                        ),
+                        selected = true,
+                        tier = VeilSurfaceTier.ELEVATED,
+                        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
                     ) {
-                        Text(stringResource(R.string.picker_save))
+                        Text(
+                            text = stringResource(R.string.picker_save),
+                            color = accentColor,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
-            }
-        }
     }
 }
 
@@ -4243,19 +4514,17 @@ private fun FolderAppsFilterSwitch(
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = VeilCardGlass,
-        border = BorderStroke(1.dp, VeilHairline),
+    val accentColor = LocalVeilAccent.current
+    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
+    VeilCard(
+        tier = VeilSurfaceTier.SUBTLE,
+        isAdaptiveNightActive = isNightActive,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         modifier = modifier
             .fillMaxWidth()
             .testTag(testTag),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -4266,23 +4535,17 @@ private fun FolderAppsFilterSwitch(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (!showUnassignedOnly) FontWeight.SemiBold else FontWeight.Normal,
                     ),
-                    color = if (!showUnassignedOnly) VeilIceCyan else VeilMutedSilver,
+                    color = if (!showUnassignedOnly) accentColor else VeilMutedSilver,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onToggle(false) }
                         .padding(horizontal = 6.dp, vertical = 6.dp)
                         .testTag("${testTag}_left_label"),
                 )
-                Switch(
+                VeilSwitch(
                     checked = showUnassignedOnly,
                     onCheckedChange = onToggle,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF06131A),
-                        checkedTrackColor = VeilIceCyan,
-                        uncheckedThumbColor = Color(0xFF06131A),
-                        uncheckedTrackColor = VeilIceCyan.copy(alpha = 0.72f),
-                        uncheckedBorderColor = VeilIceCyan,
-                    ),
+                    isAdaptiveNightActive = isNightActive,
                     modifier = Modifier.testTag("${testTag}_switch"),
                 )
                 Text(
@@ -4290,7 +4553,7 @@ private fun FolderAppsFilterSwitch(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (showUnassignedOnly) FontWeight.SemiBold else FontWeight.Normal,
                     ),
-                    color = if (showUnassignedOnly) VeilIceCyan else VeilMutedSilver,
+                    color = if (showUnassignedOnly) accentColor else VeilMutedSilver,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onToggle(true) }
@@ -4325,6 +4588,7 @@ private fun SelectedReorderRow(
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val accentColor = LocalVeilAccent.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -4349,36 +4613,33 @@ private fun SelectedReorderRow(
         IconButton(
             onClick = onMoveUp,
             enabled = index > 0,
-            modifier = Modifier.size(28.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowUp,
                 contentDescription = stringResource(R.string.cd_move_up),
-                tint = if (index > 0) VeilIceCyan else VeilHairlineStrong,
+                tint = if (index > 0) accentColor else VeilHairlineStrong,
                 modifier = Modifier.size(18.dp),
             )
         }
         IconButton(
             onClick = onMoveDown,
             enabled = index < total - 1,
-            modifier = Modifier.size(28.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = stringResource(R.string.cd_move_down),
-                tint = if (index < total - 1) VeilIceCyan else VeilHairlineStrong,
+                tint = if (index < total - 1) accentColor else VeilHairlineStrong,
                 modifier = Modifier.size(18.dp),
             )
         }
         IconButton(
             onClick = onRemove,
-            modifier = Modifier.size(26.dp),
         ) {
             Icon(
                 imageVector = Icons.Rounded.Close,
                 contentDescription = stringResource(R.string.picker_clear),
                 tint = VeilMutedSilver,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
     }
@@ -4400,19 +4661,15 @@ fun SingleAppPickerDialog(
         if (q.isEmpty()) allApps else allApps.filter { it.label.lowercase().contains(q) }
     }
 
-    Dialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 620.dp)
+            .testTag("single_app_picker_dialog"),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 620.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xF210141D),
-            border = BorderStroke(1.dp, VeilHairlineStrong),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineMedium,
@@ -4484,8 +4741,6 @@ fun SingleAppPickerDialog(
                         Text(stringResource(R.string.picker_cancel), color = VeilSilver)
                     }
                 }
-            }
-        }
     }
 }
 
@@ -4518,20 +4773,15 @@ fun PackageAppPickerDialog(
         }
     }
 
-    Dialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 620.dp)
+            .testTag("back_tap_package_picker_dialog"),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 620.dp)
-                .testTag("back_tap_package_picker_dialog"),
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xF210141D),
-            border = BorderStroke(1.dp, VeilHairlineStrong),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineMedium,
@@ -4616,8 +4866,6 @@ fun PackageAppPickerDialog(
                         Text(stringResource(R.string.picker_cancel), color = VeilSilver)
                     }
                 }
-            }
-        }
     }
 }
 
@@ -4701,20 +4949,16 @@ fun FolderEditorDialog(
         adaptiveContrast,
     )
 
-    Dialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        isAdaptiveNightActive = adaptiveContrast.isDimOrBedtime,
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 760.dp)
+            .imePadding()
+            .testTag("folder_editor_dialog"),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 760.dp)
-                .imePadding(),
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xF210141D),
-            border = BorderStroke(1.dp, VeilHairlineStrong),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
                 Text(
                     text = if (existing == null) {
                         stringResource(R.string.picker_folder_title_create)
@@ -5139,7 +5383,7 @@ fun FolderEditorDialog(
                         Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
+                    VeilPillButton(
                         enabled = name.isNotBlank(),
                         onClick = {
                             onSave(
@@ -5160,16 +5404,18 @@ fun FolderEditorDialog(
                                 ),
                             )
                         },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = VeilIceCyan,
-                            contentColor = Color(0xFF06131A),
-                        ),
+                        selected = true,
+                        tier = VeilSurfaceTier.ELEVATED,
+                        isAdaptiveNightActive = adaptiveContrast.isDimOrBedtime,
+                        modifier = Modifier.testTag("folder_editor_save_button"),
                     ) {
-                        Text(stringResource(R.string.picker_save))
+                        Text(
+                            text = stringResource(R.string.picker_save),
+                            color = LocalVeilAccent.current,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
-            }
-        }
     }
 
     if (showWidgetPicker) {
@@ -5276,19 +5522,15 @@ private fun IconStylePickerDialog(
     onSelectFilledColor: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    Dialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 580.dp)
+            .testTag("icon_style_picker_dialog"),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 580.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xF210141D),
-            border = BorderStroke(1.dp, VeilHairlineStrong),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
                 Text(
                     text = stringResource(R.string.picker_icon_style_title),
                     style = MaterialTheme.typography.headlineMedium,
@@ -5358,8 +5600,6 @@ private fun IconStylePickerDialog(
                         Text(stringResource(R.string.picker_done), color = VeilIceCyan)
                     }
                 }
-            }
-        }
     }
 }
 
@@ -5443,19 +5683,15 @@ fun IconPackDrawablePickerDialog(
         list.take(240)
     }
 
-    Dialog(
+    VeilDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 620.dp)
+            .testTag("icon_pack_drawable_picker_dialog"),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .heightIn(max = 620.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xF210141D),
-            border = BorderStroke(1.dp, VeilHairlineStrong),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineMedium,
@@ -5590,8 +5826,6 @@ fun IconPackDrawablePickerDialog(
                         Text(stringResource(R.string.picker_cancel), color = VeilSilver)
                     }
                 }
-            }
-        }
     }
 }
 

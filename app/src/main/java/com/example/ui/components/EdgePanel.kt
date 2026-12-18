@@ -105,10 +105,12 @@ import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDarkGlassDeep
+import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
@@ -381,34 +383,46 @@ fun EdgePanelOverlay(
     }
 
     if (showClearConfirm) {
-        AlertDialog(
+        VeilDialog(
             onDismissRequest = { showClearConfirm = false },
-            containerColor = Color(0xF510141D),
-            titleContentColor = VeilSilver,
-            textContentColor = VeilMutedSilver,
-            title = { Text(stringResource(R.string.edge_panel_clear_confirm_title)) },
-            text = { Text(stringResource(R.string.edge_panel_clear_confirm_message)) },
-            confirmButton = {
-                Button(
+            modifier = Modifier.testTag("edge_panel_clear_confirm_dialog"),
+        ) {
+            Text(
+                text = stringResource(R.string.edge_panel_clear_confirm_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = VeilSilver,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.edge_panel_clear_confirm_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = VeilMutedSilver,
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                VeilPillButton(
                     onClick = {
                         showClearConfirm = false
                         onClearAllApps()
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = VeilErrorSoft,
-                        contentColor = Color(0xFF2B0705),
-                    ),
+                    selected = true,
+                    tier = VeilSurfaceTier.ELEVATED,
                     modifier = Modifier.testTag("edge_panel_clear_confirm_yes"),
                 ) {
-                    Text(stringResource(R.string.edge_panel_clear_all))
+                    Text(
+                        text = stringResource(R.string.edge_panel_clear_all),
+                        color = VeilErrorSoft,
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) {
-                    Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
-                }
-            },
-        )
+            }
+        }
     }
 }
 

@@ -5331,9 +5331,13 @@ private fun PinnedOpenFolderOverlay(
                         val draggableApps = remember(folderUi.folder.id) {
                             folderUi.apps.toMutableStateList()
                         }
-                        var draggedIndex by remember(folderUi.folder.id) { mutableIntStateOf(-1) }
-                        var dragOffsetX by remember(folderUi.folder.id) { mutableFloatStateOf(0f) }
-                        var dragOffsetY by remember(folderUi.folder.id) { mutableFloatStateOf(0f) }
+                        val folderDragScope = rememberCoroutineScope()
+                        var draggedKey by remember(folderUi.folder.id) { mutableStateOf<String?>(null) }
+                        var settlingKey by remember(folderUi.folder.id) { mutableStateOf<String?>(null) }
+                        val dragOffsetX = remember(folderUi.folder.id) { mutableFloatStateOf(0f) }
+                        val dragOffsetY = remember(folderUi.folder.id) { mutableFloatStateOf(0f) }
+                        val settleOffsetX = remember(folderUi.folder.id) { Animatable(0f) }
+                        val settleOffsetY = remember(folderUi.folder.id) { Animatable(0f) }
                         var rowHeightPx by remember { mutableFloatStateOf(140f) }
                         var cellWidthPx by remember { mutableFloatStateOf(180f) }
                         var cellHeightPx by remember { mutableFloatStateOf(180f) }
@@ -5341,7 +5345,7 @@ private fun PinnedOpenFolderOverlay(
                         var isHoveringRemoveZone by remember(folderUi.folder.id) { mutableStateOf(false) }
 
                         LaunchedEffect(folderUi.apps) {
-                            if (draggedIndex == -1) {
+                            if (draggedKey == null) {
                                 draggableApps.clear()
                                 draggableApps.addAll(folderUi.apps)
                             }
@@ -5433,7 +5437,7 @@ private fun PinnedOpenFolderOverlay(
                             val tileVerticalSpacingDp = if (showTileLabels) 12.dp else 8.dp
                             val tileHorizontalSpacingPx = with(density) { tileHorizontalSpacingDp.toPx() }
                             val tileVerticalSpacingPx = with(density) { tileVerticalSpacingDp.toPx() }
-                            val dragShadowElevationPx = with(density) { 12.dp.toPx() }
+                            val dragShadowElevationPx = with(density) { 14.dp.toPx() }
 
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(tileColumns),
@@ -5455,13 +5459,11 @@ private fun PinnedOpenFolderOverlay(
                                     items = draggableApps,
                                     key = { _, app -> "open_${folderUi.folder.id}_${app.componentKey}" },
                                 ) { index, app ->
-                                    val isDragged = draggedIndex == index
+                                    val isDragged = draggedKey == app.componentKey
+                                    val isSettling = settlingKey == app.componentKey
                                     val dragScale by animateFloatAsState(
-                                        targetValue = if (isDragged) 1.06f else 1f,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.8f,
-                                            stiffness = Spring.StiffnessMedium,
-                                        ),
+                                        targetValue = if (isDragged) 1.08f else 1f,
+                                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                                         label = "tile_drag_scale",
                                     )
                                     val appHasUnread = state.preferences.showNotificationDots &&
@@ -5470,8 +5472,12 @@ private fun PinnedOpenFolderOverlay(
                                     val tileInteractionSource = remember { MutableInteractionSource() }
                                     val isPressed by tileInteractionSource.collectIsPressedAsState()
                                     val pressScale by animateFloatAsState(
-                                        targetValue = if (isPressed && !isDragged && !isReordering) 0.94f else 1f,
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        targetValue = if (isPressed && !isDragged && !isReordering) {
+                                            veilTheme.motion.pressScale
+                                        } else {
+                                            1f
+                                        },
+                                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                                         label = "tile_press_scale",
                                     )
                                     var tileCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -5484,12 +5490,20 @@ private fun PinnedOpenFolderOverlay(
                                             .animateItem(
                                                 fadeInSpec = null,
                                                 fadeOutSpec = null,
-                                                placementSpec = if (isDragged) null else spring(stiffness = Spring.StiffnessMediumLow),
+                                                placementSpec = if (isDragged) null else veilTheme.motion.fluid.toAnimationSpec(),
                                             )
-                                            .zIndex(if (isDragged) 10f else 0f)
+                                            .zIndex(if (isDragged) 10f else if (isSettling) 5f else 0f)
                                             .graphicsLayer {
-                                                translationX = if (isDragged) dragOffsetX else 0f
-                                                translationY = if (isDragged) dragOffsetY else 0f
+                                                translationX = when {
+                                                    isDragged -> dragOffsetX.floatValue
+                                                    isSettling -> settleOffsetX.value
+                                                    else -> 0f
+                                                }
+                                                translationY = when {
+                                                    isDragged -> dragOffsetY.floatValue
+                                                    isSettling -> settleOffsetY.value
+                                                    else -> 0f
+                                                }
                                                 scaleX = dragScale * pressScale
                                                 scaleY = dragScale * pressScale
                                                 shadowElevation = if (isDragged) dragShadowElevationPx else 0f
@@ -5516,8 +5530,13 @@ private fun PinnedOpenFolderOverlay(
                                                     .then(
                                                         if (isDragged) {
                                                             Modifier
-                                                                .background(Color(0xFF1A2232).copy(alpha = 0.92f))
-                                                                .border(1.dp, accentColor, RoundedCornerShape(14.dp))
+                                                                .veilSurface(
+                                                                    tier = VeilSurfaceTier.ELEVATED,
+                                                                    shape = RoundedCornerShape(14.dp),
+                                                                    wallpaperLuminance = state.adaptiveContrastStatus.wallpaperLuminance,
+                                                                    isAdaptiveNightActive = adaptiveContrast.isDimOrBedtime,
+                                                                )
+                                                                .border(1.25.dp, accentColor, RoundedCornerShape(14.dp))
                                                         } else if (isReordering) {
                                                             Modifier.background(Color.White.copy(alpha = 0.04f))
                                                         } else {
@@ -5548,21 +5567,18 @@ private fun PinnedOpenFolderOverlay(
                                                         onTap = { onLaunchApp(app) },
                                                         onLongPressMenu = { appMenuExpanded = true },
                                                         onStartDrag = {
-                                                            val idx = draggableApps.indexOfFirst {
-                                                                it.componentKey == app.componentKey
-                                                            }
-                                                            if (idx >= 0) {
-                                                                draggedIndex = idx
-                                                                dragOffsetX = 0f
-                                                                dragOffsetY = 0f
+                                                            if (draggableApps.any { it.componentKey == app.componentKey }) {
+                                                                settlingKey = null
+                                                                draggedKey = app.componentKey
+                                                                dragOffsetX.floatValue = 0f
+                                                                dragOffsetY.floatValue = 0f
                                                                 isHoveringRemoveZone = false
                                                             }
                                                         },
                                                         onDragDelta = { dx, dy, pointerRootPos ->
-                                                            val current = draggedIndex
-                                                            if (current !in draggableApps.indices) return@folderItemGestures
-                                                            dragOffsetX += dx
-                                                            dragOffsetY += dy
+                                                            val activeKey = draggedKey ?: return@folderItemGestures
+                                                            dragOffsetX.floatValue += dx
+                                                            dragOffsetY.floatValue += dy
                                                             isHoveringRemoveZone = !isReordering &&
                                                                 removeDropBoundsInRoot != Rect.Zero &&
                                                                 removeDropBoundsInRoot.contains(pointerRootPos)
@@ -5571,77 +5587,100 @@ private fun PinnedOpenFolderOverlay(
                                                             val stepY = (cellHeightPx + tileVerticalSpacingPx).coerceAtLeast(48f)
                                                             var safety = 0
                                                             while (safety++ < 8) {
-                                                                val from = draggedIndex
+                                                                val from = draggableApps.indexOfFirst { it.componentKey == activeKey }
                                                                 if (from !in draggableApps.indices) break
                                                                 val col = from % tileColumns
                                                                 val row = from / tileColumns
                                                                 val lastRow = draggableApps.lastIndex / tileColumns
                                                                 var swapped = false
 
-                                                                if (dragOffsetX > stepX * 0.52f &&
+                                                                if (dragOffsetX.floatValue > stepX * 0.50f &&
                                                                     col < tileColumns - 1 &&
                                                                     from + 1 < draggableApps.size
                                                                 ) {
                                                                     val moved = draggableApps.removeAt(from)
                                                                     draggableApps.add(from + 1, moved)
-                                                                    draggedIndex = from + 1
-                                                                    dragOffsetX -= stepX
+                                                                    dragOffsetX.floatValue -= stepX
                                                                     swapped = true
-                                                                } else if (dragOffsetX < -stepX * 0.52f && col > 0) {
+                                                                } else if (dragOffsetX.floatValue < -stepX * 0.50f && col > 0) {
                                                                     val moved = draggableApps.removeAt(from)
                                                                     draggableApps.add(from - 1, moved)
-                                                                    draggedIndex = from - 1
-                                                                    dragOffsetX += stepX
+                                                                    dragOffsetX.floatValue += stepX
                                                                     swapped = true
-                                                                } else if (dragOffsetY > stepY * 0.52f && row < lastRow) {
+                                                                } else if (dragOffsetY.floatValue > stepY * 0.50f && row < lastRow) {
                                                                     val target = min(from + tileColumns, draggableApps.lastIndex)
                                                                     val targetCol = target % tileColumns
                                                                     val moved = draggableApps.removeAt(from)
                                                                     draggableApps.add(target, moved)
-                                                                    draggedIndex = target
-                                                                    dragOffsetY -= stepY
-                                                                    dragOffsetX += (col - targetCol) * stepX
+                                                                    dragOffsetY.floatValue -= stepY
+                                                                    dragOffsetX.floatValue += (col - targetCol) * stepX
                                                                     swapped = true
-                                                                } else if (dragOffsetY < -stepY * 0.52f && from - tileColumns >= 0) {
+                                                                } else if (dragOffsetY.floatValue < -stepY * 0.50f && from - tileColumns >= 0) {
                                                                     val target = from - tileColumns
                                                                     val moved = draggableApps.removeAt(from)
                                                                     draggableApps.add(target, moved)
-                                                                    draggedIndex = target
-                                                                    dragOffsetY += stepY
+                                                                    dragOffsetY.floatValue += stepY
                                                                     swapped = true
                                                                 }
 
                                                                 if (swapped) {
-                                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                    if (veilTheme.motion.hapticsEnabled) {
+                                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                    }
                                                                 } else {
                                                                     break
                                                                 }
                                                             }
                                                         },
                                                         onFinishDrag = {
-                                                            val finishedIdx = draggedIndex
+                                                            val activeKey = draggedKey
+                                                            val finishedIdx = if (activeKey != null) {
+                                                                draggableApps.indexOfFirst { it.componentKey == activeKey }
+                                                            } else {
+                                                                -1
+                                                            }
+                                                            val residualX = dragOffsetX.floatValue
+                                                            val residualY = dragOffsetY.floatValue
+                                                            draggedKey = null
+                                                            dragOffsetX.floatValue = 0f
+                                                            dragOffsetY.floatValue = 0f
+                                                            val dropOnRemove = !isReordering && isHoveringRemoveZone
+                                                            isHoveringRemoveZone = false
+
                                                             if (finishedIdx in draggableApps.indices) {
                                                                 val draggedApp = draggableApps[finishedIdx]
-                                                                if (!isReordering && isHoveringRemoveZone) {
-                                                                    draggedIndex = -1
-                                                                    dragOffsetX = 0f
-                                                                    dragOffsetY = 0f
-                                                                    isHoveringRemoveZone = false
-                                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                if (dropOnRemove) {
+                                                                    if (veilTheme.motion.hapticsEnabled) {
+                                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                    }
                                                                     onRemoveAppFromFolder(draggedApp)
                                                                 } else {
-                                                                    val committed = draggableApps.map { it.componentKey }
-                                                                    draggedIndex = -1
-                                                                    dragOffsetX = 0f
-                                                                    dragOffsetY = 0f
-                                                                    isHoveringRemoveZone = false
-                                                                    onCommitFolderOrder(committed)
+                                                                    onCommitFolderOrder(draggableApps.map { it.componentKey })
+                                                                    if (abs(residualX) > 1f || abs(residualY) > 1f) {
+                                                                        settlingKey = draggedApp.componentKey
+                                                                        folderDragScope.launch {
+                                                                            settleOffsetX.snapTo(residualX)
+                                                                            settleOffsetY.snapTo(residualY)
+                                                                            coroutineScope {
+                                                                                launch {
+                                                                                    settleOffsetX.animateTo(
+                                                                                        targetValue = 0f,
+                                                                                        animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                                                                                    )
+                                                                                }
+                                                                                launch {
+                                                                                    settleOffsetY.animateTo(
+                                                                                        targetValue = 0f,
+                                                                                        animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                                                                                    )
+                                                                                }
+                                                                            }
+                                                                            if (settlingKey == draggedApp.componentKey) {
+                                                                                settlingKey = null
+                                                                            }
+                                                                        }
+                                                                    }
                                                                 }
-                                                            } else {
-                                                                draggedIndex = -1
-                                                                dragOffsetX = 0f
-                                                                dragOffsetY = 0f
-                                                                isHoveringRemoveZone = false
                                                             }
                                                         },
                                                     )
@@ -5753,13 +5792,11 @@ private fun PinnedOpenFolderOverlay(
                                     items = draggableApps,
                                     key = { _, app -> "open_${folderUi.folder.id}_${app.componentKey}" },
                                 ) { index, app ->
-                                    val isDragged = draggedIndex == index
+                                    val isDragged = draggedKey == app.componentKey
+                                    val isSettling = settlingKey == app.componentKey
                                     val dragScale by animateFloatAsState(
                                         targetValue = if (isDragged) 1.06f else 1f,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.8f,
-                                            stiffness = Spring.StiffnessMedium,
-                                        ),
+                                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                                         label = "list_drag_scale",
                                     )
                                     val appHasUnread = state.preferences.showNotificationDots &&
@@ -5780,11 +5817,15 @@ private fun PinnedOpenFolderOverlay(
                                             .animateItem(
                                                 fadeInSpec = null,
                                                 fadeOutSpec = null,
-                                                placementSpec = if (isDragged) null else spring(stiffness = Spring.StiffnessMediumLow),
+                                                placementSpec = if (isDragged) null else veilTheme.motion.fluid.toAnimationSpec(),
                                             )
-                                            .zIndex(if (isDragged) 10f else 0f)
+                                            .zIndex(if (isDragged) 10f else if (isSettling) 5f else 0f)
                                             .graphicsLayer {
-                                                translationY = if (isDragged) dragOffsetY else 0f
+                                                translationY = when {
+                                                    isDragged -> dragOffsetY.floatValue
+                                                    isSettling -> settleOffsetY.value
+                                                    else -> 0f
+                                                }
                                                 scaleX = dragScale
                                                 scaleY = dragScale
                                                 shadowElevation = if (isDragged) dragShadowElevationPx else 0f
@@ -5808,8 +5849,13 @@ private fun PinnedOpenFolderOverlay(
                                                 .then(
                                                     if (isDragged) {
                                                         Modifier
-                                                            .background(Color(0xFF1A2232).copy(alpha = 0.92f))
-                                                            .border(1.dp, accentColor, RoundedCornerShape(12.dp))
+                                                            .veilSurface(
+                                                                tier = VeilSurfaceTier.ELEVATED,
+                                                                shape = RoundedCornerShape(12.dp),
+                                                                wallpaperLuminance = state.adaptiveContrastStatus.wallpaperLuminance,
+                                                                isAdaptiveNightActive = adaptiveContrast.isDimOrBedtime,
+                                                            )
+                                                            .border(1.25.dp, accentColor, RoundedCornerShape(12.dp))
                                                     } else if (isReordering) {
                                                         Modifier.background(Color.White.copy(alpha = 0.03f))
                                                     } else {
@@ -5840,65 +5886,82 @@ private fun PinnedOpenFolderOverlay(
                                                     onTap = { onLaunchApp(app) },
                                                     onLongPressMenu = { appMenuExpanded = true },
                                                     onStartDrag = {
-                                                        val idx = draggableApps.indexOfFirst {
-                                                            it.componentKey == app.componentKey
-                                                        }
-                                                        if (idx >= 0) {
-                                                            draggedIndex = idx
-                                                            dragOffsetY = 0f
+                                                        if (draggableApps.any { it.componentKey == app.componentKey }) {
+                                                            settlingKey = null
+                                                            draggedKey = app.componentKey
+                                                            dragOffsetY.floatValue = 0f
                                                             isHoveringRemoveZone = false
                                                         }
                                                     },
                                                     onDragDelta = { _, dy, pointerRootPos ->
-                                                        if (draggedIndex !in draggableApps.indices) return@folderItemGestures
-                                                        dragOffsetY += dy
+                                                        val activeKey = draggedKey ?: return@folderItemGestures
+                                                        dragOffsetY.floatValue += dy
                                                         isHoveringRemoveZone = !isReordering &&
                                                             removeDropBoundsInRoot != Rect.Zero &&
                                                             removeDropBoundsInRoot.contains(pointerRootPos)
 
                                                         val stepPx = (rowHeightPx + rowSpacingPx).coerceAtLeast(48f)
-                                                        while (dragOffsetY > stepPx * 0.55f &&
-                                                            draggedIndex in 0 until draggableApps.lastIndex
-                                                        ) {
-                                                            val from = draggedIndex
-                                                            val to = from + 1
-                                                            val moved = draggableApps.removeAt(from)
-                                                            draggableApps.add(to, moved)
-                                                            draggedIndex = to
-                                                            dragOffsetY -= stepPx
-                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        }
-                                                        while (dragOffsetY < -stepPx * 0.55f && draggedIndex > 0) {
-                                                            val from = draggedIndex
-                                                            val to = from - 1
-                                                            val moved = draggableApps.removeAt(from)
-                                                            draggableApps.add(to, moved)
-                                                            draggedIndex = to
-                                                            dragOffsetY += stepPx
-                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        var safety = 0
+                                                        while (safety++ < 8) {
+                                                            val from = draggableApps.indexOfFirst { it.componentKey == activeKey }
+                                                            if (from !in draggableApps.indices) break
+                                                            if (dragOffsetY.floatValue > stepPx * 0.50f &&
+                                                                from < draggableApps.lastIndex
+                                                            ) {
+                                                                val moved = draggableApps.removeAt(from)
+                                                                draggableApps.add(from + 1, moved)
+                                                                dragOffsetY.floatValue -= stepPx
+                                                                if (veilTheme.motion.hapticsEnabled) {
+                                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                }
+                                                            } else if (dragOffsetY.floatValue < -stepPx * 0.50f && from > 0) {
+                                                                val moved = draggableApps.removeAt(from)
+                                                                draggableApps.add(from - 1, moved)
+                                                                dragOffsetY.floatValue += stepPx
+                                                                if (veilTheme.motion.hapticsEnabled) {
+                                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                }
+                                                            } else {
+                                                                break
+                                                            }
                                                         }
                                                     },
                                                     onFinishDrag = {
-                                                        val finishedIdx = draggedIndex
+                                                        val activeKey = draggedKey
+                                                        val finishedIdx = if (activeKey != null) {
+                                                            draggableApps.indexOfFirst { it.componentKey == activeKey }
+                                                        } else {
+                                                            -1
+                                                        }
+                                                        val residualY = dragOffsetY.floatValue
+                                                        draggedKey = null
+                                                        dragOffsetY.floatValue = 0f
+                                                        val dropOnRemove = !isReordering && isHoveringRemoveZone
+                                                        isHoveringRemoveZone = false
+
                                                         if (finishedIdx in draggableApps.indices) {
                                                             val draggedApp = draggableApps[finishedIdx]
-                                                            if (!isReordering && isHoveringRemoveZone) {
-                                                                draggedIndex = -1
-                                                                dragOffsetY = 0f
-                                                                isHoveringRemoveZone = false
-                                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            if (dropOnRemove) {
+                                                                if (veilTheme.motion.hapticsEnabled) {
+                                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                }
                                                                 onRemoveAppFromFolder(draggedApp)
                                                             } else {
-                                                                val committed = draggableApps.map { it.componentKey }
-                                                                draggedIndex = -1
-                                                                dragOffsetY = 0f
-                                                                isHoveringRemoveZone = false
-                                                                onCommitFolderOrder(committed)
+                                                                onCommitFolderOrder(draggableApps.map { it.componentKey })
+                                                                if (abs(residualY) > 1f) {
+                                                                    settlingKey = draggedApp.componentKey
+                                                                    folderDragScope.launch {
+                                                                        settleOffsetY.snapTo(residualY)
+                                                                        settleOffsetY.animateTo(
+                                                                            targetValue = 0f,
+                                                                            animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                                                                        )
+                                                                        if (settlingKey == draggedApp.componentKey) {
+                                                                            settlingKey = null
+                                                                        }
+                                                                    }
+                                                                }
                                                             }
-                                                        } else {
-                                                            draggedIndex = -1
-                                                            dragOffsetY = 0f
-                                                            isHoveringRemoveZone = false
                                                         }
                                                     },
                                                 )
@@ -6089,9 +6152,11 @@ private fun PinnedOpenFolderOverlay(
                         }
 
                         AnimatedVisibility(
-                            visible = draggedIndex != -1 && !isReordering,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
+                            visible = draggedKey != null && !isReordering,
+                            enter = expandVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                                fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+                            exit = shrinkVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                                fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -6235,7 +6300,13 @@ private fun Modifier.folderItemGestures(
                 break
             }
             currentPos = change.position
-            if (hypot(currentPos.x - down.position.x, currentPos.y - down.position.y) > touchSlop) {
+            val movedDist = hypot(currentPos.x - down.position.x, currentPos.y - down.position.y)
+            if (isReordering && movedDist > (touchSlop * 0.5f).coerceAtLeast(6f)) {
+                change.consume()
+                longPressTriggered = true
+                break
+            }
+            if (movedDist > touchSlop) {
                 movedBeforeLongPress = true
                 break
             }
@@ -6258,11 +6329,18 @@ private fun Modifier.folderItemGestures(
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
 
         val anchorPos = currentPos
-        var lastPos = anchorPos
+        var lastLocalPos = anchorPos
+        var lastRootPos: Offset? = rootCoordsProvider()?.localToRoot(anchorPos)
         var dragStarted = false
         if (isReordering) {
             dragStarted = true
             onStartDrag()
+            val initialDx = currentPos.x - down.position.x
+            val initialDy = currentPos.y - down.position.y
+            if (abs(initialDx) > 0.5f || abs(initialDy) > 0.5f) {
+                val rootPos = lastRootPos ?: currentPos
+                onDragDelta(initialDx, initialDy, rootPos)
+            }
         }
 
         while (true) {
@@ -6272,19 +6350,30 @@ private fun Modifier.folderItemGestures(
                 break
             }
             val pos = change.position
+            val rootPos = rootCoordsProvider()?.localToRoot(pos)
             change.consume()
             if (!dragStarted) {
-                if (hypot(pos.x - anchorPos.x, pos.y - anchorPos.y) > dragStartSlop) {
+                val movedFromAnchor = if (rootPos != null && lastRootPos != null) {
+                    hypot(rootPos.x - lastRootPos.x, rootPos.y - lastRootPos.y)
+                } else {
+                    hypot(pos.x - anchorPos.x, pos.y - anchorPos.y)
+                }
+                if (movedFromAnchor > dragStartSlop) {
                     dragStarted = true
                     onStartDrag()
-                    val rootPos = rootCoordsProvider()?.localToRoot(pos) ?: pos
-                    onDragDelta(pos.x - lastPos.x, pos.y - lastPos.y, rootPos)
+                    val dx = if (rootPos != null && lastRootPos != null) rootPos.x - lastRootPos.x else pos.x - lastLocalPos.x
+                    val dy = if (rootPos != null && lastRootPos != null) rootPos.y - lastRootPos.y else pos.y - lastLocalPos.y
+                    onDragDelta(dx, dy, rootPos ?: pos)
+                    lastRootPos = rootPos
+                    lastLocalPos = pos
                 }
             } else {
-                val rootPos = rootCoordsProvider()?.localToRoot(pos) ?: pos
-                onDragDelta(pos.x - lastPos.x, pos.y - lastPos.y, rootPos)
+                val dx = if (rootPos != null && lastRootPos != null) rootPos.x - lastRootPos.x else pos.x - lastLocalPos.x
+                val dy = if (rootPos != null && lastRootPos != null) rootPos.y - lastRootPos.y else pos.y - lastLocalPos.y
+                onDragDelta(dx, dy, rootPos ?: pos)
+                lastRootPos = rootPos
+                lastLocalPos = pos
             }
-            lastPos = pos
         }
 
         if (dragStarted) {
@@ -6314,13 +6403,23 @@ private fun AppUnreadActionMenu(
     onUninstallApp: () -> Unit,
     onRemoveFromFolder: (() -> Unit)? = null,
 ) {
+    val veilTheme = LocalVeilTheme.current
     val accentColor = LocalVeilAccent.current
+    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
+    val menuVisuals = remember(veilTheme, isNightActive) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.OVERLAY,
+            isAdaptiveNightActive = isNightActive,
+        )
+    }
+    val menuShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(16.dp),
-        containerColor = VeilDarkGlassDeep,
-        border = BorderStroke(1.dp, VeilHairlineStrong),
+        shape = menuShape,
+        containerColor = menuVisuals.baseColor,
+        border = BorderStroke(1.dp, menuVisuals.borderHighlightColor),
     ) {
         DropdownMenuItem(
             text = {
