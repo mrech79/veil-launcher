@@ -1,11 +1,14 @@
 package com.example.data
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.media.browse.MediaBrowser
+import android.media.session.MediaController
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -13,6 +16,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.TypedValue
+import android.view.KeyEvent
 import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.Lifecycle
@@ -38,6 +42,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.OkHttpClient
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -61,6 +66,131 @@ internal fun formatSpotifyConnectionErrorMessage(
     }
 }
 
+internal fun selectPreferredSpotifyDevice(
+    devices: List<SpotifyDevice>,
+    localModel: String = Build.MODEL.orEmpty(),
+): SpotifyDevice? {
+    val available = devices.filter { !it.isRestricted }
+    if (available.isEmpty()) return null
+    val normalizedModel = localModel.trim()
+    return available.firstOrNull { it.isActive }
+        ?: available.firstOrNull {
+            normalizedModel.isNotEmpty() &&
+                (it.name.equals(normalizedModel, ignoreCase = true) ||
+                    it.name.contains(normalizedModel, ignoreCase = true))
+        }
+        ?: available.firstOrNull {
+            it.type.equals("Smartphone", ignoreCase = true) ||
+                it.type.equals("Tablet", ignoreCase = true)
+        }
+        ?: available.firstOrNull()
+}
+
+internal fun wakeSpotifyInBackground(
+    context: Context,
+    @Suppress("UNUSED_PARAMETER") spotifyUri: String,
+    mainHandler: Handler = Handler(Looper.getMainLooper()),
+) {
+    val appContext = context.applicationContext
+    val pm = appContext.packageManager
+    val isInstalled = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(
+                BedtimeSpotifyDefaults.SPOTIFY_PACKAGE_NAME,
+                PackageManager.PackageInfoFlags.of(0L),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(BedtimeSpotifyDefaults.SPOTIFY_PACKAGE_NAME, 0)
+        }
+        true
+    }.getOrDefault(false)
+    if (!isInstalled) return
+
+    // 1) Bind Spotify's MediaBrowserService silently on the main thread to wake its Connect stack
+    // without launching Spotify into the foreground.
+    val browserServiceIntent = Intent("android.media.browse.MediaBrowserService")
+        .setPackage(BedtimeSpotifyDefaults.SPOTIFY_PACKAGE_NAME)
+    val browserServices = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentServices(browserServiceIntent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentServices(browserServiceIntent, 0)
+        }
+    }.getOrDefault(emptyList())
+    val browserComponent = browserServices.firstOrNull()?.serviceInfo?.let {
+        ComponentName(it.packageName, it.name)
+    }
+    if (browserComponent != null) {
+        mainHandler.post {
+            runCatching {
+                var browser: MediaBrowser? = null
+                val disconnectRunnable = Runnable {
+                    runCatching { browser?.disconnect() }
+                }
+                val callback = object : MediaBrowser.ConnectionCallback() {
+                    override fun onConnected() {
+                        val activeBrowser = browser
+                        if (activeBrowser != null) {
+                            runCatching {
+                                MediaController(appContext, activeBrowser.sessionToken)
+                                    .transportControls
+                                    .prepare()
+                            }
+                        }
+                        mainHandler.postDelayed(disconnectRunnable, 1500L)
+                    }
+
+                    override fun onConnectionFailed() {
+                        mainHandler.removeCallbacks(disconnectRunnable)
+                        runCatching { browser?.disconnect() }
+                    }
+
+                    override fun onConnectionSuspended() {
+                        mainHandler.removeCallbacks(disconnectRunnable)
+                        runCatching { browser?.disconnect() }
+                    }
+                }
+                browser = MediaBrowser(appContext, browserComponent, callback, null)
+                browser.connect()
+                mainHandler.postDelayed(disconnectRunnable, 2500L)
+            }
+        }
+    }
+
+    // 2) Send a package-targeted ACTION_MEDIA_BUTTON (KEYCODE_MEDIA_PLAY) broadcast to wake
+    // Spotify's media receiver in the background.
+    val mediaButtonQuery = Intent(Intent.ACTION_MEDIA_BUTTON)
+        .setPackage(BedtimeSpotifyDefaults.SPOTIFY_PACKAGE_NAME)
+    val receivers = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryBroadcastReceivers(mediaButtonQuery, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryBroadcastReceivers(mediaButtonQuery, 0)
+        }
+    }.getOrDefault(emptyList())
+    val receiverComponent = receivers.firstOrNull()?.activityInfo?.let {
+        ComponentName(it.packageName, it.name)
+    }
+    val now = SystemClock.uptimeMillis()
+    listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach { keyAction ->
+        val intent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+            setPackage(BedtimeSpotifyDefaults.SPOTIFY_PACKAGE_NAME)
+            if (receiverComponent != null) {
+                component = receiverComponent
+            }
+            addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
+            putExtra(
+                Intent.EXTRA_KEY_EVENT,
+                KeyEvent(now, now, keyAction, KeyEvent.KEYCODE_MEDIA_PLAY, 0),
+            )
+        }
+        runCatching { appContext.sendBroadcast(intent) }
+    }
+}
+
 /**
  * Lifecycle-aware controller for Spotify playback and OAuth authorization.
  *
@@ -69,11 +199,33 @@ internal fun formatSpotifyConnectionErrorMessage(
  * etc.) with PKCE tokens (`https://accounts.spotify.com/api/token`) whenever `SpotifyAppRemote`
  * reports `AUTHENTICATION_SERVICE_UNAVAILABLE` or `AUTHENTICATION_SERVICE_UNKNOWN_ERROR`.
  */
-class SpotifyAppRemoteController(
+class SpotifyAppRemoteController internal constructor(
     appContext: Context,
+    private val httpClient: OkHttpClient,
+    private val webApiExecutor: Executor,
+    private val wakeSpotifyAction: (Context, String) -> Unit,
+    private val sleepAction: (Long) -> Unit,
 ) {
+    constructor(appContext: Context) : this(
+        appContext = appContext,
+        httpClient = defaultHttpClient(),
+        webApiExecutor = Executors.newSingleThreadExecutor(),
+        wakeSpotifyAction = { ctx, uri -> wakeSpotifyInBackground(ctx, uri) },
+        sleepAction = { delayMs ->
+            if (delayMs > 0L) {
+                try {
+                    Thread.sleep(delayMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+        },
+    )
+
     companion object {
         const val REQUEST_CODE_AUTH = 1337
+        internal const val WAKE_RETRY_MAX_ATTEMPTS = 3
+        internal const val WAKE_RETRY_DELAY_MS = 600L
         private const val AUTH_SERVICE_UNKNOWN_ERROR = "AUTHENTICATION_SERVICE_UNKNOWN_ERROR"
         private const val AUTH_SERVICE_UNAVAILABLE_ERROR = "AUTHENTICATION_SERVICE_UNAVAILABLE"
         private const val BROWSER_AUTH_RESUME_GRACE_MS = 800L
@@ -93,19 +245,17 @@ class SpotifyAppRemoteController(
             "user-read-playback-state",
             "playlist-read-private",
         )
+
+        private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
     }
 
     private val applicationContext = appContext.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val authPrefs by lazy {
         applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    }
-    private val webApiExecutor by lazy { Executors.newSingleThreadExecutor() }
-    private val httpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .build()
     }
     private val webApiClient by lazy { SpotifyWebApiClient(httpClient) }
 
@@ -1321,24 +1471,63 @@ class SpotifyAppRemoteController(
         webApiExecutor.execute {
             val result = executeWithValidAccessToken { accessToken ->
                 val initialPlay = webApiClient.play(accessToken = accessToken, spotifyUri = spotifyUri)
-                if (initialPlay is SpotifyWebApiResult.Error && initialPlay.isNoActiveDevice) {
-                    val devicesResult = webApiClient.getDevices(accessToken)
-                    if (devicesResult is SpotifyWebApiResult.Success) {
-                        val targetDevice = devicesResult.data.firstOrNull { it.isActive && !it.isRestricted }
-                            ?: devicesResult.data.firstOrNull {
-                                !it.isRestricted && it.type.equals("Smartphone", ignoreCase = true)
-                            }
-                            ?: devicesResult.data.firstOrNull { !it.isRestricted }
+                if (initialPlay !is SpotifyWebApiResult.Error || !initialPlay.isNoActiveDevice) {
+                    return@executeWithValidAccessToken initialPlay
+                }
+
+                var lastNoActiveDeviceError = initialPlay
+                val initialDevices = webApiClient.getDevices(accessToken)
+                if (initialDevices is SpotifyWebApiResult.Error && initialDevices.isUnauthorized) {
+                    return@executeWithValidAccessToken initialDevices
+                }
+                if (initialDevices is SpotifyWebApiResult.Success) {
+                    val existingDevice = selectPreferredSpotifyDevice(initialDevices.data)
+                    if (existingDevice != null) {
+                        val targetedPlay = webApiClient.play(
+                            accessToken = accessToken,
+                            spotifyUri = spotifyUri,
+                            deviceId = existingDevice.id,
+                        )
+                        if (targetedPlay is SpotifyWebApiResult.Success ||
+                            (targetedPlay is SpotifyWebApiResult.Error && !targetedPlay.isNoActiveDevice)
+                        ) {
+                            return@executeWithValidAccessToken targetedPlay
+                        }
+                        if (targetedPlay is SpotifyWebApiResult.Error && targetedPlay.isNoActiveDevice) {
+                            lastNoActiveDeviceError = targetedPlay
+                        }
+                    }
+                }
+
+                wakeSpotifyAction(context, spotifyUri)
+
+                for (attempt in 1..WAKE_RETRY_MAX_ATTEMPTS) {
+                    sleepAction(WAKE_RETRY_DELAY_MS)
+                    val retryDevices = webApiClient.getDevices(accessToken)
+                    if (retryDevices is SpotifyWebApiResult.Error && retryDevices.isUnauthorized) {
+                        return@executeWithValidAccessToken retryDevices
+                    }
+                    if (retryDevices is SpotifyWebApiResult.Success) {
+                        val targetDevice = selectPreferredSpotifyDevice(retryDevices.data)
                         if (targetDevice != null) {
-                            return@executeWithValidAccessToken webApiClient.play(
+                            val retryPlay = webApiClient.play(
                                 accessToken = accessToken,
                                 spotifyUri = spotifyUri,
                                 deviceId = targetDevice.id,
                             )
+                            if (retryPlay is SpotifyWebApiResult.Success ||
+                                (retryPlay is SpotifyWebApiResult.Error && !retryPlay.isNoActiveDevice)
+                            ) {
+                                return@executeWithValidAccessToken retryPlay
+                            }
+                            if (retryPlay is SpotifyWebApiResult.Error && retryPlay.isNoActiveDevice) {
+                                lastNoActiveDeviceError = retryPlay
+                            }
                         }
                     }
                 }
-                initialPlay
+
+                lastNoActiveDeviceError
             }
 
             runOnMainThread {
@@ -1354,12 +1543,18 @@ class SpotifyAppRemoteController(
                     }
                     is SpotifyWebApiResult.Error -> {
                         syncConnectionState()
-                        val baseMessage = if (result.isUnauthorized) {
-                            context.getString(R.string.bedtime_spotify_not_authorized)
-                        } else {
-                            context.getString(R.string.bedtime_spotify_playback_failed)
+                        val message = when {
+                            result.isUnauthorized -> {
+                                "${context.getString(R.string.bedtime_spotify_not_authorized)} (${result.message})"
+                            }
+                            result.isNoActiveDevice -> {
+                                context.getString(R.string.bedtime_spotify_no_active_device)
+                            }
+                            else -> {
+                                "${context.getString(R.string.bedtime_spotify_playback_failed)} (${result.message})"
+                            }
                         }
-                        showFullErrorToast(context, "$baseMessage (${result.message})")
+                        showFullErrorToast(context, message)
                     }
                 }
             }

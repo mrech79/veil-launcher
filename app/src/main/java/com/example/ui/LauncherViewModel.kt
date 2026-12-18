@@ -2975,7 +2975,7 @@ class LauncherViewModel(
     fun clearRadialFanNotifications() {
         val snapshotEntries = VeilNotificationListener.snapshotFlow.value.notifications
         val visibleItems = uiState.value.radialFanNotificationsByFolderId.values.flatten()
-        interactionState.update { current ->
+        interactionStateFlow.update { current ->
             val nextDismissed = current.dismissedRadialFanNotificationTimestamps.toMutableMap()
             snapshotEntries.forEach { entry ->
                 val prev = nextDismissed[entry.sbnKey] ?: Long.MIN_VALUE

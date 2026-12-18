@@ -562,7 +562,7 @@ fun HomeScreen(
             emptySpaceMenuExpanded = false
             isHealthPillExpanded = false
             isRadialMenuOpen = false
-            activeRadialSlotId = null
+            radialGestureState = RadialFanGestureState()
             isBedtimeRadialMenuOpen = false
             isBedtimeRadialTapMode = false
             bedtimeRadialMovedOut = false

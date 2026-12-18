@@ -47,8 +47,11 @@ import com.example.data.PlacesAutocompleteRepository
 import com.example.data.SessionSelectionCandidate
 import com.example.data.SpotifyAppRemoteController
 import com.example.data.SpotifyConnectionState
+import com.example.data.SpotifyDevice
 import com.example.data.WallpaperConfigStore
 import com.example.data.formatSpotifyConnectionErrorMessage
+import com.example.data.selectPreferredSpotifyDevice
+import com.example.data.wakeSpotifyInBackground
 import com.example.model.AppFolder
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockStyleId
@@ -190,6 +193,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -385,9 +389,10 @@ class ExampleRobolectricTest {
     assertFalse(ClockStyleId.allIds.contains(ClockStyleId.BOLD_NUMERIC_DAY))
     assertFalse(ClockStyleId.allIds.contains(ClockStyleId.CHRONO_MONO))
     assertFalse(ClockStyleId.allIds.contains(ClockStyleId.STACKED_THIN))
+    assertFalse(ClockStyleId.allIds.contains(ClockStyleId.COMPACT_FLIP_GLASS_CARD))
+    assertEquals(ClockStyleId.FLIP_FORECAST_CARD, ClockStyleId.resolveActiveStyleId(ClockStyleId.COMPACT_FLIP_GLASS_CARD))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.ANALOG_FORECAST_CARD))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.FLIP_FORECAST_CARD))
-    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.COMPACT_FLIP_GLASS_CARD))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.CONVEX_FLIP_GLASS_CARD))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.STACKED_SOFT))
     assertTrue(BuiltInWidgetId.allIds.contains(BuiltInWidgetId.FOUR_DAY_FORECAST))
@@ -2288,10 +2293,10 @@ class ExampleRobolectricTest {
 
   @Test
   fun `flip forecast compact and convex flip glass clock styles exist without light dark duplicates`() {
-    assertEquals(9, ClockStyleId.allIds.size)
-    assertEquals(9, ClockStyleId.allIds.distinct().size)
+    assertEquals(8, ClockStyleId.allIds.size)
+    assertEquals(8, ClockStyleId.allIds.distinct().size)
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.FLIP_FORECAST_CARD))
-    assertTrue(ClockStyleId.allIds.contains(ClockStyleId.COMPACT_FLIP_GLASS_CARD))
+    assertEquals(ClockStyleId.FLIP_FORECAST_CARD, ClockStyleId.resolveActiveStyleId(ClockStyleId.COMPACT_FLIP_GLASS_CARD))
     assertTrue(ClockStyleId.allIds.contains(ClockStyleId.CONVEX_FLIP_GLASS_CARD))
   }
 
@@ -3071,6 +3076,7 @@ class ExampleRobolectricTest {
       LauncherUiState(
         preferences = LauncherPreferences(
           bedtimeSpotifyEnabled = true,
+          dynamicWeatherWallpaperEnabled = false,
           homeWallpaperSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
         ),
         adaptiveContrastStatus = AdaptiveNightContrastStatus(isBedtimeOrNightActive = true),
@@ -3295,7 +3301,7 @@ class ExampleRobolectricTest {
       globalFolderColor = null,
       hasBlurredDarkBackdrop = true,
     )
-    assertEquals(Color.White, defaultBlurredStyle.untargetedIconTint)
+    assertEquals(Color(0xFFF3F6FC), defaultBlurredStyle.untargetedIconTint)
 
     // Adaptive Night Contrast overrides to crisp high-contrast White in dim/bedtime conditions
     val nightOverrideStyle = resolveRadialFolderIconStyle(
@@ -3756,6 +3762,296 @@ class ExampleRobolectricTest {
     )
     assertEquals(RADIAL_BUTTON_SETTINGS_ID, gearGesture.activeSlotId)
     assertTrue(gearGesture.isClearAllArmed)
+  }
+
+  @Test
+  fun `spotify web api 404 NO_ACTIVE_DEVICE discovers existing device and retries play`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    ShadowToast.reset()
+    context.getSharedPreferences("veil_spotify_auth", Context.MODE_PRIVATE).edit()
+      .clear()
+      .putString("access_token", "valid-test-token")
+      .putLong("token_expires_at_ms", System.currentTimeMillis() + 3_600_000L)
+      .apply()
+
+    val recordedCalls = mutableListOf<String>()
+    val wakeUris = mutableListOf<String>()
+    val sleepDelays = mutableListOf<Long>()
+    val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    val mockClient = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val req = chain.request()
+        val url = req.url.toString()
+        recordedCalls += "${req.method} $url"
+        when {
+          req.method == "PUT" && req.url.encodedPath == "/v1/me/player/play" &&
+            req.url.queryParameter("device_id") == null -> {
+            Response.Builder()
+              .request(req)
+              .protocol(Protocol.HTTP_1_1)
+              .code(404)
+              .message("Not Found")
+              .body(
+                """{"error":{"status":404,"message":"Player command failed: No active device found","reason":"NO_ACTIVE_DEVICE"}}"""
+                  .toResponseBody(jsonMediaType),
+              )
+              .build()
+          }
+          req.method == "GET" && req.url.encodedPath == "/v1/me/player/devices" -> {
+            Response.Builder()
+              .request(req)
+              .protocol(Protocol.HTTP_1_1)
+              .code(200)
+              .message("OK")
+              .body(
+                """{"devices":[{"id":"local-phone-1","is_active":false,"is_restricted":false,"name":"Pixel Phone","type":"Smartphone","volume_percent":60}]}"""
+                  .toResponseBody(jsonMediaType),
+              )
+              .build()
+          }
+          req.method == "PUT" && req.url.encodedPath == "/v1/me/player/play" &&
+            req.url.queryParameter("device_id") == "local-phone-1" -> {
+            Response.Builder()
+              .request(req)
+              .protocol(Protocol.HTTP_1_1)
+              .code(204)
+              .message("No Content")
+              .body("".toResponseBody(jsonMediaType))
+              .build()
+          }
+          else -> error("Unexpected request: ${req.method} $url")
+        }
+      }
+      .build()
+
+    val controller = SpotifyAppRemoteController(
+      appContext = context,
+      httpClient = mockClient,
+      webApiExecutor = { it.run() },
+      wakeSpotifyAction = { _, uri -> wakeUris += uri },
+      sleepAction = { delayMs -> sleepDelays += delayMs },
+    )
+
+    controller.playPlaylist(
+      activityContext = context,
+      spotifyUri = "spotify:playlist:37i9dQZF1DWZd79rJ6a7lp",
+      playlistName = "Deep Sleep",
+    )
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(
+      listOf(
+        "PUT https://api.spotify.com/v1/me/player/play",
+        "GET https://api.spotify.com/v1/me/player/devices",
+        "PUT https://api.spotify.com/v1/me/player/play?device_id=local-phone-1",
+      ),
+      recordedCalls,
+    )
+    assertTrue(wakeUris.isEmpty())
+    assertTrue(sleepDelays.isEmpty())
+    assertEquals(
+      context.getString(R.string.bedtime_spotify_playing_playlist, "Deep Sleep"),
+      ShadowToast.getTextOfLatestToast(),
+    )
+  }
+
+  @Test
+  fun `spotify web api 404 NO_ACTIVE_DEVICE wakes spotify, polls devices, and retries play`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    ShadowToast.reset()
+    context.getSharedPreferences("veil_spotify_auth", Context.MODE_PRIVATE).edit()
+      .clear()
+      .putString("access_token", "valid-test-token")
+      .putLong("token_expires_at_ms", System.currentTimeMillis() + 3_600_000L)
+      .apply()
+
+    val recordedCalls = mutableListOf<String>()
+    val wakeUris = mutableListOf<String>()
+    val sleepDelays = mutableListOf<Long>()
+    var devicesCallCount = 0
+    val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    val mockClient = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val req = chain.request()
+        val url = req.url.toString()
+        recordedCalls += "${req.method} $url"
+        when {
+          req.method == "PUT" && req.url.encodedPath == "/v1/me/player/play" &&
+            req.url.queryParameter("device_id") == null -> {
+            Response.Builder()
+              .request(req)
+              .protocol(Protocol.HTTP_1_1)
+              .code(404)
+              .message("Not Found")
+              .body(
+                """{"error":{"status":404,"message":"Player command failed: No active device found","reason":"NO_ACTIVE_DEVICE"}}"""
+                  .toResponseBody(jsonMediaType),
+              )
+              .build()
+          }
+          req.method == "GET" && req.url.encodedPath == "/v1/me/player/devices" -> {
+            devicesCallCount++
+            // Call 1 (initial check) & Call 2 (retry 1): empty; Call 3 (retry 2): device appears.
+            val body = if (devicesCallCount < 3) {
+              """{"devices":[]}"""
+            } else {
+              """{"devices":[{"id":"woken-phone-42","is_active":false,"is_restricted":false,"name":"Sleep Phone","type":"Smartphone","volume_percent":45}]}"""
+            }
+            Response.Builder()
+              .request(req)
+              .protocol(Protocol.HTTP_1_1)
+              .code(200)
+              .message("OK")
+              .body(body.toResponseBody(jsonMediaType))
+              .build()
+          }
+          req.method == "PUT" && req.url.encodedPath == "/v1/me/player/play" &&
+            req.url.queryParameter("device_id") == "woken-phone-42" -> {
+            Response.Builder()
+              .request(req)
+              .protocol(Protocol.HTTP_1_1)
+              .code(204)
+              .message("No Content")
+              .body("".toResponseBody(jsonMediaType))
+              .build()
+          }
+          else -> error("Unexpected request: ${req.method} $url")
+        }
+      }
+      .build()
+
+    val controller = SpotifyAppRemoteController(
+      appContext = context,
+      httpClient = mockClient,
+      webApiExecutor = { it.run() },
+      wakeSpotifyAction = { _, uri -> wakeUris += uri },
+      sleepAction = { delayMs -> sleepDelays += delayMs },
+    )
+
+    controller.playPlaylist(
+      activityContext = context,
+      spotifyUri = "spotify:playlist:37i9dQZF1DWZd79rJ6a7lp",
+      playlistName = "Night Rain",
+    )
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(listOf("spotify:playlist:37i9dQZF1DWZd79rJ6a7lp"), wakeUris)
+    assertEquals(listOf(600L, 600L), sleepDelays)
+    assertEquals(
+      listOf(
+        "PUT https://api.spotify.com/v1/me/player/play",
+        "GET https://api.spotify.com/v1/me/player/devices",
+        "GET https://api.spotify.com/v1/me/player/devices",
+        "GET https://api.spotify.com/v1/me/player/devices",
+        "PUT https://api.spotify.com/v1/me/player/play?device_id=woken-phone-42",
+      ),
+      recordedCalls,
+    )
+    assertEquals(
+      context.getString(R.string.bedtime_spotify_playing_playlist, "Night Rain"),
+      ShadowToast.getTextOfLatestToast(),
+    )
+  }
+
+  @Test
+  fun `spotify web api 404 NO_ACTIVE_DEVICE shows clear error toast only after all wake retries fail`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    ShadowToast.reset()
+    context.getSharedPreferences("veil_spotify_auth", Context.MODE_PRIVATE).edit()
+      .clear()
+      .putString("access_token", "valid-test-token")
+      .putLong("token_expires_at_ms", System.currentTimeMillis() + 3_600_000L)
+      .apply()
+
+    val wakeUris = mutableListOf<String>()
+    val sleepDelays = mutableListOf<Long>()
+    var devicesCalls = 0
+    val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    val mockClient = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val req = chain.request()
+        when {
+          req.method == "PUT" && req.url.encodedPath == "/v1/me/player/play" -> {
+            Response.Builder()
+              .request(req)
+              .protocol(Protocol.HTTP_1_1)
+              .code(404)
+              .message("Not Found")
+              .body(
+                """{"error":{"status":404,"message":"Player command failed: No active device found","reason":"NO_ACTIVE_DEVICE"}}"""
+                  .toResponseBody(jsonMediaType),
+              )
+              .build()
+          }
+          req.method == "GET" && req.url.encodedPath == "/v1/me/player/devices" -> {
+            devicesCalls++
+            Response.Builder()
+              .request(req)
+              .protocol(Protocol.HTTP_1_1)
+              .code(200)
+              .message("OK")
+              .body("""{"devices":[]}""".toResponseBody(jsonMediaType))
+              .build()
+          }
+          else -> error("Unexpected request: ${req.method} ${req.url}")
+        }
+      }
+      .build()
+
+    val controller = SpotifyAppRemoteController(
+      appContext = context,
+      httpClient = mockClient,
+      webApiExecutor = { it.run() },
+      wakeSpotifyAction = { _, uri -> wakeUris += uri },
+      sleepAction = { delayMs -> sleepDelays += delayMs },
+    )
+
+    controller.playPlaylist(
+      activityContext = context,
+      spotifyUri = "spotify:playlist:37i9dQZF1DWZd79rJ6a7lp",
+      playlistName = "Night Rain",
+    )
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(1, wakeUris.size)
+    assertEquals(listOf(600L, 600L, 600L), sleepDelays)
+    assertEquals(4, devicesCalls)
+    assertEquals(1, ShadowToast.shownToastCount())
+
+    val latestToast = ShadowToast.getLatestToast()
+    assertNotNull(latestToast)
+    val shownText = (latestToast.view as? android.widget.TextView)?.text?.toString()
+      ?: ShadowToast.getTextOfLatestToast()
+    assertEquals(
+      context.getString(R.string.bedtime_spotify_no_active_device),
+      shownText,
+    )
+  }
+
+  @Test
+  fun `selectPreferredSpotifyDevice and wakeSpotifyInBackground target local Spotify package`() {
+    val devices = listOf(
+      SpotifyDevice("restricted", "Speaker", "Speaker", isActive = true, isRestricted = true, volumePercent = 50),
+      SpotifyDevice("desktop", "Desktop", "Computer", isActive = false, isRestricted = false, volumePercent = 80),
+      SpotifyDevice("phone", "Pixel 9", "Smartphone", isActive = false, isRestricted = false, volumePercent = 40),
+    )
+    assertEquals("phone", selectPreferredSpotifyDevice(devices, localModel = "Pixel 9")?.id)
+    assertEquals("phone", selectPreferredSpotifyDevice(devices, localModel = "Other")?.id)
+
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val packageInfo = android.content.pm.PackageInfo().apply {
+      packageName = "com.spotify.music"
+    }
+    Shadows.shadowOf(app.packageManager).installPackage(packageInfo)
+
+    wakeSpotifyInBackground(app, "spotify:playlist:37i9dQZF1DWZd79rJ6a7lp")
+    val broadcasts = Shadows.shadowOf(app).broadcastIntents.filter {
+      it.action == Intent.ACTION_MEDIA_BUTTON && it.`package` == "com.spotify.music"
+    }
+    assertEquals(2, broadcasts.size)
   }
 }
 

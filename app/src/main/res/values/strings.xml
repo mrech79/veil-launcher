@@ -784,6 +784,7 @@
     <string name="bedtime_spotify_not_logged_in">Sign in to the Spotify app to play playlists</string>
     <string name="bedtime_spotify_connect_failed">Couldn\'t connect to Spotify in the background</string>
     <string name="bedtime_spotify_playback_failed">Couldn\'t start that Spotify playlist</string>
+    <string name="bedtime_spotify_no_active_device">Couldn\'t wake Spotify in the background—open Spotify once to reconnect</string>
     <string name="bedtime_spotify_settings_title">Bedtime Playlists</string>
     <string name="bedtime_spotify_settings_subtitle">Up to 4 Spotify playlists for one-tap background sleep playback</string>
     <string name="bedtime_spotify_saved_count">%1$d / 4 saved</string>
