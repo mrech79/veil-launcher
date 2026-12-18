@@ -10,7 +10,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -71,6 +70,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -95,11 +95,14 @@ import com.example.model.HealthMetricType
 import com.example.model.HealthMetricsSnapshot
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
-import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
-import com.example.ui.theme.resolveUnifiedSurfaceOpacity
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilSurface
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -248,36 +251,53 @@ fun HealthEdgePillOverlay(
         onCollapse()
     }
 
+    val veilTheme = LocalVeilTheme.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val adaptive = LocalAdaptiveContrast.current
     val accentColor = LocalVeilAccent.current
 
-    val clampedOpacity = resolveUnifiedSurfaceOpacity(surfaceOpacity, adaptive)
-    val surfacePalette = remember(clampedOpacity) {
-        resolveUnifiedObsidianSurfacePalette(opacity = clampedOpacity)
+    val pillVisuals = remember(veilTheme, adaptive) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.SUBTLE,
+            componentKey = VeilComponentKeys.HEALTH_BAR,
+            wallpaperLuminance = adaptive.wallpaperLuminance,
+            isAdaptiveNightActive = adaptive.isOverrideActive,
+        )
     }
-    val primaryInk = remember(surfacePalette.effectiveLuminance, surfacePalette.isLightSurface, adaptive) {
+    val surfaceLuma = remember(pillVisuals, adaptive) {
+        val bgLuma = adaptive.wallpaperLuminance.coerceIn(0f, 1f)
+        val baseLuma = bgLuma + (pillVisuals.baseColor.luminance() - bgLuma) * pillVisuals.baseColor.alpha
+        if (pillVisuals.scrimColor.alpha > 0.001f) {
+            baseLuma + (pillVisuals.scrimColor.luminance() - baseLuma) * pillVisuals.scrimColor.alpha
+        } else {
+            baseLuma
+        }.coerceIn(0f, 1f)
+    }
+    val isLightSurface = !adaptive.isOverrideActive &&
+        pillVisuals.effectiveContentColor.luminance() < 0.45f
+    val primaryInk = remember(surfaceLuma, isLightSurface, adaptive) {
         if (adaptive.isOverrideActive) {
             Color.White
         } else {
             resolveAdaptiveColor(
-                baseColor = if (surfacePalette.isLightSurface) Color(0xFF0F172A) else VeilSilver,
-                backgroundLuminance = surfacePalette.effectiveLuminance,
+                baseColor = if (isLightSurface) Color(0xFF0F172A) else VeilSilver,
+                backgroundLuminance = surfaceLuma,
                 adaptive = adaptive,
-                allowLightSurfaceDeepening = surfacePalette.isLightSurface,
+                allowLightSurfaceDeepening = isLightSurface,
             )
         }
     }
-    val mutedInk = remember(surfacePalette.effectiveLuminance, surfacePalette.isLightSurface, adaptive) {
+    val mutedInk = remember(surfaceLuma, isLightSurface, adaptive) {
         if (adaptive.isOverrideActive) {
             Color(0xFFF8FAFC).copy(alpha = 0.85f)
         } else {
             resolveAdaptiveColor(
-                baseColor = if (surfacePalette.isLightSurface) Color(0xFF475569) else VeilMutedSilver,
-                backgroundLuminance = surfacePalette.effectiveLuminance,
+                baseColor = if (isLightSurface) Color(0xFF475569) else VeilMutedSilver,
+                backgroundLuminance = surfaceLuma,
                 adaptive = adaptive,
-                allowLightSurfaceDeepening = surfacePalette.isLightSurface,
+                allowLightSurfaceDeepening = isLightSurface,
             )
         }
     }
@@ -421,27 +441,28 @@ fun HealthEdgePillOverlay(
                 visible = isExpanded && !isDragging,
                 enter = slideInHorizontally(
                     initialOffsetX = { fullWidth -> if (isLeftDocked) -fullWidth else fullWidth },
-                    animationSpec = spring(
-                        dampingRatio = 0.86f,
-                        stiffness = Spring.StiffnessMedium,
-                    ),
-                ) + fadeIn(animationSpec = tween(160)),
+                    animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                ) + fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
                 exit = slideOutHorizontally(
                     targetOffsetX = { fullWidth -> if (isLeftDocked) -fullWidth else fullWidth },
-                    animationSpec = tween(180),
-                ) + fadeOut(animationSpec = tween(130)),
+                    animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+                ) + fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
             ) {
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = surfacePalette.cardColor,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = surfacePalette.borderColor.copy(alpha = maxOf(surfacePalette.borderColor.alpha, 0.26f)),
-                    ),
+                    color = Color.Transparent,
+                    border = null,
                     shadowElevation = 0.dp,
                     modifier = Modifier
                         .widthIn(max = pillMaxWidthDp)
                         .heightIn(min = 56.dp)
+                        .veilSurface(
+                            tier = VeilSurfaceTier.SUBTLE,
+                            componentKey = VeilComponentKeys.HEALTH_BAR,
+                            shape = RoundedCornerShape(50),
+                            wallpaperLuminance = adaptive.wallpaperLuminance,
+                            isAdaptiveNightActive = adaptive.isOverrideActive,
+                        )
                         .onGloballyPositioned { coords ->
                             pillBoundsInRoot = coords.boundsInRoot()
                         }
@@ -549,16 +570,23 @@ fun HealthEdgePillOverlay(
                 .onGloballyPositioned { coords ->
                     handleBoundsInRoot = coords.boundsInRoot()
                 }
-                .clip(tabShape)
-                .background(surfacePalette.cardColor)
-                .border(
-                    width = if (isDragging) 1.4.dp else 1.dp,
-                    color = if (isDragging) {
-                        accentColor.copy(alpha = 0.85f)
-                    } else {
-                        surfacePalette.borderColor.copy(alpha = maxOf(surfacePalette.borderColor.alpha, 0.26f))
-                    },
+                .veilSurface(
+                    tier = VeilSurfaceTier.SUBTLE,
+                    componentKey = VeilComponentKeys.HEALTH_BAR,
                     shape = tabShape,
+                    wallpaperLuminance = adaptive.wallpaperLuminance,
+                    isAdaptiveNightActive = adaptive.isOverrideActive,
+                )
+                .then(
+                    if (isDragging) {
+                        Modifier.border(
+                            width = 1.4.dp,
+                            color = accentColor.copy(alpha = 0.85f),
+                            shape = tabShape,
+                        )
+                    } else {
+                        Modifier
+                    },
                 )
                 .semantics { contentDescription = handleCd }
                 .clickable(

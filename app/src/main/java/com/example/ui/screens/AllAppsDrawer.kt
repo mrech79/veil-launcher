@@ -9,9 +9,6 @@ import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -115,6 +112,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -128,6 +126,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -156,16 +155,20 @@ import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCardGlass
+import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSmartDesktopTextShadow
-import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
-import com.example.ui.theme.resolveUnifiedSurfaceOpacity
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
 
 @Composable
@@ -228,19 +231,17 @@ fun AllAppsDrawer(
         }
     }
 
+    val veilTheme = LocalVeilTheme.current
     AnimatedVisibility(
         visible = isOpen,
         enter = slideInVertically(
             initialOffsetY = { it },
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
-        ) + fadeIn(animationSpec = tween(160)),
+            animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+        ) + fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
         exit = slideOutVertically(
             targetOffsetY = { it },
-            animationSpec = tween(180),
-        ) + fadeOut(animationSpec = tween(150)),
+            animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+        ) + fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
         modifier = modifier,
     ) {
         val listState = rememberLazyListState()
@@ -251,12 +252,27 @@ fun AllAppsDrawer(
         val surfaceStyle = LocalSurfaceStyle.current
         val isLightWallpaper = LocalIsLightWallpaper.current
         val masterAccentColor = LocalMasterAccentColor.current
-        val clampedOpacity = resolveUnifiedSurfaceOpacity(popupOpacity, adaptiveContrast)
-        val drawerSurface = remember(clampedOpacity) {
-            resolveUnifiedObsidianSurfacePalette(opacity = clampedOpacity)
+        val drawerVisuals = remember(veilTheme, adaptiveContrast) {
+            resolveVeilSurfaceVisuals(
+                theme = veilTheme,
+                tier = VeilSurfaceTier.ELEVATED,
+                componentKey = VeilComponentKeys.ALL_APPS,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+            )
         }
-        val drawerLuma = drawerSurface.effectiveLuminance
-        val isLightSurface = drawerSurface.isLightSurface
+        val clampedOpacity = drawerVisuals.spec.opacity
+        val drawerLuma = remember(drawerVisuals, adaptiveContrast) {
+            val bgLuma = adaptiveContrast.wallpaperLuminance.coerceIn(0f, 1f)
+            val baseLuma = bgLuma + (drawerVisuals.baseColor.luminance() - bgLuma) * drawerVisuals.baseColor.alpha
+            if (drawerVisuals.scrimColor.alpha > 0.001f) {
+                baseLuma + (drawerVisuals.scrimColor.luminance() - baseLuma) * drawerVisuals.scrimColor.alpha
+            } else {
+                baseLuma
+            }.coerceIn(0f, 1f)
+        }
+        val isLightSurface = !adaptiveContrast.isOverrideActive &&
+            drawerVisuals.effectiveContentColor.luminance() < 0.45f
         val primaryInkColor = remember(drawerLuma, isLightSurface, adaptiveContrast) {
             if (adaptiveContrast.isOverrideActive) {
                 Color.White
@@ -452,38 +468,10 @@ fun AllAppsDrawer(
             }
         }
 
-        val drawerSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        val frostedOuterBorderColor = if (isLightSurface) {
-            Color.White.copy(alpha = 0.56f)
-        } else {
-            Color.White.copy(alpha = 0.22f)
-        }
-        val frostedOuterBorderBrush = Brush.verticalGradient(
-            colors = listOf(
-                frostedOuterBorderColor,
-                frostedOuterBorderColor.copy(alpha = 0.30f),
-            ),
-        )
-        val frostedSearchFill = if (isLightSurface) {
-            Color.White.copy(alpha = 0.56f)
-        } else {
-            Color.White.copy(alpha = 0.11f)
-        }
-        val frostedSearchBorder = if (isLightSurface) {
-            Color.Black.copy(alpha = 0.14f)
-        } else {
-            Color.White.copy(alpha = 0.24f)
-        }
-        val quickResultsCardColor = if (isLightSurface) {
-            Color.White.copy(alpha = maxOf(clampedOpacity, 0.72f))
-        } else {
-            Color(0xFF171E2B).copy(alpha = maxOf(clampedOpacity * 0.88f, 0.66f))
-        }
-        val quickResultsBorderColor = if (isLightSurface) {
-            Color.Black.copy(alpha = 0.14f)
-        } else {
-            Color.White.copy(alpha = 0.22f)
-        }
+        val drawerTopCorner = veilTheme.shape.largeCornerDp.coerceAtLeast(18f).dp
+        val drawerSheetShape = RoundedCornerShape(topStart = drawerTopCorner, topEnd = drawerTopCorner)
+        val quickResultsCardColor = drawerVisuals.baseColor
+        val quickResultsBorderColor = drawerVisuals.borderHighlightColor
 
         Box(
             modifier = Modifier
@@ -500,12 +488,12 @@ fun AllAppsDrawer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(drawerSheetShape)
-                    .background(drawerSurface.cardColor)
-                    .border(
-                        width = 1.dp,
-                        brush = frostedOuterBorderBrush,
+                    .veilSurface(
+                        tier = VeilSurfaceTier.ELEVATED,
+                        componentKey = VeilComponentKeys.ALL_APPS,
                         shape = drawerSheetShape,
+                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
                     )
                     .navigationBarsPadding()
                     .imePadding()
@@ -589,9 +577,13 @@ fun AllAppsDrawer(
                                 onClick = onClose,
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(frostedSearchFill)
-                                    .border(1.dp, frostedSearchBorder, CircleShape)
+                                    .veilSurface(
+                                        tier = VeilSurfaceTier.SUBTLE,
+                                        componentKey = VeilComponentKeys.ALL_APPS,
+                                        shape = CircleShape,
+                                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                                    )
                                     .testTag("drawer_close_button"),
                             ) {
                                 Icon(
@@ -607,13 +599,21 @@ fun AllAppsDrawer(
                         // 2. Full-width frosted glass search bar directly below filter pills
                         val voiceSearchUnavailableMsg = stringResource(R.string.drawer_voice_search_unavailable)
                         val voicePrompt = stringResource(R.string.drawer_voice_search_prompt)
+                        val searchBarShape = RoundedCornerShape(28.dp)
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .veilSurface(
+                                    tier = VeilSurfaceTier.ELEVATED,
+                                    componentKey = VeilComponentKeys.ALL_APPS,
+                                    shape = searchBarShape,
+                                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                    isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                                )
                                 .testTag("drawer_search_bar"),
-                            shape = RoundedCornerShape(28.dp),
-                            color = frostedSearchFill,
-                            border = BorderStroke(1.dp, frostedSearchBorder),
+                            shape = searchBarShape,
+                            color = Color.Transparent,
+                            border = null,
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -760,9 +760,9 @@ fun AllAppsDrawer(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        val obsidianCardColor = VeilPopupBase.copy(alpha = maxOf(clampedOpacity, 0.88f))
-                        val obsidianBorderColor = drawerSurface.borderColor.copy(
-                            alpha = maxOf(drawerSurface.borderColor.alpha, 0.28f),
+                        val obsidianCardColor = quickResultsCardColor
+                        val obsidianBorderColor = drawerVisuals.borderHighlightColor.copy(
+                            alpha = maxOf(drawerVisuals.borderHighlightColor.alpha, 0.28f),
                         )
                         val actionUnavailableMsg = stringResource(R.string.drawer_contact_action_unavailable)
                         val settingUnavailableMsg = stringResource(R.string.drawer_setting_unavailable)
@@ -1243,42 +1243,31 @@ private fun DrawerFilterChip(
     testTag: String,
 ) {
     val accentColor = LocalVeilAccent.current
-    val unselectedContainer = if (isLightSurface) {
-        Color.White.copy(alpha = 0.42f)
-    } else {
-        Color.White.copy(alpha = 0.08f)
-    }
-    val unselectedBorder = if (isLightSurface) {
-        Color.Black.copy(alpha = 0.14f)
-    } else {
-        Color.White.copy(alpha = 0.18f)
-    }
-    FilterChip(
-        selected = selected,
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    VeilPillButton(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
-        label = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-            )
-        },
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = unselectedContainer,
-            labelColor = mutedInkColor,
-            selectedContainerColor = accentColor.copy(alpha = 0.24f),
-            selectedLabelColor = if (isLightSurface) primaryInkColor else accentColor,
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = unselectedBorder,
-            selectedBorderColor = accentColor.copy(alpha = 0.68f),
-        ),
-        modifier = Modifier.testTag(testTag),
-    )
+        selected = selected,
+        tier = VeilSurfaceTier.SUBTLE,
+        componentKey = VeilComponentKeys.ALL_APPS,
+        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        modifier = Modifier
+            .semantics { this.selected = selected }
+            .testTag(testTag),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) {
+                if (isLightSurface) primaryInkColor else accentColor
+            } else {
+                mutedInkColor
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1700,7 +1689,9 @@ private fun DrawerInstantAnswerCard(
     accentColor: Color,
     onCopy: () -> Unit,
 ) {
-    val activeBorderColor = if (isCopied) accentColor.copy(alpha = 0.72f) else borderColor
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val cardShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
     val leadingIcon = when (result) {
         is DrawerInstantResult.MathResult -> Icons.Rounded.Calculate
         is DrawerInstantResult.UnitConversionResult -> Icons.Rounded.SwapHoriz
@@ -1708,12 +1699,18 @@ private fun DrawerInstantAnswerCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .veilSurface(
+                tier = VeilSurfaceTier.ELEVATED,
+                componentKey = VeilComponentKeys.ALL_APPS,
+                shape = cardShape,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+            )
             .clickable(onClick = onCopy)
             .testTag("drawer_instant_result_card"),
-        shape = RoundedCornerShape(18.dp),
-        color = cardColor,
-        border = BorderStroke(1.dp, activeBorderColor),
+        shape = cardShape,
+        color = Color.Transparent,
+        border = if (isCopied) BorderStroke(1.2.dp, accentColor.copy(alpha = 0.72f)) else null,
         shadowElevation = 0.dp,
     ) {
         Row(
@@ -1861,13 +1858,23 @@ private fun DrawerSystemSettingsSection(
 ) {
     if (settings.isEmpty()) return
 
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val cardShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .veilSurface(
+                tier = VeilSurfaceTier.ELEVATED,
+                componentKey = VeilComponentKeys.ALL_APPS,
+                shape = cardShape,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+            )
             .testTag("drawer_settings_section"),
-        shape = RoundedCornerShape(18.dp),
-        color = cardColor,
-        border = BorderStroke(1.dp, borderColor),
+        shape = cardShape,
+        color = Color.Transparent,
+        border = null,
         shadowElevation = 0.dp,
     ) {
         Column(
@@ -1954,13 +1961,23 @@ private fun DrawerContactsSection(
     onDialContact: (DeviceContact, String) -> Unit,
     onMessageContact: (DeviceContact, String) -> Unit,
 ) {
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val cardShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .veilSurface(
+                tier = VeilSurfaceTier.ELEVATED,
+                componentKey = VeilComponentKeys.ALL_APPS,
+                shape = cardShape,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+            )
             .testTag("drawer_contacts_section"),
-        shape = RoundedCornerShape(18.dp),
-        color = cardColor,
-        border = BorderStroke(1.dp, borderColor),
+        shape = cardShape,
+        color = Color.Transparent,
+        border = null,
         shadowElevation = 0.dp,
     ) {
         Column(
@@ -2084,13 +2101,23 @@ private fun DrawerContactsPermissionCard(
     onAllow: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val cardShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .veilSurface(
+                tier = VeilSurfaceTier.ELEVATED,
+                componentKey = VeilComponentKeys.ALL_APPS,
+                shape = cardShape,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+            )
             .testTag("drawer_contacts_permission_card"),
-        shape = RoundedCornerShape(18.dp),
-        color = cardColor,
-        border = BorderStroke(1.dp, borderColor),
+        shape = cardShape,
+        color = Color.Transparent,
+        border = null,
         shadowElevation = 0.dp,
     ) {
         Row(
@@ -2198,13 +2225,23 @@ private fun DrawerPlacesSection(
     val visible = predictions.take(5)
     if (visible.isEmpty()) return
 
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val cardShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .veilSurface(
+                tier = VeilSurfaceTier.ELEVATED,
+                componentKey = VeilComponentKeys.ALL_APPS,
+                shape = cardShape,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+            )
             .testTag("drawer_places_section"),
-        shape = RoundedCornerShape(18.dp),
-        color = cardColor,
-        border = BorderStroke(1.dp, borderColor),
+        shape = cardShape,
+        color = Color.Transparent,
+        border = null,
         shadowElevation = 0.dp,
     ) {
         Column(

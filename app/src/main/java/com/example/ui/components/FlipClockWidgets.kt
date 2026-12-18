@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.ColorUtils
@@ -79,9 +80,14 @@ import com.example.model.WeatherState
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
+import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
+import com.example.ui.theme.VeilComponentKeys
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilSurface
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -261,6 +267,26 @@ fun FlipForecastClockWidget(
     val adaptiveContrast = LocalAdaptiveContrast.current
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
+    val veilTheme = LocalVeilTheme.current
+    val inheritTheme = veilTheme.widgetsInheritTheme
+    val widgetVisuals = remember(
+        veilTheme,
+        inheritTheme,
+        adaptiveContrast.wallpaperLuminance,
+        isNightMode,
+    ) {
+        if (inheritTheme) {
+            resolveVeilSurfaceVisuals(
+                theme = veilTheme,
+                tier = VeilSurfaceTier.ELEVATED,
+                componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = isNightMode,
+            )
+        } else {
+            null
+        }
+    }
     val glassFraction = glassOpacity.coerceIn(
         ClockWidgetDefaults.MIN_GLASS_OPACITY,
         ClockWidgetDefaults.MAX_GLASS_OPACITY,
@@ -317,10 +343,16 @@ fun FlipForecastClockWidget(
         label = "flip_unified_glass_bottom",
     )
 
-    val stripTextPrimary = Color(0xFFF6F9FE)
-    val stripTextSecondary = Color(0xFFD7E2EF)
+    val stripTextPrimary = widgetVisuals?.effectiveContentColor ?: Color(0xFFF6F9FE)
+    val stripTextSecondary = widgetVisuals?.effectiveContentColor?.copy(alpha = 0.84f)
+        ?: Color(0xFFD7E2EF)
+    val precipAccentTarget = when {
+        isNightMode -> Color(0xFF63BEFA)
+        widgetVisuals != null && widgetVisuals.effectiveContentColor.luminance() < 0.45f -> Color(0xFF0284C7)
+        else -> Color(0xFF7FD0FF)
+    }
     val precipAccent by animateColorAsState(
-        targetValue = if (isNightMode) Color(0xFF63BEFA) else Color(0xFF7FD0FF),
+        targetValue = precipAccentTarget,
         animationSpec = animSpec,
         label = "flip_precip_accent",
     )
@@ -482,29 +514,44 @@ Box(
                         .padding(bottom = bottomProtrusion),
                 ) {
                     val unifiedGlassShape = RoundedCornerShape(glassCorner)
-                    val unifiedGlassBrush = Brush.verticalGradient(colors = listOf(glassTop, glassBottom))
-                    val unifiedGlassBorder = if (isNightMode) {
-                        Color.White.copy(alpha = 0.16f)
+                    if (inheritTheme) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .padding(top = tileHeight * 0.45f)
+                                .veilSurface(
+                                    tier = VeilSurfaceTier.ELEVATED,
+                                    componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+                                    shape = unifiedGlassShape,
+                                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                    isAdaptiveNightActive = isNightMode,
+                                ),
+                        )
                     } else {
-                        Color.White.copy(alpha = 0.30f)
-                    }
+                        val unifiedGlassBrush = Brush.verticalGradient(colors = listOf(glassTop, glassBottom))
+                        val unifiedGlassBorder = if (isNightMode) {
+                            Color.White.copy(alpha = 0.16f)
+                        } else {
+                            Color.White.copy(alpha = 0.30f)
+                        }
 
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .padding(top = tileHeight * 0.45f)
-                            .clip(unifiedGlassShape)
-                            .background(unifiedGlassBrush)
-                            .border(width = 1.dp, color = unifiedGlassBorder, shape = unifiedGlassShape)
-                            .drawBehind {
-                                drawLine(
-                                    color = Color.White.copy(alpha = if (isNightMode) 0.14f else 0.34f),
-                                    start = Offset(glassCorner.toPx() * 0.45f, 1.dp.toPx()),
-                                    end = Offset(size.width - glassCorner.toPx() * 0.45f, 1.dp.toPx()),
-                                    strokeWidth = 1.dp.toPx(),
-                                )
-                            },
-                    )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .padding(top = tileHeight * 0.45f)
+                                .clip(unifiedGlassShape)
+                                .background(unifiedGlassBrush)
+                                .border(width = 1.dp, color = unifiedGlassBorder, shape = unifiedGlassShape)
+                                .drawBehind {
+                                    drawLine(
+                                        color = Color.White.copy(alpha = if (isNightMode) 0.14f else 0.34f),
+                                        start = Offset(glassCorner.toPx() * 0.45f, 1.dp.toPx()),
+                                        end = Offset(size.width - glassCorner.toPx() * 0.45f, 1.dp.toPx()),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                },
+                        )
+                    }
 
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -749,6 +796,26 @@ fun FlipFourDayForecastWidget(
     val adaptiveContrast = LocalAdaptiveContrast.current
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
+    val veilTheme = LocalVeilTheme.current
+    val inheritTheme = veilTheme.widgetsInheritTheme
+    val widgetVisuals = remember(
+        veilTheme,
+        inheritTheme,
+        adaptiveContrast.wallpaperLuminance,
+        isNightMode,
+    ) {
+        if (inheritTheme) {
+            resolveVeilSurfaceVisuals(
+                theme = veilTheme,
+                tier = VeilSurfaceTier.ELEVATED,
+                componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = isNightMode,
+            )
+        } else {
+            null
+        }
+    }
     val glassFraction = glassOpacity.coerceIn(
         ClockWidgetDefaults.MIN_GLASS_OPACITY,
         ClockWidgetDefaults.MAX_GLASS_OPACITY,
@@ -785,12 +852,18 @@ fun FlipFourDayForecastWidget(
         animationSpec = animSpec,
         label = "standalone_forecast_card_bottom",
     )
-    val forecastTextPrimary = Color(0xFFF5F8FD)
-    val forecastTextSecondary = Color(0xFFD2DCE8)
+    val forecastTextPrimary = widgetVisuals?.effectiveContentColor ?: Color(0xFFF5F8FD)
+    val forecastTextSecondary = widgetVisuals?.effectiveContentColor?.copy(alpha = 0.80f)
+        ?: Color(0xFFD2DCE8)
     val forecastPrimaryShadow = resolveSmartDesktopTextShadow(forecastTextPrimary)
     val forecastSecondaryShadow = resolveSmartDesktopTextShadow(forecastTextSecondary)
+    val precipAccentTarget = when {
+        isNightMode -> Color(0xFF63BEFA)
+        widgetVisuals != null && widgetVisuals.effectiveContentColor.luminance() < 0.45f -> Color(0xFF0284C7)
+        else -> Color(0xFF7FD0FF)
+    }
     val precipAccent by animateColorAsState(
-        targetValue = if (isNightMode) Color(0xFF63BEFA) else Color(0xFF7FD0FF),
+        targetValue = precipAccentTarget,
         animationSpec = animSpec,
         label = "standalone_precip_accent",
     )
@@ -829,13 +902,26 @@ fun FlipFourDayForecastWidget(
             }
             val precipText = precip?.let { "$it%" } ?: "--%"
 
+            val cardSurfaceModifier = if (inheritTheme) {
+                Modifier.veilSurface(
+                    tier = VeilSurfaceTier.ELEVATED,
+                    componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+                    shape = cardShape,
+                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                    isAdaptiveNightActive = isNightMode,
+                )
+            } else {
+                Modifier
+                    .clip(cardShape)
+                    .background(cardBrush)
+                    .border(0.85.dp, borderColor, cardShape)
+            }
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(cardShape)
-                    .background(cardBrush)
-                    .border(0.85.dp, borderColor, cardShape)
+                    .then(cardSurfaceModifier)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -945,8 +1031,29 @@ fun ConvexFlipGlassClockWidget(
     val density = LocalDensity.current
     val locale = Locale.getDefault()
     val is24Hour = DateFormat.is24HourFormat(context)
-    val isNightMode = LocalAdaptiveContrast.current.isOverrideActive
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
+    val veilTheme = LocalVeilTheme.current
+    val inheritTheme = veilTheme.widgetsInheritTheme
+    val widgetVisuals = remember(
+        veilTheme,
+        inheritTheme,
+        adaptiveContrast.wallpaperLuminance,
+        isNightMode,
+    ) {
+        if (inheritTheme) {
+            resolveVeilSurfaceVisuals(
+                theme = veilTheme,
+                tier = VeilSurfaceTier.ELEVATED,
+                componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = isNightMode,
+            )
+        } else {
+            null
+        }
+    }
     val glassFraction = glassOpacity.coerceIn(
         ClockWidgetDefaults.MIN_GLASS_OPACITY,
         ClockWidgetDefaults.MAX_GLASS_OPACITY,
@@ -1003,9 +1110,15 @@ fun ConvexFlipGlassClockWidget(
         animationSpec = animSpec,
         label = "convex_flip_glass_bottom",
     )
-    val footerLightShadow = resolveSmartDesktopTextShadow(Color.White)
+    val footerPrimaryInk = widgetVisuals?.effectiveContentColor ?: Color.White
+    val footerLightShadow = resolveSmartDesktopTextShadow(footerPrimaryInk)
+    val precipAccentTarget = when {
+        isNightMode -> Color(0xFF63BEFA)
+        widgetVisuals != null && footerPrimaryInk.luminance() < 0.45f -> Color(0xFF0284C7)
+        else -> Color(0xFF7FD0FF)
+    }
     val precipAccent by animateColorAsState(
-        targetValue = if (isNightMode) Color(0xFF63BEFA) else Color(0xFF7FD0FF),
+        targetValue = precipAccentTarget,
         animationSpec = animSpec,
         label = "convex_precip_accent",
     )
@@ -1052,7 +1165,7 @@ fun ConvexFlipGlassClockWidget(
 
         val leftPrimaryStyle = MaterialTheme.typography.titleSmall.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.SemiBold),
+            fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.SemiBold),
             shadow = footerLightShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -1089,7 +1202,7 @@ fun ConvexFlipGlassClockWidget(
         }
         val precipUvStyle = MaterialTheme.typography.bodySmall.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Medium),
+            fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Medium),
             shadow = footerLightShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -1144,11 +1257,18 @@ Box(
                             )
                         },
                 ) {
-                    Surface(
-                        shape = smokedShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
-                        modifier = Modifier
+                    val backingModifier = if (inheritTheme) {
+                        Modifier
+                            .fillMaxWidth()
+                            .veilSurface(
+                                tier = VeilSurfaceTier.ELEVATED,
+                                componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+                                shape = smokedShape,
+                                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                isAdaptiveNightActive = isNightMode,
+                            )
+                    } else {
+                        Modifier
                             .fillMaxWidth()
                             .clip(smokedShape)
                             .background(smokedBrush)
@@ -1159,7 +1279,14 @@ Box(
                                     end = Offset(size.width - smokedCorner.toPx() * 0.45f, 1.dp.toPx()),
                                     strokeWidth = 1.dp.toPx(),
                                 )
-                            },
+                            }
+                    }
+
+                    Surface(
+                        shape = smokedShape,
+                        color = Color.Transparent,
+                        border = if (inheritTheme) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                        modifier = backingModifier,
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Spacer(
@@ -1201,7 +1328,7 @@ Box(
                                             fontSize = leftPrimaryFontSize,
                                             lineHeight = (leftPrimaryFontSize.value * 1.08f).sp,
                                         ),
-                                        color = Color.White.copy(alpha = 0.96f),
+                                        color = footerPrimaryInk.copy(alpha = 0.96f),
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis,
@@ -1216,7 +1343,7 @@ Box(
                                                 precipPercent = precipPercent,
                                                 uvIndex = uvIndex,
                                                 textStyle = precipUvStyle.copy(fontSize = precipUvFontSize),
-                                                textColor = Color.White.copy(alpha = 0.84f),
+                                                textColor = footerPrimaryInk.copy(alpha = 0.84f),
                                                 precipIconTint = precipAccent,
                                                 iconSize = precipIconSize,
                                                 itemSpacing = precipUvSpacing,
@@ -1227,7 +1354,7 @@ Box(
                                                 HorizontalBatteryBadge(
                                                     batteryPercent = batteryPercent,
                                                     isCharging = isCharging,
-                                                    contentColor = Color.White,
+                                                    contentColor = footerPrimaryInk,
                                                     fontFamily = secondaryFont,
                                                     fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
                                                     width = batteryWidthDp,
@@ -1240,7 +1367,7 @@ Box(
                                         HorizontalBatteryBadge(
                                             batteryPercent = batteryPercent,
                                             isCharging = isCharging,
-                                            contentColor = Color.White,
+                                            contentColor = footerPrimaryInk,
                                             fontFamily = secondaryFont,
                                             fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
                                             width = batteryWidthDp,
@@ -1267,12 +1394,12 @@ Box(
                                                 text = formatCompactDegree(loaded.temperatureC, useFahrenheit, includeUnit = false),
                                                 style = MaterialTheme.typography.headlineMedium.copy(
                                                     fontFamily = secondaryFont,
-                                                    fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
+                                                    fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal),
                                                     fontSize = (if (compact) 10.5f else 24f * safeScale).sp,
                                                     shadow = footerLightShadow,
                                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                                                 ),
-                                                color = Color.White,
+                                                color = footerPrimaryInk,
                                                 maxLines = 1,
                                                 softWrap = false,
                                             )
@@ -1281,24 +1408,24 @@ Box(
                                                     text = formatCompactDegree(todayHigh, useFahrenheit, includeUnit = false),
                                                     style = MaterialTheme.typography.labelMedium.copy(
                                                         fontFamily = secondaryFont,
-                                                        fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
+                                                        fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal),
                                                         fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                         shadow = footerLightShadow,
                                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                                                     ),
-                                                    color = Color.White.copy(alpha = 0.92f),
+                                                    color = footerPrimaryInk.copy(alpha = 0.92f),
                                                     maxLines = 1,
                                                 )
                                                 Text(
                                                     text = formatCompactDegree(todayLow, useFahrenheit, includeUnit = false),
                                                     style = MaterialTheme.typography.labelMedium.copy(
                                                         fontFamily = secondaryFont,
-                                                        fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
+                                                        fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal),
                                                         fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                         shadow = footerLightShadow,
                                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                                                     ),
-                                                    color = Color.White.copy(alpha = 0.72f),
+                                                    color = footerPrimaryInk.copy(alpha = 0.72f),
                                                     maxLines = 1,
                                                 )
                                             }

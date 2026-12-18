@@ -153,6 +153,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -238,9 +239,11 @@ import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperLuminanceSampler
 import com.example.ui.theme.UnreadFolderOrange
 import com.example.wallpaper.WallpaperSpecCanvas
+import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
@@ -249,13 +252,18 @@ import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilPopupBorder
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveEffectiveSurfaceSpec
+import com.example.ui.theme.resolveSafeBlurRadiusDp
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -499,6 +507,7 @@ fun HomeScreen(
     val latestOnOpenDrawer by rememberUpdatedState(onOpenDrawer)
     val latestOnSwipeDown by rememberUpdatedState(onSwipeDown)
 
+    val veilTheme = LocalVeilTheme.current
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val masterAccent = LocalMasterAccentColor.current
@@ -593,10 +602,33 @@ fun HomeScreen(
     }
 
     val radialBgBlurDp by animateFloatAsState(
-        targetValue = if (isRadialMenuOpen || isBedtimeRadialMenuOpen) 14f else 0f,
-        animationSpec = tween(durationMillis = 160),
+        targetValue = if (isRadialMenuOpen || isBedtimeRadialMenuOpen) {
+            resolveSafeBlurRadiusDp(
+                tier = VeilSurfaceTier.SUBTLE,
+                requestedBlurDp = resolveEffectiveSurfaceSpec(
+                    theme = veilTheme,
+                    tier = VeilSurfaceTier.OVERLAY,
+                    componentKey = VeilComponentKeys.RADIAL_FAN,
+                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                    isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                ).blurRadiusDp,
+            )
+        } else {
+            0f
+        },
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "radial_bg_blur_dp",
     )
+
+    val resolvedFolderOverlaySpec = remember(veilTheme, adaptiveContrast) {
+        resolveEffectiveSurfaceSpec(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.ELEVATED,
+            componentKey = VeilComponentKeys.FOLDERS,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
+    }
 
     LaunchedEffect(expandedFolder?.folder?.id) {
         val targetId = expandedFolder?.folder?.id
@@ -605,32 +637,34 @@ fun HomeScreen(
             if (folderOverlayAlpha.value < 0.05f) {
                 folderSlideFraction.snapTo(1f)
             }
+            val targetBlur = if (resolvedFolderOverlaySpec.opacity > 0.02f) {
+                resolveSafeBlurRadiusDp(VeilSurfaceTier.ELEVATED, resolvedFolderOverlaySpec.blurRadiusDp)
+            } else {
+                0f
+            }
             coroutineScope {
                 launch {
                     folderSlideFraction.animateTo(
                         targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
+                        animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
                     )
                 }
                 launch {
                     folderOverlayAlpha.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 160),
+                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     )
                 }
                 launch {
                     folderScrimAlpha.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 160),
+                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     )
                 }
                 launch {
                     folderBgBlurDp.animateTo(
-                        targetValue = if (state.preferences.folderPopupOpacity > 0.02f) 22f else 0f,
-                        animationSpec = tween(durationMillis = 180),
+                        targetValue = targetBlur,
+                        animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
                     )
                 }
             }
@@ -640,25 +674,25 @@ fun HomeScreen(
                 launch {
                     folderSlideFraction.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 180),
+                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     )
                 }
                 launch {
                     folderOverlayAlpha.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 150),
+                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     )
                 }
                 launch {
                     folderScrimAlpha.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 150),
+                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     )
                 }
                 launch {
                     folderBgBlurDp.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 150),
+                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     )
                 }
             }
@@ -2177,22 +2211,29 @@ fun HomeScreen(
 
             AnimatedVisibility(
                 visible = isFolderDropHoveringButton && draggingFolderIdForFan != null,
-                enter = fadeIn(tween(150)) + expandVertically(),
-                exit = fadeOut(tween(130)) + shrinkVertically(),
+                enter = fadeIn(veilTheme.motion.snappy.toAnimationSpec()) +
+                    expandVertically(veilTheme.motion.fluid.toAnimationSpec()),
+                exit = fadeOut(veilTheme.motion.snappy.toAnimationSpec()) +
+                    shrinkVertically(veilTheme.motion.snappy.toAnimationSpec()),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 24.dp, vertical = 96.dp),
             ) {
-                val dropPalette = resolveUnifiedObsidianSurfacePalette(
-                    opacity = resolveUnifiedSurfaceOpacity(state.preferences.folderPopupOpacity, adaptiveContrast),
-                )
                 Surface(
                     shape = CircleShape,
-                    color = dropPalette.cardColor.copy(alpha = 0.94f),
+                    color = Color.Transparent,
                     border = BorderStroke(1.25.dp, accentColor.copy(alpha = 0.75f)),
                     shadowElevation = 6.dp,
-                    modifier = Modifier.testTag("radial_drop_absorb_banner"),
+                    modifier = Modifier
+                        .veilSurface(
+                            tier = VeilSurfaceTier.OVERLAY,
+                            componentKey = VeilComponentKeys.RADIAL_FAN,
+                            shape = CircleShape,
+                            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                        )
+                        .testTag("radial_drop_absorb_banner"),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2216,8 +2257,10 @@ fun HomeScreen(
 
             AnimatedVisibility(
                 visible = isButtonMoveMode,
-                enter = fadeIn(tween(150)) + expandVertically(),
-                exit = fadeOut(tween(130)) + shrinkVertically(),
+                enter = fadeIn(veilTheme.motion.snappy.toAnimationSpec()) +
+                    expandVertically(veilTheme.motion.fluid.toAnimationSpec()),
+                exit = fadeOut(veilTheme.motion.snappy.toAnimationSpec()) +
+                    shrinkVertically(veilTheme.motion.snappy.toAnimationSpec()),
                 modifier = if (liveVerticalBias > 0.45f) {
                     Modifier
                         .align(Alignment.TopCenter)
@@ -2230,15 +2273,20 @@ fun HomeScreen(
                         .padding(horizontal = 24.dp, vertical = 28.dp)
                 },
             ) {
-                val movePalette = resolveUnifiedObsidianSurfacePalette(
-                    opacity = resolveUnifiedSurfaceOpacity(state.preferences.folderPopupOpacity, adaptiveContrast),
-                )
                 Surface(
                     shape = CircleShape,
-                    color = movePalette.cardColor.copy(alpha = 0.92f),
+                    color = Color.Transparent,
                     border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
                     shadowElevation = 6.dp,
-                    modifier = Modifier.testTag("radial_move_mode_banner"),
+                    modifier = Modifier
+                        .veilSurface(
+                            tier = VeilSurfaceTier.OVERLAY,
+                            componentKey = VeilComponentKeys.RADIAL_FAN,
+                            shape = CircleShape,
+                            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                        )
+                        .testTag("radial_move_mode_banner"),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2813,6 +2861,7 @@ private fun FreeformMusicPlayerItem(
     onStopAndClose: () -> Unit,
 ) {
     val itemId = "music_player"
+    val veilTheme = LocalVeilTheme.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -2829,16 +2878,13 @@ private fun FreeformMusicPlayerItem(
     var measuredHeightDp by remember { mutableFloatStateOf(72f) }
     val animatedPushOffsetYdp by animateFloatAsState(
         targetValue = if (isDragging) 0f else pushOffsetYdp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
+        animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
         label = "music_player_push_y",
     )
     val latestPushOffset by rememberUpdatedState(animatedPushOffsetYdp)
     val dragScale by animateFloatAsState(
         targetValue = if (isDragging) 1.04f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "music_player_drag_scale",
     )
 
@@ -3019,10 +3065,7 @@ private fun FreeformMusicPlayerItem(
                                     activeSwipePx = null
                                     swipeOffsetAnimatable.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMedium,
-                                        ),
+                                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                                     )
                                 }
                                 break
@@ -3077,10 +3120,7 @@ private fun FreeformMusicPlayerItem(
                                         activeSwipePx = null
                                         swipeOffsetAnimatable.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMedium,
-                                            ),
+                                            animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                                         )
                                     }
                                 }
@@ -3779,6 +3819,7 @@ private fun FreeformHomeFolderItem(
     onDeleteFolder: () -> Unit,
 ) {
     val itemId = "folder_${folderUi.folder.id}"
+    val veilTheme = LocalVeilTheme.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -3814,10 +3855,7 @@ private fun FreeformHomeFolderItem(
     var isDragging by remember(folderUi.folder.id) { mutableStateOf(false) }
     val animatedPushOffsetYdp by animateFloatAsState(
         targetValue = if (isDragging) 0f else pushOffsetYdp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
+        animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
         label = "freeform_folder_push_y",
     )
     val latestPushOffset by rememberUpdatedState(animatedPushOffsetYdp)
@@ -3829,10 +3867,10 @@ private fun FreeformHomeFolderItem(
     val dragScale by animateFloatAsState(
         targetValue = when {
             isDragging -> 1.05f
-            isPressed -> 0.97f
+            isPressed -> veilTheme.motion.pressScale
             else -> 1f
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "freeform_folder_scale",
     )
     val alignedGlyphScale by animateFloatAsState(
@@ -3841,10 +3879,7 @@ private fun FreeformHomeFolderItem(
             isDragging -> 1.08f
             else -> 1f
         },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "freeform_folder_glyph_scale",
     )
 
@@ -4679,17 +4714,33 @@ private fun PinnedOpenFolderOverlay(
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
 ) {
+    val veilTheme = LocalVeilTheme.current
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val surfaceStyle = LocalSurfaceStyle.current
     val isLightWallpaper = LocalIsLightWallpaper.current
     val masterAccent = LocalMasterAccentColor.current
-    val cardOpacity = resolveUnifiedSurfaceOpacity(state.preferences.folderPopupOpacity, adaptiveContrast)
-    val popupSurface = remember(cardOpacity) {
-        resolveUnifiedObsidianSurfacePalette(opacity = cardOpacity)
+    val popupVisuals = remember(veilTheme, adaptiveContrast) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.ELEVATED,
+            componentKey = VeilComponentKeys.FOLDERS,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
     }
-    val popupLuma = popupSurface.effectiveLuminance
-    val popupIsLight = popupSurface.isLightSurface
+    val cardOpacity = popupVisuals.spec.opacity
+    val popupLuma = remember(popupVisuals, adaptiveContrast) {
+        val bgLuma = adaptiveContrast.wallpaperLuminance.coerceIn(0f, 1f)
+        val baseLuma = bgLuma + (popupVisuals.baseColor.luminance() - bgLuma) * popupVisuals.baseColor.alpha
+        if (popupVisuals.scrimColor.alpha > 0.001f) {
+            baseLuma + (popupVisuals.scrimColor.luminance() - baseLuma) * popupVisuals.scrimColor.alpha
+        } else {
+            baseLuma
+        }.coerceIn(0f, 1f)
+    }
+    val popupIsLight = !adaptiveContrast.isOverrideActive &&
+        popupVisuals.effectiveContentColor.luminance() < 0.45f
     val density = LocalDensity.current
     val popupTextShadow: Shadow? = null
     val defaultPopupInk = remember(popupLuma, popupIsLight, adaptiveContrast) {
@@ -4876,6 +4927,7 @@ private fun PinnedOpenFolderOverlay(
                 .widthIn(max = 460.dp)
                 .heightIn(max = maxCardHeight),
         ) {
+            val folderPopupShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4883,19 +4935,22 @@ private fun PinnedOpenFolderOverlay(
                         translationY = size.height * overlaySlideFraction
                         alpha = overlayAlpha
                     }
+                    .veilSurface(
+                        tier = VeilSurfaceTier.ELEVATED,
+                        componentKey = VeilComponentKeys.FOLDERS,
+                        shape = folderPopupShape,
+                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},
                     )
                     .testTag("open_folder_card_${folderUi.folder.id}"),
-                shape = RoundedCornerShape(24.dp),
-                color = popupSurface.cardColor,
-                border = if (cardOpacity > 0.02f) {
-                    BorderStroke(1.dp, popupSurface.borderColor)
-                } else {
-                    null
-                },
+                shape = folderPopupShape,
+                color = Color.Transparent,
+                border = null,
                 shadowElevation = 0.dp,
             ) {
                 Column(
@@ -6090,6 +6145,7 @@ private fun StaggeredFolderItemContainer(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val veilTheme = LocalVeilTheme.current
     val alphaAnim = remember(folderId) { Animatable(if (animateOnOpen) 0f else 1f) }
     val offsetYAnim = remember(folderId) { Animatable(if (animateOnOpen) 16f else 0f) }
 
@@ -6100,13 +6156,13 @@ private fun StaggeredFolderItemContainer(
                 launch {
                     alphaAnim.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing),
+                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     )
                 }
                 launch {
                     offsetYAnim.animateTo(
                         targetValue = 0f,
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+                        animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
                     )
                 }
             }

@@ -102,7 +102,10 @@ import com.example.ui.LauncherViewModel
 import com.example.ui.buildRadialFanNotificationsByFolderId
 import com.example.ui.filterRadialFanNotifications
 import com.example.data.OpenMeteoResponse
+import com.example.ui.components.ConvexFlipGlassClockWidget
 import com.example.ui.components.DualActionButton
+import com.example.ui.components.FlipForecastClockWidget
+import com.example.ui.components.FlipFourDayForecastWidget
 import com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID
 import com.example.ui.components.RadialArcTarget
 import com.example.ui.components.RadialFanGestureState
@@ -4828,6 +4831,244 @@ class ExampleRobolectricTest {
       }
     composeTestRule.waitForIdle()
     assertEquals(0.75f, sliderValue, 0.01f)
+  }
+
+  @Test
+  fun `switching activeThemeId updates resolved surface specs for all_apps folders and clock_widgets while preserving overrides`() {
+    val frostedPrefs = LauncherPreferences(activeThemeId = VeilThemePresetIds.FROSTED)
+    val smokedPrefs = LauncherPreferences(activeThemeId = VeilThemePresetIds.SMOKED)
+    val clearPrefs = LauncherPreferences(activeThemeId = VeilThemePresetIds.CLEAR)
+
+    val frostedTheme = resolveActiveVeilTheme(frostedPrefs, wallpaperLuminance = 0.28f)
+    val smokedTheme = resolveActiveVeilTheme(smokedPrefs, wallpaperLuminance = 0.28f)
+    val clearTheme = resolveActiveVeilTheme(clearPrefs, wallpaperLuminance = 0.28f)
+
+    listOf(
+      VeilComponentKeys.ALL_APPS,
+      VeilComponentKeys.FOLDERS,
+      VeilComponentKeys.CLOCK_WIDGETS,
+    ).forEach { componentKey ->
+      val frostedSpec = resolveEffectiveSurfaceSpec(
+        theme = frostedTheme,
+        tier = VeilSurfaceTier.ELEVATED,
+        componentKey = componentKey,
+        wallpaperLuminance = 0.28f,
+      )
+      val smokedSpec = resolveEffectiveSurfaceSpec(
+        theme = smokedTheme,
+        tier = VeilSurfaceTier.ELEVATED,
+        componentKey = componentKey,
+        wallpaperLuminance = 0.28f,
+      )
+      val clearSpec = resolveEffectiveSurfaceSpec(
+        theme = clearTheme,
+        tier = VeilSurfaceTier.ELEVATED,
+        componentKey = componentKey,
+        wallpaperLuminance = 0.28f,
+      )
+
+      assertTrue(
+        "Smoked preset should be denser than Frosted for $componentKey",
+        smokedSpec.opacity > frostedSpec.opacity,
+      )
+      assertTrue(
+        "Clear preset should be more transparent than Frosted for $componentKey",
+        clearSpec.opacity < frostedSpec.opacity,
+      )
+      assertTrue(
+        "Clear preset should expose lower blur than Frosted for $componentKey",
+        clearSpec.blurRadiusDp < frostedSpec.blurRadiusDp,
+      )
+      assertTrue(
+        "Clear preset should keep higher rim highlight than Smoked for $componentKey",
+        clearSpec.borderHighlightAlpha > smokedSpec.borderHighlightAlpha,
+      )
+    }
+
+    // Now configure both explicit component override and legacy per-surface opacity overrides
+    val overrideMap = mapOf(
+      VeilComponentKeys.ALL_APPS to VeilComponentOverride(
+        opacity = 0.87f,
+        blurRadiusDp = 16f,
+        inheritMasterTheme = false,
+      ),
+    )
+    val frostedOverridden = resolveActiveVeilTheme(
+      preferences = LauncherPreferences(
+        activeThemeId = VeilThemePresetIds.FROSTED,
+        folderPopupOpacity = 0.31f,
+        clockGlassOpacity = 0.91f,
+        activeThemeOverrides = overrideMap,
+      ),
+      wallpaperLuminance = 0.28f,
+    )
+    val clearOverridden = resolveActiveVeilTheme(
+      preferences = LauncherPreferences(
+        activeThemeId = VeilThemePresetIds.CLEAR,
+        folderPopupOpacity = 0.31f,
+        clockGlassOpacity = 0.91f,
+        activeThemeOverrides = overrideMap,
+      ),
+      wallpaperLuminance = 0.28f,
+    )
+
+    val allAppsFrosted = resolveEffectiveSurfaceSpec(
+      theme = frostedOverridden,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.ALL_APPS,
+      wallpaperLuminance = 0.28f,
+    )
+    val allAppsClear = resolveEffectiveSurfaceSpec(
+      theme = clearOverridden,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.ALL_APPS,
+      wallpaperLuminance = 0.28f,
+    )
+    assertEquals(0.87f, allAppsFrosted.opacity, 0.005f)
+    assertEquals(0.87f, allAppsClear.opacity, 0.005f)
+    assertEquals(16f, allAppsClear.blurRadiusDp, 0.01f)
+    assertTrue(
+      "Non-overridden fields like borderHighlightAlpha still track preset switch",
+      allAppsClear.borderHighlightAlpha > allAppsFrosted.borderHighlightAlpha,
+    )
+
+    val foldersOverridden = resolveEffectiveSurfaceSpec(
+      theme = clearOverridden,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.FOLDERS,
+      wallpaperLuminance = 0.28f,
+    )
+    val clockOverridden = resolveEffectiveSurfaceSpec(
+      theme = clearOverridden,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+      wallpaperLuminance = 0.28f,
+    )
+    assertEquals(0.31f, foldersOverridden.opacity, 0.005f)
+    assertEquals(0.91f, clockOverridden.opacity, 0.005f)
+
+    // Un-overridden edge drawer continues to inherit the Clear preset
+    val edgeClear = resolveEffectiveSurfaceSpec(
+      theme = clearOverridden,
+      tier = VeilSurfaceTier.SUBTLE,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    val edgeFrosted = resolveEffectiveSurfaceSpec(
+      theme = frostedOverridden,
+      tier = VeilSurfaceTier.SUBTLE,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    assertTrue(edgeClear.opacity < edgeFrosted.opacity)
+  }
+
+  @Test
+  fun `flip clock weather widgets render across theme presets and respect widgetsInheritTheme fallback`() {
+    var activeTheme by mutableStateOf(VeilThemePresets.Frosted)
+    val loadedWeather = WeatherState.Loaded(
+      temperatureC = 21.5,
+      summary = "Partly Cloudy",
+      weatherCode = 2,
+      isDay = true,
+      windSpeedKmh = 12.0,
+      windDirectionDegrees = 180,
+      humidityPercent = 45,
+      precipitationProbabilityPercent = 15,
+      uvIndex = 4.0,
+      dailyForecasts = listOf(
+        com.example.model.DailyWeatherForecast(
+          weatherCode = 2,
+          temperatureMaxC = 23.0,
+          temperatureMinC = 14.0,
+          precipitationProbabilityPercent = 15,
+          uvIndexMax = 4.0,
+        ),
+        com.example.model.DailyWeatherForecast(
+          weatherCode = 1,
+          temperatureMaxC = 24.0,
+          temperatureMinC = 15.0,
+          precipitationProbabilityPercent = 10,
+          uvIndexMax = 5.0,
+        ),
+        com.example.model.DailyWeatherForecast(
+          weatherCode = 3,
+          temperatureMaxC = 19.0,
+          temperatureMinC = 12.0,
+          precipitationProbabilityPercent = 35,
+          uvIndexMax = 2.0,
+        ),
+        com.example.model.DailyWeatherForecast(
+          weatherCode = 61,
+          temperatureMaxC = 17.0,
+          temperatureMinC = 11.0,
+          precipitationProbabilityPercent = 70,
+          uvIndexMax = 1.0,
+        ),
+        com.example.model.DailyWeatherForecast(
+          weatherCode = 0,
+          temperatureMaxC = 22.0,
+          temperatureMinC = 13.0,
+          precipitationProbabilityPercent = 5,
+          uvIndexMax = 5.0,
+        ),
+      ),
+      cityName = "San Francisco",
+    )
+
+    composeTestRule.setContent {
+      androidx.compose.runtime.CompositionLocalProvider(LocalVeilTheme provides activeTheme) {
+        androidx.compose.foundation.layout.Column {
+          FlipForecastClockWidget(
+            timeText = "10:42",
+            weatherState = loadedWeather,
+            useFahrenheit = false,
+            primaryFont = androidx.compose.ui.text.font.FontFamily.SansSerif,
+            secondaryFont = androidx.compose.ui.text.font.FontFamily.SansSerif,
+            scale = 0.55f,
+            showBattery = true,
+            batteryPercent = 82,
+            onClockClick = {},
+            onRequestWeatherPermission = {},
+            onOpenWeatherApp = {},
+          )
+          FlipFourDayForecastWidget(
+            weatherState = loadedWeather,
+            useFahrenheit = false,
+            secondaryFont = androidx.compose.ui.text.font.FontFamily.SansSerif,
+            scale = 0.55f,
+            onOpenWeatherApp = {},
+          )
+          ConvexFlipGlassClockWidget(
+            timeText = "10:42",
+            weatherState = loadedWeather,
+            useFahrenheit = false,
+            primaryFont = androidx.compose.ui.text.font.FontFamily.SansSerif,
+            secondaryFont = androidx.compose.ui.text.font.FontFamily.SansSerif,
+            scale = 0.55f,
+            showBattery = true,
+            batteryPercent = 82,
+            onClockClick = {},
+            onRequestWeatherPermission = {},
+            onOpenWeatherApp = {},
+          )
+        }
+      }
+    }
+
+    listOf(
+      VeilThemePresets.Frosted,
+      VeilThemePresets.Smoked,
+      VeilThemePresets.Clear,
+      VeilThemePresets.Ambient,
+      VeilThemePresets.Frosted.copy(widgetsInheritTheme = false),
+    ).forEach { theme ->
+      activeTheme = theme
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("flip_forecast_clock_widget").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("flip_forecast_daily_row").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("convex_flip_glass_clock_widget").assertIsDisplayed()
+    }
   }
 }
 

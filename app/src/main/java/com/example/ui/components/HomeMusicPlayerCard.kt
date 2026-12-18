@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -64,13 +65,14 @@ import com.example.data.MediaPlaybackRepository
 import com.example.model.AppItem
 import com.example.model.MusicPlaybackState
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalIsLightWallpaper
-import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
-import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -87,18 +89,28 @@ fun HomeMusicPlayerCard(
     onScrubbingChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val veilTheme = LocalVeilTheme.current
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val surfaceStyle = LocalSurfaceStyle.current
-    val isLightWallpaper = LocalIsLightWallpaper.current
-    val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast) {
-        resolveSurfacePalette(
-            surfaceStyle = surfaceStyle,
-            isLightWallpaper = isLightWallpaper,
-            adaptive = adaptiveContrast,
-            opacityOverride = 0.74f,
+    val cardVisuals = remember(veilTheme, adaptiveContrast) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.ELEVATED,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         )
     }
+    val cardLuma = remember(cardVisuals, adaptiveContrast) {
+        val bgLuma = adaptiveContrast.wallpaperLuminance.coerceIn(0f, 1f)
+        val baseLuma = bgLuma + (cardVisuals.baseColor.luminance() - bgLuma) * cardVisuals.baseColor.alpha
+        if (cardVisuals.scrimColor.alpha > 0.001f) {
+            baseLuma + (cardVisuals.scrimColor.luminance() - baseLuma) * cardVisuals.scrimColor.alpha
+        } else {
+            baseLuma
+        }.coerceIn(0f, 1f)
+    }
+    val isLightSurface = !adaptiveContrast.isOverrideActive &&
+        cardVisuals.effectiveContentColor.luminance() < 0.45f
     val canOpenPlayer = musicApp != null || !playback.activePackageName.isNullOrBlank()
     val hasArtwork = playback.artwork != null
     val statusFallback = if (playback.isPlaying) {
@@ -150,8 +162,8 @@ fun HomeMusicPlayerCard(
         )
     }
 
-    val cardSurfaceLuma = if (hasArtwork) 0.08f else surfacePalette.effectiveLuminance
-    val rawPrimaryBase = if (!hasArtwork && surfacePalette.isLightSurface && !adaptiveContrast.isOverrideActive) {
+    val cardSurfaceLuma = if (hasArtwork) 0.08f else cardLuma
+    val rawPrimaryBase = if (!hasArtwork && isLightSurface && !adaptiveContrast.isOverrideActive) {
         Color(0xFF121620)
     } else {
         if (hasArtwork || adaptiveContrast.isOverrideActive) Color.White else VeilSilver
@@ -163,14 +175,14 @@ fun HomeMusicPlayerCard(
             baseColor = rawPrimaryBase,
             backgroundLuminance = cardSurfaceLuma,
             adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = !hasArtwork && surfacePalette.isLightSurface,
+            allowLightSurfaceDeepening = !hasArtwork && isLightSurface,
         )
     }
     val resolvedAccentTint = resolveAdaptiveColor(
         baseColor = accentColor,
         backgroundLuminance = cardSurfaceLuma,
         adaptive = adaptiveContrast,
-        allowLightSurfaceDeepening = !hasArtwork && surfacePalette.isLightSurface,
+        allowLightSurfaceDeepening = !hasArtwork && isLightSurface,
     )
     val secondaryTextColor = when {
         hasArtwork -> primaryTextColor.copy(alpha = 0.80f)
@@ -191,13 +203,26 @@ fun HomeMusicPlayerCard(
     }
     val controlTint = primaryTextColor.copy(alpha = 0.90f)
     val cdSeekSlider = stringResource(R.string.cd_music_seek_slider)
+    val cardShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = if (hasArtwork) Color(0xFF0A0D12) else surfacePalette.cardColor,
-        border = BorderStroke(1.dp, if (hasArtwork) VeilHairlineStrong else surfacePalette.borderColor),
+        shape = cardShape,
+        color = if (hasArtwork) Color(0xFF0A0D12) else Color.Transparent,
+        border = if (hasArtwork) BorderStroke(1.dp, VeilHairlineStrong) else null,
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (!hasArtwork) {
+                    Modifier.veilSurface(
+                        tier = VeilSurfaceTier.ELEVATED,
+                        shape = cardShape,
+                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .testTag("home_music_player_card"),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {

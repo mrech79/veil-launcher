@@ -2,9 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -102,12 +100,14 @@ import com.example.R
 import com.example.model.ContactBubbleThread
 import com.example.model.QuickReplyBubbleDefaults
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalIsLightWallpaper
-import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilComponentKeys
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.resolveAdaptiveColor
-import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -144,8 +144,6 @@ fun QuickReplyContactBubblesOverlay(
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val adaptive = LocalAdaptiveContrast.current
-    val surfaceStyle = LocalSurfaceStyle.current
-    val isLightWallpaper = LocalIsLightWallpaper.current
     val accentColor = LocalVeilAccent.current
 
     val statusTopPx = WindowInsets.statusBars.getTop(density)
@@ -271,23 +269,21 @@ fun QuickReplyContactBubblesOverlay(
         }
 
         // Expanded Quick-Reply Frosted-Glass Pop-Up Card
+        val veilTheme = LocalVeilTheme.current
         AnimatedVisibility(
             visible = expandedBubble != null && !isRepositioning,
-            enter = fadeIn(animationSpec = tween(150)) + scaleIn(
+            enter = fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) + scaleIn(
                 initialScale = 0.92f,
                 transformOrigin = if (activeXFraction >= 0.5f) {
                     TransformOrigin(1f, 0.5f)
                 } else {
                     TransformOrigin(0f, 0.5f)
                 },
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
+                animationSpec = veilTheme.motion.settle.toAnimationSpec(),
             ),
-            exit = fadeOut(animationSpec = tween(120)) + scaleOut(
+            exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) + scaleOut(
                 targetScale = 0.94f,
-                animationSpec = tween(120),
+                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
             ),
         ) {
             val activeBubble = expandedBubble ?: return@AnimatedVisibility
@@ -324,25 +320,26 @@ fun QuickReplyContactBubblesOverlay(
 
             val draftText = draftsByThreadId[activeBubble.threadId].orEmpty()
             var cardBounds by remember { mutableStateOf(Rect.Zero) }
-            val cardSurfacePalette = resolveSurfacePalette(
-                surfaceStyle = surfaceStyle,
-                isLightWallpaper = isLightWallpaper,
-                adaptive = adaptive,
-                opacityOverride = surfaceOpacity.coerceAtLeast(0.72f),
-            )
-            // Keep frosted glass light-mode faithful to the reference screenshot unless
-            // adaptive night contrast / dark surface overrides it
-            val useDarkCard = adaptive.isOverrideActive || !cardSurfacePalette.isLightSurface
-            val frostedCardColor = if (useDarkCard) {
-                cardSurfacePalette.cardColor.copy(alpha = surfaceOpacity.coerceIn(0.78f, 0.94f))
-            } else {
-                Color(0xE8F3F5F8)
+            val cardVisuals = remember(veilTheme, adaptive) {
+                resolveVeilSurfaceVisuals(
+                    theme = veilTheme,
+                    tier = VeilSurfaceTier.OVERLAY,
+                    componentKey = VeilComponentKeys.NOTIFICATIONS,
+                    wallpaperLuminance = adaptive.wallpaperLuminance,
+                    isAdaptiveNightActive = adaptive.isOverrideActive,
+                )
             }
-            val frostedBorderColor = if (useDarkCard) {
-                cardSurfacePalette.borderColor
-            } else {
-                Color.White.copy(alpha = 0.85f)
+            val cardSurfaceLuma = remember(cardVisuals, adaptive) {
+                val bgLuma = adaptive.wallpaperLuminance.coerceIn(0f, 1f)
+                val baseLuma = bgLuma + (cardVisuals.baseColor.luminance() - bgLuma) * cardVisuals.baseColor.alpha
+                if (cardVisuals.scrimColor.alpha > 0.001f) {
+                    baseLuma + (cardVisuals.scrimColor.luminance() - baseLuma) * cardVisuals.scrimColor.alpha
+                } else {
+                    baseLuma
+                }.coerceIn(0f, 1f)
             }
+            val useDarkCard = adaptive.isOverrideActive ||
+                cardVisuals.effectiveContentColor.luminance() >= 0.45f
             val primaryInk = if (useDarkCard) {
                 Color(0xFFF3F6FA)
             } else {
@@ -365,7 +362,7 @@ fun QuickReplyContactBubblesOverlay(
             }
             val actionIconColor = resolveAdaptiveColor(
                 baseColor = primaryInk,
-                backgroundLuminance = cardSurfacePalette.effectiveLuminance.coerceIn(0f, 1f),
+                backgroundLuminance = cardSurfaceLuma,
                 adaptive = adaptive,
                 allowLightSurfaceDeepening = !useDarkCard,
                 rescueDarkOnDarkSurface = useDarkCard,
@@ -397,10 +394,11 @@ fun QuickReplyContactBubblesOverlay(
             val latestOnOpenConversation by rememberUpdatedState(onOpenConversation)
 
             val openConversationLabel = stringResource(R.string.cd_quick_reply_open_conversation)
+            val expandedCardShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = frostedCardColor,
-                border = BorderStroke(1.dp, frostedBorderColor),
+                shape = expandedCardShape,
+                color = Color.Transparent,
+                border = null,
                 shadowElevation = if (adaptive.isOverrideActive) 6.dp else 14.dp,
                 modifier = Modifier
                     .offset {
@@ -411,6 +409,13 @@ fun QuickReplyContactBubblesOverlay(
                     }
                     .graphicsLayer { alpha = cardDragAlpha }
                     .widthIn(min = 216.dp, max = maxCardWidthDp)
+                    .veilSurface(
+                        tier = VeilSurfaceTier.OVERLAY,
+                        componentKey = VeilComponentKeys.NOTIFICATIONS,
+                        shape = expandedCardShape,
+                        wallpaperLuminance = adaptive.wallpaperLuminance,
+                        isAdaptiveNightActive = adaptive.isOverrideActive,
+                    )
                     .onSizeChanged { cardSizePx = it }
                     .onGloballyPositioned { coords ->
                         val rect = coords.boundsInRoot()
@@ -469,10 +474,7 @@ fun QuickReplyContactBubblesOverlay(
                                         cardScope.launch {
                                             cardOffsetX.animateTo(
                                                 targetValue = 0f,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                    stiffness = Spring.StiffnessMedium,
-                                                ),
+                                                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                                             )
                                         }
                                     }
@@ -483,10 +485,7 @@ fun QuickReplyContactBubblesOverlay(
                                 cardScope.launch {
                                     cardOffsetX.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = Spring.StiffnessMedium,
-                                        ),
+                                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                                     )
                                 }
                             },
@@ -681,6 +680,7 @@ private fun FloatingContactBubbleItem(
     onRepositionEnd: () -> Unit,
     onBoundsChanged: (Rect) -> Unit,
 ) {
+    val veilTheme = LocalVeilTheme.current
     val density = LocalDensity.current
     val adaptive = LocalAdaptiveContrast.current
     val scope = rememberCoroutineScope()
@@ -693,7 +693,7 @@ private fun FloatingContactBubbleItem(
             isExpanded -> 1.04f
             else -> 1.0f
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "bubble_drag_scale",
     )
 
@@ -824,10 +824,7 @@ private fun FloatingContactBubbleItem(
                                                 scope.launch {
                                                     swipeOffsetX.animateTo(
                                                         targetValue = 0f,
-                                                        animationSpec = spring(
-                                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                            stiffness = Spring.StiffnessMedium,
-                                                        ),
+                                                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                                                     )
                                                 }
                                             }

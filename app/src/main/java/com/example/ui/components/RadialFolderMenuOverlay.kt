@@ -3,13 +3,11 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -90,12 +88,15 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.UnreadFolderOrange
+import com.example.ui.theme.VeilComponentKeys
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
-import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
-import com.example.ui.theme.resolveUnifiedSurfaceOpacity
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilSurface
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
@@ -807,15 +808,22 @@ fun RadialFolderMenuOverlay(
     onOpenNotification: (RadialFanNotificationItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val veilTheme = LocalVeilTheme.current
     val density = LocalDensity.current
     val masterAccent = LocalMasterAccentColor.current
     val accentColor = masterAccent ?: LocalVeilAccent.current
     val isLightWallpaper = LocalIsLightWallpaper.current
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val resolvedOpacity = resolveUnifiedSurfaceOpacity(surfaceOpacity, adaptiveContrast)
-    val surfacePalette = remember(resolvedOpacity) {
-        resolveUnifiedObsidianSurfacePalette(opacity = resolvedOpacity)
+    val radialVisuals = remember(veilTheme, adaptiveContrast) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.OVERLAY,
+            componentKey = VeilComponentKeys.RADIAL_FAN,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
     }
+    val resolvedOpacity = radialVisuals.spec.opacity
     val clampedIconScale = menuIconScale.coerceIn(0.80f, 1.50f)
     val effectiveGlobalFolderColor = remember(globalFolderColorArgb, masterAccent) {
         UnifiedVeilColorScale.colorFromArgb(globalFolderColorArgb) ?: masterAccent
@@ -866,17 +874,17 @@ fun RadialFolderMenuOverlay(
 
     val spotlightAlpha by animateFloatAsState(
         targetValue = if (activeSlot != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 140),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "radial_spotlight_alpha",
     )
     val animatedBeamX by animateFloatAsState(
         targetValue = activeSlot?.centerPx?.x ?: originInRootPx.x,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "radial_beam_x",
     )
     val animatedBeamY by animateFloatAsState(
         targetValue = activeSlot?.centerPx?.y ?: originInRootPx.y,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "radial_beam_y",
     )
 
@@ -896,13 +904,13 @@ fun RadialFolderMenuOverlay(
 
     AnimatedVisibility(
         visible = visible && originInRootPx != Offset.Zero,
-        enter = fadeIn(animationSpec = tween(150)) + scaleIn(
+        enter = fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) + scaleIn(
             initialScale = 0.88f,
-            animationSpec = tween(170),
+            animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
         ),
-        exit = fadeOut(animationSpec = tween(130)) + scaleOut(
+        exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) + scaleOut(
             targetScale = 0.90f,
-            animationSpec = tween(130),
+            animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         ),
         modifier = modifier
             .fillMaxSize()
@@ -919,7 +927,7 @@ fun RadialFolderMenuOverlay(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            surfacePalette.cardColor.copy(alpha = 0.48f),
+                            radialVisuals.baseColor.copy(alpha = 0.48f),
                             Color.White.copy(alpha = 0.14f),
                             Color.Transparent,
                         ),
@@ -1094,10 +1102,7 @@ fun RadialFolderMenuOverlay(
                 val isTargeted = slot.entryId == activeSlotId
                 val itemScale by animateFloatAsState(
                     targetValue = if (isTargeted) 1.35f else 1.0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium,
-                    ),
+                    animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     label = "radial_item_scale_${slot.entryId}",
                 )
 
@@ -1345,7 +1350,7 @@ fun RadialFolderMenuOverlay(
                     boundsPx = pillContainerBounds,
                     totalNotificationCount = totalFanNotificationCount,
                     isArmed = isClearAllArmed,
-                    surfaceColor = surfacePalette.cardColor.copy(alpha = resolvedOpacity.coerceIn(0.76f, 0.92f)),
+                    surfaceColor = radialVisuals.baseColor.copy(alpha = resolvedOpacity.coerceIn(0.76f, 0.92f)),
                     accentColor = accentColor,
                     onPillBoundsChanged = onClearAllPillBoundsChanged,
                     onClearAllClick = onClearAllNotifications,
@@ -1385,7 +1390,7 @@ fun RadialFolderMenuOverlay(
                         boundsPx = stackBounds,
                         isStackScrollLocked = isStackScrollLocked,
                         highlightedIndex = highlightedNotificationIndex,
-                        surfaceColor = surfacePalette.cardColor.copy(alpha = resolvedOpacity.coerceIn(0.78f, 0.94f)),
+                        surfaceColor = radialVisuals.baseColor.copy(alpha = resolvedOpacity.coerceIn(0.78f, 0.94f)),
                         accentColor = accentColor,
                         notificationPreviewPrivacy = notificationPreviewPrivacy,
                         appPackIcons = appPackIcons,
@@ -1469,28 +1474,27 @@ private fun RadialSettingsClearAllArea(
     onPillBoundsChanged: (Rect?) -> Unit,
     onClearAllClick: () -> Unit,
 ) {
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
     val density = LocalDensity.current
     val widthDp = with(density) { boundsPx.width.toDp() }
+    val pillVisuals = remember(veilTheme, adaptiveContrast) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.OVERLAY,
+            componentKey = VeilComponentKeys.RADIAL_FAN,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
+    }
     val pillScale by animateFloatAsState(
         targetValue = if (isArmed) 1.08f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "radial_clear_all_pill_scale",
     )
     val titleShadow = resolveSmartDesktopTextShadow(Color.White)
     val clearAllCd = stringResource(R.string.cd_radial_clear_all)
-    val pillBg = if (isArmed) {
-        UnreadFolderOrange.copy(alpha = 0.88f)
-    } else {
-        surfaceColor
-    }
-    val pillBorder = if (isArmed) {
-        Color.White.copy(alpha = 0.92f)
-    } else {
-        Color.White.copy(alpha = 0.34f)
-    }
+    val pillInk = if (isArmed) Color.White else pillVisuals.effectiveContentColor
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1502,8 +1506,8 @@ private fun RadialSettingsClearAllArea(
     ) {
         Surface(
             shape = RoundedCornerShape(50),
-            color = pillBg,
-            border = BorderStroke(if (isArmed) 1.6.dp else 1.dp, pillBorder),
+            color = if (isArmed) UnreadFolderOrange.copy(alpha = 0.88f) else Color.Transparent,
+            border = if (isArmed) BorderStroke(1.6.dp, Color.White.copy(alpha = 0.92f)) else null,
             shadowElevation = if (isArmed) 10.dp else 5.dp,
             modifier = Modifier
                 .minimumInteractiveComponentSize()
@@ -1511,6 +1515,19 @@ private fun RadialSettingsClearAllArea(
                     scaleX = pillScale
                     scaleY = pillScale
                 }
+                .then(
+                    if (!isArmed) {
+                        Modifier.veilSurface(
+                            tier = VeilSurfaceTier.OVERLAY,
+                            componentKey = VeilComponentKeys.RADIAL_FAN,
+                            shape = RoundedCornerShape(50),
+                            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .onGloballyPositioned { coords ->
                     onPillBoundsChanged(coords.boundsInRoot())
                 }
@@ -1526,7 +1543,7 @@ private fun RadialSettingsClearAllArea(
                 Icon(
                     imageVector = Icons.Outlined.ClearAll,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = pillInk,
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
@@ -1535,7 +1552,7 @@ private fun RadialSettingsClearAllArea(
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    color = Color.White,
+                    color = pillInk,
                     maxLines = 1,
                 )
                 if (totalNotificationCount > 0) {
@@ -1596,9 +1613,22 @@ private fun RadialNotificationStackCard(
     useMonochromeIcons: Boolean,
     onOpenNotification: (RadialFanNotificationItem) -> Unit,
 ) {
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
     val density = LocalDensity.current
     val widthDp = with(density) { boundsPx.width.toDp() }
     val activeIdx = (highlightedIndex ?: 0).coerceIn(0, (notifications.size - 1).coerceAtLeast(0))
+    val stackVisuals = remember(veilTheme, adaptiveContrast) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.OVERLAY,
+            componentKey = VeilComponentKeys.NOTIFICATIONS,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
+    }
+    val stackPrimaryInk = stackVisuals.effectiveContentColor
+    val stackMutedInk = stackPrimaryInk.copy(alpha = 0.74f)
 
     // Display a smooth sliding window of up to 3 rows, ordered bottom-to-top so index 0 (newest)
     // sits closest to the thumb and sliding upward moves selection visually upward through the stack.
@@ -1610,21 +1640,17 @@ private fun RadialNotificationStackCard(
     val windowEndExclusive = minOf(notifications.size, windowStart + maxVisible)
     val displayIndicesTopToBottom = (windowStart until windowEndExclusive).reversed()
 
-    val outerBorderColor = if (isStackScrollLocked) {
-        accentColor.copy(alpha = 0.86f)
-    } else {
-        Color.White.copy(alpha = 0.30f)
-    }
     val cardScale by animateFloatAsState(
         targetValue = if (isStackScrollLocked) 1.02f else 1.0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "radial_stack_card_scale",
     )
+    val stackShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = surfaceColor,
-        border = BorderStroke(if (isStackScrollLocked) 1.4.dp else 1.dp, outerBorderColor),
+        shape = stackShape,
+        color = Color.Transparent,
+        border = if (isStackScrollLocked) BorderStroke(1.4.dp, accentColor.copy(alpha = 0.86f)) else null,
         shadowElevation = 12.dp,
         modifier = Modifier
             .offset { IntOffset(boundsPx.left.roundToInt(), boundsPx.top.roundToInt()) }
@@ -1633,19 +1659,18 @@ private fun RadialNotificationStackCard(
                 scaleX = cardScale
                 scaleY = cardScale
             }
+            .veilSurface(
+                tier = VeilSurfaceTier.OVERLAY,
+                componentKey = VeilComponentKeys.NOTIFICATIONS,
+                shape = stackShape,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+            )
             .testTag("radial_notification_stack"),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.14f),
-                            Color.White.copy(alpha = 0.03f),
-                        ),
-                    ),
-                )
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             Column(
@@ -1671,7 +1696,7 @@ private fun RadialNotificationStackCard(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.9.sp,
                         ),
-                        color = Color.White,
+                        color = stackPrimaryInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -1686,7 +1711,7 @@ private fun RadialNotificationStackCard(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                         ),
-                        color = if (isStackScrollLocked) accentColor else Color.White.copy(alpha = 0.72f),
+                        color = if (isStackScrollLocked) accentColor else stackMutedInk,
                         maxLines = 1,
                     )
                 }
@@ -1707,6 +1732,7 @@ private fun RadialNotificationStackCard(
                             RadialNotificationStackRow(
                                 item = item,
                                 isSelected = isSelected,
+                                primaryInkColor = stackPrimaryInk,
                                 accentColor = accentColor,
                                 notificationPreviewPrivacy = notificationPreviewPrivacy,
                                 appPackIcon = appPackIcons[item.app.componentKey],
@@ -1738,13 +1764,13 @@ private fun RadialNotificationStackCard(
                             val isDotActive = dotIdx == activeDotIndex
                             val dotHeight by animateDpAsState(
                                 targetValue = if (isDotActive) 13.dp else 4.dp,
-                                animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                                 label = "radial_stack_dot_$dotIdx",
                             )
                             val dotColor = when {
                                 isDotActive && isStackScrollLocked -> UnreadFolderOrange
-                                isDotActive -> Color.White.copy(alpha = 0.90f)
-                                else -> Color.White.copy(alpha = 0.30f)
+                                isDotActive -> stackPrimaryInk.copy(alpha = 0.90f)
+                                else -> stackPrimaryInk.copy(alpha = 0.30f)
                             }
                             Box(
                                 modifier = Modifier
@@ -1764,15 +1790,17 @@ private fun RadialNotificationStackCard(
 private fun RadialNotificationStackRow(
     item: RadialFanNotificationItem,
     isSelected: Boolean,
+    primaryInkColor: Color,
     accentColor: Color,
     notificationPreviewPrivacy: String,
     appPackIcon: ImageBitmap?,
     useMonochromeIcons: Boolean,
     onClick: () -> Unit,
 ) {
+    val veilTheme = LocalVeilTheme.current
     val rowScale by animateFloatAsState(
         targetValue = if (isSelected) 1.02f else 1.0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "radial_notif_row_scale_${item.sbnKey}",
     )
     val rowBg = if (isSelected) {
@@ -1835,7 +1863,7 @@ private fun RadialNotificationStackRow(
                         fontSize = 12.5.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                     ),
-                    color = Color.White,
+                    color = primaryInkColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1845,7 +1873,7 @@ private fun RadialNotificationStackRow(
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
                     ),
-                    color = Color.White.copy(alpha = if (isSelected) 0.94f else 0.74f),
+                    color = primaryInkColor.copy(alpha = if (isSelected) 0.94f else 0.74f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

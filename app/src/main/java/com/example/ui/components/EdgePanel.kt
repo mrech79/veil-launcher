@@ -2,11 +2,8 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -78,6 +75,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -103,16 +101,20 @@ import com.example.model.UnifiedVeilColorScale
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCardGlass
+import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
-import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -167,15 +169,14 @@ fun EdgePanelTriggerHandle(
         }
     }
 
-    val targetAlpha = if (autoHideIdle && isIdleFaded) {
-        val idleFloor = 0.05f
-        idleFloor.coerceAtMost(clampedOpacity.coerceAtLeast(idleFloor))
-    } else {
-        clampedOpacity
-    }
-    val animatedAlpha by animateFloatAsState(
-        targetValue = targetAlpha,
-        animationSpec = tween(durationMillis = 320),
+    val veilTheme = LocalVeilTheme.current
+    val idleFadeAlpha by animateFloatAsState(
+        targetValue = if (autoHideIdle && isIdleFaded) {
+            (0.05f / clampedOpacity.coerceAtLeast(0.05f)).coerceIn(0.06f, 1f)
+        } else {
+            1f
+        },
+        animationSpec = veilTheme.motion.settle.toAnimationSpec(),
         label = "edge_panel_handle_alpha",
     )
 
@@ -197,7 +198,7 @@ fun EdgePanelTriggerHandle(
 
         EdgePanelTriggerPillBox(
             handleWidthDp = clampedWidthDp,
-            animatedAlpha = animatedAlpha,
+            animatedAlpha = idleFadeAlpha,
             accentColor = accentColor,
             handleContentDescription = handleCd,
             swipeLeftThresholdPx = swipeLeftThresholdPx,
@@ -270,17 +271,18 @@ fun EdgePanelTriggerPillBox(
             }
             .testTag("edge_panel_trigger_handle"),
     ) {
-        val edgeSurface = resolveUnifiedObsidianSurfacePalette(opacity = animatedAlpha)
+        val adaptiveContrast = LocalAdaptiveContrast.current
         Box(
             modifier = Modifier
                 .width(handleWidthDp.dp)
                 .fillMaxHeight()
-                .clip(pillShape)
-                .background(edgeSurface.cardColor)
-                .border(
-                    width = 1.dp,
-                    color = if (animatedAlpha > 0.02f) edgeSurface.borderColor else Color.Transparent,
+                .graphicsLayer { alpha = animatedAlpha }
+                .veilSurface(
+                    tier = VeilSurfaceTier.SUBTLE,
+                    componentKey = VeilComponentKeys.EDGE_DRAWER,
                     shape = pillShape,
+                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                    isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
                 ),
         )
     }
@@ -320,11 +322,12 @@ fun EdgePanelOverlay(
         }
     }
 
+    val veilTheme = LocalVeilTheme.current
     Box(modifier = modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = isOpen,
-            enter = fadeIn(animationSpec = tween(180)),
-            exit = fadeOut(animationSpec = tween(180)),
+            enter = fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+            exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
         ) {
             val scrimInteraction = remember { MutableInteractionSource() }
             Box(
@@ -344,15 +347,12 @@ fun EdgePanelOverlay(
             visible = isOpen,
             enter = slideInHorizontally(
                 initialOffsetX = { it },
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ) + fadeIn(animationSpec = tween(160)),
+                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+            ) + fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
             exit = slideOutHorizontally(
                 targetOffsetX = { it },
-                animationSpec = tween(180),
-            ) + fadeOut(animationSpec = tween(150)),
+                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+            ) + fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .windowInsetsPadding(WindowInsets.statusBars)
@@ -432,31 +432,59 @@ fun EdgePanelCard(
     onRequestClearConfirm: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val veilTheme = LocalVeilTheme.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val masterAccent = LocalMasterAccentColor.current
-    val resolvedPanelOpacity = resolveUnifiedSurfaceOpacity(panelOpacity, adaptiveContrast)
-    val surfacePalette = remember(resolvedPanelOpacity) {
-        resolveUnifiedObsidianSurfacePalette(opacity = resolvedPanelOpacity)
-    }
-    val primaryInk = remember(surfacePalette, adaptiveContrast) {
-        resolveAdaptiveColor(
-            baseColor = VeilSilver,
-            backgroundLuminance = surfacePalette.effectiveLuminance,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = false,
+    val edgeVisuals = remember(veilTheme, adaptiveContrast) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.SUBTLE,
+            componentKey = VeilComponentKeys.EDGE_DRAWER,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         )
     }
-    val mutedInk = remember(surfacePalette, adaptiveContrast) {
-        resolveAdaptiveColor(
-            baseColor = VeilMutedSilver,
-            backgroundLuminance = surfacePalette.effectiveLuminance,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = false,
-        )
+    val surfaceLuma = remember(edgeVisuals, adaptiveContrast) {
+        val bgLuma = adaptiveContrast.wallpaperLuminance.coerceIn(0f, 1f)
+        val baseLuma = bgLuma + (edgeVisuals.baseColor.luminance() - bgLuma) * edgeVisuals.baseColor.alpha
+        if (edgeVisuals.scrimColor.alpha > 0.001f) {
+            baseLuma + (edgeVisuals.scrimColor.luminance() - baseLuma) * edgeVisuals.scrimColor.alpha
+        } else {
+            baseLuma
+        }.coerceIn(0f, 1f)
     }
+    val isLightSurface = !adaptiveContrast.isOverrideActive &&
+        edgeVisuals.effectiveContentColor.luminance() < 0.45f
+    val primaryInk = remember(surfaceLuma, isLightSurface, adaptiveContrast) {
+        if (adaptiveContrast.isOverrideActive) {
+            Color.White
+        } else {
+            resolveAdaptiveColor(
+                baseColor = if (isLightSurface) Color(0xFF0F172A) else VeilSilver,
+                backgroundLuminance = surfaceLuma,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = isLightSurface,
+            )
+        }
+    }
+    val mutedInk = remember(surfaceLuma, isLightSurface, adaptiveContrast) {
+        if (adaptiveContrast.isOverrideActive) {
+            Color(0xFFF8FAFC).copy(alpha = 0.85f)
+        } else {
+            resolveAdaptiveColor(
+                baseColor = if (isLightSurface) Color(0xFF475569) else VeilMutedSilver,
+                backgroundLuminance = surfaceLuma,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = isLightSurface,
+            )
+        }
+    }
+    val edgeDividerBorderColor = edgeVisuals.borderHighlightColor.copy(
+        alpha = maxOf(edgeVisuals.borderHighlightColor.alpha, 0.18f),
+    )
     val swipeRightDismissPx = with(density) { 28.dp.toPx() }
 
     var isEditMode by remember { mutableStateOf(false) }
@@ -493,27 +521,30 @@ fun EdgePanelCard(
         } else {
             72.dp
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
         label = "edge_panel_width",
     )
-    val panelShape = RoundedCornerShape(24.dp)
+    val panelShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
     val cellSpacingDp = 6.dp
     val cellSpacingPx = with(density) { cellSpacingDp.toPx() }
     val latestOnDismiss by rememberUpdatedState(onDismiss)
 
     Surface(
         shape = panelShape,
-        color = surfacePalette.cardColor,
-        border = if (resolvedPanelOpacity > 0.02f) {
-            BorderStroke(1.dp, surfacePalette.borderColor)
-        } else {
-            null
-        },
+        color = Color.Transparent,
+        border = null,
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,
         modifier = modifier
             .width(panelWidth)
             .heightIn(min = 124.dp, max = 580.dp)
+            .veilSurface(
+                tier = VeilSurfaceTier.SUBTLE,
+                componentKey = VeilComponentKeys.EDGE_DRAWER,
+                shape = panelShape,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+            )
             .pointerInput(swipeRightDismissPx, draggedIndex) {
                 if (draggedIndex != -1) return@pointerInput
                 awaitEachGesture {
@@ -646,8 +677,8 @@ fun EdgePanelCard(
                                         useMonochromeIcons = useMonochromeIcons,
                                         appIconColorArgb = appIconColorArgb,
                                         defaultInkTint = primaryInk,
-                                        surfaceLuminance = surfacePalette.effectiveLuminance,
-                                        isLightSurface = false,
+                                        surfaceLuminance = surfaceLuma,
+                                        isLightSurface = isLightSurface,
                                         masterAccentColor = masterAccent,
                                         hasUnread = hasUnread,
                                         isEditMode = isEditMode,
@@ -782,7 +813,7 @@ fun EdgePanelCard(
                 }
 
                 HorizontalDivider(
-                    color = surfacePalette.borderColor,
+                    color = edgeDividerBorderColor,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
 
@@ -800,7 +831,7 @@ fun EdgePanelCard(
                             highlighted = false,
                             accentColor = accentColor,
                             defaultIconTint = primaryInk,
-                            borderColor = surfacePalette.borderColor,
+                            borderColor = edgeDividerBorderColor,
                             onClick = onRequestAddApps,
                             testTag = "edge_panel_add_button",
                         )
@@ -811,7 +842,7 @@ fun EdgePanelCard(
                             highlighted = isEditMode,
                             accentColor = accentColor,
                             defaultIconTint = primaryInk,
-                            borderColor = surfacePalette.borderColor,
+                            borderColor = edgeDividerBorderColor,
                             onClick = { isEditMode = !isEditMode },
                             testTag = "edge_panel_edit_toggle",
                         )
@@ -829,7 +860,7 @@ fun EdgePanelCard(
                             highlighted = false,
                             accentColor = accentColor,
                             defaultIconTint = primaryInk,
-                            borderColor = surfacePalette.borderColor,
+                            borderColor = edgeDividerBorderColor,
                             onClick = onRequestAddApps,
                             testTag = "edge_panel_add_button",
                         )
@@ -840,7 +871,7 @@ fun EdgePanelCard(
                             highlighted = isEditMode,
                             accentColor = accentColor,
                             defaultIconTint = primaryInk,
-                            borderColor = surfacePalette.borderColor,
+                            borderColor = edgeDividerBorderColor,
                             onClick = { isEditMode = !isEditMode },
                             testTag = "edge_panel_edit_toggle",
                         )
