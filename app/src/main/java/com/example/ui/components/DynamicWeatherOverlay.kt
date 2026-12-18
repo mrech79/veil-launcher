@@ -32,8 +32,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -88,10 +90,14 @@ fun DynamicWeatherOverlay(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     alpha: Float = 1f,
+    isDay: Boolean? = null,
+    sunriseTimeIso: String? = null,
+    sunsetTimeIso: String? = null,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val elapsedSecState = remember { mutableDoubleStateOf(0.0) }
     val resources = remember { WeatherOverlayResources() }
+    val timeOfDayController = remember { TimeOfDayController() }
 
     var activeProfile by remember { mutableStateOf(profile) }
     var previousProfile by remember { mutableStateOf<WeatherVisualProfile?>(null) }
@@ -136,13 +142,20 @@ fun DynamicWeatherOverlay(
         if (masterAlpha <= 0.001f || size.width <= 1f || size.height <= 1f) return@Canvas
 
         val t = elapsedSecState.doubleValue
+        val timeWeights = timeOfDayController.update(
+            tSec = t,
+            nowMs = System.currentTimeMillis(),
+            isDay = isDay,
+            sunriseTimeIso = sunriseTimeIso,
+            sunsetTimeIso = sunsetTimeIso,
+        )
         val progress = transitionProgress.value.coerceIn(0f, 1f)
         val outgoing = previousProfile
         if (outgoing != null && progress < 0.999f) {
-            drawProfile(outgoing, t, masterAlpha * (1f - progress), resources)
-            drawProfile(activeProfile, t, masterAlpha * progress, resources)
+            drawProfile(outgoing, t, masterAlpha * (1f - progress), timeWeights, resources)
+            drawProfile(activeProfile, t, masterAlpha * progress, timeWeights, resources)
         } else {
-            drawProfile(activeProfile, t, masterAlpha, resources)
+            drawProfile(activeProfile, t, masterAlpha, timeWeights, resources)
         }
     }
 }
@@ -151,12 +164,13 @@ private fun DrawScope.drawProfile(
     profile: WeatherVisualProfile,
     t: Double,
     masterAlpha: Float,
+    timeWeights: TimeOfDayWeights,
     resources: WeatherOverlayResources,
 ) {
     if (masterAlpha <= 0.001f) return
     when (profile) {
-        WeatherVisualProfile.CLEAR_SUN -> drawClearSun(t, masterAlpha, resources)
-        WeatherVisualProfile.OVERCAST -> drawOvercast(t, masterAlpha, resources)
+        WeatherVisualProfile.CLEAR_SUN -> drawClearSun(t, masterAlpha, timeWeights, resources)
+        WeatherVisualProfile.OVERCAST -> drawOvercast(t, masterAlpha, timeWeights, resources)
         WeatherVisualProfile.FOG -> drawFog(t, masterAlpha, resources)
         WeatherVisualProfile.LIGHT_RAIN -> drawLightRain(t, masterAlpha, resources)
         WeatherVisualProfile.PRE_STORM_OVERCAST -> drawPreStormOvercast(t, masterAlpha, resources)
@@ -167,51 +181,233 @@ private fun DrawScope.drawProfile(
 private fun DrawScope.drawClearSun(
     t: Double,
     masterAlpha: Float,
+    timeWeights: TimeOfDayWeights,
     res: WeatherOverlayResources,
 ) {
     val w = size.width
     val h = size.height
 
+    val dayFactor = timeWeights.day
+    val sunriseFactor = timeWeights.sunrise
+    val sunsetFactor = timeWeights.sunset
+    val goldenHourFactor = (sunriseFactor + sunsetFactor).coerceIn(0f, 1f)
+    val warmSunFactor = (dayFactor + goldenHourFactor * 0.85f).coerceIn(0f, 1f)
+    val nightFactor = timeWeights.night
+
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // Subtle warm upper-left sky bloom anchoring the diagonal volumetric rays.
-        val bloomBreath = 0.055f + 0.020f * sin((2.0 * PI * t / 11.5)).toFloat()
-        drawRadialEllipse(
-            nativeCanvas = native,
-            cx = w * 0.14f,
-            cy = h * 0.06f,
-            rx = max(w, h) * 0.45f,
-            ry = max(w, h) * 0.36f,
-            angleDeg = 0f,
-            shader = res.sunShader,
-            paint = res.shaderPaint,
-            matrix = res.matrix,
-            alpha = bloomBreath * masterAlpha,
-        )
-
-        // 4 soft diagonal volumetric light shafts (#FFF5D6, 6%–14% alpha, 8–14s out-of-phase cycles).
-        for (i in res.sunShafts.indices) {
-            val shaft = res.sunShafts[i]
-            val wave = 0.5f + 0.5f * sin((2.0 * PI * t / shaft.cycleSec) + shaft.phaseRad).toFloat()
-            val shaftAlpha = (0.06f + wave * 0.08f) * masterAlpha
-            val swayX = sin((2.0 * PI * t / (shaft.cycleSec * 1.4)) + shaft.phaseRad).toFloat() * w * 0.015f
-
-            drawRadialEllipse(
+        // 1. Directional Sunrise Amber Tint (bottom-left / SW-to-west fading eastward).
+        if (sunriseFactor > 0.001f) {
+            val sunriseAlpha = sunriseFactor * masterAlpha
+            val sunriseBreath = 0.90f + 0.10f * sin((2.0 * PI * t / 13.5)).toFloat()
+            drawFullScreenShader(
                 nativeCanvas = native,
-                cx = w * shaft.centerXNorm + swayX,
-                cy = h * shaft.centerYNorm,
-                rx = w * shaft.halfWidthNorm,
-                ry = h * shaft.halfLengthNorm,
-                angleDeg = shaft.angleDeg,
-                shader = res.sunShader,
+                width = w,
+                height = h,
+                shader = res.sunriseLinearShader,
                 paint = res.shaderPaint,
                 matrix = res.matrix,
-                alpha = shaftAlpha,
+                alpha = sunriseAlpha * sunriseBreath,
+            )
+            drawRadialEllipse(
+                nativeCanvas = native,
+                cx = w * 0.08f,
+                cy = h * 0.88f,
+                rx = max(w, h) * 0.82f,
+                ry = max(w, h) * 0.56f,
+                angleDeg = -12f,
+                shader = res.sunriseRadialShader,
+                paint = res.shaderPaint,
+                matrix = res.matrix,
+                alpha = (0.14f + 0.04f * sunriseBreath) * sunriseAlpha,
             )
         }
 
-        // 26 tiny slow-drifting golden dust motes.
+        // 2. Directional Sunset Amber Tint (warm amber from east shifting/deepening across to SW/west).
+        if (sunsetFactor > 0.001f) {
+            val sunsetAlpha = sunsetFactor * masterAlpha
+            val sunsetBreath = 0.90f + 0.10f * sin((2.0 * PI * t / 14.2) + 1.1).toFloat()
+            drawFullScreenShader(
+                nativeCanvas = native,
+                width = w,
+                height = h,
+                shader = res.sunsetLinearShader,
+                paint = res.shaderPaint,
+                matrix = res.matrix,
+                alpha = sunsetAlpha * sunsetBreath,
+            )
+            drawRadialEllipse(
+                nativeCanvas = native,
+                cx = w * 0.94f,
+                cy = h * 0.48f,
+                rx = max(w, h) * 0.72f,
+                ry = max(w, h) * 0.54f,
+                angleDeg = 14f,
+                shader = res.sunsetEastRadialShader,
+                paint = res.shaderPaint,
+                matrix = res.matrix,
+                alpha = (0.13f + 0.03f * sunsetBreath) * sunsetAlpha,
+            )
+            drawRadialEllipse(
+                nativeCanvas = native,
+                cx = w * 0.14f,
+                cy = h * 0.86f,
+                rx = max(w, h) * 0.66f,
+                ry = max(w, h) * 0.46f,
+                angleDeg = -10f,
+                shader = res.sunsetSwRadialShader,
+                paint = res.shaderPaint,
+                matrix = res.matrix,
+                alpha = (0.11f + 0.03f * sunsetBreath) * sunsetAlpha,
+            )
+        }
+
+        // 3. Daytime & Golden-Hour Sun Bloom + Volumetric Light Shafts (fades out cleanly at night).
+        if (warmSunFactor > 0.001f) {
+            val bloomDriftX = sin((2.0 * PI * t / 15.0)).toFloat() * w * 0.025f
+            val bloomBreath = 0.072f + 0.028f * sin((2.0 * PI * t / 10.5)).toFloat()
+            val bloomAlpha = bloomBreath * warmSunFactor * masterAlpha
+
+            if (dayFactor > 0.001f) {
+                drawRadialEllipse(
+                    nativeCanvas = native,
+                    cx = w * 0.16f + bloomDriftX,
+                    cy = h * 0.06f,
+                    rx = max(w, h) * 0.48f,
+                    ry = max(w, h) * 0.38f,
+                    angleDeg = 0f,
+                    shader = res.sunShader,
+                    paint = res.shaderPaint,
+                    matrix = res.matrix,
+                    alpha = bloomAlpha * (dayFactor / warmSunFactor),
+                )
+            }
+            if (goldenHourFactor > 0.001f) {
+                drawRadialEllipse(
+                    nativeCanvas = native,
+                    cx = w * (if (sunriseFactor >= sunsetFactor) 0.16f else 0.84f) + bloomDriftX,
+                    cy = h * 0.16f,
+                    rx = max(w, h) * 0.50f,
+                    ry = max(w, h) * 0.40f,
+                    angleDeg = 0f,
+                    shader = res.amberSunShader,
+                    paint = res.shaderPaint,
+                    matrix = res.matrix,
+                    alpha = bloomAlpha * (goldenHourFactor * 0.85f / warmSunFactor),
+                )
+            }
+
+            // 5 soft diagonal volumetric light shafts (~12%-22% peak alpha, 6-12s out-of-phase cycles, sway & angle breathing).
+            for (i in res.sunShafts.indices) {
+                val shaft = res.sunShafts[i]
+                val primary = 0.5f + 0.5f * sin((2.0 * PI * t / shaft.cycleSec) + shaft.phaseRad).toFloat()
+                val shimmer = 0.5f + 0.5f * sin((2.0 * PI * t / (shaft.cycleSec * 0.63)) + shaft.phaseRad * 1.7).toFloat()
+                val wave = primary * 0.78f + shimmer * 0.22f
+                val baseShaftAlpha = shaft.minAlpha + wave * (shaft.maxAlpha - shaft.minAlpha)
+
+                val swayX = sin((2.0 * PI * t / shaft.swayCycleSec) + shaft.phaseRad * 0.85).toFloat() * w * shaft.swayAmpNorm
+                val angleOffset = sin((2.0 * PI * t / shaft.angleCycleSec) + shaft.anglePhaseRad).toFloat() * shaft.angleBreathDeg
+                val widthScale = 0.90f + 0.20f * wave
+                val cx = w * shaft.centerXNorm + swayX
+                val cy = h * shaft.centerYNorm
+                val rx = w * shaft.halfWidthNorm * widthScale
+                val ry = h * shaft.halfLengthNorm
+                val angle = shaft.angleDeg + angleOffset
+
+                if (dayFactor > 0.001f) {
+                    drawRadialEllipse(
+                        nativeCanvas = native,
+                        cx = cx,
+                        cy = cy,
+                        rx = rx,
+                        ry = ry,
+                        angleDeg = angle,
+                        shader = res.sunShader,
+                        paint = res.shaderPaint,
+                        matrix = res.matrix,
+                        alpha = baseShaftAlpha * dayFactor * masterAlpha,
+                    )
+                }
+                if (goldenHourFactor > 0.001f) {
+                    drawRadialEllipse(
+                        nativeCanvas = native,
+                        cx = cx,
+                        cy = cy,
+                        rx = rx,
+                        ry = ry,
+                        angleDeg = angle,
+                        shader = res.amberSunShader,
+                        paint = res.shaderPaint,
+                        matrix = res.matrix,
+                        alpha = baseShaftAlpha * goldenHourFactor * 0.85f * masterAlpha,
+                    )
+                }
+            }
+        }
+
+        // 4. Nighttime Moon Glow (soft cool silver-blue #CFE0FF / #DCE8FF, calm ~8%-14% alpha, gentle drift).
+        if (nightFactor > 0.001f) {
+            val nightAlpha = nightFactor * masterAlpha
+            drawFullScreenShader(
+                nativeCanvas = native,
+                width = w,
+                height = h,
+                shader = res.moonWashShader,
+                paint = res.shaderPaint,
+                matrix = res.matrix,
+                alpha = nightAlpha,
+            )
+
+            val moonDriftX = sin((2.0 * PI * t / 18.0)).toFloat() * w * 0.022f
+            val moonDriftY = cos((2.0 * PI * t / 21.0)).toFloat() * h * 0.012f
+            val moonBreath = 0.5f + 0.5f * sin((2.0 * PI * t / 14.5)).toFloat()
+            val haloAlpha = (0.095f + 0.035f * moonBreath) * nightAlpha
+
+            drawRadialEllipse(
+                nativeCanvas = native,
+                cx = w * 0.76f + moonDriftX,
+                cy = h * 0.14f + moonDriftY,
+                rx = max(w, h) * 0.44f,
+                ry = max(w, h) * 0.36f,
+                angleDeg = 0f,
+                shader = res.moonGlowShader,
+                paint = res.shaderPaint,
+                matrix = res.matrix,
+                alpha = haloAlpha,
+            )
+
+            for (i in res.moonGlowBands.indices) {
+                val band = res.moonGlowBands[i]
+                val bandWave = 0.5f + 0.5f * sin((2.0 * PI * t / band.cycleSec) + band.phaseRad).toFloat()
+                val bandAlpha = (band.minAlpha + bandWave * (band.maxAlpha - band.minAlpha)) * nightAlpha
+                val driftX = sin((2.0 * PI * t / band.swayCycleSec) + band.phaseRad).toFloat() * w * band.swayAmpNorm
+                val driftAngle = sin((2.0 * PI * t / band.angleCycleSec) + band.anglePhaseRad).toFloat() * band.angleBreathDeg
+
+                drawRadialEllipse(
+                    nativeCanvas = native,
+                    cx = w * band.centerXNorm + driftX,
+                    cy = h * band.centerYNorm,
+                    rx = w * band.halfWidthNorm,
+                    ry = h * band.halfLengthNorm,
+                    angleDeg = band.angleDeg + driftAngle,
+                    shader = res.moonBeamShader,
+                    paint = res.shaderPaint,
+                    matrix = res.matrix,
+                    alpha = bandAlpha,
+                )
+            }
+        }
+
+        // 5. Floating dust motes (smoothly drifting & twinkling; cool silver-blue tint & calmer alpha at night).
+        val moteAlphaScale = (warmSunFactor + nightFactor * 0.38f).coerceIn(0.35f, 1f)
+        val moteDayWeight = if (warmSunFactor + nightFactor > 0.001f) {
+            warmSunFactor / (warmSunFactor + nightFactor)
+        } else {
+            1f
+        }
+        val moteNightWeight = 1f - moteDayWeight
+
         for (i in res.dustMotes.indices) {
             val mote = res.dustMotes[i]
             val marginX = 0.08f
@@ -225,27 +421,46 @@ private fun DrawScope.drawClearSun(
             val cy = (-marginY + uY * (1f + 2f * marginY)) * h
             val radiusPx = mote.radiusDp.dp.toPx()
 
-            val twinkle = 0.55f + 0.45f * sin((2.0 * PI * t / mote.twinklePeriodSec) + mote.twinklePhase).toFloat()
-            val moteAlpha = mote.baseAlpha * twinkle * masterAlpha
+            val rawTwinkle = 0.5f + 0.5f * sin((2.0 * PI * t / mote.twinklePeriodSec) + mote.twinklePhase).toFloat()
+            val smoothTwinkle = rawTwinkle * rawTwinkle * (3f - 2f * rawTwinkle)
+            val twinkle = 0.42f + 0.58f * smoothTwinkle
+            val moteAlpha = mote.baseAlpha * twinkle * moteAlphaScale * masterAlpha
 
-            // Soft golden halo
-            drawRadialEllipse(
-                nativeCanvas = native,
-                cx = cx,
-                cy = cy,
-                rx = radiusPx * 2.8f,
-                ry = radiusPx * 2.8f,
-                angleDeg = 0f,
-                shader = res.moteGlowShader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = moteAlpha * 0.45f,
-            )
+            if (moteDayWeight > 0.001f) {
+                drawRadialEllipse(
+                    nativeCanvas = native,
+                    cx = cx,
+                    cy = cy,
+                    rx = radiusPx * 2.8f,
+                    ry = radiusPx * 2.8f,
+                    angleDeg = 0f,
+                    shader = res.moteGlowShader,
+                    paint = res.shaderPaint,
+                    matrix = res.matrix,
+                    alpha = moteAlpha * 0.45f * moteDayWeight,
+                )
+                res.fillPaint.color = COLOR_MOTE_CORE
+                res.fillPaint.alpha = (moteAlpha * moteDayWeight * 255f).roundToInt().coerceIn(0, 255)
+                native.drawCircle(cx, cy, radiusPx, res.fillPaint)
+            }
 
-            // Warm pinpoint core
-            res.fillPaint.color = COLOR_MOTE_CORE
-            res.fillPaint.alpha = (moteAlpha * 255f).roundToInt().coerceIn(0, 255)
-            native.drawCircle(cx, cy, radiusPx, res.fillPaint)
+            if (moteNightWeight > 0.001f) {
+                drawRadialEllipse(
+                    nativeCanvas = native,
+                    cx = cx,
+                    cy = cy,
+                    rx = radiusPx * 2.6f,
+                    ry = radiusPx * 2.6f,
+                    angleDeg = 0f,
+                    shader = res.moonMoteGlowShader,
+                    paint = res.shaderPaint,
+                    matrix = res.matrix,
+                    alpha = moteAlpha * 0.40f * moteNightWeight,
+                )
+                res.fillPaint.color = COLOR_MOON_MOTE_CORE
+                res.fillPaint.alpha = (moteAlpha * moteNightWeight * 255f).roundToInt().coerceIn(0, 255)
+                native.drawCircle(cx, cy, radiusPx * 0.9f, res.fillPaint)
+            }
         }
     }
 }
@@ -253,6 +468,7 @@ private fun DrawScope.drawClearSun(
 private fun DrawScope.drawOvercast(
     t: Double,
     masterAlpha: Float,
+    timeWeights: TimeOfDayWeights,
     res: WeatherOverlayResources,
 ) {
     val w = size.width
@@ -272,8 +488,9 @@ private fun DrawScope.drawOvercast(
             alpha = masterAlpha,
         )
 
-        // Very faint muted low-sun glow behind the cloud bands.
-        val sunBreath = 0.085f + 0.020f * sin((2.0 * PI * t / 13.0)).toFloat()
+        // Very faint muted low-sun glow behind the cloud bands (fades down at night).
+        val sunVisibility = 1f - timeWeights.night * 0.75f
+        val sunBreath = (0.085f + 0.020f * sin((2.0 * PI * t / 13.0)).toFloat()) * sunVisibility
         val sunRadius = min(w, h) * 0.48f
         drawRadialEllipse(
             nativeCanvas = native,
@@ -734,6 +951,26 @@ private fun drawRadialEllipse(
     }
 }
 
+private fun drawFullScreenShader(
+    nativeCanvas: android.graphics.Canvas,
+    width: Float,
+    height: Float,
+    shader: Shader,
+    paint: Paint,
+    matrix: Matrix,
+    alpha: Float,
+) {
+    val alphaByte = (alpha * 255f).roundToInt().coerceIn(0, 255)
+    if (alphaByte <= 0) return
+    paint.shader = shader
+    paint.color = AndroidColor.WHITE
+    paint.alpha = alphaByte
+    matrix.reset()
+    matrix.setScale(width, height)
+    shader.setLocalMatrix(matrix)
+    nativeCanvas.drawRect(0f, 0f, width, height, paint)
+}
+
 private fun drawFullVerticalGradient(
     nativeCanvas: android.graphics.Canvas,
     width: Float,
@@ -771,6 +1008,134 @@ private fun hash01(seed: Int): Float {
     return ((x and 0x7FFFFFFF).toFloat() / 0x7FFFFFFF.toFloat())
 }
 
+private data class TimeOfDayWeights(
+    val day: Float,
+    val night: Float,
+    val sunrise: Float,
+    val sunset: Float,
+)
+
+private class TimeOfDayController {
+    private var initialized = false
+    private var lastTSec = -1.0
+    private var current = TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f)
+
+    fun update(
+        tSec: Double,
+        nowMs: Long,
+        isDay: Boolean?,
+        sunriseTimeIso: String?,
+        sunsetTimeIso: String?,
+    ): TimeOfDayWeights {
+        val target = computeTimeOfDayWeights(
+            nowMs = nowMs,
+            isDay = isDay,
+            sunriseTimeIso = sunriseTimeIso,
+            sunsetTimeIso = sunsetTimeIso,
+        )
+        if (!initialized) {
+            initialized = true
+            lastTSec = tSec
+            current = target
+            return current
+        }
+
+        val dt = if (lastTSec < 0.0) 0.0 else (tSec - lastTSec).coerceIn(0.0, 0.05)
+        lastTSec = tSec
+        if (dt <= 0.0) return current
+
+        val step = (1.0 - exp(-dt / 1.5)).toFloat().coerceIn(0f, 1f)
+        val day = current.day + (target.day - current.day) * step
+        val night = current.night + (target.night - current.night) * step
+        val sunrise = current.sunrise + (target.sunrise - current.sunrise) * step
+        val sunset = current.sunset + (target.sunset - current.sunset) * step
+        val sum = (day + night + sunrise + sunset).coerceAtLeast(0.0001f)
+        current = TimeOfDayWeights(
+            day = day / sum,
+            night = night / sum,
+            sunrise = sunrise / sum,
+            sunset = sunset / sum,
+        )
+        return current
+    }
+}
+
+private fun computeTimeOfDayWeights(
+    nowMs: Long,
+    isDay: Boolean?,
+    sunriseTimeIso: String?,
+    sunsetTimeIso: String?,
+): TimeOfDayWeights {
+    val parsedSunrise = parseClockMinutesFromIso(sunriseTimeIso)
+    val parsedSunset = parseClockMinutesFromIso(sunsetTimeIso)
+
+    if (parsedSunrise == null || parsedSunset == null || parsedSunset <= parsedSunrise) {
+        if (isDay == false) {
+            return TimeOfDayWeights(day = 0f, night = 1f, sunrise = 0f, sunset = 0f)
+        }
+        if (isDay == true) {
+            return TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f)
+        }
+    }
+
+    val sunriseMins = parsedSunrise ?: (6f * 60f)
+    val sunsetMins = parsedSunset ?: (18f * 60f)
+
+    val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+    val currentMins = cal.get(Calendar.HOUR_OF_DAY) * 60f +
+        cal.get(Calendar.MINUTE) +
+        cal.get(Calendar.SECOND) / 60f
+
+    val dayLength = (sunsetMins - sunriseMins).coerceAtLeast(120f)
+    val window = min(55f, dayLength * 0.25f)
+
+    return when {
+        currentMins < sunriseMins - window -> {
+            TimeOfDayWeights(day = 0f, night = 1f, sunrise = 0f, sunset = 0f)
+        }
+        currentMins < sunriseMins -> {
+            val p = smoothstep(sunriseMins - window, sunriseMins, currentMins)
+            TimeOfDayWeights(day = 0f, night = 1f - p, sunrise = p, sunset = 0f)
+        }
+        currentMins < sunriseMins + window -> {
+            val p = smoothstep(sunriseMins, sunriseMins + window, currentMins)
+            TimeOfDayWeights(day = p, night = 0f, sunrise = 1f - p, sunset = 0f)
+        }
+        currentMins < sunsetMins - window -> {
+            TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f)
+        }
+        currentMins < sunsetMins -> {
+            val p = smoothstep(sunsetMins - window, sunsetMins, currentMins)
+            TimeOfDayWeights(day = 1f - p, night = 0f, sunrise = 0f, sunset = p)
+        }
+        currentMins < sunsetMins + window -> {
+            val p = smoothstep(sunsetMins, sunsetMins + window, currentMins)
+            TimeOfDayWeights(day = 0f, night = p, sunrise = 0f, sunset = 1f - p)
+        }
+        else -> {
+            TimeOfDayWeights(day = 0f, night = 1f, sunrise = 0f, sunset = 0f)
+        }
+    }
+}
+
+private fun parseClockMinutesFromIso(iso: String?): Float? {
+    if (iso.isNullOrBlank()) return null
+    val tIdx = iso.indexOf('T')
+    val timePart = if (tIdx >= 0 && tIdx + 5 < iso.length) {
+        iso.substring(tIdx + 1, tIdx + 6)
+    } else if (iso.length >= 5 && iso[2] == ':') {
+        iso.substring(0, 5)
+    } else {
+        return null
+    }
+    val parts = timePart.split(':')
+    if (parts.size != 2) return null
+    val h = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    if (h !in 0..23 || m !in 0..59) return null
+    return h * 60f + m
+}
+
 @Immutable
 private data class LightShaftSpec(
     val centerXNorm: Float,
@@ -780,6 +1145,13 @@ private data class LightShaftSpec(
     val angleDeg: Float,
     val cycleSec: Double,
     val phaseRad: Double,
+    val minAlpha: Float,
+    val maxAlpha: Float,
+    val swayAmpNorm: Float,
+    val swayCycleSec: Double,
+    val angleBreathDeg: Float,
+    val angleCycleSec: Double,
+    val anglePhaseRad: Double,
 )
 
 @Immutable
@@ -918,10 +1290,17 @@ private class WeatherOverlayResources {
         strokeCap = Paint.Cap.ROUND
     }
 
-    // CLEAR_SUN shaders
+    // CLEAR_SUN shaders (daytime, golden hour, moonlight, and directional sunrise/sunset tints)
     val sunShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(0xFFFFF5D6.toInt(), 0x99FFF5D6.toInt(), 0x26FFF5D6, 0x00FFF5D6),
+        intArrayOf(0xFFFFF5D6.toInt(), 0xB3FFF5D6.toInt(), 0x33FFF5D6, 0x00FFF5D6),
+        floatArrayOf(0f, 0.42f, 0.78f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    val amberSunShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xFFFFD88A.toInt(), 0xB3FFBC59.toInt(), 0x33FFA844, 0x00FFA844),
         floatArrayOf(0f, 0.42f, 0.78f, 1f),
         Shader.TileMode.CLAMP,
     )
@@ -930,6 +1309,71 @@ private class WeatherOverlayResources {
         0f, 0f, 1f,
         intArrayOf(0xFFFFF5D6.toInt(), 0x66FFE9AD, 0x00FFE9AD),
         floatArrayOf(0f, 0.45f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    val moonMoteGlowShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xFFDCE8FF.toInt(), 0x66CFE0FF, 0x00CFE0FF),
+        floatArrayOf(0f, 0.45f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    val moonWashShader = LinearGradient(
+        0f, 0f, 0f, 1f,
+        intArrayOf(0x16CFE0FF, 0x0DDCE8FF, 0x00CFE0FF),
+        floatArrayOf(0f, 0.42f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    val moonGlowShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xFFDCE8FF.toInt(), 0x99CFE0FF.toInt(), 0x26CFE0FF, 0x00CFE0FF),
+        floatArrayOf(0f, 0.42f, 0.78f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    val moonBeamShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xFFDCE8FF.toInt(), 0x8CCFE0FF.toInt(), 0x22CFE0FF, 0x00CFE0FF),
+        floatArrayOf(0f, 0.44f, 0.78f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    // Sunrise: warm amber/golden-orange originating bottom-left / SW-to-west, fading into warmer amber moving eastward.
+    val sunriseLinearShader = LinearGradient(
+        0f, 1f, 1f, 0.25f,
+        intArrayOf(0x3EFF9A36, 0x30FFB34D, 0x1CFFCC70, 0x00FFE3A6),
+        floatArrayOf(0f, 0.36f, 0.72f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    val sunriseRadialShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xFFFFA33B.toInt(), 0x9EFFC15E.toInt(), 0x2EFFD685, 0x00FFE7B5),
+        floatArrayOf(0f, 0.44f, 0.78f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    // Sunset: mirrored warm amber originating on the east side, shifting/deepening across to SW/west side.
+    val sunsetLinearShader = LinearGradient(
+        1f, 0.32f, 0f, 0.90f,
+        intArrayOf(0x38FFB34A, 0x2EFF9538, 0x3AE66D28, 0x18D65824),
+        floatArrayOf(0f, 0.38f, 0.76f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    val sunsetEastRadialShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xFFFFB24D.toInt(), 0x99FF943A.toInt(), 0x24FF7D2E, 0x00FF7D2E),
+        floatArrayOf(0f, 0.42f, 0.78f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    val sunsetSwRadialShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xFFE66D28.toInt(), 0x90E8752E.toInt(), 0x26D95926, 0x00D95926),
+        floatArrayOf(0f, 0.44f, 0.78f, 1f),
         Shader.TileMode.CLAMP,
     )
 
@@ -1022,40 +1466,135 @@ private class WeatherOverlayResources {
 
     val sunShafts: List<LightShaftSpec> = listOf(
         LightShaftSpec(
-            centerXNorm = 0.16f,
+            centerXNorm = 0.14f,
             centerYNorm = 0.24f,
-            halfWidthNorm = 0.085f,
-            halfLengthNorm = 0.56f,
-            angleDeg = -28f,
-            cycleSec = 8.9,
+            halfWidthNorm = 0.088f,
+            halfLengthNorm = 0.58f,
+            angleDeg = -27f,
+            cycleSec = 6.6,
             phaseRad = 0.2,
+            minAlpha = 0.08f,
+            maxAlpha = 0.18f,
+            swayAmpNorm = 0.032f,
+            swayCycleSec = 7.9,
+            angleBreathDeg = 2.6f,
+            angleCycleSec = 7.1,
+            anglePhaseRad = 0.9,
         ),
         LightShaftSpec(
-            centerXNorm = 0.34f,
+            centerXNorm = 0.30f,
             centerYNorm = 0.28f,
-            halfWidthNorm = 0.115f,
-            halfLengthNorm = 0.64f,
-            angleDeg = -31f,
-            cycleSec = 10.7,
-            phaseRad = 1.9,
+            halfWidthNorm = 0.118f,
+            halfLengthNorm = 0.66f,
+            angleDeg = -30f,
+            cycleSec = 8.1,
+            phaseRad = 1.7,
+            minAlpha = 0.10f,
+            maxAlpha = 0.22f,
+            swayAmpNorm = 0.038f,
+            swayCycleSec = 9.4,
+            angleBreathDeg = 3.2f,
+            angleCycleSec = 8.6,
+            anglePhaseRad = 2.4,
         ),
         LightShaftSpec(
-            centerXNorm = 0.53f,
+            centerXNorm = 0.47f,
             centerYNorm = 0.31f,
-            halfWidthNorm = 0.095f,
-            halfLengthNorm = 0.60f,
+            halfWidthNorm = 0.102f,
+            halfLengthNorm = 0.62f,
             angleDeg = -29f,
-            cycleSec = 12.3,
-            phaseRad = 3.6,
+            cycleSec = 9.7,
+            phaseRad = 3.3,
+            minAlpha = 0.09f,
+            maxAlpha = 0.20f,
+            swayAmpNorm = 0.042f,
+            swayCycleSec = 10.8,
+            angleBreathDeg = 3.0f,
+            angleCycleSec = 9.9,
+            anglePhaseRad = 4.1,
         ),
+        LightShaftSpec(
+            centerXNorm = 0.64f,
+            centerYNorm = 0.27f,
+            halfWidthNorm = 0.086f,
+            halfLengthNorm = 0.56f,
+            angleDeg = -32f,
+            cycleSec = 10.9,
+            phaseRad = 4.8,
+            minAlpha = 0.08f,
+            maxAlpha = 0.17f,
+            swayAmpNorm = 0.036f,
+            swayCycleSec = 11.7,
+            angleBreathDeg = 2.8f,
+            angleCycleSec = 10.4,
+            anglePhaseRad = 1.3,
+        ),
+        LightShaftSpec(
+            centerXNorm = 0.80f,
+            centerYNorm = 0.23f,
+            halfWidthNorm = 0.074f,
+            halfLengthNorm = 0.50f,
+            angleDeg = -34f,
+            cycleSec = 11.8,
+            phaseRad = 5.9,
+            minAlpha = 0.07f,
+            maxAlpha = 0.14f,
+            swayAmpNorm = 0.030f,
+            swayCycleSec = 12.4,
+            angleBreathDeg = 2.4f,
+            angleCycleSec = 11.3,
+            anglePhaseRad = 3.7,
+        ),
+    )
+
+    val moonGlowBands: List<LightShaftSpec> = listOf(
         LightShaftSpec(
             centerXNorm = 0.72f,
-            centerYNorm = 0.26f,
-            halfWidthNorm = 0.075f,
-            halfLengthNorm = 0.52f,
-            angleDeg = -33f,
-            cycleSec = 13.8,
-            phaseRad = 5.1,
+            centerYNorm = 0.25f,
+            halfWidthNorm = 0.20f,
+            halfLengthNorm = 0.44f,
+            angleDeg = 26f,
+            cycleSec = 14.5,
+            phaseRad = 0.4,
+            minAlpha = 0.075f,
+            maxAlpha = 0.125f,
+            swayAmpNorm = 0.022f,
+            swayCycleSec = 17.5,
+            angleBreathDeg = 1.5f,
+            angleCycleSec = 16.0,
+            anglePhaseRad = 1.1,
+        ),
+        LightShaftSpec(
+            centerXNorm = 0.48f,
+            centerYNorm = 0.29f,
+            halfWidthNorm = 0.22f,
+            halfLengthNorm = 0.46f,
+            angleDeg = 24f,
+            cycleSec = 17.2,
+            phaseRad = 2.6,
+            minAlpha = 0.070f,
+            maxAlpha = 0.115f,
+            swayAmpNorm = 0.020f,
+            swayCycleSec = 19.5,
+            angleBreathDeg = 1.4f,
+            angleCycleSec = 18.2,
+            anglePhaseRad = 3.5,
+        ),
+        LightShaftSpec(
+            centerXNorm = 0.25f,
+            centerYNorm = 0.24f,
+            halfWidthNorm = 0.18f,
+            halfLengthNorm = 0.40f,
+            angleDeg = 22f,
+            cycleSec = 19.6,
+            phaseRad = 4.7,
+            minAlpha = 0.065f,
+            maxAlpha = 0.105f,
+            swayAmpNorm = 0.018f,
+            swayCycleSec = 21.0,
+            angleBreathDeg = 1.2f,
+            angleCycleSec = 19.8,
+            anglePhaseRad = 5.2,
         ),
     )
 
@@ -1324,6 +1863,7 @@ private class WeatherOverlayResources {
 }
 
 private const val COLOR_MOTE_CORE = 0xFFFFF5D6.toInt()
+private const val COLOR_MOON_MOTE_CORE = 0xFFDCE8FF.toInt()
 private const val COLOR_DROPLET_TRAIL = 0xFFCFE0F0.toInt()
 private const val COLOR_DROPLET_SPECULAR = 0xFFFFFFFF.toInt()
 

@@ -919,6 +919,9 @@ fun HomeScreen(
                     !state.isWallpaperStyleOpen &&
                     !state.isSeasonalStudioOpen,
                 alpha = weatherOverlayAlpha,
+                isDay = loadedWeather?.isDay,
+                sunriseTimeIso = loadedWeather?.sunriseTimeIso,
+                sunsetTimeIso = loadedWeather?.sunsetTimeIso,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
