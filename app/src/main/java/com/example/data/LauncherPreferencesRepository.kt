@@ -224,11 +224,19 @@ class LauncherPreferencesRepository(
 
         val headerWidgets = prefs[Keys.HEADER_WIDGETS_JSON]?.let { json ->
             runCatching { widgetListAdapter.fromJson(json) }.getOrNull()
-        }.orEmpty()
+        }.orEmpty().map { slot ->
+            val normalizedStyle = ClockStyleId.normalizeOptionalStyleId(slot.clockStyleId)
+            val normalizedStack = slot.stackedItems.map { page ->
+                page.copy(clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId))
+            }
+            slot.copy(clockStyleId = normalizedStyle, stackedItems = normalizedStack)
+        }
 
         val builtInStack = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let { json ->
             runCatching { stackedPageListAdapter.fromJson(json) }.getOrNull()
-        }.orEmpty()
+        }.orEmpty().map { page ->
+            page.copy(clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId))
+        }
 
         val customAppLabels = prefs[Keys.CUSTOM_APP_LABELS_JSON]?.let { json ->
             runCatching { stringMapAdapter.fromJson(json) }.getOrNull()
@@ -261,11 +269,7 @@ class LauncherPreferencesRepository(
 
         val rawClockStyle = prefs[Keys.CLOCK_STYLE_ID]
         val wasLegacyGhostBlock = rawClockStyle == ClockStyleId.LEGACY_GHOST_BLOCK
-        val clockStyle = when {
-            wasLegacyGhostBlock -> ClockStyleId.BOLD_BLOCK
-            rawClockStyle in ClockStyleId.allIds && rawClockStyle != null -> rawClockStyle
-            else -> ClockStyleId.STACKED_SOFT
-        }
+        val clockStyle = ClockStyleId.resolveActiveStyleId(rawClockStyle)
         val rawClockDarkTranslucent = prefs[Keys.CLOCK_DARK_TRANSLUCENT] ?: wasLegacyGhostBlock
         val storedWidgetAppearanceMode = prefs[Keys.WIDGET_APPEARANCE_MODE]
             ?.takeIf { it in WidgetAppearanceMode.allModes }
@@ -780,17 +784,24 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(parsed.favoriteAppKeys.distinct())
             prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(parsed.folders)
-            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(parsed.headerWidgets)
-            prefs[Keys.BUILTIN_HEADER_STACK_JSON] = stackedPageListAdapter.toJson(parsed.builtInHeaderStackedPages)
+            val normalizedHeaderWidgets = parsed.headerWidgets.map { slot ->
+                slot.copy(
+                    clockStyleId = ClockStyleId.normalizeOptionalStyleId(slot.clockStyleId),
+                    stackedItems = slot.stackedItems.map { page ->
+                        page.copy(clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId))
+                    },
+                )
+            }
+            val normalizedBuiltInStack = parsed.builtInHeaderStackedPages.map { page ->
+                page.copy(clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId))
+            }
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(normalizedHeaderWidgets)
+            prefs[Keys.BUILTIN_HEADER_STACK_JSON] = stackedPageListAdapter.toJson(normalizedBuiltInStack)
             prefs[Keys.BUILTIN_HEADER_STACKABLE] = parsed.builtInHeaderStackable
             prefs[Keys.SHOW_BUILTIN_CLOCK] = parsed.showBuiltInClock
             prefs[Keys.SHOW_BUILTIN_WEATHER] = parsed.showBuiltInWeather
             val importedLegacyGhost = parsed.clockStyleId == ClockStyleId.LEGACY_GHOST_BLOCK
-            prefs[Keys.CLOCK_STYLE_ID] = when {
-                importedLegacyGhost -> ClockStyleId.BOLD_BLOCK
-                parsed.clockStyleId in ClockStyleId.allIds -> parsed.clockStyleId
-                else -> ClockStyleId.STACKED_SOFT
-            }
+            prefs[Keys.CLOCK_STYLE_ID] = ClockStyleId.resolveActiveStyleId(parsed.clockStyleId)
             prefs[Keys.SHOW_CLOCK_ALARM] = parsed.showClockAlarm
             prefs[Keys.SHOW_CLOCK_BATTERY] = parsed.showClockBattery
             prefs[Keys.HEADER_TOP_OFFSET_DP] = parsed.headerTopOffsetDp.coerceIn(-160f, 960f)
@@ -1013,8 +1024,7 @@ class LauncherPreferencesRepository(
         showBattery: Boolean,
     ) {
         context.launcherDataStore.edit {
-            it[Keys.CLOCK_STYLE_ID] = clockStyleId.takeIf { id -> id in ClockStyleId.allIds }
-                ?: ClockStyleId.STACKED_SOFT
+            it[Keys.CLOCK_STYLE_ID] = ClockStyleId.resolveActiveStyleId(clockStyleId)
             it[Keys.SHOW_CLOCK_ALARM] = showAlarm
             it[Keys.SHOW_CLOCK_BATTERY] = showBattery
         }
@@ -1203,7 +1213,7 @@ class LauncherPreferencesRepository(
     }
 
     suspend fun setHeaderWidgetClockStyle(widgetId: String, clockStyleId: String) {
-        val safeStyle = clockStyleId.takeIf { it in ClockStyleId.allIds } ?: ClockStyleId.STACKED_SOFT
+        val safeStyle = ClockStyleId.resolveActiveStyleId(clockStyleId)
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
                 runCatching { widgetListAdapter.fromJson(it) }.getOrNull()

@@ -133,7 +133,6 @@ object BuiltInWidgetId {
 object ClockStyleId {
     const val ANALOG_FORECAST_CARD = "analog_forecast_card"
     const val FLIP_FORECAST_CARD = "flip_forecast_card"
-    const val COMPACT_FLIP_GLASS_CARD = "compact_flip_glass_card"
     const val CONVEX_FLIP_GLASS_CARD = "convex_flip_glass_card"
     const val STACKED_SOFT = "stacked_soft"
     const val CURSIVE = "cursive"
@@ -142,6 +141,7 @@ object ClockStyleId {
     const val MINIMAL = "minimal"
 
     // Legacy / removed IDs retained for seamless migration
+    const val COMPACT_FLIP_GLASS_CARD = "compact_flip_glass_card"
     const val LEGACY_GHOST_BLOCK = "ghost_block"
     const val LEGACY_EDITORIAL_CARD = "editorial_card"
     const val LEGACY_SPLIT_CAPSULE = "split_capsule"
@@ -153,7 +153,6 @@ object ClockStyleId {
     val allIds = listOf(
         ANALOG_FORECAST_CARD,
         FLIP_FORECAST_CARD,
-        COMPACT_FLIP_GLASS_CARD,
         CONVEX_FLIP_GLASS_CARD,
         STACKED_SOFT,
         CURSIVE,
@@ -161,6 +160,20 @@ object ClockStyleId {
         HANDWRITTEN,
         MINIMAL,
     )
+
+    fun resolveActiveStyleId(rawId: String?): String = when {
+        rawId == LEGACY_GHOST_BLOCK -> BOLD_BLOCK
+        rawId == COMPACT_FLIP_GLASS_CARD -> FLIP_FORECAST_CARD
+        rawId != null && rawId in allIds -> rawId
+        else -> STACKED_SOFT
+    }
+
+    fun normalizeOptionalStyleId(rawId: String?): String? = when (rawId) {
+        null -> null
+        LEGACY_GHOST_BLOCK -> BOLD_BLOCK
+        COMPACT_FLIP_GLASS_CARD -> FLIP_FORECAST_CARD
+        else -> rawId.takeIf { it in allIds } ?: STACKED_SOFT
+    }
 }
 
 object ClockWidgetDefaults {
@@ -1010,6 +1023,7 @@ data class DailyWeatherForecast(
     val temperatureMaxC: Double,
     val temperatureMinC: Double? = null,
     val precipitationProbabilityPercent: Int? = null,
+    val uvIndexMax: Double? = null,
 )
 
 sealed interface WeatherState {
@@ -1024,6 +1038,8 @@ sealed interface WeatherState {
         val windSpeedKmh: Double? = null,
         val windDirectionDegrees: Int? = null,
         val humidityPercent: Int? = null,
+        val precipitationProbabilityPercent: Int? = null,
+        val uvIndex: Double? = null,
         val cityName: String? = null,
         val countryCode: String? = null,
         val sunriseTimeIso: String? = null,

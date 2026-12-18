@@ -4,6 +4,7 @@
     <string name="cd_battery_charging">Charging</string>
     <string name="cd_battery_level">Battery level</string>
     <string name="cd_weather_icon">Weather condition</string>
+    <string name="cd_precip_probability">Precipitation probability</string>
     <string name="cd_folder_icon">Folder</string>
     <string name="cd_folder_expand">Expand folder</string>
     <string name="cd_folder_collapse">Collapse folder</string>
@@ -201,7 +202,6 @@
     <string name="clock_style_analog_forecast">Analog Forecast</string>
     <string name="clock_style_digital_forecast">Digital Forecast</string>
     <string name="clock_style_flip_forecast">Flip Forecast</string>
-    <string name="clock_style_compact_flip_glass">Compact Flip Glass</string>
     <string name="clock_style_convex_flip_glass">Convex Flip Glass</string>
     <string name="clock_style_bold_numeric_day">Bold Numeric</string>
     <string name="clock_style_chrono_mono">Chrono Mono</string>
@@ -228,7 +228,7 @@
     <string name="clock_setting_show_weather">Show weather</string>
     <string name="clock_setting_show_weather_desc">Display local weather summary below the clock</string>
     <string name="clock_setting_glass_opacity">Glass Opacity</string>
-    <string name="clock_setting_glass_opacity_desc">Adjust frosted glass backing tint for Flip Forecast &amp; Compact Flip Glass</string>
+    <string name="clock_setting_glass_opacity_desc">Adjust frosted glass backing tint for Flip Forecast &amp; Convex Flip Glass</string>
     <string name="clock_open_system_alarms">Open Clock &amp; Alarms</string>
     <string name="cd_active_alarm">Next active alarm</string>
 

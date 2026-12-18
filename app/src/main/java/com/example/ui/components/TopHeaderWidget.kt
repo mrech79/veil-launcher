@@ -618,7 +618,6 @@ fun BuiltInHeaderCard(
                 val isForecastCardStyle = showBuiltInClock && (
                     clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
                         clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
-                        clockStyleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD ||
                         clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
                     )
                 val headerScrimColor = Color.Transparent
@@ -1269,7 +1268,7 @@ fun StyledClockContent(
             )
             .testTag("header_clock_text"),
     ) {
-        when (clockStyleId) {
+        when (ClockStyleId.resolveActiveStyleId(clockStyleId)) {
             ClockStyleId.ANALOG_FORECAST_CARD -> {
                 val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, PlusJakartaFontFamily)
                 ForecastCardClockWidget(
@@ -1300,27 +1299,6 @@ fun StyledClockContent(
             ClockStyleId.FLIP_FORECAST_CARD -> {
                 val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
                 FlipForecastClockWidget(
-                    timeText = timeText,
-                    weatherState = weatherState,
-                    useFahrenheit = useFahrenheit,
-                    glassOpacity = clockGlassOpacity,
-                    showBattery = showBattery,
-                    batteryPercent = batteryPercent,
-                    isCharging = isCharging,
-                    primaryFont = primaryFont,
-                    secondaryFont = secondaryFont,
-                    scale = scale,
-                    isPreview = scale <= 0.50f,
-                    onClockClick = onClick,
-                    onRequestWeatherPermission = onRequestWeatherPermission,
-                    onOpenWeatherApp = onOpenWeatherApp,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            ClockStyleId.COMPACT_FLIP_GLASS_CARD -> {
-                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, PlusJakartaFontFamily)
-                CompactFlipGlassClockWidget(
                     timeText = timeText,
                     weatherState = weatherState,
                     useFahrenheit = useFahrenheit,
@@ -1837,7 +1815,6 @@ fun ClockSettingsDialog(
     val styles = listOf(
         ClockStyleId.ANALOG_FORECAST_CARD to stringResource(R.string.clock_style_analog_forecast),
         ClockStyleId.FLIP_FORECAST_CARD to stringResource(R.string.clock_style_flip_forecast),
-        ClockStyleId.COMPACT_FLIP_GLASS_CARD to stringResource(R.string.clock_style_compact_flip_glass),
         ClockStyleId.CONVEX_FLIP_GLASS_CARD to stringResource(R.string.clock_style_convex_flip_glass),
         ClockStyleId.STACKED_SOFT to stringResource(R.string.clock_style_stacked_soft),
         ClockStyleId.CURSIVE to stringResource(R.string.clock_style_cursive),
@@ -1965,7 +1942,6 @@ fun ClockSettingsDialog(
                             val isStackedPreview = styleId == ClockStyleId.STACKED_SOFT
                             val isCardPreview = styleId == ClockStyleId.ANALOG_FORECAST_CARD ||
                                 styleId == ClockStyleId.FLIP_FORECAST_CARD ||
-                                styleId == ClockStyleId.COMPACT_FLIP_GLASS_CARD ||
                                 styleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
                             Box(
                                 modifier = Modifier
@@ -2109,7 +2085,7 @@ fun ClockSettingsDialog(
 
                 HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
 
-                // Glass Opacity slider (0%..100%, step 5%, default 45%) for Flip Forecast & Compact Flip Glass
+                // Glass Opacity slider (0%..100%, step 5%, default 45%) for Flip Forecast & Convex Flip Glass
                 val clampedGlassOpacity = glassOpacity.coerceIn(
                     ClockWidgetDefaults.MIN_GLASS_OPACITY,
                     ClockWidgetDefaults.MAX_GLASS_OPACITY,

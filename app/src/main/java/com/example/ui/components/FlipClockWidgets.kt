@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -83,85 +84,61 @@ import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private fun lerpGlassAlpha(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction.coerceIn(0f, 1f)
 
-private fun buildBowedGlassPath(
-    width: Float,
-    height: Float,
-    cornerPx: Float,
-    bowPx: Float,
-): Path {
-    val r = cornerPx.coerceAtMost(minOf(width, height) * 0.40f).coerceAtLeast(1f)
-    val bow = bowPx.coerceIn(0f, height * 0.14f)
-    return Path().apply {
-        moveTo(0f, bow + r)
-        quadraticTo(0f, bow, r, bow)
-        // Control point at -bow puts midpoint peak cleanly at y = 0 inside bounds
-        quadraticTo(width * 0.5f, -bow, width - r, bow)
-        quadraticTo(width, bow, width, bow + r)
-        lineTo(width, height - bow - r)
-        quadraticTo(width, height - bow, width - r, height - bow)
-        // Control point at height + bow puts midpoint bottom peak cleanly at y = height inside bounds
-        quadraticTo(width * 0.5f, height + bow, r, height - bow)
-        quadraticTo(0f, height - bow, 0f, height - bow - r)
-        close()
-    }
-}
-
-private fun buildBowedTopRimPath(
-    width: Float,
-    height: Float,
-    cornerPx: Float,
-    bowPx: Float,
-    insetPx: Float,
-): Path {
-    val r = cornerPx.coerceAtMost(minOf(width, height) * 0.40f).coerceAtLeast(1f)
-    val bow = bowPx.coerceIn(0f, height * 0.14f)
-    val xStart = (r * 0.55f).coerceAtLeast(insetPx)
-    val xEnd = (width - xStart).coerceAtLeast(xStart + 1f)
-    return Path().apply {
-        moveTo(xStart, bow + insetPx)
-        quadraticTo(width * 0.5f, -bow + insetPx, xEnd, bow + insetPx)
-    }
-}
-
-private fun buildBowedBottomRimPath(
-    width: Float,
-    height: Float,
-    cornerPx: Float,
-    bowPx: Float,
-    insetPx: Float,
-): Path {
-    val r = cornerPx.coerceAtMost(minOf(width, height) * 0.40f).coerceAtLeast(1f)
-    val bow = bowPx.coerceIn(0f, height * 0.14f)
-    val xStart = (r * 0.55f).coerceAtLeast(insetPx)
-    val xEnd = (width - xStart).coerceAtLeast(xStart + 1f)
-    return Path().apply {
-        moveTo(xStart, height - bow - insetPx)
-        quadraticTo(width * 0.5f, height + bow - insetPx, xEnd, height - bow - insetPx)
-    }
-}
-
-private class BowedConvexGlassShape(
-    private val cornerRadius: Dp,
-    private val bowAmount: Dp,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val cornerPx = with(density) { cornerRadius.toPx() }
-        val bowPx = with(density) { bowAmount.toPx() }
-        return Outline.Generic(
-            buildBowedGlassPath(
-                width = size.width,
-                height = size.height,
-                cornerPx = cornerPx,
-                bowPx = bowPx,
-            ),
+@Composable
+private fun WeatherPrecipUvRow(
+    precipPercent: Int?,
+    uvIndex: Double?,
+    textStyle: TextStyle,
+    textColor: Color,
+    precipIconTint: Color,
+    iconSize: Dp,
+    itemSpacing: Dp,
+    horizontalArrangement: Arrangement.Horizontal,
+    modifier: Modifier = Modifier,
+) {
+    val precipText = precipPercent?.let { "$it%" } ?: "--%"
+    val uvText = uvIndex?.let { "UV ${it.roundToInt()}" } ?: "UV --"
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = horizontalArrangement,
+        modifier = modifier,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.WaterDrop,
+            contentDescription = stringResource(R.string.cd_precip_probability),
+            tint = precipIconTint,
+            modifier = Modifier.size(iconSize),
+        )
+        Spacer(modifier = Modifier.width(if (iconSize < 9.dp) 1.5.dp else 2.5.dp))
+        Text(
+            text = precipText,
+            style = textStyle,
+            color = textColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.width(itemSpacing))
+        Text(
+            text = "·",
+            style = textStyle,
+            color = textColor.copy(alpha = (textColor.alpha * 0.72f).coerceIn(0f, 1f)),
+            maxLines = 1,
+            softWrap = false,
+        )
+        Spacer(modifier = Modifier.width(itemSpacing))
+        Text(
+            text = uvText,
+            style = textStyle,
+            color = textColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -342,6 +319,11 @@ fun FlipForecastClockWidget(
 
     val stripTextPrimary = Color(0xFFF6F9FE)
     val stripTextSecondary = Color(0xFFD7E2EF)
+    val precipAccent by animateColorAsState(
+        targetValue = if (isNightMode) Color(0xFF63BEFA) else Color(0xFF7FD0FF),
+        animationSpec = animSpec,
+        label = "flip_precip_accent",
+    )
     val stripPrimaryTextShadow = resolveSmartDesktopTextShadow(stripTextPrimary)
     val stripSecondaryTextShadow = resolveSmartDesktopTextShadow(stripTextSecondary)
 
@@ -349,7 +331,6 @@ fun FlipForecastClockWidget(
         extractFlipClockTimeParts(timeText = timeText, is24Hour = is24Hour, locale = locale)
     }
     val safeScale = scale.coerceIn(0.42f, 1.25f)
-    val fallbackCity = stringResource(R.string.weather_local_fallback)
 
     BoxWithConstraints(
         modifier = modifier
@@ -391,33 +372,10 @@ fun FlipForecastClockWidget(
         val loaded = weatherState as? WeatherState.Loaded
         val heroWeatherCode = loaded?.weatherCode ?: 1
         val heroIsDay = loaded?.isDay ?: !isNightMode
-        val (cityLabel, _) = remember(loaded?.cityName, loaded?.countryCode, fallbackCity) {
-            formatCityLabels(loaded?.cityName, loaded?.countryCode, fallbackCity)
-        }
-        val displayedCity = if (loaded != null) cityLabel else fallbackCity
-        val cityBaseStyle = MaterialTheme.typography.labelLarge.copy(
-            fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.SemiBold),
-            shadow = stripSecondaryTextShadow,
-            platformStyle = PlatformTextStyle(includeFontPadding = false),
-        )
-        val cityMinSp = if (compact) 6f else 10f
-        val maximizedCityFontSize = rememberMaxFitSingleLineFontSize(
-            text = displayedCity,
-            style = cityBaseStyle,
-            maxWidthPx = sideColumnMaxWidthPx,
-            minSp = cityMinSp,
-            maxSp = if (compact) 9.5f else 19f * safeScale,
-        )
 
         val batteryWidthDp = if (compact) 20.dp else (34f * safeScale).dp
         val batteryHeightDp = if (compact) 9.5.dp else (15f * safeScale).dp
         val batteryGapDp = if (compact) 3.dp else (5f * safeScale).dp
-        val leftDateMaxWidthPx = with(density) {
-            (sideColumnWidth - (if (showBattery) batteryWidthDp + batteryGapDp else 0.dp))
-                .coerceAtLeast(18.dp)
-                .toPx()
-        }
 
         val dateStyle = MaterialTheme.typography.titleMedium.copy(
             fontFamily = secondaryFont,
@@ -428,9 +386,9 @@ fun FlipForecastClockWidget(
         val dateFontSize = rememberMaxFitSingleLineFontSize(
             text = timeParts.dateShortText,
             style = dateStyle,
-            maxWidthPx = leftDateMaxWidthPx,
+            maxWidthPx = sideColumnMaxWidthPx,
             minSp = if (compact) 5.5f else 9.5f,
-            maxSp = if (compact) 6.5f else 13.5f * safeScale,
+            maxSp = if (compact) 6.8f else 14f * safeScale,
         )
 
         val windText = if (loaded != null) {
@@ -468,18 +426,42 @@ fun FlipForecastClockWidget(
             shadow = stripPrimaryTextShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
+        val tempMaxWidthPx = with(density) {
+            (sideColumnWidth - (if (showBattery) batteryWidthDp + batteryGapDp else 0.dp))
+                .coerceAtLeast(18.dp)
+                .toPx()
+        }
         val tempFontSize = rememberMaxFitSingleLineFontSize(
             text = tempText,
             style = tempStyle,
-            maxWidthPx = sideColumnMaxWidthPx,
-            minSp = if (compact) 7.5f else 13f,
+            maxWidthPx = tempMaxWidthPx,
+            minSp = if (compact) 7f else 12.5f,
             maxSp = if (compact) 9f else 20f * safeScale,
         )
 
-        val isTightForBatteryAndCity = showBattery && (
-            sideColumnWidth < (if (compact) 46.dp else (92f * safeScale).dp) ||
-                maximizedCityFontSize.value < (if (compact) 6.5f else 11.5f)
-            )
+        val precipPercent = loaded?.precipitationProbabilityPercent
+            ?: loaded?.dailyForecasts?.firstOrNull()?.precipitationProbabilityPercent
+        val uvIndex = loaded?.uvIndex ?: loaded?.dailyForecasts?.firstOrNull()?.uvIndexMax
+        val precipDisplayText = precipPercent?.let { "$it%" } ?: "--%"
+        val uvDisplayText = uvIndex?.let { "UV ${it.roundToInt()}" } ?: "UV --"
+        val precipUvSpacing = if (compact) 2.5.dp else (4.5f * safeScale).dp
+        val precipIconSize = if (compact) 6.5.dp else (11.5f * safeScale).dp
+        val precipUvReservedPx = with(density) {
+            (precipIconSize + precipUvSpacing * 2 + 4.dp).toPx()
+        }
+        val precipUvStyle = MaterialTheme.typography.labelMedium.copy(
+            fontFamily = secondaryFont,
+            fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium),
+            shadow = stripSecondaryTextShadow,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        )
+        val precipUvFontSize = rememberMaxFitSingleLineFontSize(
+            text = "$precipDisplayText·$uvDisplayText",
+            style = precipUvStyle,
+            maxWidthPx = (sideColumnMaxWidthPx - precipUvReservedPx).coerceAtLeast(18f),
+            minSp = if (compact) 5f else 9f,
+            maxSp = if (compact) 5.8f else 12f * safeScale,
+        )
 
         // Outermost root Box (no clip/clipToBounds) with bottom breathing gap above 4-day forecast cards
         Box(
@@ -601,31 +583,14 @@ Box(
                                 Column(
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(batteryGapDp),
-                                    ) {
-                                        Text(
-                                            text = timeParts.dateShortText,
-                                            style = dateStyle.copy(fontSize = dateFontSize),
-                                            color = stripTextPrimary,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        if (showBattery && !isTightForBatteryAndCity) {
-                                            HorizontalBatteryBadge(
-                                                batteryPercent = batteryPercent,
-                                                isCharging = isCharging,
-                                                contentColor = stripTextPrimary,
-                                                fontFamily = secondaryFont,
-                                                fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
-                                                width = batteryWidthDp,
-                                                height = batteryHeightDp,
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = timeParts.dateShortText,
+                                        style = dateStyle.copy(fontSize = dateFontSize),
+                                        color = stripTextPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
                                     when (weatherState) {
                                         is WeatherState.NeedsPermission -> {
@@ -708,37 +673,44 @@ Box(
                                     horizontalAlignment = Alignment.End,
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Text(
-                                        text = tempText,
-                                        style = tempStyle.copy(fontSize = tempFontSize),
-                                        color = stripTextPrimary,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (isTightForBatteryAndCity) {
-                                        Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
-                                        HorizontalBatteryBadge(
-                                            batteryPercent = batteryPercent,
-                                            isCharging = isCharging,
-                                            contentColor = stripTextPrimary,
-                                            fontFamily = secondaryFont,
-                                            fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
-                                            width = batteryWidthDp,
-                                            height = batteryHeightDp,
-                                        )
-                                    } else {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(batteryGapDp, Alignment.End),
+                                    ) {
+                                        if (showBattery) {
+                                            HorizontalBatteryBadge(
+                                                batteryPercent = batteryPercent,
+                                                isCharging = isCharging,
+                                                contentColor = stripTextPrimary,
+                                                fontFamily = secondaryFont,
+                                                fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
+                                                width = batteryWidthDp,
+                                                height = batteryHeightDp,
+                                            )
+                                        }
                                         Text(
-                                            text = displayedCity,
-                                            style = cityBaseStyle.copy(
-                                                fontSize = maximizedCityFontSize,
-                                                lineHeight = (maximizedCityFontSize.value * 1.08f).sp,
-                                            ),
-                                            color = stripTextSecondary,
-                                            textAlign = TextAlign.End,
+                                            text = tempText,
+                                            style = tempStyle.copy(fontSize = tempFontSize),
+                                            color = stripTextPrimary,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (loaded != null) {
+                                        Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
+                                        WeatherPrecipUvRow(
+                                            precipPercent = precipPercent,
+                                            uvIndex = uvIndex,
+                                            textStyle = precipUvStyle.copy(
+                                                fontSize = precipUvFontSize,
+                                                lineHeight = (precipUvFontSize.value * 1.08f).sp,
+                                            ),
+                                            textColor = stripTextSecondary,
+                                            precipIconTint = precipAccent,
+                                            iconSize = precipIconSize,
+                                            itemSpacing = precipUvSpacing,
+                                            horizontalArrangement = Arrangement.End,
                                         )
                                     }
                                 }
@@ -932,544 +904,6 @@ fun FlipFourDayForecastWidget(
     }
 }
 
-@Composable
-fun CompactFlipGlassClockWidget(
-    timeText: String,
-    weatherState: WeatherState,
-    useFahrenheit: Boolean,
-    primaryFont: FontFamily,
-    secondaryFont: FontFamily,
-    scale: Float,
-    isPreview: Boolean = false,
-    glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
-    showBattery: Boolean = false,
-    batteryPercent: Int = 100,
-    isCharging: Boolean = false,
-    onClockClick: () -> Unit,
-    onRequestWeatherPermission: () -> Unit,
-    onOpenWeatherApp: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    val locale = Locale.getDefault()
-    val is24Hour = DateFormat.is24HourFormat(context)
-    val isNightMode = LocalAdaptiveContrast.current.isOverrideActive
-    val wallpaperTint = LocalWallpaperTint.current
-    val glassFraction = glassOpacity.coerceIn(
-        ClockWidgetDefaults.MIN_GLASS_OPACITY,
-        ClockWidgetDefaults.MAX_GLASS_OPACITY,
-    )
-
-    val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
-    val tileTop by animateColorAsState(
-        targetValue = if (isNightMode) Color(0xFFE3E7EE) else Color(0xFFFAFBFD),
-        animationSpec = animSpec,
-        label = "compact_flip_tile_top",
-    )
-    val tileBottom by animateColorAsState(
-        targetValue = if (isNightMode) Color(0xFFAEB6C4) else Color(0xFFC6CDD8),
-        animationSpec = animSpec,
-        label = "compact_flip_tile_bottom",
-    )
-
-    // Smoked-glass vertical gradient with darker minimum floor & strong darkening reach
-    val smokedTopBase = remember(isNightMode, wallpaperTint) {
-        if (isNightMode) {
-            lerp(Color(0xFF04070E), wallpaperTint, 0.12f)
-        } else {
-            lerp(Color(0xFF090E18), wallpaperTint, 0.18f)
-        }
-    }
-    val smokedMidBase = remember(isNightMode, wallpaperTint) {
-        lerp(Color(0xFF05080F), wallpaperTint, if (isNightMode) 0.08f else 0.12f)
-    }
-    val smokedBottomBase = remember(isNightMode, wallpaperTint) {
-        lerp(Color(0xFF020408), wallpaperTint, if (isNightMode) 0.05f else 0.08f)
-    }
-    val smokedGlassTop by animateColorAsState(
-        targetValue = smokedTopBase.copy(
-            alpha = if (isNightMode) {
-                lerpGlassAlpha(0.40f, 0.90f, glassFraction)
-            } else {
-                lerpGlassAlpha(0.20f, 0.88f, glassFraction)
-            },
-        ),
-        animationSpec = animSpec,
-        label = "compact_flip_glass_top",
-    )
-    val smokedGlassMid by animateColorAsState(
-        targetValue = smokedMidBase.copy(
-            alpha = if (isNightMode) {
-                lerpGlassAlpha(0.44f, 0.94f, glassFraction)
-            } else {
-                lerpGlassAlpha(0.23f, 0.92f, glassFraction)
-            },
-        ),
-        animationSpec = animSpec,
-        label = "compact_flip_glass_mid",
-    )
-    val smokedGlassBottom by animateColorAsState(
-        targetValue = smokedBottomBase.copy(
-            alpha = if (isNightMode) {
-                lerpGlassAlpha(0.48f, 0.96f, glassFraction)
-            } else {
-                lerpGlassAlpha(0.26f, 0.94f, glassFraction)
-            },
-        ),
-        animationSpec = animSpec,
-        label = "compact_flip_glass_bottom",
-    )
-    val footerLightShadow = resolveSmartDesktopTextShadow(Color.White)
-
-    val timeParts = remember(timeText, is24Hour, locale) {
-        extractFlipClockTimeParts(timeText = timeText, is24Hour = is24Hour, locale = locale)
-    }
-    val safeScale = scale.coerceIn(0.42f, 1.25f)
-    val fallbackCity = stringResource(R.string.weather_local_fallback)
-    val loaded = weatherState as? WeatherState.Loaded
-    val (shortCity, _) = remember(loaded?.cityName, loaded?.countryCode, fallbackCity) {
-        formatCityLabels(loaded?.cityName, loaded?.countryCode, fallbackCity)
-    }
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClockClick,
-            )
-            .testTag("compact_flip_glass_clock_widget"),
-    ) {
-        val compact = isPreview || maxWidth < 210.dp || scale <= 0.50f
-        val topCardInset = if (compact) 8.dp else 16.dp
-        val tileHorizontalInset = if (compact) 8.dp else 14.dp
-        val tileGap = if (compact) 8.dp else 16.dp
-        val smokedCorner = if (compact) 10.dp else (18f * safeScale).dp
-        val tileCorner = if (compact) 6.dp else (11f * safeScale).dp
-        val glassBowAmount = if (compact) 1.5.dp else (3.6f * safeScale).dp
-        val cardBowAmount = if (compact) 0.8.dp else (1.8f * safeScale).dp
-        val tileWidthApprox = ((maxWidth - tileHorizontalInset * 2 - tileGap) / 2f).coerceAtLeast(36.dp)
-        val tileHeight = if (compact) 44.dp else minOf((114f * safeScale).dp, tileWidthApprox * 0.92f)
-
-        val weatherIconSize = if (compact) {
-            minOf(maxWidth * 0.40f, tileHeight * 1.05f).coerceIn(36.dp, 52.dp)
-        } else {
-            val estFooter = (50f * safeScale).dp
-            val estProtrusion = (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
-            val estOverlap = (tileHeight * 0.46f).coerceIn(34.dp, 58.dp)
-            (estFooter + estProtrusion + estOverlap).coerceIn(74.dp, minOf(maxWidth * 0.48f, (144f * safeScale).dp))
-        }
-        val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
-        val footerOuterPad = if (compact) 6.dp else 14.dp
-        val centerSpacerWidth = if (compact) 36.dp else maxOf(72.dp, weatherIconSize * 0.66f)
-        val sideColumnWidth = ((maxWidth - centerSpacerWidth) / 2f - footerOuterPad)
-            .coerceAtLeast(if (compact) 26.dp else 54.dp)
-        val sideColumnMaxWidthPx = with(density) { sideColumnWidth.toPx() }
-
-        val cityBaseStyle = MaterialTheme.typography.titleSmall.copy(
-            fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.SemiBold),
-            shadow = footerLightShadow,
-            platformStyle = PlatformTextStyle(includeFontPadding = false),
-        )
-        val displayedLeftTitle = when (weatherState) {
-            is WeatherState.NeedsPermission -> stringResource(R.string.weather_tap_enable)
-            is WeatherState.Loaded -> shortCity
-            WeatherState.Loading -> stringResource(R.string.weather_loading)
-            WeatherState.Unavailable -> stringResource(R.string.weather_unavailable)
-        }
-        val maximizedCityFontSize = rememberMaxFitSingleLineFontSize(
-            text = displayedLeftTitle,
-            style = cityBaseStyle,
-            maxWidthPx = sideColumnMaxWidthPx,
-            minSp = if (compact) 6f else 10f,
-            maxSp = if (compact) 10f else 20f * safeScale,
-        )
-
-        val batteryWidthDp = if (compact) 20.dp else (34f * safeScale).dp
-        val batteryHeightDp = if (compact) 9.5.dp else (15f * safeScale).dp
-        val batteryGapDp = if (compact) 3.dp else (5f * safeScale).dp
-        val leftSummaryMaxWidthPx = with(density) {
-            (sideColumnWidth - (if (showBattery) batteryWidthDp + batteryGapDp else 0.dp))
-                .coerceAtLeast(18.dp)
-                .toPx()
-        }
-        val summaryStyle = MaterialTheme.typography.bodySmall.copy(
-            fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
-            shadow = footerLightShadow,
-            platformStyle = PlatformTextStyle(includeFontPadding = false),
-        )
-        val summaryFontSize = rememberMaxFitSingleLineFontSize(
-            text = loaded?.summary.orEmpty(),
-            style = summaryStyle,
-            maxWidthPx = leftSummaryMaxWidthPx,
-            minSp = if (compact) 5.5f else 9.5f,
-            maxSp = if (compact) 6f else 12.5f * safeScale,
-        )
-
-        val isCityTight = sideColumnWidth < (if (compact) 46.dp else (92f * safeScale).dp) ||
-            maximizedCityFontSize.value < (if (compact) 6.5f else 11.5f)
-        val replaceCityWithBattery = showBattery && loaded != null && (compact || isCityTight)
-
-        val smokedShape = remember(smokedCorner, glassBowAmount) {
-            BowedConvexGlassShape(cornerRadius = smokedCorner, bowAmount = glassBowAmount)
-        }
-        val smokedBrush = Brush.verticalGradient(
-            0.00f to smokedGlassTop,
-            0.46f to smokedGlassMid,
-            1.00f to smokedGlassBottom,
-        )
-
-        // Outermost root Box (no clip/clipToBounds)
-        Box(modifier = Modifier.fillMaxWidth()) {
-            // Inner plate + cards container; bottomProtrusion guarantees unclipped 8-12dp icon overhang below glass edge
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = bottomProtrusion),
-            ) {
-                // Lower Convex-Bowed Dark Smoked-Glass Backing Plate
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = topCardInset)
-                        .drawBehind {
-                            val radiusPx = smokedCorner.toPx()
-                            val bowPx = glassBowAmount.toPx()
-                            val shadowInset = if (compact) 3.dp.toPx() else 7.dp.toPx()
-                            val shadowDrop = if (compact) 3.dp.toPx() else 7.dp.toPx()
-                            val shadowW = (size.width - shadowInset * 2f).coerceAtLeast(2f)
-                            val shadowPath = buildBowedGlassPath(
-                                width = shadowW,
-                                height = size.height,
-                                cornerPx = radiusPx,
-                                bowPx = bowPx * 1.15f,
-                            )
-                            shadowPath.translate(Offset(shadowInset, shadowDrop))
-                            drawPath(
-                                path = shadowPath,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.08f),
-                                        Color.Black.copy(alpha = 0.44f),
-                                    ),
-                                    startY = size.height * 0.45f,
-                                    endY = size.height + shadowDrop + bowPx,
-                                ),
-                            )
-                        },
-                ) {
-                    Surface(
-                        shape = smokedShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(smokedShape)
-                            .background(smokedBrush)
-                            .drawBehind {
-                                val cornerPx = smokedCorner.toPx()
-                                val bowPx = glassBowAmount.toPx()
-                                val insetPx = 1.dp.toPx()
-                                // Center-forward convex dome specular glow
-                                drawRect(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = 0.14f),
-                                            Color.White.copy(alpha = 0.05f),
-                                            Color.Transparent,
-                                        ),
-                                        center = Offset(size.width * 0.5f, size.height * 0.44f),
-                                        radius = size.width * 0.54f,
-                                    ),
-                                )
-                                // Recessed side vignette curving outer edges away from viewer
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        0.00f to Color.Black.copy(alpha = 0.34f),
-                                        0.16f to Color.Transparent,
-                                        0.84f to Color.Transparent,
-                                        1.00f to Color.Black.copy(alpha = 0.34f),
-                                    ),
-                                )
-                                // Bowed curved top specular highlight strongest at center peak
-                                drawPath(
-                                    path = buildBowedTopRimPath(
-                                        width = size.width,
-                                        height = size.height,
-                                        cornerPx = cornerPx,
-                                        bowPx = bowPx,
-                                        insetPx = insetPx,
-                                    ),
-                                    brush = Brush.horizontalGradient(
-                                        0.00f to Color.White.copy(alpha = 0.10f),
-                                        0.50f to Color.White.copy(alpha = 0.44f),
-                                        1.00f to Color.White.copy(alpha = 0.10f),
-                                    ),
-                                    style = Stroke(width = 1.15.dp.toPx(), cap = StrokeCap.Round),
-                                )
-                                // Bowed bottom shadow rim
-                                drawPath(
-                                    path = buildBowedBottomRimPath(
-                                        width = size.width,
-                                        height = size.height,
-                                        cornerPx = cornerPx,
-                                        bowPx = bowPx,
-                                        insetPx = insetPx,
-                                    ),
-                                    color = Color.Black.copy(alpha = 0.42f),
-                                    style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round),
-                                )
-                            },
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            // Align footer directly below bottom of hour/minute cards
-                            Spacer(
-                                modifier = Modifier.height(
-                                    (tileHeight - topCardInset + (if (compact) 1.dp else (3f * safeScale).dp))
-                                        .coerceAtLeast(20.dp),
-                                ),
-                            )
-
-                            Row(
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = {
-                                            when (weatherState) {
-                                                is WeatherState.NeedsPermission -> onRequestWeatherPermission()
-                                                else -> onOpenWeatherApp()
-                                            }
-                                        },
-                                    )
-                                    .padding(
-                                        start = footerOuterPad,
-                                        end = footerOuterPad,
-                                        top = if (compact) 2.dp else 4.dp,
-                                        bottom = (if (compact) 4.dp else 7.dp) + glassBowAmount * 0.55f,
-                                    )
-                                    .testTag("compact_flip_weather_footer"),
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    if (replaceCityWithBattery) {
-                                        HorizontalBatteryBadge(
-                                            batteryPercent = batteryPercent,
-                                            isCharging = isCharging,
-                                            contentColor = Color.White,
-                                            fontFamily = secondaryFont,
-                                            fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
-                                            width = batteryWidthDp,
-                                            height = batteryHeightDp,
-                                        )
-                                    } else {
-                                        Text(
-                                            text = displayedLeftTitle,
-                                            style = cityBaseStyle.copy(
-                                                fontSize = maximizedCityFontSize,
-                                                lineHeight = (maximizedCityFontSize.value * 1.08f).sp,
-                                            ),
-                                            color = Color.White.copy(alpha = 0.96f),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    if (loaded != null) {
-                                        Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(batteryGapDp),
-                                        ) {
-                                            Text(
-                                                text = weatherState.summary,
-                                                style = summaryStyle.copy(fontSize = summaryFontSize),
-                                                color = Color.White.copy(alpha = 0.82f),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false),
-                                            )
-                                            if (showBattery && !replaceCityWithBattery) {
-                                                HorizontalBatteryBadge(
-                                                    batteryPercent = batteryPercent,
-                                                    isCharging = isCharging,
-                                                    contentColor = Color.White,
-                                                    fontFamily = secondaryFont,
-                                                    fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
-                                                    width = batteryWidthDp,
-                                                    height = batteryHeightDp,
-                                                )
-                                            }
-                                        }
-                                    } else if (showBattery) {
-                                        Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
-                                        HorizontalBatteryBadge(
-                                            batteryPercent = batteryPercent,
-                                            isCharging = isCharging,
-                                            contentColor = Color.White,
-                                            fontFamily = secondaryFont,
-                                            fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
-                                            width = batteryWidthDp,
-                                            height = batteryHeightDp,
-                                        )
-                                    }
-                                }
-
-                                // Reserved center clearance so floating weather artwork never overlaps metadata
-                                Spacer(modifier = Modifier.width(centerSpacerWidth))
-
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    if (loaded != null) {
-                                        val today = loaded.dailyForecasts.firstOrNull()
-                                        val todayHigh = today?.temperatureMaxC ?: loaded.temperatureC
-                                        val todayLow = today?.temperatureMinC ?: loaded.temperatureC
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp, Alignment.End),
-                                        ) {
-                                            Text(
-                                                text = formatCompactDegree(loaded.temperatureC, useFahrenheit, includeUnit = false),
-                                                style = MaterialTheme.typography.headlineMedium.copy(
-                                                    fontFamily = secondaryFont,
-                                                    fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
-                                                    fontSize = (if (compact) 10.5f else 24f * safeScale).sp,
-                                                    shadow = footerLightShadow,
-                                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                                ),
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                Text(
-                                                    text = formatCompactDegree(todayHigh, useFahrenheit, includeUnit = false),
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontFamily = secondaryFont,
-                                                        fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
-                                                        fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
-                                                        shadow = footerLightShadow,
-                                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                                    ),
-                                                    color = Color.White.copy(alpha = 0.92f),
-                                                    maxLines = 1,
-                                                )
-                                                Text(
-                                                    text = formatCompactDegree(todayLow, useFahrenheit, includeUnit = false),
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontFamily = secondaryFont,
-                                                        fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
-                                                        fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
-                                                        shadow = footerLightShadow,
-                                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                                    ),
-                                                    color = Color.White.copy(alpha = 0.72f),
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Elevated Silver-White Metallic Split-Flap Tiles with subtle center-outward 3D bow
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(tileGap),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = tileHorizontalInset)
-                        .zIndex(1f),
-                ) {
-                    val compactTileDigitSize = minOf(
-                        if (compact) 29f else 80f * safeScale,
-                        tileHeight.value * 0.70f,
-                    ).sp
-                    val compactHeaderSize = (if (compact) 6f else 12.5f * safeScale).sp
-                    val compactAmPmSize = (if (compact) 6f else 11.5f * safeScale).sp
-                    val digitTopOffset = if (compact) 7.dp else (14f * safeScale).dp
-
-                    MechanicalSplitFlapTile(
-                        digitText = timeParts.hourCompact,
-                        topHeaderText = timeParts.weekdayFullText,
-                        digitColor = Color(0xFF141820),
-                        headerColor = Color(0xFF2B323F),
-                        topSurfaceColor = tileTop,
-                        bottomSurfaceColor = tileBottom,
-                        borderColor = Color.White.copy(alpha = 0.78f),
-                        isNightMode = false,
-                        showMechanicalHinges = false,
-                        showLayeredCardStack = false,
-                        cornerRadius = tileCorner,
-                        fontFamily = primaryFont,
-                        headerFontFamily = secondaryFont,
-                        digitFontSize = compactTileDigitSize,
-                        digitFontWeight = FontWeight.ExtraBold,
-                        digitTopPadding = digitTopOffset,
-                        headerFontSize = compactHeaderSize,
-                        amPmText = null,
-                        amPmSize = compactAmPmSize,
-                        bulgeSide = -1,
-                        bulgeBowAmount = cardBowAmount,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(tileHeight),
-                    )
-                    MechanicalSplitFlapTile(
-                        digitText = timeParts.minute2Digit,
-                        topHeaderText = timeParts.monthDayText,
-                        digitColor = Color(0xFF141820),
-                        headerColor = Color(0xFF2B323F),
-                        topSurfaceColor = tileTop,
-                        bottomSurfaceColor = tileBottom,
-                        borderColor = Color.White.copy(alpha = 0.78f),
-                        isNightMode = false,
-                        showMechanicalHinges = false,
-                        showLayeredCardStack = false,
-                        cornerRadius = tileCorner,
-                        fontFamily = primaryFont,
-                        headerFontFamily = secondaryFont,
-                        digitFontSize = compactTileDigitSize,
-                        digitFontWeight = FontWeight.ExtraBold,
-                        digitTopPadding = digitTopOffset,
-                        headerFontSize = compactHeaderSize,
-                        amPmText = timeParts.amPm,
-                        amPmSize = compactAmPmSize,
-                        bulgeSide = 1,
-                        bulgeBowAmount = cardBowAmount,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(tileHeight),
-                    )
-                }
-            }
-
-            // Top-level sibling on highest zIndex: top half overlaps flip tiles, bottom protrudes 8-12dp past glass
-            VolumetricWeatherArtwork(
-                weatherCode = loaded?.weatherCode ?: 3,
-                isDay = loaded?.isDay ?: !isNightMode,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(x = 8.dp, y = bottomProtrusion + 14.dp)
-                    .size(weatherIconSize)
-                    .zIndex(10f),
-            )
-        }
-    }
-}
 
 private fun deriveWallpaperHslColor(
     wallpaperTint: Color,
@@ -1570,16 +1004,17 @@ fun ConvexFlipGlassClockWidget(
         label = "convex_flip_glass_bottom",
     )
     val footerLightShadow = resolveSmartDesktopTextShadow(Color.White)
+    val precipAccent by animateColorAsState(
+        targetValue = if (isNightMode) Color(0xFF63BEFA) else Color(0xFF7FD0FF),
+        animationSpec = animSpec,
+        label = "convex_precip_accent",
+    )
 
     val timeParts = remember(timeText, is24Hour, locale) {
         extractFlipClockTimeParts(timeText = timeText, is24Hour = is24Hour, locale = locale)
     }
     val safeScale = scale.coerceIn(0.42f, 1.25f)
-    val fallbackCity = stringResource(R.string.weather_local_fallback)
     val loaded = weatherState as? WeatherState.Loaded
-    val (shortCity, _) = remember(loaded?.cityName, loaded?.countryCode, fallbackCity) {
-        formatCityLabels(loaded?.cityName, loaded?.countryCode, fallbackCity)
-    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -1615,7 +1050,7 @@ fun ConvexFlipGlassClockWidget(
             .coerceAtLeast(if (compact) 26.dp else 54.dp)
         val sideColumnMaxWidthPx = with(density) { sideColumnWidth.toPx() }
 
-        val cityBaseStyle = MaterialTheme.typography.titleSmall.copy(
+        val leftPrimaryStyle = MaterialTheme.typography.titleSmall.copy(
             fontFamily = secondaryFont,
             fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.SemiBold),
             shadow = footerLightShadow,
@@ -1623,43 +1058,48 @@ fun ConvexFlipGlassClockWidget(
         )
         val displayedLeftTitle = when (weatherState) {
             is WeatherState.NeedsPermission -> stringResource(R.string.weather_tap_enable)
-            is WeatherState.Loaded -> shortCity
+            is WeatherState.Loaded -> weatherState.summary
             WeatherState.Loading -> stringResource(R.string.weather_loading)
             WeatherState.Unavailable -> stringResource(R.string.weather_unavailable)
         }
-        val maximizedCityFontSize = rememberMaxFitSingleLineFontSize(
+        val leftPrimaryFontSize = rememberMaxFitSingleLineFontSize(
             text = displayedLeftTitle,
-            style = cityBaseStyle,
+            style = leftPrimaryStyle,
             maxWidthPx = sideColumnMaxWidthPx,
             minSp = if (compact) 6f else 10f,
-            maxSp = if (compact) 10f else 20f * safeScale,
+            maxSp = if (compact) 8f else 16f * safeScale,
         )
 
         val batteryWidthDp = if (compact) 20.dp else (34f * safeScale).dp
         val batteryHeightDp = if (compact) 9.5.dp else (15f * safeScale).dp
         val batteryGapDp = if (compact) 3.dp else (5f * safeScale).dp
-        val leftSummaryMaxWidthPx = with(density) {
-            (sideColumnWidth - (if (showBattery) batteryWidthDp + batteryGapDp else 0.dp))
-                .coerceAtLeast(18.dp)
+
+        val precipPercent = loaded?.precipitationProbabilityPercent
+            ?: loaded?.dailyForecasts?.firstOrNull()?.precipitationProbabilityPercent
+        val uvIndex = loaded?.uvIndex ?: loaded?.dailyForecasts?.firstOrNull()?.uvIndexMax
+        val precipDisplayText = precipPercent?.let { "$it%" } ?: "--%"
+        val uvDisplayText = uvIndex?.let { "UV ${it.roundToInt()}" } ?: "UV --"
+        val precipUvSpacing = if (compact) 2.5.dp else (4.5f * safeScale).dp
+        val precipIconSize = if (compact) 6.5.dp else (11.5f * safeScale).dp
+        val leftMetaMaxWidthPx = with(density) {
+            (sideColumnWidth - (if (showBattery) batteryWidthDp + batteryGapDp else 0.dp) -
+                precipIconSize - precipUvSpacing * 2 - 4.dp)
+                .coerceAtLeast(16.dp)
                 .toPx()
         }
-        val summaryStyle = MaterialTheme.typography.bodySmall.copy(
+        val precipUvStyle = MaterialTheme.typography.bodySmall.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Normal),
+            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Medium),
             shadow = footerLightShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
-        val summaryFontSize = rememberMaxFitSingleLineFontSize(
-            text = loaded?.summary.orEmpty(),
-            style = summaryStyle,
-            maxWidthPx = leftSummaryMaxWidthPx,
-            minSp = if (compact) 5.5f else 9.5f,
-            maxSp = if (compact) 6f else 12.5f * safeScale,
+        val precipUvFontSize = rememberMaxFitSingleLineFontSize(
+            text = "$precipDisplayText·$uvDisplayText",
+            style = precipUvStyle,
+            maxWidthPx = leftMetaMaxWidthPx,
+            minSp = if (compact) 5f else 9f,
+            maxSp = if (compact) 5.8f else 12f * safeScale,
         )
-
-        val isCityTight = sideColumnWidth < (if (compact) 46.dp else (92f * safeScale).dp) ||
-            maximizedCityFontSize.value < (if (compact) 6.5f else 11.5f)
-        val replaceCityWithBattery = showBattery && loaded != null && (compact || isCityTight)
 
         val smokedShape = RoundedCornerShape(smokedCorner)
         val smokedBrush = Brush.verticalGradient(
@@ -1755,45 +1195,35 @@ Box(
                                 Column(
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    if (replaceCityWithBattery) {
-                                        HorizontalBatteryBadge(
-                                            batteryPercent = batteryPercent,
-                                            isCharging = isCharging,
-                                            contentColor = Color.White,
-                                            fontFamily = secondaryFont,
-                                            fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
-                                            width = batteryWidthDp,
-                                            height = batteryHeightDp,
-                                        )
-                                    } else {
-                                        Text(
-                                            text = displayedLeftTitle,
-                                            style = cityBaseStyle.copy(
-                                                fontSize = maximizedCityFontSize,
-                                                lineHeight = (maximizedCityFontSize.value * 1.08f).sp,
-                                            ),
-                                            color = Color.White.copy(alpha = 0.96f),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                                    Text(
+                                        text = displayedLeftTitle,
+                                        style = leftPrimaryStyle.copy(
+                                            fontSize = leftPrimaryFontSize,
+                                            lineHeight = (leftPrimaryFontSize.value * 1.08f).sp,
+                                        ),
+                                        color = Color.White.copy(alpha = 0.96f),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     if (loaded != null) {
                                         Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(batteryGapDp),
                                         ) {
-                                            Text(
-                                                text = weatherState.summary,
-                                                style = summaryStyle.copy(fontSize = summaryFontSize),
-                                                color = Color.White.copy(alpha = 0.84f),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
+                                            WeatherPrecipUvRow(
+                                                precipPercent = precipPercent,
+                                                uvIndex = uvIndex,
+                                                textStyle = precipUvStyle.copy(fontSize = precipUvFontSize),
+                                                textColor = Color.White.copy(alpha = 0.84f),
+                                                precipIconTint = precipAccent,
+                                                iconSize = precipIconSize,
+                                                itemSpacing = precipUvSpacing,
+                                                horizontalArrangement = Arrangement.Start,
                                                 modifier = Modifier.weight(1f, fill = false),
                                             )
-                                            if (showBattery && !replaceCityWithBattery) {
+                                            if (showBattery) {
                                                 HorizontalBatteryBadge(
                                                     batteryPercent = batteryPercent,
                                                     isCharging = isCharging,

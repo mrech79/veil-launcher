@@ -46,6 +46,8 @@ data class CurrentWeatherDto(
     @Json(name = "wind_speed_10m") val windSpeed10m: Double? = null,
     @Json(name = "wind_direction_10m") val windDirection10m: Int? = null,
     @Json(name = "relative_humidity_2m") val relativeHumidity2m: Int? = null,
+    @Json(name = "precipitation_probability") val precipitationProbability: Int? = null,
+    @Json(name = "uv_index") val uvIndex: Double? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -54,6 +56,7 @@ data class DailyWeatherDto(
     @Json(name = "temperature_2m_max") val temperature2mMax: List<Double> = emptyList(),
     @Json(name = "temperature_2m_min") val temperature2mMin: List<Double> = emptyList(),
     @Json(name = "precipitation_probability_max") val precipitationProbabilityMax: List<Int?> = emptyList(),
+    @Json(name = "uv_index_max") val uvIndexMax: List<Double?> = emptyList(),
     @Json(name = "sunrise") val sunrise: List<String> = emptyList(),
     @Json(name = "sunset") val sunset: List<String> = emptyList(),
 )
@@ -64,9 +67,9 @@ interface OpenMeteoService {
         @Query("latitude") latitude: Double,
         @Query("longitude") longitude: Double,
         @Query("current") current: String =
-            "temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m,relative_humidity_2m",
+            "temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m,relative_humidity_2m,precipitation_probability,uv_index",
         @Query("daily") daily: String =
-            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
+            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset",
         @Query("timezone") timezone: String = "auto",
         @Query("forecast_days") forecastDays: Int = 5,
     ): OpenMeteoResponse
@@ -119,6 +122,7 @@ class WeatherRepository(
                         temperatureMaxC = d.temperature2mMax[idx],
                         temperatureMinC = d.temperature2mMin.getOrNull(idx),
                         precipitationProbabilityPercent = d.precipitationProbabilityMax.getOrNull(idx),
+                        uvIndexMax = d.uvIndexMax.getOrNull(idx),
                     )
                 }
             }.orEmpty()
@@ -132,6 +136,9 @@ class WeatherRepository(
                 windSpeedKmh = current.windSpeed10m,
                 windDirectionDegrees = current.windDirection10m,
                 humidityPercent = current.relativeHumidity2m,
+                precipitationProbabilityPercent = current.precipitationProbability
+                    ?: dailyForecasts.firstOrNull()?.precipitationProbabilityPercent,
+                uvIndex = current.uvIndex ?: dailyForecasts.firstOrNull()?.uvIndexMax,
                 cityName = cityName,
                 countryCode = countryCode,
                 sunriseTimeIso = response.daily?.sunrise?.firstOrNull(),
