@@ -25,7 +25,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getBoundsInRoot
@@ -169,12 +172,17 @@ import com.example.ui.theme.OVERRIDE_LUMINANCE_THRESHOLD
 import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperLuminanceSampler
+import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilComponentOverride
+import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilGlassMode
 import com.example.ui.theme.VeilIceCyan
+import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilPopupBase
+import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.VeilThemePolarity
 import com.example.ui.theme.VeilThemePresetIds
 import com.example.ui.theme.VeilThemePresets
@@ -182,6 +190,9 @@ import com.example.ui.theme.WallpaperLuminanceSampler
 import com.example.ui.theme.mapLegacyTransparencyToComponentOverrides
 import com.example.ui.theme.resolveActiveVeilTheme
 import com.example.ui.theme.resolveEffectiveSurfaceSpec
+import com.example.ui.theme.resolveSafeBlurRadiusDp
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilSurface
 import com.example.ui.theme.convertLinearToGammaSliderFraction
 import com.example.ui.theme.readAdaptiveContrastState
 import com.example.ui.theme.resolveAdaptiveColor
@@ -4679,6 +4690,144 @@ class ExampleRobolectricTest {
       repo.restoreDefaultTheme()
       repo.deleteCustomTheme(customTheme.id)
     }
+  }
+
+  @Test
+  fun `veilSurface visuals support all 6 glass modes cap blur safely and enforce readable scrims`() {
+    assertEquals(14f, resolveSafeBlurRadiusDp(VeilSurfaceTier.SUBTLE, 40f), 0.001f)
+    assertEquals(22f, resolveSafeBlurRadiusDp(VeilSurfaceTier.ELEVATED, 40f), 0.001f)
+    assertEquals(28f, resolveSafeBlurRadiusDp(VeilSurfaceTier.OVERLAY, 40f), 0.001f)
+
+    VeilThemePresets.allBuiltIn.forEach { preset ->
+      val visuals = resolveVeilSurfaceVisuals(
+        theme = preset,
+        tier = VeilSurfaceTier.ELEVATED,
+        wallpaperLuminance = 0.5f,
+        isAdaptiveNightActive = false,
+      )
+      assertTrue(
+        "Expected positive base alpha for ${preset.glassMode}",
+        visuals.baseColor.alpha > 0f,
+      )
+      assertTrue(
+        "Expected dual-tone border highlight alpha > 0 for ${preset.glassMode}",
+        visuals.borderHighlightColor.alpha > 0f,
+      )
+      assertTrue(
+        "Expected dual-tone border shadow alpha > 0 for ${preset.glassMode}",
+        visuals.borderShadowColor.alpha > 0f,
+      )
+      assertTrue(
+        "Expected safe blur radius capped for ELEVATED tier on ${preset.glassMode}",
+        visuals.safeBlurRadiusDp <= 22f,
+      )
+    }
+
+    // Extreme bright wallpaper on Clear preset enforces a readable contrast scrim
+    val clearBrightScrim = resolveVeilSurfaceVisuals(
+      theme = VeilThemePresets.Clear,
+      tier = VeilSurfaceTier.ELEVATED,
+      wallpaperLuminance = 0.94f,
+      isAdaptiveNightActive = false,
+    )
+    assertTrue(
+      "Expected protective contrast scrim on extreme bright wallpaper for Clear glass",
+      clearBrightScrim.scrimColor.alpha >= 0.20f,
+    )
+
+    // Adaptive Night Contrast forces dark OLED-friendly scrim
+    val clearNightScrim = resolveVeilSurfaceVisuals(
+      theme = VeilThemePresets.Clear,
+      tier = VeilSurfaceTier.SUBTLE,
+      wallpaperLuminance = 0.40f,
+      isAdaptiveNightActive = true,
+    )
+    assertTrue(
+      "Expected protective dark scrim when Adaptive Night Contrast is active",
+      clearNightScrim.scrimColor.alpha >= 0.20f,
+    )
+  }
+
+  @Test
+  fun `veil controls render cleanly across frosted smoked and clear presets and invoke callbacks`() {
+    var activeTheme by mutableStateOf(VeilThemePresets.Frosted)
+    var pillClickCount = 0
+    var switchChecked by mutableStateOf(false)
+    var sliderValue by mutableStateOf(0.35f)
+    var showDialog by mutableStateOf(true)
+
+    composeTestRule.setContent {
+      androidx.compose.runtime.CompositionLocalProvider(LocalVeilTheme provides activeTheme) {
+        androidx.compose.foundation.layout.Column {
+          VeilCard(
+            modifier = androidx.compose.ui.Modifier.testTag("veil_test_card"),
+          ) {
+            androidx.compose.material3.Text("Card Content")
+          }
+          VeilPillButton(
+            onClick = { pillClickCount++ },
+            modifier = androidx.compose.ui.Modifier.testTag("veil_test_pill"),
+          ) {
+            androidx.compose.material3.Text("Apply Theme")
+          }
+          VeilSwitch(
+            checked = switchChecked,
+            onCheckedChange = { switchChecked = it },
+            modifier = androidx.compose.ui.Modifier.testTag("veil_test_switch"),
+          )
+          VeilSlider(
+            value = sliderValue,
+            onValueChange = { sliderValue = it },
+            modifier = androidx.compose.ui.Modifier.testTag("veil_test_slider"),
+          )
+          if (showDialog) {
+            VeilDialog(
+              onDismissRequest = { showDialog = false },
+              modifier = androidx.compose.ui.Modifier.testTag("veil_test_dialog"),
+            ) {
+              androidx.compose.material3.Text("Dialog Preview")
+            }
+          }
+        }
+      }
+    }
+
+    listOf(
+      VeilThemePresets.Frosted,
+      VeilThemePresets.Smoked,
+      VeilThemePresets.Clear,
+    ).forEach { preset ->
+      activeTheme = preset
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("veil_test_card").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("veil_test_pill").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("veil_test_switch").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("veil_test_slider").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("veil_test_dialog").assertIsDisplayed()
+    }
+
+    showDialog = false
+    composeTestRule.waitForIdle()
+
+    // Verify VeilPillButton click callback
+    composeTestRule.onNodeWithTag("veil_test_pill").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, pillClickCount)
+
+    // Verify VeilSwitch checked callback and toggleable semantics
+    composeTestRule.onNodeWithTag("veil_test_switch").assertIsOff()
+    composeTestRule.onNodeWithTag("veil_test_switch").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(switchChecked)
+    composeTestRule.onNodeWithTag("veil_test_switch").assertIsOn()
+
+    // Verify VeilSlider progress callback via SetProgress semantics action
+    composeTestRule.onNodeWithTag("veil_test_slider")
+      .performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
+        setProgress(0.75f)
+      }
+    composeTestRule.waitForIdle()
+    assertEquals(0.75f, sliderValue, 0.01f)
   }
 }
 
