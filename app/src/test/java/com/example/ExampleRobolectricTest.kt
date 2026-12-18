@@ -4248,6 +4248,7 @@ class ExampleRobolectricTest {
         iconKey = FolderIconKey.NEWS,
       ),
       apps = listOf(groundNewsApp),
+      isExpanded = false,
     )
     val homeFolderUi = HomeFolderUi(
       folder = AppFolder(
@@ -4257,6 +4258,7 @@ class ExampleRobolectricTest {
         iconKey = FolderIconKey.HOME,
       ),
       apps = listOf(roborockApp),
+      isExpanded = false,
     )
     val foldersUi = listOf(newsFolderUi, homeFolderUi)
 
