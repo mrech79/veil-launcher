@@ -61,6 +61,8 @@ data class ActiveNotificationEntry(
     val text: String,
     val previewText: String,
     val timestampMs: Long,
+    val conversationId: String? = null,
+    val contentIntent: PendingIntent? = null,
 )
 
 data class ReplyableMessagingNotification(
@@ -78,6 +80,7 @@ data class ReplyableMessagingNotification(
     val replyAction: Notification.Action,
     val markAsReadAction: Notification.Action?,
     val contentIntent: PendingIntent? = null,
+    val conversationId: String? = null,
 )
 
 data class NotificationListenerSnapshot(
@@ -348,6 +351,54 @@ class VeilNotificationListener : NotificationListenerService() {
             }.getOrDefault(false)
         }
 
+        fun openNotificationPendingIntent(
+            context: Context,
+            sbnKey: String,
+            fallbackPackageName: String,
+            fallbackContentIntent: PendingIntent? = null,
+        ): Boolean {
+            val pendingIntent = synchronized(lock) {
+                activeEntriesByKey[sbnKey]?.contentIntent
+                    ?: activeReplyableByKey[sbnKey]?.contentIntent
+            } ?: fallbackContentIntent
+            val appContext = context.applicationContext
+            if (pendingIntent != null) {
+                val launched = runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val options = ActivityOptions.makeBasic()
+                            .setPendingIntentBackgroundActivityStartMode(
+                                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                            )
+                        pendingIntent.send(appContext, 0, null, null, null, null, options.toBundle())
+                    } else {
+                        pendingIntent.send()
+                    }
+                    true
+                }.getOrDefault(false)
+                if (launched) return true
+            }
+            val launchIntent = fallbackPackageName.takeIf { it.isNotBlank() }?.let { pkg ->
+                appContext.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            } ?: return false
+            return runCatching {
+                appContext.startActivity(launchIntent)
+                true
+            }.getOrDefault(false)
+        }
+
+        internal fun seedEntriesForTesting(entries: List<ActiveNotificationEntry>, isConnected: Boolean = true) {
+            synchronized(lock) {
+                activeEntriesByKey.clear()
+                locallyDismissedKeys.clear()
+                entries.forEach { entry ->
+                    activeEntriesByKey[entry.sbnKey] = entry
+                }
+                publishSnapshotLocked(isConnected = isConnected)
+            }
+        }
+
         private fun cancelOnService(sbnKeys: List<String>) {
             val service = activeInstance ?: return
             runCatching {
@@ -497,6 +548,15 @@ class VeilNotificationListener : NotificationListenerService() {
                 else -> ""
             }
             val timestamp = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
+            val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                sbn.notification.shortcutId?.trim()?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+            val conversationTitle = extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+                ?.toString()
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
             return ActiveNotificationEntry(
                 sbnKey = key,
                 packageName = pkg,
@@ -506,6 +566,8 @@ class VeilNotificationListener : NotificationListenerService() {
                 text = body,
                 previewText = previewText,
                 timestampMs = timestamp,
+                conversationId = shortcutId ?: conversationTitle,
+                contentIntent = sbn.notification.contentIntent,
             )
         }
 
@@ -657,6 +719,11 @@ class VeilNotificationListener : NotificationListenerService() {
             val avatarBitmap = personIconBitmap
                 ?: decodeNotificationIcon(context, notification.getLargeIcon())
 
+            val shortcutId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                notification.shortcutId?.trim()?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
             return ReplyableMessagingNotification(
                 sbnKey = key,
                 packageName = pkg,
@@ -672,6 +739,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 replyAction = replyAction,
                 markAsReadAction = markAsReadAction,
                 contentIntent = notification.contentIntent,
+                conversationId = shortcutId ?: conversationTitle.ifBlank { null },
             )
         }
 

@@ -193,6 +193,7 @@ import com.example.model.HomeDoubleTapAction
 import com.example.model.HomeFolderUi
 import com.example.model.LauncherUiState
 import com.example.model.NotificationPreviewPrivacy
+import com.example.model.RadialFanNotificationItem
 import com.example.model.SpotifySleepPlaylist
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
@@ -216,17 +217,21 @@ import com.example.ui.components.HealthEdgePillOverlay
 import com.example.ui.components.HomeMusicPlayerCard
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.QuickReplyContactBubblesOverlay
+import com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID
 import com.example.ui.components.RadialArcSafeInsets
 import com.example.ui.components.RadialArcTarget
+import com.example.ui.components.RadialFanGestureState
 import com.example.ui.components.RadialFolderMenuOverlay
 import com.example.ui.components.WidgetSlotView
 import com.example.ui.components.buildBedtimeSpotifyRadialEntryIds
 import com.example.ui.components.computeRadialArcLayout
+import com.example.ui.components.computeRadialRimNotificationDots
 import com.example.ui.components.folderIconForKey
 import com.example.ui.components.hitTestRadialSlot
 import com.example.ui.components.monochromeTintColorFilter
 import com.example.ui.components.resolveBedtimeSpotifyRadialTarget
 import com.example.ui.components.resolveRadialTarget
+import com.example.ui.components.stepRadialFanGesture
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
@@ -336,6 +341,8 @@ fun HomeScreen(
     onClearFolderWidget: (folderId: String) -> Unit,
     onDismissAlert: (String) -> Unit,
     onClearFolderAlerts: (folderId: String) -> Unit,
+    onClearRadialFanNotifications: () -> Unit = {},
+    onOpenRadialFanNotification: (RadialFanNotificationItem) -> Unit = {},
     onSetFavoriteAppPosition: (String, Float, Float) -> Unit,
     onRemoveFavoriteApp: (AppItem) -> Unit,
     onRenameApp: (AppItem) -> Unit,
@@ -432,7 +439,8 @@ fun HomeScreen(
     var emptySpaceMenuTouchRootPx by remember { mutableStateOf(Offset.Zero) }
     var isRadialMenuOpen by remember { mutableStateOf(false) }
     var radialOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-    var activeRadialSlotId by remember { mutableStateOf<String?>(null) }
+    var radialGestureState by remember { mutableStateOf(RadialFanGestureState()) }
+    var radialClearAllPillBounds by remember { mutableStateOf<Rect?>(null) }
     var isBedtimeRadialMenuOpen by remember { mutableStateOf(false) }
     var isBedtimeRadialTapMode by remember { mutableStateOf(false) }
     var bedtimeRadialMovedOut by remember { mutableStateOf(false) }
@@ -1764,8 +1772,18 @@ fun HomeScreen(
 
             val radialEntryIds = remember(radialFanFolders) {
                 buildList {
-                    add(com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID)
+                    add(RADIAL_BUTTON_SETTINGS_ID)
                     radialFanFolders.forEach { add("folder_${it.folder.id}") }
+                }
+            }
+            val radialFolderNotificationCounts = remember(
+                state.radialFanNotificationsByFolderId,
+                state.preferences.showNotificationDots,
+            ) {
+                if (state.preferences.showNotificationDots) {
+                    state.radialFanNotificationsByFolderId.mapValues { it.value.size }
+                } else {
+                    emptyMap()
                 }
             }
 
@@ -1775,13 +1793,34 @@ fun HomeScreen(
                 screenSizePx = homeScreenSizePx.width.toFloat() to homeScreenSizePx.height.toFloat(),
                 folders = radialFanFolders,
                 folderPackIcons = state.folderPackIcons,
-                activeSlotId = activeRadialSlotId,
+                activeSlotId = radialGestureState.activeSlotId,
                 showNotificationDots = state.preferences.showNotificationDots,
                 surfaceOpacity = state.preferences.folderPopupOpacity,
                 globalFolderColorArgb = state.preferences.globalFolderColorArgb,
                 menuIconScale = state.preferences.menuIconScale,
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
                 useFilledColorIcons = state.preferences.useFilledColorIcons,
+                folderNotificationsByFolderId = state.radialFanNotificationsByFolderId,
+                isStackScrollLocked = radialGestureState.isStackScrollLocked,
+                highlightedNotificationIndex = radialGestureState.highlightedNotificationIndex,
+                isClearAllArmed = radialGestureState.isClearAllArmed,
+                notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
+                appPackIcons = state.appPackIcons,
+                onClearAllPillBoundsChanged = { radialClearAllPillBounds = it },
+                onClearAllNotifications = {
+                    isRadialMenuOpen = false
+                    radialGestureState = RadialFanGestureState()
+                    radialClearAllPillBounds = null
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onClearRadialFanNotifications()
+                },
+                onOpenNotification = { item ->
+                    isRadialMenuOpen = false
+                    radialGestureState = RadialFanGestureState()
+                    radialClearAllPillBounds = null
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onOpenRadialFanNotification(item)
+                },
                 safeInsets = radialSafeInsets,
             )
 
@@ -1856,7 +1895,8 @@ fun HomeScreen(
                             isButtonSettingsMenuExpanded = false
                             emptySpaceMenuExpanded = false
                             isRadialMenuOpen = false
-                            activeRadialSlotId = null
+                            radialGestureState = RadialFanGestureState()
+                            radialClearAllPillBounds = null
                             bedtimeRadialOriginInRoot = if (originPx != Offset.Zero) {
                                 originPx
                             } else {
@@ -1954,6 +1994,46 @@ fun HomeScreen(
                 val travelYPx = (maxYPx - minYPx).coerceAtLeast(0f)
                 val buttonXPx = (minXPx + travelXPx * liveHorizontalBias).coerceIn(minXPx, maxXPx)
                 val buttonYPx = (minYPx + travelYPx * liveVerticalBias).coerceIn(minYPx, maxYPx)
+                val buttonCenterPx = if (dualButtonBoundsInRoot != Rect.Zero) {
+                    dualButtonBoundsInRoot.center
+                } else {
+                    Offset(buttonXPx + buttonSizePx * 0.5f, buttonYPx + buttonSizePx * 0.5f)
+                }
+                val screenWForRim = homeScreenSizePx.width.toFloat().takeIf { it > 1f }
+                    ?: constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                val screenHForRim = homeScreenSizePx.height.toFloat().takeIf { it > 1f }
+                    ?: constraints.maxHeight.toFloat().coerceAtLeast(1f)
+                val rimRadiusPx = with(density) { 29.dp.toPx() }
+                val rimNotificationDots = remember(
+                    buttonCenterPx,
+                    screenWForRim,
+                    screenHForRim,
+                    density.density,
+                    radialEntryIds,
+                    radialSafeInsets,
+                    state.preferences.menuIconScale,
+                    radialFolderNotificationCounts,
+                    rimRadiusPx,
+                ) {
+                    if (radialFolderNotificationCounts.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val rimLayout = computeRadialArcLayout(
+                            originPx = buttonCenterPx,
+                            screenWidthPx = screenWForRim,
+                            screenHeightPx = screenHForRim,
+                            density = density.density,
+                            entryIds = radialEntryIds,
+                            safeInsets = radialSafeInsets,
+                            iconScale = state.preferences.menuIconScale,
+                        )
+                        computeRadialRimNotificationDots(
+                            layout = rimLayout,
+                            unreadCountByFolderId = radialFolderNotificationCounts,
+                            rimRadiusPx = rimRadiusPx,
+                        )
+                    }
+                }
 
                 DualActionButton(
                     primaryApp = state.primaryButtonApp,
@@ -1967,6 +2047,7 @@ fun HomeScreen(
                     surfaceOpacity = state.preferences.folderPopupOpacity,
                     isMoveMode = isButtonMoveMode,
                     isDropTargetHovering = isFolderDropHoveringButton,
+                    rimNotificationDots = rimNotificationDots,
                     onTapLaunch = onTapDualButton,
                     onSwipeUpLaunch = onSwipeUpButton,
                     onSwipeLeftLaunch = onSwipeLeftButton,
@@ -1978,7 +2059,8 @@ fun HomeScreen(
                         isBedtimeRadialMenuOpen = false
                         isBedtimeRadialTapMode = false
                         radialOriginInRoot = if (originPx != Offset.Zero) originPx else dualButtonBoundsInRoot.center
-                        activeRadialSlotId = null
+                        radialGestureState = RadialFanGestureState()
+                        radialClearAllPillBounds = null
                         isRadialMenuOpen = true
                     },
                     onRadialMove = { pointerRootPx ->
@@ -1993,42 +2075,71 @@ fun HomeScreen(
                             safeInsets = radialSafeInsets,
                             iconScale = state.preferences.menuIconScale,
                         )
-                        val nextSlot = hitTestRadialSlot(layout, pointerRootPx)?.entryId
-                        if (nextSlot != activeRadialSlotId) {
-                            activeRadialSlotId = nextSlot
-                            if (nextSlot != null) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
+                        val prevState = radialGestureState
+                        val nextState = stepRadialFanGesture(
+                            current = prevState,
+                            layout = layout,
+                            pointerPx = pointerRootPx,
+                            density = density.density,
+                            folderNotificationCounts = radialFolderNotificationCounts,
+                            clearAllPillBoundsPx = radialClearAllPillBounds,
+                        )
+                        radialGestureState = nextState
+                        val hapticChanged = (nextState.activeSlotId != prevState.activeSlotId && nextState.activeSlotId != null) ||
+                            (nextState.isStackScrollLocked != prevState.isStackScrollLocked && nextState.isStackScrollLocked) ||
+                            (nextState.highlightedNotificationIndex != prevState.highlightedNotificationIndex && nextState.highlightedNotificationIndex != null) ||
+                            (nextState.isClearAllArmed != prevState.isClearAllArmed && nextState.isClearAllArmed)
+                        if (hapticChanged) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     },
                     onRadialEnd = { committed ->
-                        val selectedTarget = if (committed) {
-                            val layout = computeRadialArcLayout(
-                                originPx = radialOriginInRoot,
-                                screenWidthPx = homeScreenSizePx.width.toFloat().coerceAtLeast(1f),
-                                screenHeightPx = homeScreenSizePx.height.toFloat().coerceAtLeast(1f),
-                                density = density.density,
-                                entryIds = radialEntryIds,
-                                safeInsets = radialSafeInsets,
-                                iconScale = state.preferences.menuIconScale,
-                            )
-                            val slot = layout.slots.firstOrNull { it.entryId == activeRadialSlotId }
-                            resolveRadialTarget(slot, radialFanFolders)
-                        } else {
-                            null
-                        }
+                        val finalGesture = radialGestureState
                         isRadialMenuOpen = false
-                        activeRadialSlotId = null
-                        when (selectedTarget) {
-                            RadialArcTarget.ButtonSettings -> {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                isButtonSettingsMenuExpanded = true
+                        radialGestureState = RadialFanGestureState()
+                        radialClearAllPillBounds = null
+                        if (committed) {
+                            when {
+                                finalGesture.isClearAllArmed && finalGesture.activeSlotId == RADIAL_BUTTON_SETTINGS_ID -> {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onClearRadialFanNotifications()
+                                }
+                                finalGesture.isStackScrollLocked && finalGesture.highlightedNotificationIndex != null -> {
+                                    val folderId = finalGesture.activeSlotId?.removePrefix("folder_")
+                                    val notifications = folderId?.let { state.radialFanNotificationsByFolderId[it] }.orEmpty()
+                                    val selectedItem = notifications.getOrNull(finalGesture.highlightedNotificationIndex)
+                                    if (selectedItem != null) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onOpenRadialFanNotification(selectedItem)
+                                    } else if (folderId != null) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onToggleFolder(folderId)
+                                    }
+                                }
+                                else -> {
+                                    val layout = computeRadialArcLayout(
+                                        originPx = radialOriginInRoot,
+                                        screenWidthPx = homeScreenSizePx.width.toFloat().coerceAtLeast(1f),
+                                        screenHeightPx = homeScreenSizePx.height.toFloat().coerceAtLeast(1f),
+                                        density = density.density,
+                                        entryIds = radialEntryIds,
+                                        safeInsets = radialSafeInsets,
+                                        iconScale = state.preferences.menuIconScale,
+                                    )
+                                    val slot = layout.slots.firstOrNull { it.entryId == finalGesture.activeSlotId }
+                                    when (val selectedTarget = resolveRadialTarget(slot, radialFanFolders)) {
+                                        RadialArcTarget.ButtonSettings -> {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            isButtonSettingsMenuExpanded = true
+                                        }
+                                        is RadialArcTarget.Folder -> {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onToggleFolder(selectedTarget.folderId)
+                                        }
+                                        null -> Unit
+                                    }
+                                }
                             }
-                            is RadialArcTarget.Folder -> {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onToggleFolder(selectedTarget.folderId)
-                            }
-                            null -> Unit
                         }
                     },
                     onRepositionDeltaPx = { dx ->

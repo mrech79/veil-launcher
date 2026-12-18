@@ -15,10 +15,12 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -86,11 +88,13 @@ import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalWallpaperTint
+import com.example.ui.theme.UnreadFolderOrange
 import com.example.ui.theme.VeilDarkGlass
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -175,6 +179,7 @@ fun DualActionButton(
     surfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     isMoveMode: Boolean = false,
     isDropTargetHovering: Boolean = false,
+    rimNotificationDots: List<RadialRimNotificationDot> = emptyList(),
     onTapLaunch: () -> Unit,
     onSwipeUpLaunch: () -> Unit,
     onSwipeLeftLaunch: () -> Unit,
@@ -738,6 +743,52 @@ fun DualActionButton(
                         .clip(CircleShape)
                         .background(rimRightColor),
                 )
+            }
+        }
+
+        // Rim-aligned orange notification dots mirrored from expanded fan arc folder angles
+        if (rimNotificationDots.isNotEmpty()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = buttonScale
+                        scaleY = buttonScale
+                    }
+                    .testTag("dual_action_button_rim_dots"),
+            ) {
+                val dotRadiusPx = 3.6.dp.toPx()
+                val haloRadiusPx = 6.2.dp.toPx()
+                val borderWidthPx = 1.15.dp.toPx()
+                rimNotificationDots.forEach { dot ->
+                    val dotCenter = Offset(
+                        x = center.x + dot.rimOffsetPx.x,
+                        y = center.y + dot.rimOffsetPx.y,
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                UnreadFolderOrange.copy(alpha = 0.45f),
+                                Color.Transparent,
+                            ),
+                            center = dotCenter,
+                            radius = haloRadiusPx,
+                        ),
+                        radius = haloRadiusPx,
+                        center = dotCenter,
+                    )
+                    drawCircle(
+                        color = UnreadFolderOrange,
+                        radius = dotRadiusPx,
+                        center = dotCenter,
+                    )
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.72f),
+                        radius = dotRadiusPx,
+                        center = dotCenter,
+                        style = Stroke(width = borderWidthPx),
+                    )
+                }
             }
         }
     }

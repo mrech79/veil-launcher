@@ -1,5 +1,6 @@
 package com.example.model
 
+import android.app.PendingIntent
 import android.os.UserHandle
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
@@ -799,6 +800,7 @@ data class ContactBubbleThread(
     val sbnKeys: List<String>,
     val packageName: String,
     val hasMarkAsReadAction: Boolean = false,
+    val conversationIds: Set<String> = emptySet(),
 )
 
 @Immutable
@@ -1079,6 +1081,19 @@ data class FolderNotificationItem(
 )
 
 @Immutable
+data class RadialFanNotificationItem(
+    val sbnKey: String,
+    val packageName: String,
+    val badgeKey: String,
+    val app: AppItem,
+    val title: String,
+    val message: String,
+    val timestampMs: Long,
+    val conversationId: String? = null,
+    val contentIntent: PendingIntent? = null,
+)
+
+@Immutable
 data class HomeFolderUi(
     val folder: AppFolder,
     val apps: List<AppItem>,
@@ -1139,6 +1154,7 @@ data class LauncherUiState(
     val favoriteApps: List<AppItem> = emptyList(),
     val edgePanelApps: List<AppItem> = emptyList(),
     val homeFolders: List<HomeFolderUi> = emptyList(),
+    val radialFanNotificationsByFolderId: Map<String, List<RadialFanNotificationItem>> = emptyMap(),
     val activeAlerts: List<FolderNotificationItem> = emptyList(),
     val unreadBadgeKeys: Set<String> = emptySet(),
     val unreadCountsByBadgeKey: Map<String, Int> = emptyMap(),

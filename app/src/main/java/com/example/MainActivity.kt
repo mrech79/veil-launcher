@@ -862,6 +862,8 @@ class MainActivity : ComponentActivity() {
                             },
                             onDismissAlert = viewModel::dismissAppAlert,
                             onClearFolderAlerts = viewModel::clearAlertsForFolder,
+                            onClearRadialFanNotifications = viewModel::clearRadialFanNotifications,
+                            onOpenRadialFanNotification = viewModel::openRadialFanNotification,
                             onSetFavoriteAppPosition = viewModel::setFavoriteAppPosition,
                             onRemoveFavoriteApp = { app ->
                                 viewModel.removeFavoriteApp(app.componentKey)

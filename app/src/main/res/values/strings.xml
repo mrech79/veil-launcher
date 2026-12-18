@@ -687,6 +687,12 @@
     <string name="radial_menu_swipe_release_hint">Swipe &amp; Release to Open</string>
     <string name="radial_menu_button_settings_title">Button Settings</string>
     <string name="radial_menu_button_settings_hint">Release for Options</string>
+    <string name="radial_menu_clear_all">Clear All</string>
+    <string name="radial_menu_clear_all_slide_hint">Slide ↑ to Clear All</string>
+    <string name="radial_menu_clear_all_release_hint">Release to Clear Fan</string>
+    <string name="radial_menu_stack_slide_hint">Slide ↑ to Scroll</string>
+    <string name="radial_menu_stack_release_hint">Release to Open</string>
+    <string name="cd_radial_clear_all">Clear all notifications from the 5-way fan</string>
     <string name="radial_button_menu_move">Move Button</string>
     <string name="radial_button_menu_settings">Button Settings</string>
     <string name="radial_move_mode_hint">Drag anywhere on screen</string>

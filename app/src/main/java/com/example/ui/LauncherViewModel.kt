@@ -59,6 +59,7 @@ import com.example.model.MusicPlaybackState
 import com.example.model.PendingClockWidgetInsert
 import com.example.model.PendingWallpaperDraft
 import com.example.model.PlacePredictionItem
+import com.example.model.RadialFanNotificationItem
 import com.example.model.SeasonalAtmospherePreset
 import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
@@ -71,6 +72,7 @@ import com.example.model.WallpaperSourceKind
 import com.example.model.WallpaperTarget
 import com.example.model.WeatherState
 import com.example.model.WidgetSlotConfig
+import com.example.service.ActiveNotificationEntry
 import com.example.service.NotificationListenerSnapshot
 import com.example.service.ReplyableMessagingNotification
 import com.example.service.VeilNotificationListener
@@ -152,6 +154,7 @@ private data class InteractionState(
     val bubbleReplyDrafts: Map<String, String> = emptyMap(),
     val isBedtimeSpotifyDismissedForSession: Boolean = false,
     val isBedtimeSpotifySettingsOpen: Boolean = false,
+    val dismissedRadialFanNotificationTimestamps: Map<String, Long> = emptyMap(),
     val statusMessage: String? = null,
 )
 
@@ -686,6 +689,10 @@ class LauncherViewModel(
                     sbnKeys = ordered.map { it.second.sbnKey }.distinct(),
                     packageName = latestMsg.packageName,
                     hasMarkAsReadAction = ordered.any { it.second.markAsReadAction != null },
+                    conversationIds = ordered.mapNotNull { (_, msg) ->
+                        msg.conversationId?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: msg.conversationTitle.trim().takeIf { it.isNotEmpty() }
+                    }.toSet(),
                 )
             }.sortedByDescending { it.timestampMs }
         } else {
@@ -694,6 +701,20 @@ class LauncherViewModel(
         val activeExpandedBubbleId = ui.expandedContactBubbleId?.takeIf { expandedId ->
             contactBubbles.any { it.threadId == expandedId }
         }
+
+        val filteredRadialEntries = if (prefs.showNotificationDots) {
+            filterRadialFanNotifications(
+                entries = notificationSnapshot.notifications,
+                activeContactBubbles = contactBubbles,
+                dismissedTimestampsByKey = ui.dismissedRadialFanNotificationTimestamps,
+            )
+        } else {
+            emptyList()
+        }
+        val radialFanNotificationsByFolderId = buildRadialFanNotificationsByFolderId(
+            folders = homeFolders,
+            filteredEntries = filteredRadialEntries,
+        )
 
         LauncherUiState(
             timeText = clock.timeText,
@@ -714,6 +735,7 @@ class LauncherViewModel(
             favoriteApps = favoriteApps,
             edgePanelApps = edgePanelApps,
             homeFolders = homeFolders,
+            radialFanNotificationsByFolderId = radialFanNotificationsByFolderId,
             activeAlerts = activeAlerts,
             unreadBadgeKeys = activeUnread,
             unreadCountsByBadgeKey = unreadCountsByBadgeKey,
@@ -2946,6 +2968,39 @@ class LauncherViewModel(
         VeilNotificationListener.dismissAll()
     }
 
+    /**
+     * Clears active notifications from the 5-way radial fan ONLY without canceling
+     * them from the Android system notification shade.
+     */
+    fun clearRadialFanNotifications() {
+        val snapshotEntries = VeilNotificationListener.snapshotFlow.value.notifications
+        val visibleItems = uiState.value.radialFanNotificationsByFolderId.values.flatten()
+        interactionState.update { current ->
+            val nextDismissed = current.dismissedRadialFanNotificationTimestamps.toMutableMap()
+            snapshotEntries.forEach { entry ->
+                val prev = nextDismissed[entry.sbnKey] ?: Long.MIN_VALUE
+                nextDismissed[entry.sbnKey] = maxOf(prev, entry.timestampMs)
+            }
+            visibleItems.forEach { item ->
+                val prev = nextDismissed[item.sbnKey] ?: Long.MIN_VALUE
+                nextDismissed[item.sbnKey] = maxOf(prev, item.timestampMs)
+            }
+            current.copy(dismissedRadialFanNotificationTimestamps = nextDismissed)
+        }
+    }
+
+    fun openRadialFanNotification(item: RadialFanNotificationItem) {
+        val opened = VeilNotificationListener.openNotificationPendingIntent(
+            context = appContext,
+            sbnKey = item.sbnKey,
+            fallbackPackageName = item.packageName,
+            fallbackContentIntent = item.contentIntent,
+        )
+        if (!opened) {
+            launchApp(item.app)
+        }
+    }
+
     fun setFavoriteApps(keys: List<String>) {
         viewModelScope.launch { prefsRepository.setFavorites(keys) }
     }
@@ -3647,3 +3702,80 @@ internal fun shouldRestoreMiniPlayerOnResume(
     val isSameDismissedSession = dismissedSignature == null || currentSignature == dismissedSignature
     return !inGraceWindow || !isSameDismissedSession
 }
+
+fun filterRadialFanNotifications(
+    entries: List<ActiveNotificationEntry>,
+    activeContactBubbles: List<ContactBubbleThread>,
+    dismissedTimestampsByKey: Map<String, Long> = emptyMap(),
+): List<ActiveNotificationEntry> {
+    if (entries.isEmpty()) return emptyList()
+
+    val bubbleKeys = activeContactBubbles.flatMapTo(mutableSetOf()) { bubble ->
+        buildList {
+            if (bubble.latestSbnKey.isNotBlank()) add(bubble.latestSbnKey)
+            bubble.sbnKeys.filterTo(this) { it.isNotBlank() }
+        }
+    }
+    val bubblePackages = activeContactBubbles.mapNotNullTo(mutableSetOf()) { bubble ->
+        bubble.packageName.trim().takeIf { it.isNotEmpty() }
+    }
+    val bubbleConversationIds = activeContactBubbles.flatMapTo(mutableSetOf()) { bubble ->
+        bubble.conversationIds.mapNotNull { it.trim().lowercase().takeIf(String::isNotEmpty) }
+    }
+
+    return entries.filter { entry ->
+        val dismissedTs = dismissedTimestampsByKey[entry.sbnKey]
+        if (dismissedTs != null && entry.timestampMs <= dismissedTs) {
+            return@filter false
+        }
+        if (entry.sbnKey in bubbleKeys) {
+            return@filter false
+        }
+        val normalizedPkg = entry.packageName.trim()
+        if (normalizedPkg.isNotEmpty() && normalizedPkg in bubblePackages) {
+            return@filter false
+        }
+        val normalizedConvId = entry.conversationId?.trim()?.lowercase()
+        if (!normalizedConvId.isNullOrEmpty() && normalizedConvId in bubbleConversationIds) {
+            return@filter false
+        }
+        true
+    }
+}
+
+fun buildRadialFanNotificationsByFolderId(
+    folders: List<HomeFolderUi>,
+    filteredEntries: List<ActiveNotificationEntry>,
+): Map<String, List<RadialFanNotificationItem>> {
+    if (folders.isEmpty() || filteredEntries.isEmpty()) return emptyMap()
+    val entriesByBadgeKey = filteredEntries.groupBy { it.badgeKey }
+    return buildMap {
+        folders.forEach { folderUi ->
+            val appByBadgeKey = folderUi.apps.associateBy { it.badgeKey() }
+            val folderItems = folderUi.apps
+                .map { it.badgeKey() }
+                .distinct()
+                .flatMap { bKey ->
+                    val app = appByBadgeKey[bKey] ?: return@flatMap emptyList()
+                    entriesByBadgeKey[bKey].orEmpty().map { entry ->
+                        RadialFanNotificationItem(
+                            sbnKey = entry.sbnKey,
+                            packageName = entry.packageName,
+                            badgeKey = entry.badgeKey,
+                            app = app,
+                            title = entry.title.ifBlank { app.label },
+                            message = entry.text.ifBlank { entry.previewText },
+                            timestampMs = entry.timestampMs,
+                            conversationId = entry.conversationId,
+                            contentIntent = entry.contentIntent,
+                        )
+                    }
+                }
+                .sortedByDescending { it.timestampMs }
+            if (folderItems.isNotEmpty()) {
+                put(folderUi.folder.id, folderItems)
+            }
+        }
+    }
+}
+
