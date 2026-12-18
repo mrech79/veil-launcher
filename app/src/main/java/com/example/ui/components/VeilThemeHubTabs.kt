@@ -1650,7 +1650,7 @@ fun AdaptiveNightContrastVeilCard(
     val adaptiveContrast = LocalAdaptiveContrast.current
     val primaryAccent = Color(theme.primaryAccentArgb.toInt()).copy(alpha = 1f)
     val wallpaperLuma = adaptiveContrast.wallpaperLuminance
-    val isNightActive = adaptiveContrast.isNightOverrideActive
+    val isNightActive = adaptiveContrast.isOverrideActive
 
     VeilCard(
         tier = VeilSurfaceTier.ELEVATED,

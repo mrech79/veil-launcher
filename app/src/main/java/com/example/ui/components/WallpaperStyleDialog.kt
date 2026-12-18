@@ -176,7 +176,7 @@ fun WallpaperStyleDialog(
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
     val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
-    val isAdaptiveNightActive = adaptiveContrast.isNightOverrideActive
+    val isAdaptiveNightActive = adaptiveContrast.isOverrideActive
     val accentColor = Color(activeTheme.primaryAccentArgb.toInt()).copy(alpha = 1f)
     val hubSurfaceBase = Color(activeTheme.surfaceBaseArgb.toInt()).copy(alpha = 0.96f)
     val hubOnSurface = Color(activeTheme.onSurfaceArgb.toInt()).copy(alpha = 1f)

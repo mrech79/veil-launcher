@@ -5149,7 +5149,7 @@ class ExampleRobolectricTest {
       activeTheme = preset
       mode = 0
       composeTestRule.waitForIdle()
-      composeTestRule.onNodeWithTag("settings_sheet").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("settings_bottom_sheet").assertIsDisplayed()
 
       mode = 1
       composeTestRule.waitForIdle()
@@ -5274,11 +5274,11 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("setting_fan_folder_move_up_f1").assertDoesNotExist()
     composeTestRule.onNodeWithTag("setting_fan_folder_move_down_f1").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("setting_fan_folder_drag_handle_f1")
+    composeTestRule.onNodeWithTag("setting_fan_folder_drag_handle_f1", useUnmergedTree = true)
       .performScrollTo()
       .assertIsDisplayed()
 
-    composeTestRule.onNodeWithTag("setting_fan_folder_drag_handle_f1").performTouchInput {
+    composeTestRule.onNodeWithTag("setting_fan_folder_drag_handle_f1", useUnmergedTree = true).performTouchInput {
       down(center)
       moveBy(Offset(0f, 360f))
       up()
@@ -5519,29 +5519,29 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     // Header renamed to Wallpaper, Styles & Themes + Tab 1 (Themes) active by default
     composeTestRule.onNodeWithText("Wallpaper, Styles & Themes").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_hub_themes_tab_content").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_hub_live_preview_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_preset_card_frosted").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_preset_card_ambient").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_hub_themes_tab_content", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_hub_live_preview_card", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_preset_card_frosted", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_preset_card_ambient", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
 
     // Switch to Tab 2 (Customize)
     composeTestRule.onNodeWithTag("theme_hub_tab_customize").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("theme_hub_customize_tab_content").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_customize_master_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_component_overrides_header").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_hub_customize_tab_content", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_customize_master_card", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_component_overrides_header", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
     // Component overrides collapsed by default
-    composeTestRule.onNodeWithTag("theme_override_row_folders").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("theme_override_row_folders", useUnmergedTree = true).assertDoesNotExist()
 
     // Switch to Tab 3 (Wallpaper & Contrast)
     composeTestRule.onNodeWithTag("theme_hub_tab_wallpaper_contrast").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("theme_hub_wallpaper_contrast_tab_content").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallpaper_preview_card_home").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallpaper_make_dynamic_btn").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallpaper_dynamic_weather_effects_switch").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_card").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_switch").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_hub_wallpaper_contrast_tab_content", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wallpaper_preview_card_home", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wallpaper_make_dynamic_btn", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wallpaper_dynamic_weather_effects_switch", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_card", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_switch", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
   }
 
   @Test
@@ -5743,7 +5743,8 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `phase 5 toggling inherit master theme off exposes and applies component override`() = runBlocking {
+  fun `phase 5 toggling inherit master theme off exposes and applies component override`() {
+    runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
     repo.restoreDefaultTheme()
@@ -5808,18 +5809,18 @@ class ExampleRobolectricTest {
       composeTestRule.onNodeWithTag("theme_override_inherit_switch_folders")
         .performScrollTo()
         .assertIsOn()
-      composeTestRule.onNodeWithTag("theme_override_opacity_slider_folders").assertDoesNotExist()
+      composeTestRule.onNodeWithTag("theme_override_opacity_slider_folders", useUnmergedTree = true).assertDoesNotExist()
 
       // Toggle Inherit Master Theme OFF for folders
       composeTestRule.onNodeWithTag("theme_override_inherit_switch_folders").performClick()
       composeTestRule.waitForIdle()
       composeTestRule.onNodeWithTag("theme_override_inherit_switch_folders").assertIsOff()
-      composeTestRule.onNodeWithTag("theme_override_opacity_slider_folders").performScrollTo().assertIsDisplayed()
-      composeTestRule.onNodeWithTag("theme_override_blur_slider_folders").performScrollTo().assertIsDisplayed()
-      composeTestRule.onNodeWithTag("theme_override_reset_btn_folders").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("theme_override_opacity_slider_folders", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("theme_override_blur_slider_folders", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("theme_override_reset_btn_folders", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
 
       // Adjust override opacity slider and confirm persisted + resolved override
-      composeTestRule.onNodeWithTag("theme_override_opacity_slider_folders")
+      composeTestRule.onNodeWithTag("theme_override_opacity_slider_folders", useUnmergedTree = true)
         .performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
           setProgress(0.74f)
         }
@@ -5847,6 +5848,7 @@ class ExampleRobolectricTest {
       composeTestRule.onNodeWithTag("theme_override_inherit_switch_folders").performScrollTo().assertIsOn()
     } finally {
       repo.restoreDefaultTheme()
+    }
     }
   }
 }
