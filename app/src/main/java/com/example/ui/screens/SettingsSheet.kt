@@ -292,6 +292,7 @@ fun SettingsBottomSheet(
     onSetMasterAccentColorArgb: (Long?) -> Unit = {},
     onSetAdaptiveNightContrastEnabled: (Boolean) -> Unit = {},
     onSetAdaptiveContrastBrightnessThresholdPercent: (Int) -> Unit = {},
+    onOpenWallpaperStylesAndThemes: () -> Unit = {},
     onSetBedtimeSpotifyEnabled: (Boolean) -> Unit = {},
     onToggleWakeUpAlarm: (Boolean) -> Unit = {},
     onSetShowNotificationDots: (Boolean) -> Unit,
@@ -533,6 +534,7 @@ fun SettingsBottomSheet(
 
     // Group 2 labels: Icons & Theme
     val iconsThemeGroupTitle = stringResource(R.string.settings_group_icons_theme)
+    val wallpaperStylesThemesTitle = stringResource(R.string.settings_wallpaper_style_title)
     val iconPackTitle = stringResource(R.string.settings_icon_style)
     val iconSizeTitle = stringResource(R.string.settings_menu_icon_size)
     val adaptiveNightContrastTitle = stringResource(R.string.settings_adaptive_night_contrast_title)
@@ -542,8 +544,14 @@ fun SettingsBottomSheet(
     val iconsThemeHeaderMatch = matchesFilter(
         trimmedQuery,
         iconsThemeGroupTitle,
+        wallpaperStylesThemesTitle,
         "icon",
         "theme",
+        "themes",
+        "style",
+        "styles",
+        "wallpaper",
+        "glass",
         "night",
         "contrast",
         "bedtime",
@@ -554,6 +562,21 @@ fun SettingsBottomSheet(
         "rain",
         "fog",
         "storm",
+    )
+    val wallpaperStylesThemesMatch = iconsThemeHeaderMatch || matchesFilter(
+        trimmedQuery,
+        wallpaperStylesThemesTitle,
+        "wallpaper",
+        "style",
+        "styles",
+        "theme",
+        "themes",
+        "glass",
+        "frosted",
+        "obsidian",
+        "liquid",
+        "preset",
+        "override",
     )
     val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw", "filled", "color", "style")
     val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale", "folder", "color", "palette")
@@ -595,6 +618,7 @@ fun SettingsBottomSheet(
         "icon",
     )
     val showGroupIconsTheme = !isSearching ||
+        wallpaperStylesThemesMatch ||
         iconPackMatch ||
         iconSizeMatch ||
         adaptiveNightContrastMatch ||
@@ -1228,6 +1252,16 @@ fun SettingsBottomSheet(
                         onToggle = { toggleGroup(SettingsGroupId.ICONS_THEME) },
                         testTag = "settings_card_icons_theme",
                     ) {
+                        if (!isSearching || wallpaperStylesThemesMatch) {
+                            SettingsActionRow(
+                                title = wallpaperStylesThemesTitle,
+                                subtitle = stringResource(R.string.settings_wallpaper_style_desc),
+                                onClick = onOpenWallpaperStylesAndThemes,
+                                testTag = "setting_wallpaper_styles_themes",
+                            )
+                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 6.dp))
+                        }
+
                         if (!isSearching || iconPackMatch) {
                             SettingsActionRow(
                                 title = iconPackTitle,

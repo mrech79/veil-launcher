@@ -39,6 +39,7 @@ import com.example.model.WallpaperSlotSpec
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.VeilComponentOverride
+import com.example.ui.theme.VeilMasterThemeEdits
 import com.example.ui.theme.VeilThemePresetIds
 import com.example.ui.theme.VeilThemePresets
 import com.example.ui.theme.VeilThemeSpec
@@ -111,6 +112,7 @@ class LauncherPreferencesRepository(
     private val veilComponentOverrideMapAdapter = moshi.adapter<Map<String, VeilComponentOverride>>(
         Types.newParameterizedType(Map::class.java, String::class.java, VeilComponentOverride::class.java),
     )
+    private val veilMasterThemeEditsAdapter = moshi.adapter(VeilMasterThemeEdits::class.java)
     private val backupAdapter = moshi.adapter(LauncherBackupSnapshot::class.java).indent("  ")
 
     private object Keys {
@@ -229,6 +231,7 @@ class LauncherPreferencesRepository(
         val ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
         val CUSTOM_THEMES_JSON = stringPreferencesKey("custom_themes_json")
         val ACTIVE_THEME_OVERRIDES_JSON = stringPreferencesKey("active_theme_overrides_json")
+        val ACTIVE_THEME_MASTER_EDITS_JSON = stringPreferencesKey("active_theme_master_edits_json")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -532,6 +535,9 @@ class LauncherPreferencesRepository(
             activeThemeOverrides = prefs[Keys.ACTIVE_THEME_OVERRIDES_JSON]?.let { json ->
                 runCatching { veilComponentOverrideMapAdapter.fromJson(json) }.getOrNull()
             }.orEmpty(),
+            activeThemeMasterEdits = prefs[Keys.ACTIVE_THEME_MASTER_EDITS_JSON]?.let { json ->
+                runCatching { veilMasterThemeEditsAdapter.fromJson(json) }.getOrNull()
+            }?.takeIf { it.hasAnyEdit },
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -827,6 +833,7 @@ class LauncherPreferencesRepository(
             activeThemeId = current.activeThemeId,
             customThemes = current.customThemes,
             activeThemeOverrides = current.activeThemeOverrides,
+            activeThemeMasterEdits = current.activeThemeMasterEdits,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -1066,6 +1073,12 @@ class LauncherPreferencesRepository(
             val sanitizedOverrides = parsed.activeThemeOverrides
                 .filterKeys { it.isNotBlank() }
             prefs[Keys.ACTIVE_THEME_OVERRIDES_JSON] = veilComponentOverrideMapAdapter.toJson(sanitizedOverrides)
+            val parsedMasterEdits = parsed.activeThemeMasterEdits?.takeIf { it.hasAnyEdit }
+            if (parsedMasterEdits == null) {
+                prefs.remove(Keys.ACTIVE_THEME_MASTER_EDITS_JSON)
+            } else {
+                prefs[Keys.ACTIVE_THEME_MASTER_EDITS_JSON] = veilMasterThemeEditsAdapter.toJson(parsedMasterEdits)
+            }
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -2482,6 +2495,18 @@ class LauncherPreferencesRepository(
                 VeilThemePresetIds.FROSTED
             }
             prefs[Keys.ACTIVE_THEME_ID] = resolvedId
+            prefs.remove(Keys.ACTIVE_THEME_MASTER_EDITS_JSON)
+        }
+    }
+
+    suspend fun updateActiveThemeMasterEdits(edits: VeilMasterThemeEdits?) {
+        context.launcherDataStore.edit { prefs ->
+            val clean = edits?.takeIf { it.hasAnyEdit }
+            if (clean == null) {
+                prefs.remove(Keys.ACTIVE_THEME_MASTER_EDITS_JSON)
+            } else {
+                prefs[Keys.ACTIVE_THEME_MASTER_EDITS_JSON] = veilMasterThemeEditsAdapter.toJson(clean)
+            }
         }
     }
 
@@ -2518,6 +2543,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.CUSTOM_THEMES_JSON] = veilThemeListAdapter.toJson(remaining)
             if (prefs[Keys.ACTIVE_THEME_ID] == cleanId) {
                 prefs[Keys.ACTIVE_THEME_ID] = VeilThemePresetIds.FROSTED
+                prefs.remove(Keys.ACTIVE_THEME_MASTER_EDITS_JSON)
             }
         }
     }
@@ -2542,6 +2568,7 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_THEME_ID] = VeilThemePresetIds.FROSTED
             prefs.remove(Keys.ACTIVE_THEME_OVERRIDES_JSON)
+            prefs.remove(Keys.ACTIVE_THEME_MASTER_EDITS_JSON)
         }
     }
 }

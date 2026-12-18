@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.example.ui.theme.VeilComponentOverride
+import com.example.ui.theme.VeilMasterThemeEdits
 import com.example.ui.theme.VeilThemePresetIds
 import com.example.ui.theme.VeilThemeSpec
 import com.squareup.moshi.JsonClass
@@ -922,6 +923,7 @@ data class LauncherPreferences(
     val activeThemeId: String = VeilThemePresetIds.FROSTED,
     val customThemes: List<VeilThemeSpec> = emptyList(),
     val activeThemeOverrides: Map<String, VeilComponentOverride> = emptyMap(),
+    val activeThemeMasterEdits: VeilMasterThemeEdits? = null,
     val hasInitializedDefaults: Boolean = false,
 )
 
@@ -1038,6 +1040,7 @@ data class LauncherBackupSnapshot(
     val activeThemeId: String = VeilThemePresetIds.FROSTED,
     val customThemes: List<VeilThemeSpec> = emptyList(),
     val activeThemeOverrides: Map<String, VeilComponentOverride> = emptyMap(),
+    val activeThemeMasterEdits: VeilMasterThemeEdits? = null,
 )
 
 @Immutable

@@ -760,6 +760,7 @@ class MainActivity : ComponentActivity() {
                     state.preferences.activeThemeId,
                     state.preferences.customThemes,
                     state.preferences.activeThemeOverrides,
+                    state.preferences.activeThemeMasterEdits,
                     state.preferences.folderPopupOpacity,
                     state.preferences.clockGlassOpacity,
                     state.preferences.edgePanelHandleOpacity,
@@ -1120,6 +1121,7 @@ class MainActivity : ComponentActivity() {
                             onSetMasterAccentColorArgb = viewModel::setMasterAccentColorArgb,
                             onSetAdaptiveNightContrastEnabled = viewModel::setAdaptiveNightContrastEnabled,
                             onSetAdaptiveContrastBrightnessThresholdPercent = viewModel::setAdaptiveContrastBrightnessThresholdPercent,
+                            onOpenWallpaperStylesAndThemes = viewModel::openWallpaperStyle,
                             onSetBedtimeSpotifyEnabled = viewModel::setBedtimeSpotifyEnabled,
                             onToggleWakeUpAlarm = { enabled ->
                                 if (!enabled) {
@@ -1316,6 +1318,21 @@ class MainActivity : ComponentActivity() {
                 launchSystemWallpaperChooser()
             },
             onDismiss = viewModel::closeWallpaperStyle,
+            activeTheme = LocalVeilTheme.current,
+            activeThemeId = state.preferences.activeThemeId,
+            customThemes = state.preferences.customThemes,
+            activeThemeOverrides = state.preferences.activeThemeOverrides,
+            activeThemeMasterEdits = state.preferences.activeThemeMasterEdits,
+            onSelectVeilTheme = viewModel::selectVeilTheme,
+            onSaveCustomTheme = viewModel::saveCustomTheme,
+            onDeleteCustomTheme = viewModel::deleteCustomTheme,
+            onUpdateMasterThemeEdits = viewModel::updateActiveThemeMasterEdits,
+            onSetComponentOverride = viewModel::setComponentOverride,
+            onRestoreDefaultTheme = viewModel::restoreDefaultTheme,
+            adaptiveNightContrastEnabled = state.preferences.adaptiveNightContrastEnabled,
+            adaptiveContrastStatus = state.adaptiveContrastStatus,
+            onSetAdaptiveNightContrastEnabled = viewModel::setAdaptiveNightContrastEnabled,
+            onSetAdaptiveContrastBrightnessThresholdPercent = viewModel::setAdaptiveContrastBrightnessThresholdPercent,
         )
 
         if (state.isSeasonalStudioOpen) {

@@ -410,7 +410,7 @@
     <string name="home_menu_add_widget">Add widget</string>
     <string name="home_menu_add_app">Add app</string>
     <string name="home_menu_add_folder">Add folder</string>
-    <string name="home_menu_wallpaper_style">Wallpaper &amp; style</string>
+    <string name="home_menu_wallpaper_style">Wallpaper, Styles &amp; Themes</string>
     <string name="home_menu_veil_settings">Veil settings</string>
 
     <string name="action_remove_from_home">Remove from Home</string>
@@ -472,10 +472,10 @@
 
     <string name="live_wallpaper_label">Veil Live Wallpaper</string>
     <string name="live_wallpaper_description">Supports independent Home and Lock Screen photos, looping videos, and Seasonal Live Wallpapers.</string>
-    <string name="settings_wallpaper_style_title">Wallpaper &amp; style</string>
-    <string name="settings_wallpaper_style_desc">Set separate photos, videos, or seasonal loops for Home and Lock screen</string>
-    <string name="wallpaper_style_title">Wallpaper &amp; style</string>
-    <string name="wallpaper_style_subtitle">Independent Home &amp; Lock Screen photos, videos, and seasonal loops</string>
+    <string name="settings_wallpaper_style_title">Wallpaper, Styles &amp; Themes</string>
+    <string name="settings_wallpaper_style_desc">Browse glass themes, customize surfaces, wallpapers, and night contrast</string>
+    <string name="wallpaper_style_title">Wallpaper, Styles &amp; Themes</string>
+    <string name="wallpaper_style_subtitle">Themes, optical glass styling, wallpapers &amp; contrast</string>
     <string name="wallpaper_system_picker_btn">System</string>
     <string name="wallpaper_home_screen_label">Home Screen</string>
     <string name="wallpaper_lock_screen_label">Lock Screen</string>
@@ -825,4 +825,58 @@
     <string name="settings_fan_folder_drop_here">Drop here to reorder</string>
     <string name="settings_fan_folder_drag_handle_cd">Drag to reorder %1$s</string>
     <string name="settings_fan_folder_reorder_hint">Grab the handle on any folder to drag and reorder</string>
+
+    <string name="theme_hub_tab_themes">Themes</string>
+    <string name="theme_hub_tab_customize">Customize</string>
+    <string name="theme_hub_tab_wallpaper_contrast">Wallpaper &amp; Contrast</string>
+    <string name="theme_hub_live_preview_label">Live Theme Preview</string>
+    <string name="theme_hub_preview_folder">Essentials</string>
+    <string name="theme_hub_preview_notification">2 new alerts</string>
+    <string name="theme_hub_preview_toggle">Glass Sync</string>
+    <string name="theme_hub_preview_accent">Accent</string>
+    <string name="theme_hub_builtin_section">Built-in Presets</string>
+    <string name="theme_hub_custom_section">Saved Custom Themes</string>
+    <string name="theme_hub_custom_empty">Customize properties in the Customize tab, then save your preset here.</string>
+    <string name="theme_hub_active_badge">Active</string>
+    <string name="theme_hub_save_custom_btn">Save as Custom Theme</string>
+    <string name="theme_hub_restore_default_btn">Restore Default</string>
+    <string name="theme_hub_save_dialog_title">Save Custom Theme</string>
+    <string name="theme_hub_save_dialog_desc">Save your current glass optics, accent color, polarity, and overrides as a reusable preset.</string>
+    <string name="theme_hub_save_dialog_placeholder">Theme name</string>
+    <string name="theme_hub_delete_dialog_title">Delete Custom Theme?</string>
+    <string name="theme_hub_delete_dialog_body">Remove \"%1$s\" from your saved themes? If active, Veil will return to Frosted Glass.</string>
+    <string name="theme_hub_delete_confirm">Delete</string>
+    <string name="theme_hub_restore_dialog_title">Restore Default Theme?</string>
+    <string name="theme_hub_restore_dialog_body">Reset back to Frosted Glass and clear all active master customizations and per-component overrides?</string>
+    <string name="theme_hub_restore_confirm">Restore</string>
+    <string name="theme_hub_cd_delete_custom">Delete %1$s</string>
+
+    <string name="theme_customize_master_section">Master Properties</string>
+    <string name="theme_customize_accent_title">Primary Accent Color</string>
+    <string name="theme_customize_accent_preset">Preset</string>
+    <string name="theme_customize_polarity_title">Polarity</string>
+    <string name="theme_customize_polarity_auto">Auto</string>
+    <string name="theme_customize_polarity_light">Light</string>
+    <string name="theme_customize_polarity_dark">Dark</string>
+    <string name="theme_customize_opacity_title">Surface Opacity</string>
+    <string name="theme_customize_blur_title">Blur Intensity</string>
+    <string name="theme_customize_corners_title">Corner Rounding</string>
+    <string name="theme_customize_widgets_inherit_title">Flip-Clock Widgets Inherit Theme</string>
+    <string name="theme_customize_widgets_inherit_desc">Automatically match Flip Forecast and Convex Flip Glass widgets to your active theme</string>
+    <string name="theme_customize_haptics_title">Motion Feel &amp; Haptics</string>
+    <string name="theme_customize_haptics_desc">Enable tactile haptic ticks on glass controls and spring transitions</string>
+    <string name="theme_customize_overrides_title">Component Overrides</string>
+    <string name="theme_customize_overrides_desc">Fine-tune glass opacity and blur for individual launcher surfaces</string>
+    <string name="theme_customize_overrides_count">%1$d custom</string>
+    <string name="theme_customize_inherit_master">Inherit Master Theme</string>
+    <string name="theme_customize_override_opacity">Opacity</string>
+    <string name="theme_customize_override_blur">Blur</string>
+    <string name="theme_customize_override_reset">Reset</string>
+    <string name="theme_component_folders">Folders</string>
+    <string name="theme_component_edge_drawer">Edge Drawer</string>
+    <string name="theme_component_health_bar">Health Bar</string>
+    <string name="theme_component_all_apps">All Apps</string>
+    <string name="theme_component_clock_widgets">Clock Widgets</string>
+    <string name="theme_component_radial_fan">Radial Fan</string>
+    <string name="theme_component_notifications">Notifications</string>
 </resources>

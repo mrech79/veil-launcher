@@ -1,6 +1,9 @@
 package com.example.ui.theme
 
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import com.example.model.ClockWidgetDefaults
 import com.example.model.EdgePanelDefaults
 import com.example.model.FolderPopupDefaults
@@ -129,6 +132,102 @@ fun mapLegacyTransparencyToComponentOverrides(
 }
 
 /**
+ * Layers optional [VeilMasterThemeEdits] cleanly onto a resolved [VeilThemeSpec] without mutating
+ * built-in preset definitions.
+ */
+fun applyMasterThemeEdits(
+    base: VeilThemeSpec,
+    edits: VeilMasterThemeEdits?,
+): VeilThemeSpec {
+    if (edits == null || !edits.hasAnyEdit) return base
+
+    var spec = base
+
+    edits.primaryAccentArgb?.let { accentArgb ->
+        val accentColor = Color(accentArgb.toInt()).copy(alpha = 1f)
+        val secondaryArgb = lerp(accentColor, Color.White, 0.35f).toArgb().toLong() and 0xFFFFFFFFL
+        val updatedSurfaceBase = if (spec.glassMode == VeilGlassMode.TINTED) {
+            lerp(Color(spec.surfaceBaseArgb.toInt()), accentColor, 0.22f).toArgb().toLong() and 0xFFFFFFFFL
+        } else {
+            spec.surfaceBaseArgb
+        }
+        spec = spec.copy(
+            primaryAccentArgb = accentArgb,
+            secondaryAccentArgb = secondaryArgb,
+            surfaceBaseArgb = updatedSurfaceBase,
+        )
+    }
+
+    edits.polarity?.let { polarity ->
+        val accentColor = Color(spec.primaryAccentArgb.toInt()).copy(alpha = 1f)
+        spec = when (polarity) {
+            VeilThemePolarity.LIGHT -> spec.copy(
+                polarity = VeilThemePolarity.LIGHT,
+                surfaceBaseArgb = lerp(Color(0xFFEBF2FA), accentColor, 0.12f).toArgb().toLong() and 0xFFFFFFFFL,
+                onSurfaceArgb = 0xFF111926L,
+                onSurfaceMutedArgb = 0xFF425066L,
+            )
+            VeilThemePolarity.DARK -> spec.copy(
+                polarity = VeilThemePolarity.DARK,
+                surfaceBaseArgb = lerp(Color(0xFF0E1420), accentColor, 0.08f).toArgb().toLong() and 0xFFFFFFFFL,
+                onSurfaceArgb = 0xFFF4F7FCL,
+                onSurfaceMutedArgb = 0xFFB2C0D4L,
+            )
+            VeilThemePolarity.AUTO -> spec.copy(polarity = VeilThemePolarity.AUTO)
+        }
+    }
+
+    edits.surfaceOpacity?.let { targetElevatedOpacity ->
+        val clampedTarget = targetElevatedOpacity.coerceIn(0.10f, 0.90f)
+        val currentElevated = spec.surfaceTiers[VeilSurfaceTier.ELEVATED]?.opacity ?: 0.42f
+        val delta = clampedTarget - currentElevated
+        val adjustedTiers = spec.surfaceTiers.mapValues { (tier, tierSpec) ->
+            val nextOpacity = when (tier) {
+                VeilSurfaceTier.SUBTLE -> (tierSpec.opacity + delta * 0.85f).coerceIn(0.06f, 0.84f)
+                VeilSurfaceTier.ELEVATED -> clampedTarget
+                VeilSurfaceTier.OVERLAY -> (tierSpec.opacity + delta * 0.90f).coerceIn(0.18f, 0.95f)
+            }
+            tierSpec.copy(opacity = nextOpacity)
+        }
+        spec = spec.copy(surfaceTiers = adjustedTiers)
+    }
+
+    edits.blurIntensityDp?.let { targetOverlayBlur ->
+        val clampedOverlay = targetOverlayBlur.coerceIn(0f, 28f)
+        val adjustedTiers = spec.surfaceTiers.mapValues { (tier, tierSpec) ->
+            val nextBlur = when (tier) {
+                VeilSurfaceTier.SUBTLE -> (clampedOverlay * 0.50f).coerceIn(0f, 14f)
+                VeilSurfaceTier.ELEVATED -> (clampedOverlay * 0.78f).coerceIn(0f, 22f)
+                VeilSurfaceTier.OVERLAY -> clampedOverlay
+            }
+            tierSpec.copy(blurRadiusDp = nextBlur)
+        }
+        spec = spec.copy(surfaceTiers = adjustedTiers)
+    }
+
+    edits.cornerRoundingDp?.let { targetMediumCorner ->
+        val clampedMedium = targetMediumCorner.coerceIn(4f, 32f)
+        spec = spec.copy(
+            shape = spec.shape.copy(
+                smallCornerDp = (clampedMedium * 0.66f).coerceIn(2f, 22f),
+                mediumCornerDp = clampedMedium,
+                largeCornerDp = (clampedMedium * 1.42f).coerceIn(8f, 40f),
+            ),
+        )
+    }
+
+    edits.widgetsInheritTheme?.let { inherit ->
+        spec = spec.copy(widgetsInheritTheme = inherit)
+    }
+
+    edits.hapticsEnabled?.let { haptics ->
+        spec = spec.copy(motion = spec.motion.copy(hapticsEnabled = haptics))
+    }
+
+    return spec
+}
+
+/**
  * Resolves the active [VeilThemeSpec] for root [LocalVeilTheme] provisioning from persisted
  * preferences and live wallpaper/adaptive state.
  */
@@ -151,9 +250,13 @@ fun resolveActiveVeilTheme(
             null
         },
     )
+    val customized = applyMasterThemeEdits(
+        base = synced,
+        edits = preferences.activeThemeMasterEdits,
+    )
     val mergedOverrides = LinkedHashMap<String, VeilComponentOverride>().apply {
         putAll(base.componentOverrides)
         putAll(mapLegacyTransparencyToComponentOverrides(preferences))
     }
-    return synced.copy(componentOverrides = mergedOverrides)
+    return customized.copy(componentOverrides = mergedOverrides)
 }

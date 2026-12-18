@@ -132,11 +132,14 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
+import com.example.ui.components.WallpaperStyleDialog
+import com.example.ui.components.WallpaperThemeHubTab
 import com.example.ui.components.hitTestRadialSlot
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveDualActionButtonIconColor
 import com.example.ui.components.resolveRadialFolderIconStyle
 import com.example.ui.components.resolveRadialTarget
+import com.example.ui.theme.VeilMasterThemeEdits
 import com.example.ui.screens.DrawerInstantResult
 import com.example.ui.screens.HOME_ALIGNED_SCALE
 import com.example.ui.screens.HOME_DRAG_FINGER_LIFT_DP
@@ -5464,6 +5467,387 @@ class ExampleRobolectricTest {
     repository.reorderFolderApps(folder.id, expectedPersistedOrder)
     val persistedFolder = repository.preferencesFlow.first().folders.first { it.id == folder.id }
     assertEquals(expectedPersistedOrder, persistedFolder.appKeys)
+  }
+
+  @Test
+  fun `phase 5 wallpaper styles and themes hub switches cleanly between all 3 tabs`() {
+    val activeTheme = VeilThemePresets.Frosted
+
+    composeTestRule.setContent {
+      androidx.compose.runtime.CompositionLocalProvider(LocalVeilTheme provides activeTheme) {
+        MyApplicationTheme {
+          WallpaperStyleDialog(
+            visible = true,
+            homeSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+            lockSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+            hubState = WallpaperHubState(),
+            weatherState = WeatherState.Loading,
+            useFahrenheit = true,
+            pendingDraft = null,
+            isVeilLiveWallpaperActive = false,
+            isBusy = false,
+            onPickPhotoUris = {},
+            onPickVideoUri = {},
+            onSelectBuiltInLandscapes = {},
+            onApplyBuiltInLandscapeStatic = {},
+            onAdvanceShuffleNext = {},
+            onToggleMakeDynamic = {},
+            dynamicWeatherEffectsEnabled = true,
+            onToggleDynamicWeatherEffects = {},
+            onCyclePreviewWeather = {},
+            onSetDynamicWallpaper = {},
+            onRequestWeatherPermission = {},
+            onOpenSeasonalStudio = {},
+            onToggleDraftFitMode = {},
+            onApplyDraft = {},
+            onDiscardDraft = {},
+            onClearSlot = {},
+            onActivateSystemLiveWallpaper = {},
+            onOpenSystemWallpaperChooser = {},
+            onDismiss = {},
+            activeTheme = activeTheme,
+            activeThemeId = activeTheme.id,
+            customThemes = emptyList(),
+            activeThemeOverrides = emptyMap(),
+            adaptiveNightContrastEnabled = true,
+            adaptiveContrastStatus = AdaptiveNightContrastStatus(),
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    // Header renamed to Wallpaper, Styles & Themes + Tab 1 (Themes) active by default
+    composeTestRule.onNodeWithText("Wallpaper, Styles & Themes").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_hub_themes_tab_content").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_hub_live_preview_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_preset_card_frosted").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_preset_card_ambient").performScrollTo().assertIsDisplayed()
+
+    // Switch to Tab 2 (Customize)
+    composeTestRule.onNodeWithTag("theme_hub_tab_customize").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("theme_hub_customize_tab_content").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_customize_master_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_component_overrides_header").performScrollTo().assertIsDisplayed()
+    // Component overrides collapsed by default
+    composeTestRule.onNodeWithTag("theme_override_row_folders").assertDoesNotExist()
+
+    // Switch to Tab 3 (Wallpaper & Contrast)
+    composeTestRule.onNodeWithTag("theme_hub_tab_wallpaper_contrast").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("theme_hub_wallpaper_contrast_tab_content").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wallpaper_preview_card_home").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wallpaper_make_dynamic_btn").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wallpaper_dynamic_weather_effects_switch").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_switch").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `phase 5 saving applying and deleting a custom theme updates state and persists properly`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+    repo.restoreDefaultTheme()
+
+    var prefs by mutableStateOf(repo.preferencesFlow.first())
+    var lastSavedId: String? = null
+
+    try {
+      composeTestRule.setContent {
+        val resolved = resolveActiveVeilTheme(prefs)
+        androidx.compose.runtime.CompositionLocalProvider(LocalVeilTheme provides resolved) {
+          MyApplicationTheme {
+            WallpaperStyleDialog(
+              visible = true,
+              homeSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+              lockSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+              hubState = WallpaperHubState(),
+              weatherState = WeatherState.Loading,
+              useFahrenheit = true,
+              pendingDraft = null,
+              isVeilLiveWallpaperActive = false,
+              isBusy = false,
+              onPickPhotoUris = {},
+              onPickVideoUri = {},
+              onSelectBuiltInLandscapes = {},
+              onApplyBuiltInLandscapeStatic = {},
+              onAdvanceShuffleNext = {},
+              onToggleMakeDynamic = {},
+              onCyclePreviewWeather = {},
+              onSetDynamicWallpaper = {},
+              onRequestWeatherPermission = {},
+              onOpenSeasonalStudio = {},
+              onToggleDraftFitMode = {},
+              onApplyDraft = {},
+              onDiscardDraft = {},
+              onClearSlot = {},
+              onActivateSystemLiveWallpaper = {},
+              onOpenSystemWallpaperChooser = {},
+              onDismiss = {},
+              activeTheme = resolved,
+              activeThemeId = prefs.activeThemeId,
+              customThemes = prefs.customThemes,
+              activeThemeOverrides = prefs.activeThemeOverrides,
+              activeThemeMasterEdits = prefs.activeThemeMasterEdits,
+              onSelectVeilTheme = { id ->
+                runBlocking {
+                  repo.selectVeilTheme(id)
+                  prefs = repo.preferencesFlow.first()
+                }
+              },
+              onSaveCustomTheme = { theme ->
+                lastSavedId = theme.id
+                runBlocking {
+                  repo.saveCustomTheme(theme)
+                  repo.selectVeilTheme(theme.id)
+                  prefs = repo.preferencesFlow.first()
+                }
+              },
+              onDeleteCustomTheme = { id ->
+                runBlocking {
+                  repo.deleteCustomTheme(id)
+                  prefs = repo.preferencesFlow.first()
+                }
+              },
+            )
+          }
+        }
+      }
+
+      composeTestRule.waitForIdle()
+
+      // Save current configuration as a custom theme via VeilDialog
+      composeTestRule.onNodeWithTag("theme_save_custom_btn").performClick()
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("theme_save_custom_dialog").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("theme_save_name_input").performTextInput("Midnight Aurora")
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("theme_save_confirm_btn").performClick()
+      composeTestRule.waitForIdle()
+
+      val savedId = lastSavedId
+      assertNotNull("Expected custom theme ID to be created", savedId)
+      assertEquals(savedId, prefs.activeThemeId)
+      assertTrue(prefs.customThemes.any { it.id == savedId && it.name == "Midnight Aurora" })
+
+      // Switch to Smoked Obsidian preset, then apply the saved custom theme from Saved Custom Themes
+      composeTestRule.onNodeWithTag("theme_preset_card_smoked").performScrollTo().performClick()
+      composeTestRule.waitForIdle()
+      assertEquals(VeilThemePresetIds.SMOKED, repo.preferencesFlow.first().activeThemeId)
+
+      composeTestRule.onNodeWithTag("theme_custom_apply_$savedId").performScrollTo().performClick()
+      composeTestRule.waitForIdle()
+      assertEquals(savedId, repo.preferencesFlow.first().activeThemeId)
+
+      // Delete the saved custom theme via VeilDialog confirmation
+      composeTestRule.onNodeWithTag("theme_custom_delete_$savedId").performScrollTo().performClick()
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("theme_delete_confirm_dialog").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("theme_delete_confirm_btn").performClick()
+      composeTestRule.waitForIdle()
+
+      val afterDelete = repo.preferencesFlow.first()
+      assertTrue(afterDelete.customThemes.none { it.id == savedId })
+      assertEquals(VeilThemePresetIds.FROSTED, afterDelete.activeThemeId)
+    } finally {
+      lastSavedId?.let { repo.deleteCustomTheme(it) }
+      repo.restoreDefaultTheme()
+    }
+  }
+
+  @Test
+  fun `phase 5 restoring default theme resets activeThemeId to frosted and clears overrides`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    try {
+      repo.selectVeilTheme(VeilThemePresetIds.LIQUID)
+      repo.updateActiveThemeMasterEdits(
+        VeilMasterThemeEdits(
+          polarity = VeilThemePolarity.DARK,
+          surfaceOpacity = 0.70f,
+          widgetsInheritTheme = false,
+        ),
+      )
+      repo.setComponentOverride(
+        VeilComponentKeys.FOLDERS,
+        VeilComponentOverride(opacity = 0.55f, blurRadiusDp = 18f, inheritMasterTheme = false),
+      )
+      var prefs by mutableStateOf(repo.preferencesFlow.first())
+      assertEquals(VeilThemePresetIds.LIQUID, prefs.activeThemeId)
+      assertTrue(prefs.activeThemeOverrides.containsKey(VeilComponentKeys.FOLDERS))
+      assertNotNull(prefs.activeThemeMasterEdits)
+
+      composeTestRule.setContent {
+        val resolved = resolveActiveVeilTheme(prefs)
+        androidx.compose.runtime.CompositionLocalProvider(LocalVeilTheme provides resolved) {
+          MyApplicationTheme {
+            WallpaperStyleDialog(
+              visible = true,
+              homeSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+              lockSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+              hubState = WallpaperHubState(),
+              weatherState = WeatherState.Loading,
+              useFahrenheit = true,
+              pendingDraft = null,
+              isVeilLiveWallpaperActive = false,
+              isBusy = false,
+              onPickPhotoUris = {},
+              onPickVideoUri = {},
+              onSelectBuiltInLandscapes = {},
+              onApplyBuiltInLandscapeStatic = {},
+              onAdvanceShuffleNext = {},
+              onToggleMakeDynamic = {},
+              onCyclePreviewWeather = {},
+              onSetDynamicWallpaper = {},
+              onRequestWeatherPermission = {},
+              onOpenSeasonalStudio = {},
+              onToggleDraftFitMode = {},
+              onApplyDraft = {},
+              onDiscardDraft = {},
+              onClearSlot = {},
+              onActivateSystemLiveWallpaper = {},
+              onOpenSystemWallpaperChooser = {},
+              onDismiss = {},
+              activeTheme = resolved,
+              activeThemeId = prefs.activeThemeId,
+              customThemes = prefs.customThemes,
+              activeThemeOverrides = prefs.activeThemeOverrides,
+              activeThemeMasterEdits = prefs.activeThemeMasterEdits,
+              onRestoreDefaultTheme = {
+                runBlocking {
+                  repo.restoreDefaultTheme()
+                  prefs = repo.preferencesFlow.first()
+                }
+              },
+            )
+          }
+        }
+      }
+
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("theme_restore_default_btn").performClick()
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("theme_restore_confirm_dialog").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("theme_restore_confirm_btn").performClick()
+      composeTestRule.waitForIdle()
+
+      val restored = repo.preferencesFlow.first()
+      assertEquals(VeilThemePresetIds.FROSTED, restored.activeThemeId)
+      assertTrue("Expected component overrides cleared", restored.activeThemeOverrides.isEmpty())
+      assertEquals(null, restored.activeThemeMasterEdits)
+    } finally {
+      repo.restoreDefaultTheme()
+    }
+  }
+
+  @Test
+  fun `phase 5 toggling inherit master theme off exposes and applies component override`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+    repo.restoreDefaultTheme()
+
+    var prefs by mutableStateOf(repo.preferencesFlow.first())
+
+    try {
+      composeTestRule.setContent {
+        val resolved = resolveActiveVeilTheme(prefs)
+        androidx.compose.runtime.CompositionLocalProvider(LocalVeilTheme provides resolved) {
+          MyApplicationTheme {
+            WallpaperStyleDialog(
+              visible = true,
+              initialTab = WallpaperThemeHubTab.CUSTOMIZE,
+              homeSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+              lockSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+              hubState = WallpaperHubState(),
+              weatherState = WeatherState.Loading,
+              useFahrenheit = true,
+              pendingDraft = null,
+              isVeilLiveWallpaperActive = false,
+              isBusy = false,
+              onPickPhotoUris = {},
+              onPickVideoUri = {},
+              onSelectBuiltInLandscapes = {},
+              onApplyBuiltInLandscapeStatic = {},
+              onAdvanceShuffleNext = {},
+              onToggleMakeDynamic = {},
+              onCyclePreviewWeather = {},
+              onSetDynamicWallpaper = {},
+              onRequestWeatherPermission = {},
+              onOpenSeasonalStudio = {},
+              onToggleDraftFitMode = {},
+              onApplyDraft = {},
+              onDiscardDraft = {},
+              onClearSlot = {},
+              onActivateSystemLiveWallpaper = {},
+              onOpenSystemWallpaperChooser = {},
+              onDismiss = {},
+              activeTheme = resolved,
+              activeThemeId = prefs.activeThemeId,
+              customThemes = prefs.customThemes,
+              activeThemeOverrides = prefs.activeThemeOverrides,
+              activeThemeMasterEdits = prefs.activeThemeMasterEdits,
+              onSetComponentOverride = { key, override ->
+                runBlocking {
+                  repo.setComponentOverride(key, override)
+                  prefs = repo.preferencesFlow.first()
+                }
+              },
+            )
+          }
+        }
+      }
+
+      composeTestRule.waitForIdle()
+      // Expand Component Overrides section
+      composeTestRule.onNodeWithTag("theme_component_overrides_header").performScrollTo().performClick()
+      composeTestRule.waitForIdle()
+
+      // Verify folders row inherits master theme initially and override sliders are hidden
+      composeTestRule.onNodeWithTag("theme_override_inherit_switch_folders")
+        .performScrollTo()
+        .assertIsOn()
+      composeTestRule.onNodeWithTag("theme_override_opacity_slider_folders").assertDoesNotExist()
+
+      // Toggle Inherit Master Theme OFF for folders
+      composeTestRule.onNodeWithTag("theme_override_inherit_switch_folders").performClick()
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("theme_override_inherit_switch_folders").assertIsOff()
+      composeTestRule.onNodeWithTag("theme_override_opacity_slider_folders").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("theme_override_blur_slider_folders").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("theme_override_reset_btn_folders").performScrollTo().assertIsDisplayed()
+
+      // Adjust override opacity slider and confirm persisted + resolved override
+      composeTestRule.onNodeWithTag("theme_override_opacity_slider_folders")
+        .performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
+          setProgress(0.74f)
+        }
+      composeTestRule.waitForIdle()
+
+      val updatedPrefs = repo.preferencesFlow.first()
+      val folderOverride = updatedPrefs.activeThemeOverrides[VeilComponentKeys.FOLDERS]
+      assertNotNull(folderOverride)
+      assertFalse(folderOverride!!.inheritMasterTheme)
+      assertEquals(0.74f, folderOverride.opacity ?: -1f, 0.02f)
+
+      val effectiveFoldersSpec = resolveEffectiveSurfaceSpec(
+        theme = resolveActiveVeilTheme(updatedPrefs),
+        tier = VeilSurfaceTier.ELEVATED,
+        componentKey = VeilComponentKeys.FOLDERS,
+        wallpaperLuminance = 0.30f,
+        isAdaptiveNightActive = false,
+      )
+      assertEquals(0.74f, effectiveFoldersSpec.opacity, 0.02f)
+
+      // Tap Reset to clear the override and re-inherit master theme
+      composeTestRule.onNodeWithTag("theme_override_reset_btn_folders").performScrollTo().performClick()
+      composeTestRule.waitForIdle()
+      assertEquals(null, repo.preferencesFlow.first().activeThemeOverrides[VeilComponentKeys.FOLDERS])
+      composeTestRule.onNodeWithTag("theme_override_inherit_switch_folders").performScrollTo().assertIsOn()
+    } finally {
+      repo.restoreDefaultTheme()
+    }
   }
 }
 

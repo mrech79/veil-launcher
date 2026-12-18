@@ -84,6 +84,7 @@ import com.example.ui.theme.MAX_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT
 import com.example.ui.theme.MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT
 import com.example.ui.theme.SETTINGS_SCREEN_BRIGHTNESS_FLOAT
 import com.example.ui.theme.VeilComponentOverride
+import com.example.ui.theme.VeilMasterThemeEdits
 import com.example.ui.theme.VeilThemeSpec
 import com.example.ui.theme.WallpaperLuminanceSampler
 import com.example.ui.theme.readAdaptiveContrastState
@@ -3343,8 +3344,15 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.selectVeilTheme(themeId) }
     }
 
+    fun updateActiveThemeMasterEdits(edits: VeilMasterThemeEdits?) {
+        viewModelScope.launch { prefsRepository.updateActiveThemeMasterEdits(edits) }
+    }
+
     fun saveCustomTheme(theme: VeilThemeSpec) {
-        viewModelScope.launch { prefsRepository.saveCustomTheme(theme) }
+        viewModelScope.launch {
+            prefsRepository.saveCustomTheme(theme)
+            prefsRepository.selectVeilTheme(theme.id)
+        }
     }
 
     fun deleteCustomTheme(themeId: String) {

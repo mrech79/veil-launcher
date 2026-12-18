@@ -134,6 +134,31 @@ data class VeilComponentOverride(
 }
 
 /**
+ * Optional live master-level customization layered atop the selected [VeilThemeSpec].
+ * Cleared automatically when switching presets or restoring default theme.
+ */
+@Immutable
+@JsonClass(generateAdapter = true)
+data class VeilMasterThemeEdits(
+    val primaryAccentArgb: Long? = null,
+    val polarity: VeilThemePolarity? = null,
+    val surfaceOpacity: Float? = null,
+    val blurIntensityDp: Float? = null,
+    val cornerRoundingDp: Float? = null,
+    val widgetsInheritTheme: Boolean? = null,
+    val hapticsEnabled: Boolean? = null,
+) {
+    val hasAnyEdit: Boolean
+        get() = primaryAccentArgb != null ||
+            polarity != null ||
+            surfaceOpacity != null ||
+            blurIntensityDp != null ||
+            cornerRoundingDp != null ||
+            widgetsInheritTheme != null ||
+            hapticsEnabled != null
+}
+
+/**
  * Complete, serializable Master Theme specification for Veil Launcher.
  */
 @Immutable
