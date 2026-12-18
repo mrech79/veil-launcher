@@ -27,11 +27,11 @@
     <string name="empty_folder_hint">Empty folder — long-press home to add apps</string>
     <string name="swipe_up_label">All apps</string>
 
-    <string name="drawer_search_placeholder">Search apps…</string>
+    <string name="drawer_search_placeholder">Search apps &amp; settings…</string>
     <string name="drawer_filter_all">All</string>
     <string name="drawer_filter_personal">Personal</string>
     <string name="drawer_filter_work">Work</string>
-    <string name="drawer_empty_results">No matching apps</string>
+    <string name="drawer_empty_results">No matching results</string>
     <string name="drawer_action_favorite">Favorite</string>
     <string name="drawer_action_unfavorite">Unfavorite</string>
     <string name="drawer_action_add_folder">Add to folder</string>
@@ -290,7 +290,7 @@
     <string name="clock_font_primary_label">Primary text (day / main time)</string>
     <string name="clock_font_secondary_label">Secondary text (time, date, alarm, battery)</string>
     <string name="clock_font_reset">Reset sizes</string>
-    <string name="cd_move_action_button">Drag to move button left or right</string>
+    <string name="cd_move_action_button">Drag to move button anywhere on screen</string>
     <string name="shade_active_alerts_title">Folder Alerts</string>
     <string name="shade_clear_all_alerts">Clear all</string>
     <string name="cd_dismiss_alert">Dismiss alert</string>
@@ -600,6 +600,11 @@
 
     <string name="drawer_math_copied">Copied</string>
     <string name="drawer_math_tap_to_copy">Tap to copy</string>
+    <string name="drawer_section_instant_answer">Quick Answer</string>
+    <string name="drawer_section_apps">Apps</string>
+    <string name="drawer_section_system_settings">System Settings</string>
+    <string name="drawer_setting_unavailable">Unable to open this setting</string>
+    <string name="cd_drawer_open_setting">Open %1$s settings</string>
     <string name="drawer_contacts_section_label">Contacts</string>
     <string name="drawer_contacts_permission_title">Search &amp; call contacts directly</string>
     <string name="drawer_contacts_permission_action">Allow</string>
@@ -670,7 +675,7 @@
     <string name="settings_places_api_key_clear">Clear</string>
     <string name="cd_places_api_key_show">Show API key</string>
     <string name="cd_places_api_key_hide">Hide API key</string>
-    <string name="drawer_places_section_label">Places &amp; Navigation</string>
+    <string name="drawer_places_section_label">Maps / Places</string>
     <string name="cd_drawer_place_navigate">Navigate to %1$s</string>
     <string name="drawer_places_navigation_unavailable">No maps or navigation app available</string>
     <string name="work_profile_status_active">Active</string>
@@ -683,13 +688,17 @@
     <string name="radial_menu_button_settings_hint">Release for Options</string>
     <string name="radial_button_menu_move">Move Button</string>
     <string name="radial_button_menu_settings">Button Settings</string>
-    <string name="radial_move_mode_hint">Drag left or right</string>
+    <string name="radial_move_mode_hint">Drag anywhere on screen</string>
     <string name="radial_move_mode_done">Done</string>
     <string name="settings_hide_desktop_folders">Hide desktop folder icons</string>
     <string name="settings_hide_desktop_folders_desc">Keep home clean and use 5-way radial arc to open folders</string>
     <string name="radial_drop_to_absorb_hint">Drop to add to 5-way fan</string>
     <string name="folder_action_move_to_desktop">Move to Desktop</string>
     <string name="folder_action_move_to_fan">Move to 5-Way Fan</string>
+    <string name="settings_action_button_position_title">Button Position on Home</string>
+    <string name="settings_action_button_position_desc">Drag the 5-way button anywhere within safe screen bounds</string>
+    <string name="settings_action_button_move_btn">Move</string>
+    <string name="settings_action_button_reset_pos_btn">Reset</string>
     <string name="settings_fan_folders_title">5-Way Fan Folders</string>
     <string name="settings_fan_folders_desc">Folders fanned radially when you press and hold the 5-way button</string>
     <string name="settings_fan_folders_new">New Folder</string>
@@ -699,6 +708,8 @@
     <string name="settings_fan_folder_move_to_desktop">Move to Desktop</string>
     <string name="settings_fan_folder_remove_cd">Remove %1$s from 5-way fan and place on desktop</string>
     <string name="settings_fan_folder_edit_cd">Edit %1$s</string>
+    <string name="settings_fan_folder_move_up_cd">Move %1$s up in radial fan</string>
+    <string name="settings_fan_folder_move_down_cd">Move %1$s down in radial fan</string>
     <string name="weather_local_fallback">Local Weather</string>
 
     <string name="settings_group_back_tap">Back Tap Gesture</string>
@@ -790,4 +801,14 @@
     <string name="bedtime_spotify_connected_toast">Spotify connected</string>
     <string name="settings_bedtime_spotify_enabled_title">Bedtime Spotify Playlists</string>
     <string name="settings_bedtime_spotify_enabled_desc">Show the floating crescent-moon icon for quick sleep playlists while Bedtime Mode is active</string>
+    <string name="wake_up_alarm_status_on">Wake On</string>
+    <string name="wake_up_alarm_status_off">Wake Off</string>
+    <string name="cd_wake_up_alarm_toggle_on">Turn on wake-up alarm</string>
+    <string name="cd_wake_up_alarm_toggle_off">Turn off wake-up alarm</string>
+    <string name="wake_up_alarm_permission_title">Allow Alarms &amp; Reminders</string>
+    <string name="wake_up_alarm_permission_body">Veil needs Android Alarms &amp; reminders permission to schedule your wake-up alarm reliably. Open system settings to allow it?</string>
+    <string name="wake_up_alarm_permission_open_settings">Open Settings</string>
+    <string name="wake_up_alarm_notification_channel_name">Wake-Up Alarm</string>
+    <string name="wake_up_alarm_notification_title">Wake-Up Alarm</string>
+    <string name="wake_up_alarm_notification_body">Time to wake up</string>
 </resources>

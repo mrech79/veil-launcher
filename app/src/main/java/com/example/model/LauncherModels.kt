@@ -847,6 +847,7 @@ data class LauncherPreferences(
     val buttonSwipeRightAppKey: String? = null,
     val dualButtonIconKey: String = DualButtonIconKey.AUTO,
     val actionButtonHorizontalBias: Float = 1.0f,
+    val actionButtonVerticalBias: Float = 1.0f,
     val actionButtonDynamicColor: Boolean = false,
     val actionButtonColorArgb: Long? = null,
     val actionButtonIconColorArgb: Long? = null,
@@ -907,6 +908,9 @@ data class LauncherPreferences(
     val spotifySleepPlaylists: List<SpotifySleepPlaylist> = emptyList(),
     val defaultSpotifySleepPlaylistId: String? = null,
     val bedtimeSpotifyEnabled: Boolean = true,
+    val wakeUpAlarmEnabled: Boolean = false,
+    val wakeUpAlarmHour: Int = 7,
+    val wakeUpAlarmMinute: Int = 0,
     val hasInitializedDefaults: Boolean = false,
 )
 
@@ -959,6 +963,7 @@ data class LauncherBackupSnapshot(
     val buttonSwipeRightAppKey: String? = null,
     val dualButtonIconKey: String = DualButtonIconKey.AUTO,
     val actionButtonHorizontalBias: Float = 1.0f,
+    val actionButtonVerticalBias: Float = 1.0f,
     val actionButtonDynamicColor: Boolean = false,
     val actionButtonColorArgb: Long? = null,
     val actionButtonIconColorArgb: Long? = null,
@@ -1015,6 +1020,9 @@ data class LauncherBackupSnapshot(
     val spotifySleepPlaylists: List<SpotifySleepPlaylist> = emptyList(),
     val defaultSpotifySleepPlaylistId: String? = null,
     val bedtimeSpotifyEnabled: Boolean = true,
+    val wakeUpAlarmEnabled: Boolean = false,
+    val wakeUpAlarmHour: Int = 7,
+    val wakeUpAlarmMinute: Int = 0,
 )
 
 @Immutable
@@ -1163,6 +1171,7 @@ data class LauncherUiState(
     val reorderingFolderId: String? = null,
     val isReorderingFolders: Boolean = false,
     val isReorderingFavorites: Boolean = false,
+    val actionButtonMoveRequestTick: Int = 0,
     val shadeStage: Int = 0,
     val hasContactsPermission: Boolean = false,
     val deviceContacts: List<DeviceContact> = emptyList(),

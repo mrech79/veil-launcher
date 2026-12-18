@@ -64,6 +64,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -76,6 +77,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Restore
@@ -137,6 +139,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -269,6 +272,7 @@ fun SettingsBottomSheet(
     onSetAdaptiveNightContrastEnabled: (Boolean) -> Unit = {},
     onSetAdaptiveContrastBrightnessThresholdPercent: (Int) -> Unit = {},
     onSetBedtimeSpotifyEnabled: (Boolean) -> Unit = {},
+    onToggleWakeUpAlarm: (Boolean) -> Unit = {},
     onSetShowNotificationDots: (Boolean) -> Unit,
     onSetNotificationPreviewPrivacy: (String) -> Unit,
     onToggleQuickReplyBubbles: (Boolean) -> Unit = {},
@@ -290,6 +294,9 @@ fun SettingsBottomSheet(
     onCreateFanFolder: () -> Unit = {},
     onEditFanFolder: (AppFolder) -> Unit = {},
     onMoveFolderToDesktop: (String) -> Unit = {},
+    onReorderFanFolders: (List<String>) -> Unit = {},
+    onMoveActionButtonOnHome: () -> Unit = {},
+    onResetActionButtonPosition: () -> Unit = {},
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
     onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
     onSetEdgePanelHandleHeightFraction: (Float) -> Unit = {},
@@ -595,6 +602,10 @@ fun SettingsBottomSheet(
         "folders",
         "new folder",
         "desktop",
+        "reorder",
+        "order",
+        "move",
+        "position",
     )
     val showGroupActionButton = !isSearching || actionHeaderMatch
 
@@ -875,11 +886,69 @@ fun SettingsBottomSheet(
                         text = stringResource(R.string.settings_title),
                         style = MaterialTheme.typography.headlineMedium,
                         color = VeilSilver,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = stringResource(R.string.settings_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = VeilMutedSilver,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val isWakeAlarmOn = state.preferences.wakeUpAlarmEnabled
+                val wakeAlarmStatusText = if (isWakeAlarmOn) {
+                    stringResource(R.string.wake_up_alarm_status_on)
+                } else {
+                    stringResource(R.string.wake_up_alarm_status_off)
+                }
+                val wakeAlarmSwitchCd = if (isWakeAlarmOn) {
+                    stringResource(R.string.cd_wake_up_alarm_toggle_off)
+                } else {
+                    stringResource(R.string.cd_wake_up_alarm_toggle_on)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onToggleWakeUpAlarm(!isWakeAlarmOn) }
+                        .testTag("settings_top_bar_wake_alarm_toggle"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Alarm,
+                        contentDescription = null,
+                        tint = if (isWakeAlarmOn) accentColor else VeilMutedSilver,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = wakeAlarmStatusText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = if (isWakeAlarmOn) accentColor else VeilMutedSilver,
+                        maxLines = 1,
+                    )
+                    Switch(
+                        checked = isWakeAlarmOn,
+                        onCheckedChange = onToggleWakeUpAlarm,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF06131A),
+                            checkedTrackColor = accentColor,
+                            checkedBorderColor = accentColor,
+                            uncheckedThumbColor = VeilMutedSilver,
+                            uncheckedTrackColor = Color.Transparent,
+                            uncheckedBorderColor = VeilMutedSilver.copy(alpha = 0.72f),
+                        ),
+                        modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = 0.76f
+                                scaleY = 0.76f
+                            }
+                            .semantics { contentDescription = wakeAlarmSwitchCd }
+                            .testTag("settings_top_bar_wake_alarm_switch"),
                     )
                 }
                 IconButton(onClick = onDismiss) {
@@ -1525,6 +1594,71 @@ fun SettingsBottomSheet(
 
                         HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
 
+                        val isButtonAtDefaultCorner =
+                            state.preferences.actionButtonHorizontalBias >= 0.995f &&
+                                state.preferences.actionButtonVerticalBias >= 0.995f
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_action_button_position_title),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = VeilSilver,
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_action_button_position_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VeilMutedSilver,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            if (!isButtonAtDefaultCorner) {
+                                TextButton(
+                                    onClick = onResetActionButtonPosition,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("setting_action_button_reset_position"),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_action_button_reset_pos_btn),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = VeilMutedSilver,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            OutlinedButton(
+                                onClick = onMoveActionButtonOnHome,
+                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = accentColor.copy(alpha = 0.14f),
+                                    contentColor = accentColor,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("setting_action_button_move_position"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.OpenWith,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_action_button_move_btn),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
                         val fanFolders = remember(state.homeFolders) {
                             state.homeFolders.filter { it.folder.showInRadialFan }
                         }
@@ -1597,7 +1731,10 @@ fun SettingsBottomSheet(
                                     .fillMaxWidth()
                                     .testTag("setting_fan_folders_list"),
                             ) {
-                                fanFolders.forEach { folderUi ->
+                                val fanFolderIds = remember(fanFolders) {
+                                    fanFolders.map { it.folder.id }
+                                }
+                                fanFolders.forEachIndexed { index, folderUi ->
                                     val folder = folderUi.folder
                                     val packBitmap = state.folderPackIcons[folder.id]
                                     val appCountLabel = if (folderUi.apps.size == 1) {
@@ -1607,6 +1744,8 @@ fun SettingsBottomSheet(
                                     }
                                     val editCd = stringResource(R.string.settings_fan_folder_edit_cd, folder.name)
                                     val removeCd = stringResource(R.string.settings_fan_folder_remove_cd, folder.name)
+                                    val moveUpCd = stringResource(R.string.settings_fan_folder_move_up_cd, folder.name)
+                                    val moveDownCd = stringResource(R.string.settings_fan_folder_move_down_cd, folder.name)
 
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
@@ -1616,77 +1755,132 @@ fun SettingsBottomSheet(
                                             .fillMaxWidth()
                                             .testTag("setting_fan_folder_row_${folder.id}"),
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(min = 56.dp)
-                                                .clickable { onEditFanFolder(folder) }
-                                                .semantics { contentDescription = editCd }
-                                                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                                        ) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier
-                                                    .size(36.dp)
-                                                    .clip(CircleShape)
-                                                    .background(accentColor.copy(alpha = 0.14f))
-                                                    .border(1.dp, accentColor.copy(alpha = 0.32f), CircleShape),
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 56.dp)
+                                                    .clickable { onEditFanFolder(folder) }
+                                                    .semantics { contentDescription = editCd }
+                                                    .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
                                             ) {
-                                                if (packBitmap != null) {
-                                                    Image(
-                                                        bitmap = packBitmap,
-                                                        contentDescription = null,
-                                                        contentScale = ContentScale.Fit,
-                                                        modifier = Modifier.size(20.dp),
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(CircleShape)
+                                                        .background(accentColor.copy(alpha = 0.14f))
+                                                        .border(1.dp, accentColor.copy(alpha = 0.32f), CircleShape),
+                                                ) {
+                                                    if (packBitmap != null) {
+                                                        Image(
+                                                            bitmap = packBitmap,
+                                                            contentDescription = null,
+                                                            contentScale = ContentScale.Fit,
+                                                            modifier = Modifier.size(20.dp),
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = folderIconForKey(folder.iconKey),
+                                                            contentDescription = null,
+                                                            tint = accentColor,
+                                                            modifier = Modifier.size(20.dp),
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = folder.name,
+                                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                        color = VeilSilver,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                     )
-                                                } else {
-                                                    Icon(
-                                                        imageVector = folderIconForKey(folder.iconKey),
-                                                        contentDescription = null,
-                                                        tint = accentColor,
-                                                        modifier = Modifier.size(20.dp),
+                                                    Text(
+                                                        text = appCountLabel,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = VeilMutedSilver,
+                                                        maxLines = 1,
                                                     )
                                                 }
+                                                if (fanFolders.size > 1) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            if (index > 0) {
+                                                                val reordered = fanFolderIds.toMutableList()
+                                                                val swapped = reordered[index - 1]
+                                                                reordered[index - 1] = reordered[index]
+                                                                reordered[index] = swapped
+                                                                onReorderFanFolders(reordered)
+                                                            }
+                                                        },
+                                                        enabled = index > 0,
+                                                        modifier = Modifier.testTag("setting_fan_folder_move_up_${folder.id}"),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                                                            contentDescription = moveUpCd,
+                                                            tint = if (index > 0) VeilSilver else VeilMutedSilver.copy(alpha = 0.35f),
+                                                            modifier = Modifier.size(20.dp),
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            if (index < fanFolders.lastIndex) {
+                                                                val reordered = fanFolderIds.toMutableList()
+                                                                val swapped = reordered[index + 1]
+                                                                reordered[index + 1] = reordered[index]
+                                                                reordered[index] = swapped
+                                                                onReorderFanFolders(reordered)
+                                                            }
+                                                        },
+                                                        enabled = index < fanFolders.lastIndex,
+                                                        modifier = Modifier.testTag("setting_fan_folder_move_down_${folder.id}"),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                            contentDescription = moveDownCd,
+                                                            tint = if (index < fanFolders.lastIndex) VeilSilver else VeilMutedSilver.copy(alpha = 0.35f),
+                                                            modifier = Modifier.size(20.dp),
+                                                        )
+                                                    }
+                                                }
                                             }
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = folder.name,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                                    color = VeilSilver,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    text = appCountLabel,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = VeilMutedSilver,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            TextButton(
-                                                onClick = { onMoveFolderToDesktop(folder.id) },
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            HorizontalDivider(
+                                                color = VeilHairline.copy(alpha = 0.55f),
+                                                modifier = Modifier.padding(horizontal = 10.dp),
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.End,
+                                                verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .semantics { contentDescription = removeCd }
-                                                    .testTag("setting_fan_folder_move_desktop_${folder.id}"),
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 6.dp),
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Home,
-                                                    contentDescription = null,
-                                                    tint = accentColor,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = stringResource(R.string.settings_fan_folder_move_to_desktop),
-                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = accentColor,
-                                                    maxLines = 1,
-                                                )
+                                                TextButton(
+                                                    onClick = { onMoveFolderToDesktop(folder.id) },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .semantics { contentDescription = removeCd }
+                                                        .testTag("setting_fan_folder_move_desktop_${folder.id}"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Home,
+                                                        contentDescription = null,
+                                                        tint = accentColor,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = stringResource(R.string.settings_fan_folder_move_to_desktop),
+                                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = accentColor,
+                                                        maxLines = 1,
+                                                    )
+                                                }
                                             }
                                         }
                                     }

@@ -107,64 +107,197 @@ data class RadialArcLayout(
     val slots: List<RadialArcSlot>,
 )
 
+@Immutable
+data class RadialArcSafeInsets(
+    val leftPx: Float = 0f,
+    val topPx: Float = 0f,
+    val rightPx: Float = 0f,
+    val bottomPx: Float = 0f,
+)
+
+private data class RadialAngleInterval(
+    val startDeg: Float,
+    val endDeg: Float,
+    val allValid: Boolean = false,
+) {
+    val spanDeg: Float get() = endDeg - startDeg
+}
+
+private data class RadialArcCandidate(
+    val radiusPx: Float,
+    val minAngleDeg: Float,
+    val maxAngleDeg: Float,
+    val chordDistancePx: Float,
+)
+
+private fun findLongestValidAngleInterval(
+    originPx: Offset,
+    radiusPx: Float,
+    leftLimitPx: Float,
+    rightLimitPx: Float,
+    topLimitPx: Float,
+    bottomLimitPx: Float,
+): RadialAngleInterval? {
+    val valid = BooleanArray(360)
+    var validCount = 0
+    for (i in 0 until 360) {
+        val deg = i - 180
+        val rad = deg * PI.toFloat() / 180f
+        val x = originPx.x + radiusPx * cos(rad)
+        val y = originPx.y + radiusPx * sin(rad)
+        val inside = x in leftLimitPx..rightLimitPx && y in topLimitPx..bottomLimitPx
+        valid[i] = inside
+        if (inside) validCount++
+    }
+    if (validCount == 360) {
+        return RadialAngleInterval(startDeg = -180f, endDeg = 180f, allValid = true)
+    }
+    if (validCount == 0) {
+        return null
+    }
+
+    val runs = mutableListOf<RadialAngleInterval>()
+    var idx = 0
+    while (idx < 360) {
+        if (!valid[idx]) {
+            idx++
+            continue
+        }
+        val runStart = idx
+        while (idx + 1 < 360 && valid[idx + 1]) {
+            idx++
+        }
+        val runEnd = idx
+        runs.add(
+            RadialAngleInterval(
+                startDeg = (runStart - 180).toFloat(),
+                endDeg = (runEnd - 180).toFloat(),
+            ),
+        )
+        idx++
+    }
+
+    // Merge wrap-around interval across +179 -> -180 so leftward arcs remain contiguous.
+    if (runs.size >= 2 && valid[0] && valid[359]) {
+        val first = runs.removeAt(0)
+        val last = runs.removeAt(runs.lastIndex)
+        runs.add(
+            RadialAngleInterval(
+                startDeg = last.startDeg,
+                endDeg = first.endDeg + 360f,
+            ),
+        )
+    }
+
+    return runs.maxWithOrNull(
+        compareBy<RadialAngleInterval> { it.spanDeg }
+            .thenBy { -abs(((it.startDeg + it.endDeg) * 0.5f) - (-90f)) },
+    )
+}
+
 fun computeRadialArcLayout(
     originPx: Offset,
     screenWidthPx: Float,
     screenHeightPx: Float,
     density: Float,
     entryIds: List<String>,
+    safeInsets: RadialArcSafeInsets = RadialArcSafeInsets(),
 ): RadialArcLayout {
     val safeWidth = screenWidthPx.coerceAtLeast(180f * density)
     val safeHeight = screenHeightPx.coerceAtLeast(320f * density)
-    val edgeMarginPx = 36f * density
-    val bottomSafeLimitPx = safeHeight - 36f * density
+    val slotClearancePx = 36f * density
+    val leftLimitPx = maxOf(36f * density, safeInsets.leftPx + slotClearancePx)
+    val rightLimitPx = minOf(safeWidth - 36f * density, safeWidth - safeInsets.rightPx - slotClearancePx)
+        .coerceAtLeast(leftLimitPx)
+    val topLimitPx = maxOf(42f * density, safeInsets.topPx + slotClearancePx)
+    val bottomLimitPx = minOf(safeHeight - 40f * density, safeHeight - safeInsets.bottomPx - slotClearancePx)
+        .coerceAtLeast(topLimitPx)
 
-    val leftRoomPx = (originPx.x - edgeMarginPx).coerceAtLeast(20f * density)
-    val rightRoomPx = (safeWidth - edgeMarginPx - originPx.x).coerceAtLeast(20f * density)
+    val minPreferredChordPx = 48f * density
+    val desiredSpanDeg = when {
+        entryIds.size <= 1 -> 0f
+        entryIds.size <= 6 -> 156f
+        else -> ((entryIds.size - 1) * 30f).coerceIn(156f, 224f)
+    }
 
-    val baseRadiusPx = 136f * density
-    // Expand radius slightly when one side is tight and there are many folders so icons don't crowd
-    val maxReachPx = maxOf(leftRoomPx, rightRoomPx).coerceAtLeast(baseRadiusPx)
-    val edgeTighted = leftRoomPx < baseRadiusPx * 0.85f || rightRoomPx < baseRadiusPx * 0.85f
-    val radiusPx = if (edgeTighted && entryIds.size >= 5) {
-        (160f * density).coerceAtMost(maxReachPx.coerceAtLeast(baseRadiusPx))
-    } else {
-        baseRadiusPx
-    }.coerceAtMost((originPx.y - 96f * density).coerceAtLeast(96f * density))
+    val candidateRadii = listOf(136f, 156f, 176f, 196f, 118f, 102f, 88f).map { it * density }
+    val evaluatedCandidates = mutableListOf<RadialArcCandidate>()
 
-    var minAngleDeg = -168f
-    var maxAngleDeg = -12f
+    for (radiusPx in candidateRadii) {
+        val interval = findLongestValidAngleInterval(
+            originPx = originPx,
+            radiusPx = radiusPx,
+            leftLimitPx = leftLimitPx,
+            rightLimitPx = rightLimitPx,
+            topLimitPx = topLimitPx,
+            bottomLimitPx = bottomLimitPx,
+        ) ?: continue
+        if (entryIds.size > 1 && interval.spanDeg < 24f) continue
 
-    // Clamp right side of the arc inside [edgeMarginPx .. safeWidth - edgeMarginPx]
-    if (rightRoomPx < radiusPx) {
-        val ratio = (rightRoomPx / radiusPx).coerceIn(0f, 1f)
-        val clampedDeg = -Math.toDegrees(acos(ratio.toDouble())).toFloat()
-        maxAngleDeg = clampedDeg.coerceIn(-86f, -12f)
-        // Open up the left side slightly more when anchored on the right edge
-        val belowLeftMarginPx = (bottomSafeLimitPx - originPx.y).coerceAtLeast(0f)
-        val extraDownLeftDeg = Math.toDegrees(
-            asin((belowLeftMarginPx / radiusPx).coerceIn(0f, 0.34f).toDouble()),
+        val halfDesired = desiredSpanDeg * 0.5f
+        val (minAngleDeg, maxAngleDeg) = when {
+            entryIds.size <= 1 -> {
+                val centerAngle = when {
+                    interval.allValid || (-90f in interval.startDeg..interval.endDeg) -> -90f
+                    270f in interval.startDeg..interval.endDeg -> -90f
+                    else -> (interval.startDeg + interval.endDeg) * 0.5f
+                }
+                centerAngle to centerAngle
+            }
+            interval.allValid ||
+                (interval.startDeg <= -90f - halfDesired && interval.endDeg >= -90f + halfDesired) ||
+                (interval.startDeg <= 270f - halfDesired && interval.endDeg >= 270f + halfDesired) -> {
+                (-90f - halfDesired) to (-90f + halfDesired)
+            }
+            else -> {
+                val usedSpan = minOf(interval.spanDeg, desiredSpanDeg)
+                val midAngle = (interval.startDeg + interval.endDeg) * 0.5f
+                (midAngle - usedSpan * 0.5f) to (midAngle + usedSpan * 0.5f)
+            }
+        }
+
+        val chordPx = if (entryIds.size <= 1) {
+            minPreferredChordPx
+        } else {
+            val stepHalfRad = ((maxAngleDeg - minAngleDeg) / (entryIds.size - 1).toFloat()) * 0.5f * PI.toFloat() / 180f
+            2f * radiusPx * sin(stepHalfRad).coerceAtLeast(0f)
+        }
+
+        val candidate = RadialArcCandidate(
+            radiusPx = radiusPx,
+            minAngleDeg = minAngleDeg,
+            maxAngleDeg = maxAngleDeg,
+            chordDistancePx = chordPx,
+        )
+        evaluatedCandidates.add(candidate)
+
+        if (chordPx >= minPreferredChordPx && (entryIds.size <= 1 || (maxAngleDeg - minAngleDeg) >= 36f)) {
+            break
+        }
+    }
+
+    val chosen = evaluatedCandidates.firstOrNull {
+        it.chordDistancePx >= minPreferredChordPx && (entryIds.size <= 1 || (it.maxAngleDeg - it.minAngleDeg) >= 36f)
+    } ?: evaluatedCandidates.maxByOrNull {
+        minOf(it.chordDistancePx, 52f * density) + (it.maxAngleDeg - it.minAngleDeg) * 0.1f
+    } ?: run {
+        val centerTargetX = (leftLimitPx + rightLimitPx) * 0.5f
+        val centerTargetY = (topLimitPx + bottomLimitPx) * 0.5f
+        val towardCenterDeg = Math.toDegrees(
+            atan2((centerTargetY - originPx.y).toDouble(), (centerTargetX - originPx.x).toDouble()),
         ).toFloat()
-        minAngleDeg = -180f - extraDownLeftDeg
+        val fallbackSpan = if (entryIds.size <= 1) 0f else 96f
+        RadialArcCandidate(
+            radiusPx = 96f * density,
+            minAngleDeg = towardCenterDeg - fallbackSpan * 0.5f,
+            maxAngleDeg = towardCenterDeg + fallbackSpan * 0.5f,
+            chordDistancePx = minPreferredChordPx,
+        )
     }
 
-    // Clamp left side of the arc inside [edgeMarginPx .. safeWidth - edgeMarginPx]
-    if (leftRoomPx < radiusPx) {
-        val ratio = (leftRoomPx / radiusPx).coerceIn(0f, 1f)
-        val clampedDeg = -180f + Math.toDegrees(acos(ratio.toDouble())).toFloat()
-        minAngleDeg = clampedDeg.coerceIn(-168f, -94f)
-        val belowRightMarginPx = (bottomSafeLimitPx - originPx.y).coerceAtLeast(0f)
-        val extraDownRightDeg = Math.toDegrees(
-            asin((belowRightMarginPx / radiusPx).coerceIn(0f, 0.34f).toDouble()),
-        ).toFloat()
-        maxAngleDeg = extraDownRightDeg.coerceAtLeast(-12f)
-    }
-
-    if (maxAngleDeg < minAngleDeg + 20f) {
-        val center = ((minAngleDeg + maxAngleDeg) * 0.5f).coerceIn(-150f, -30f)
-        minAngleDeg = center - 24f
-        maxAngleDeg = center + 24f
-    }
+    val radiusPx = chosen.radiusPx
+    val minAngleDeg = chosen.minAngleDeg
+    val maxAngleDeg = chosen.maxAngleDeg
 
     val slots = when {
         entryIds.isEmpty() -> emptyList()
@@ -176,8 +309,8 @@ fun computeRadialArcLayout(
                     entryId = entryIds.first(),
                     angleDeg = midAngle,
                     centerPx = Offset(
-                        x = originPx.x + radiusPx * cos(rad),
-                        y = originPx.y + radiusPx * sin(rad),
+                        x = (originPx.x + radiusPx * cos(rad)).coerceIn(leftLimitPx, rightLimitPx),
+                        y = (originPx.y + radiusPx * sin(rad)).coerceIn(topLimitPx, bottomLimitPx),
                     ),
                 ),
             )
@@ -191,8 +324,8 @@ fun computeRadialArcLayout(
                     entryId = id,
                     angleDeg = angleDeg,
                     centerPx = Offset(
-                        x = originPx.x + radiusPx * cos(rad),
-                        y = originPx.y + radiusPx * sin(rad),
+                        x = (originPx.x + radiusPx * cos(rad)).coerceIn(leftLimitPx, rightLimitPx),
+                        y = (originPx.y + radiusPx * sin(rad)).coerceIn(topLimitPx, bottomLimitPx),
                     ),
                 )
             }
@@ -296,6 +429,7 @@ fun RadialFolderMenuOverlay(
     activeSlotId: String?,
     showNotificationDots: Boolean,
     surfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
+    safeInsets: RadialArcSafeInsets = RadialArcSafeInsets(),
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -314,13 +448,14 @@ fun RadialFolderMenuOverlay(
         }
     }
 
-    val layout = remember(originInRootPx, screenSizePx, density.density, entryIds) {
+    val layout = remember(originInRootPx, screenSizePx, density.density, entryIds, safeInsets) {
         computeRadialArcLayout(
             originPx = originInRootPx,
             screenWidthPx = screenSizePx.first,
             screenHeightPx = screenSizePx.second,
             density = density.density,
             entryIds = entryIds,
+            safeInsets = safeInsets,
         )
     }
 
@@ -717,12 +852,22 @@ fun RadialFolderMenuOverlay(
                 val labelWidthPx = with(density) { labelBoxWidthDp.toPx() }
                 val labelHeightPx = with(density) { 54.dp.toPx() }
                 val safePadPx = with(density) { 12.dp.toPx() }
-                val minY = with(density) { 48.dp.toPx() }
+                val topSafeY = maxOf(with(density) { 20.dp.toPx() }, safeInsets.topPx + safePadPx)
+                val bottomSafeY = (screenSizePx.second - safeInsets.bottomPx - labelHeightPx - safePadPx)
+                    .coerceAtLeast(topSafeY)
+                val leftSafeX = maxOf(safePadPx, safeInsets.leftPx + safePadPx)
+                val rightSafeX = (screenSizePx.first - labelWidthPx - maxOf(safePadPx, safeInsets.rightPx + safePadPx))
+                    .coerceAtLeast(leftSafeX)
                 val aboveOffsetPx = with(density) { 46.dp.toPx() }
-                val labelX = (animatedBeamX - labelWidthPx / 2f)
-                    .coerceIn(safePadPx, (screenSizePx.first - labelWidthPx - safePadPx).coerceAtLeast(safePadPx))
-                val labelY = (animatedBeamY - aboveOffsetPx - labelHeightPx)
-                    .coerceAtLeast(minY)
+                val belowOffsetPx = with(density) { 42.dp.toPx() }
+                val labelX = (animatedBeamX - labelWidthPx / 2f).coerceIn(leftSafeX, rightSafeX)
+                val preferredAboveY = animatedBeamY - aboveOffsetPx - labelHeightPx
+                val preferredBelowY = animatedBeamY + belowOffsetPx
+                val labelY = if (preferredAboveY >= topSafeY) {
+                    preferredAboveY.coerceAtMost(bottomSafeY)
+                } else {
+                    preferredBelowY.coerceIn(topSafeY, bottomSafeY)
+                }
 
                 val titleShadow = resolveSmartDesktopTextShadow(Color.White)
                 val captionColor = Color.White.copy(alpha = 0.92f)

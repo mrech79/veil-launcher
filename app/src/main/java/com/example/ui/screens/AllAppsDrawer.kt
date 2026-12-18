@@ -48,13 +48,11 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -67,6 +65,7 @@ import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -76,6 +75,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -104,6 +104,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -326,8 +327,16 @@ fun AllAppsDrawer(
             }
         }
 
+        val isSearching = searchQuery.trim().isNotEmpty()
         val instantAnswer = remember(searchQuery) {
             evaluateDrawerQuery(searchQuery)
+        }
+        val matchedSettings = remember(searchQuery, instantAnswer) {
+            if (instantAnswer == null) {
+                matchDrawerSystemSettings(searchQuery)
+            } else {
+                emptyList()
+            }
         }
         val visiblePlacePredictions = remember(placePredictions, instantAnswer, searchQuery) {
             if (instantAnswer == null && searchQuery.trim().length >= 3) {
@@ -501,42 +510,55 @@ fun AllAppsDrawer(
                                             color = mutedInkColor,
                                         )
                                     }
-                                    BasicTextField(
-                                        value = searchFieldValue,
-                                        onValueChange = { incoming ->
-                                            val normalized = normalizeDrawerDecimalPeriodInput(
-                                                previous = searchFieldValue,
-                                                incoming = incoming,
-                                            )
-                                            searchFieldValue = normalized
-                                            if (normalized.text != searchQuery) {
-                                                onSearchQueryChange(normalized.text)
-                                            }
-                                        },
-                                        singleLine = true,
-                                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = primaryInkColor),
-                                        cursorBrush = SolidColor(accentColor),
-                                        keyboardOptions = KeyboardOptions(
-                                            capitalization = KeyboardCapitalization.None,
-                                            autoCorrectEnabled = false,
-                                            keyboardType = KeyboardType.Text,
-                                            imeAction = ImeAction.Search,
-                                        ),
-                                        keyboardActions = KeyboardActions(
-                                            onSearch = {
-                                                if (instantAnswer == null) {
-                                                    filteredApps.firstOrNull()?.let { app ->
-                                                        keyboardController?.hide()
-                                                        onLaunchApp(app)
-                                                    }
+                                        val settingUnavailableOnImeMsg = stringResource(R.string.drawer_setting_unavailable)
+                                        BasicTextField(
+                                            value = searchFieldValue,
+                                            onValueChange = { incoming ->
+                                                val normalized = normalizeDrawerDecimalPeriodInput(
+                                                    previous = searchFieldValue,
+                                                    incoming = incoming,
+                                                )
+                                                searchFieldValue = normalized
+                                                if (normalized.text != searchQuery) {
+                                                    onSearchQueryChange(normalized.text)
                                                 }
                                             },
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .focusRequester(searchFocusRequester)
-                                            .testTag("drawer_search_input"),
-                                    )
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = primaryInkColor),
+                                            cursorBrush = SolidColor(accentColor),
+                                            keyboardOptions = KeyboardOptions(
+                                                capitalization = KeyboardCapitalization.None,
+                                                autoCorrectEnabled = false,
+                                                keyboardType = KeyboardType.Text,
+                                                imeAction = ImeAction.Search,
+                                            ),
+                                            keyboardActions = KeyboardActions(
+                                                onSearch = {
+                                                    if (instantAnswer == null) {
+                                                        val topApp = filteredApps.firstOrNull()
+                                                        if (topApp != null) {
+                                                            keyboardController?.hide()
+                                                            onLaunchApp(topApp)
+                                                        } else {
+                                                            matchedSettings.firstOrNull()?.let { setting ->
+                                                                keyboardController?.hide()
+                                                                if (!launchSystemSettingIntent(context, setting)) {
+                                                                    Toast.makeText(
+                                                                        context,
+                                                                        settingUnavailableOnImeMsg,
+                                                                        Toast.LENGTH_SHORT,
+                                                                    ).show()
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .focusRequester(searchFocusRequester)
+                                                .testTag("drawer_search_input"),
+                                        )
                                 }
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(
@@ -606,6 +628,7 @@ fun AllAppsDrawer(
                         alpha = maxOf(drawerSurface.borderColor.alpha, 0.28f),
                     )
                     val actionUnavailableMsg = stringResource(R.string.drawer_contact_action_unavailable)
+                    val settingUnavailableMsg = stringResource(R.string.drawer_setting_unavailable)
                     val placesUnavailableMsg = stringResource(R.string.drawer_places_navigation_unavailable)
                     val handlePlaceClick: (com.example.model.PlacePredictionItem) -> Unit = { place ->
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -615,121 +638,76 @@ fun AllAppsDrawer(
                             Toast.makeText(context, placesUnavailableMsg, Toast.LENGTH_SHORT).show()
                         }
                     }
-
-                    if (instantAnswer != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        DrawerInstantAnswerCard(
-                            result = instantAnswer,
-                            isCopied = copiedAnswerText == instantAnswer.copyText,
-                            cardColor = obsidianCardColor,
-                            borderColor = obsidianBorderColor,
-                            primaryInkColor = primaryInkColor,
-                            mutedInkColor = mutedInkColor,
-                            accentColor = accentColor,
-                            onCopy = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(
-                                    ClipData.newPlainText(
-                                        instantAnswer.expressionLabel,
-                                        instantAnswer.copyText,
-                                    ),
-                                )
-                                copiedAnswerText = instantAnswer.copyText
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            },
-                        )
+                    val handleSettingClick: (SystemSettingSearchItem) -> Unit = { setting ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (!launchSystemSettingIntent(context, setting)) {
+                            Toast.makeText(context, settingUnavailableMsg, Toast.LENGTH_SHORT).show()
+                        }
                     }
-
-                    if (matchedContacts.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        DrawerContactsSection(
-                            contacts = matchedContacts,
-                            cardColor = obsidianCardColor,
-                            borderColor = obsidianBorderColor,
-                            primaryInkColor = primaryInkColor,
-                            mutedInkColor = mutedInkColor,
-                            accentColor = accentColor,
-                            onDialContact = { contact, number ->
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (onDialContact != null) {
-                                    onDialContact(contact, number)
-                                } else {
-                                    val dialIntent = Intent(
-                                        Intent.ACTION_DIAL,
-                                        Uri.fromParts("tel", number, null),
-                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    runCatching {
-                                        context.startActivity(dialIntent)
-                                    }.onFailure {
-                                        Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            },
-                            onMessageContact = { contact, number ->
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (onMessageContact != null) {
-                                    onMessageContact(contact, number)
-                                } else {
-                                    val smsIntent = Intent(
-                                        Intent.ACTION_SENDTO,
-                                        Uri.parse("smsto:${Uri.encode(number)}"),
-                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    runCatching {
-                                        context.startActivity(smsIntent)
-                                    }.onFailure {
-                                        Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            },
-                        )
-                    } else if (showContactsPermissionCard) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        DrawerContactsPermissionCard(
-                            cardColor = obsidianCardColor,
-                            borderColor = obsidianBorderColor,
-                            primaryInkColor = primaryInkColor,
-                            mutedInkColor = mutedInkColor,
-                            accentColor = accentColor,
-                            onAllow = onRequestContactsPermission,
-                            onDismiss = { dismissedContactsPrompt = true },
-                        )
-                    }
-
-                    if (filteredApps.isEmpty()) {
-                        if (visiblePlacePredictions.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(top = 8.dp, bottom = 24.dp),
-                            ) {
-                                DrawerPlacesSection(
-                                    predictions = visiblePlacePredictions,
-                                    cardColor = obsidianCardColor,
-                                    borderColor = obsidianBorderColor,
-                                    primaryInkColor = primaryInkColor,
-                                    mutedInkColor = mutedInkColor,
-                                    accentColor = accentColor,
-                                    onPlaceClick = handlePlaceClick,
-                                )
-                            }
-                        } else if (instantAnswer != null || matchedContacts.isNotEmpty() || showContactsPermissionCard) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    val handleDialContact: (DeviceContact, String) -> Unit = { contact, number ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (onDialContact != null) {
+                            onDialContact(contact, number)
                         } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.drawer_empty_results),
-                                    style = MaterialTheme.typography.bodyLarge.copy(shadow = textShadow),
-                                    color = mutedInkColor,
-                                    modifier = Modifier.testTag("drawer_empty_results"),
-                                )
+                            val dialIntent = Intent(
+                                Intent.ACTION_DIAL,
+                                Uri.fromParts("tel", number, null),
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching {
+                                context.startActivity(dialIntent)
+                            }.onFailure {
+                                Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
                             }
+                        }
+                    }
+                    val handleMessageContact: (DeviceContact, String) -> Unit = { contact, number ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (onMessageContact != null) {
+                            onMessageContact(contact, number)
+                        } else {
+                            val smsIntent = Intent(
+                                Intent.ACTION_SENDTO,
+                                Uri.parse("smsto:${Uri.encode(number)}"),
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching {
+                                context.startActivity(smsIntent)
+                            }.onFailure {
+                                Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    val handleCopyInstantAnswer: () -> Unit = {
+                        instantAnswer?.let { answer ->
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(
+                                ClipData.newPlainText(
+                                    answer.expressionLabel,
+                                    answer.copyText,
+                                ),
+                            )
+                            copiedAnswerText = answer.copyText
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+
+                    val hasContactsResults = isSearching && (matchedContacts.isNotEmpty() || showContactsPermissionCard)
+                    val hasAnyResults = filteredApps.isNotEmpty() ||
+                        (isSearching && (instantAnswer != null || matchedSettings.isNotEmpty() || hasContactsResults || visiblePlacePredictions.isNotEmpty()))
+                    val effectiveTopPadding = if (isSearching) 6.dp else topSectionOffsetDp.dp
+
+                    if (!hasAnyResults) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.drawer_empty_results),
+                                style = MaterialTheme.typography.bodyLarge.copy(shadow = textShadow),
+                                color = mutedInkColor,
+                                modifier = Modifier.testTag("drawer_empty_results"),
+                            )
                         }
                     } else if (isTileLayout) {
                         LazyVerticalGrid(
@@ -740,50 +718,190 @@ fun AllAppsDrawer(
                                 .weight(1f)
                                 .nestedScroll(drawerNestedScroll)
                                 .testTag("drawer_app_grid"),
-                            contentPadding = PaddingValues(top = topSectionOffsetDp.dp, bottom = 24.dp),
+                            contentPadding = PaddingValues(top = effectiveTopPadding, bottom = 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(if (safeTileColumns == 4) 8.dp else 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(if (showAppNames) 12.dp else 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (showAppNames) 10.dp else 8.dp),
                         ) {
-                            gridItems(
-                                items = filteredApps,
-                                key = { it.componentKey },
-                            ) { app ->
-                                DrawerAppTile(
-                                    app = app,
-                                    columns = safeTileColumns,
-                                    showLabel = showAppNames,
-                                    textShadow = textShadow,
-                                    isFavorite = app.componentKey in favoriteKeys,
-                                    hasUnread = showNotificationDots && app.badgeKey() in unreadAppKeys,
-                                    useMonochromeIcons = useMonochromeIcons,
-                                    appIconTint = customAppIconTint,
-                                    defaultIconTint = primaryInkColor,
-                                    labelColor = effectiveLabelColor,
-                                    packBitmap = appPackIcons[app.componentKey],
-                                    folders = folders,
-                                    onLaunch = { onLaunchApp(app) },
-                                    onToggleFavorite = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onToggleFavorite(app.componentKey)
-                                    },
-                                    onDismissUnread = { onDismissAlert(app.badgeKey()) },
-                                    onRenameApp = { onRenameApp(app) },
-                                    onChangeAppIcon = { onChangeAppIcon(app) },
-                                    onAddToFolder = { folderId ->
-                                        onAddAppToFolder(folderId, app.componentKey)
-                                    },
-                                    onOpenAppInfo = { onOpenAppInfo(app) },
-                                    onUninstallApp = { onUninstallApp(app) },
-                                )
+                            if (isSearching && instantAnswer != null) {
+                                item(
+                                    key = "header_instant_answer",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    DrawerSearchSectionHeader(
+                                        title = stringResource(R.string.drawer_section_instant_answer),
+                                        icon = Icons.Rounded.Calculate,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        textShadow = textShadow,
+                                        testTag = "drawer_section_header_instant_answer",
+                                    )
+                                }
+                                item(
+                                    key = "card_instant_answer",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    DrawerInstantAnswerCard(
+                                        result = instantAnswer,
+                                        isCopied = copiedAnswerText == instantAnswer.copyText,
+                                        cardColor = obsidianCardColor,
+                                        borderColor = obsidianBorderColor,
+                                        primaryInkColor = primaryInkColor,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        onCopy = handleCopyInstantAnswer,
+                                    )
+                                }
                             }
-                            if (visiblePlacePredictions.isNotEmpty()) {
+
+                            if (filteredApps.isNotEmpty()) {
+                                if (isSearching) {
+                                    item(
+                                        key = "header_apps",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                    ) {
+                                        DrawerSearchSectionHeader(
+                                            title = stringResource(R.string.drawer_section_apps),
+                                            icon = Icons.Rounded.Apps,
+                                            count = filteredApps.size,
+                                            mutedInkColor = mutedInkColor,
+                                            accentColor = accentColor,
+                                            textShadow = textShadow,
+                                            testTag = "drawer_section_header_apps",
+                                        )
+                                    }
+                                }
+                                gridItems(
+                                    items = filteredApps,
+                                    key = { it.componentKey },
+                                ) { app ->
+                                    DrawerAppTile(
+                                        app = app,
+                                        columns = safeTileColumns,
+                                        showLabel = showAppNames,
+                                        textShadow = textShadow,
+                                        isFavorite = app.componentKey in favoriteKeys,
+                                        hasUnread = showNotificationDots && app.badgeKey() in unreadAppKeys,
+                                        useMonochromeIcons = useMonochromeIcons,
+                                        appIconTint = customAppIconTint,
+                                        defaultIconTint = primaryInkColor,
+                                        labelColor = effectiveLabelColor,
+                                        packBitmap = appPackIcons[app.componentKey],
+                                        folders = folders,
+                                        onLaunch = { onLaunchApp(app) },
+                                        onToggleFavorite = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onToggleFavorite(app.componentKey)
+                                        },
+                                        onDismissUnread = { onDismissAlert(app.badgeKey()) },
+                                        onRenameApp = { onRenameApp(app) },
+                                        onChangeAppIcon = { onChangeAppIcon(app) },
+                                        onAddToFolder = { folderId ->
+                                            onAddAppToFolder(folderId, app.componentKey)
+                                        },
+                                        onOpenAppInfo = { onOpenAppInfo(app) },
+                                        onUninstallApp = { onUninstallApp(app) },
+                                    )
+                                }
+                            }
+
+                            if (isSearching && matchedSettings.isNotEmpty()) {
+                                item(
+                                    key = "header_settings",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    DrawerSearchSectionHeader(
+                                        title = stringResource(R.string.drawer_section_system_settings),
+                                        icon = Icons.Rounded.Settings,
+                                        count = matchedSettings.size,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        textShadow = textShadow,
+                                        testTag = "drawer_section_header_settings",
+                                    )
+                                }
+                                item(
+                                    key = "card_settings",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    DrawerSystemSettingsSection(
+                                        settings = matchedSettings,
+                                        cardColor = obsidianCardColor,
+                                        borderColor = obsidianBorderColor,
+                                        primaryInkColor = primaryInkColor,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        onSettingClick = handleSettingClick,
+                                    )
+                                }
+                            }
+
+                            if (hasContactsResults) {
+                                item(
+                                    key = "header_contacts",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    DrawerSearchSectionHeader(
+                                        title = stringResource(R.string.drawer_contacts_section_label),
+                                        icon = Icons.Rounded.Contacts,
+                                        count = matchedContacts.size.takeIf { it > 0 },
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        textShadow = textShadow,
+                                        testTag = "drawer_section_header_contacts",
+                                    )
+                                }
+                                item(
+                                    key = "card_contacts",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    if (matchedContacts.isNotEmpty()) {
+                                        DrawerContactsSection(
+                                            contacts = matchedContacts,
+                                            showHeader = false,
+                                            cardColor = obsidianCardColor,
+                                            borderColor = obsidianBorderColor,
+                                            primaryInkColor = primaryInkColor,
+                                            mutedInkColor = mutedInkColor,
+                                            accentColor = accentColor,
+                                            onDialContact = handleDialContact,
+                                            onMessageContact = handleMessageContact,
+                                        )
+                                    } else {
+                                        DrawerContactsPermissionCard(
+                                            cardColor = obsidianCardColor,
+                                            borderColor = obsidianBorderColor,
+                                            primaryInkColor = primaryInkColor,
+                                            mutedInkColor = mutedInkColor,
+                                            accentColor = accentColor,
+                                            onAllow = onRequestContactsPermission,
+                                            onDismiss = { dismissedContactsPrompt = true },
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (isSearching && visiblePlacePredictions.isNotEmpty()) {
+                                item(
+                                    key = "header_places",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    DrawerSearchSectionHeader(
+                                        title = stringResource(R.string.drawer_places_section_label),
+                                        icon = Icons.Rounded.Place,
+                                        count = visiblePlacePredictions.size,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        textShadow = textShadow,
+                                        testTag = "drawer_section_header_places",
+                                    )
+                                }
                                 item(
                                     key = "drawer_places_section",
                                     span = { GridItemSpan(maxLineSpan) },
                                 ) {
-                                    Spacer(modifier = Modifier.height(8.dp))
                                     DrawerPlacesSection(
                                         predictions = visiblePlacePredictions,
+                                        showHeader = false,
                                         cardColor = obsidianCardColor,
                                         borderColor = obsidianBorderColor,
                                         primaryInkColor = primaryInkColor,
@@ -803,46 +921,162 @@ fun AllAppsDrawer(
                                 .weight(1f)
                                 .nestedScroll(drawerNestedScroll)
                                 .testTag("drawer_app_list"),
-                            contentPadding = PaddingValues(top = topSectionOffsetDp.dp, bottom = 24.dp),
+                            contentPadding = PaddingValues(top = effectiveTopPadding, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            items(
-                                items = filteredApps,
-                                key = { it.componentKey },
-                            ) { app ->
-                                DrawerAppRow(
-                                    app = app,
-                                    showLabel = showAppNames,
-                                    isFavorite = app.componentKey in favoriteKeys,
-                                    hasUnread = showNotificationDots && app.badgeKey() in unreadAppKeys,
-                                    menuIconScale = menuIconScale,
-                                    useMonochromeIcons = useMonochromeIcons,
-                                    appIconTint = customAppIconTint,
-                                    defaultIconTint = primaryInkColor,
-                                    labelColor = effectiveLabelColor,
-                                    packBitmap = appPackIcons[app.componentKey],
-                                    folders = folders,
-                                    textShadow = textShadow,
-                                    onLaunch = { onLaunchApp(app) },
-                                    onToggleFavorite = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onToggleFavorite(app.componentKey)
-                                    },
-                                    onDismissUnread = { onDismissAlert(app.badgeKey()) },
-                                    onRenameApp = { onRenameApp(app) },
-                                    onChangeAppIcon = { onChangeAppIcon(app) },
-                                    onAddToFolder = { folderId ->
-                                        onAddAppToFolder(folderId, app.componentKey)
-                                    },
-                                    onOpenAppInfo = { onOpenAppInfo(app) },
-                                    onUninstallApp = { onUninstallApp(app) },
-                                )
+                            if (isSearching && instantAnswer != null) {
+                                item(key = "header_instant_answer") {
+                                    DrawerSearchSectionHeader(
+                                        title = stringResource(R.string.drawer_section_instant_answer),
+                                        icon = Icons.Rounded.Calculate,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        textShadow = textShadow,
+                                        testTag = "drawer_section_header_instant_answer",
+                                    )
+                                }
+                                item(key = "card_instant_answer") {
+                                    DrawerInstantAnswerCard(
+                                        result = instantAnswer,
+                                        isCopied = copiedAnswerText == instantAnswer.copyText,
+                                        cardColor = obsidianCardColor,
+                                        borderColor = obsidianBorderColor,
+                                        primaryInkColor = primaryInkColor,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        onCopy = handleCopyInstantAnswer,
+                                    )
+                                }
                             }
-                            if (visiblePlacePredictions.isNotEmpty()) {
+
+                            if (filteredApps.isNotEmpty()) {
+                                if (isSearching) {
+                                    item(key = "header_apps") {
+                                        DrawerSearchSectionHeader(
+                                            title = stringResource(R.string.drawer_section_apps),
+                                            icon = Icons.Rounded.Apps,
+                                            count = filteredApps.size,
+                                            mutedInkColor = mutedInkColor,
+                                            accentColor = accentColor,
+                                            textShadow = textShadow,
+                                            testTag = "drawer_section_header_apps",
+                                        )
+                                    }
+                                }
+                                items(
+                                    items = filteredApps,
+                                    key = { it.componentKey },
+                                ) { app ->
+                                    DrawerAppRow(
+                                        app = app,
+                                        showLabel = showAppNames,
+                                        isFavorite = app.componentKey in favoriteKeys,
+                                        hasUnread = showNotificationDots && app.badgeKey() in unreadAppKeys,
+                                        menuIconScale = menuIconScale,
+                                        useMonochromeIcons = useMonochromeIcons,
+                                        appIconTint = customAppIconTint,
+                                        defaultIconTint = primaryInkColor,
+                                        labelColor = effectiveLabelColor,
+                                        packBitmap = appPackIcons[app.componentKey],
+                                        folders = folders,
+                                        textShadow = textShadow,
+                                        onLaunch = { onLaunchApp(app) },
+                                        onToggleFavorite = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onToggleFavorite(app.componentKey)
+                                        },
+                                        onDismissUnread = { onDismissAlert(app.badgeKey()) },
+                                        onRenameApp = { onRenameApp(app) },
+                                        onChangeAppIcon = { onChangeAppIcon(app) },
+                                        onAddToFolder = { folderId ->
+                                            onAddAppToFolder(folderId, app.componentKey)
+                                        },
+                                        onOpenAppInfo = { onOpenAppInfo(app) },
+                                        onUninstallApp = { onUninstallApp(app) },
+                                    )
+                                }
+                            }
+
+                            if (isSearching && matchedSettings.isNotEmpty()) {
+                                item(key = "header_settings") {
+                                    DrawerSearchSectionHeader(
+                                        title = stringResource(R.string.drawer_section_system_settings),
+                                        icon = Icons.Rounded.Settings,
+                                        count = matchedSettings.size,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        textShadow = textShadow,
+                                        testTag = "drawer_section_header_settings",
+                                    )
+                                }
+                                item(key = "card_settings") {
+                                    DrawerSystemSettingsSection(
+                                        settings = matchedSettings,
+                                        cardColor = obsidianCardColor,
+                                        borderColor = obsidianBorderColor,
+                                        primaryInkColor = primaryInkColor,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        onSettingClick = handleSettingClick,
+                                    )
+                                }
+                            }
+
+                            if (hasContactsResults) {
+                                item(key = "header_contacts") {
+                                    DrawerSearchSectionHeader(
+                                        title = stringResource(R.string.drawer_contacts_section_label),
+                                        icon = Icons.Rounded.Contacts,
+                                        count = matchedContacts.size.takeIf { it > 0 },
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        textShadow = textShadow,
+                                        testTag = "drawer_section_header_contacts",
+                                    )
+                                }
+                                item(key = "card_contacts") {
+                                    if (matchedContacts.isNotEmpty()) {
+                                        DrawerContactsSection(
+                                            contacts = matchedContacts,
+                                            showHeader = false,
+                                            cardColor = obsidianCardColor,
+                                            borderColor = obsidianBorderColor,
+                                            primaryInkColor = primaryInkColor,
+                                            mutedInkColor = mutedInkColor,
+                                            accentColor = accentColor,
+                                            onDialContact = handleDialContact,
+                                            onMessageContact = handleMessageContact,
+                                        )
+                                    } else {
+                                        DrawerContactsPermissionCard(
+                                            cardColor = obsidianCardColor,
+                                            borderColor = obsidianBorderColor,
+                                            primaryInkColor = primaryInkColor,
+                                            mutedInkColor = mutedInkColor,
+                                            accentColor = accentColor,
+                                            onAllow = onRequestContactsPermission,
+                                            onDismiss = { dismissedContactsPrompt = true },
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (isSearching && visiblePlacePredictions.isNotEmpty()) {
+                                item(key = "header_places") {
+                                    DrawerSearchSectionHeader(
+                                        title = stringResource(R.string.drawer_places_section_label),
+                                        icon = Icons.Rounded.Place,
+                                        count = visiblePlacePredictions.size,
+                                        mutedInkColor = mutedInkColor,
+                                        accentColor = accentColor,
+                                        textShadow = textShadow,
+                                        testTag = "drawer_section_header_places",
+                                    )
+                                }
                                 item(key = "drawer_places_section") {
-                                    Spacer(modifier = Modifier.height(10.dp))
                                     DrawerPlacesSection(
                                         predictions = visiblePlacePredictions,
+                                        showHeader = false,
                                         cardColor = obsidianCardColor,
                                         borderColor = obsidianBorderColor,
                                         primaryInkColor = primaryInkColor,
@@ -1411,8 +1645,151 @@ private fun DrawerInstantAnswerCard(
 }
 
 @Composable
+private fun DrawerSearchSectionHeader(
+    title: String,
+    icon: ImageVector,
+    mutedInkColor: Color,
+    accentColor: Color,
+    textShadow: Shadow? = null,
+    count: Int? = null,
+    testTag: String,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 2.dp)
+            .testTag(testTag),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accentColor.copy(alpha = 0.85f),
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.3.sp,
+                shadow = textShadow,
+            ),
+            color = mutedInkColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (count != null) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    shadow = textShadow,
+                ),
+                color = mutedInkColor.copy(alpha = 0.72f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawerSystemSettingsSection(
+    settings: List<SystemSettingSearchItem>,
+    cardColor: Color,
+    borderColor: Color,
+    primaryInkColor: Color,
+    mutedInkColor: Color,
+    accentColor: Color,
+    onSettingClick: (SystemSettingSearchItem) -> Unit,
+) {
+    if (settings.isEmpty()) return
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("drawer_settings_section"),
+        shape = RoundedCornerShape(18.dp),
+        color = cardColor,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+        ) {
+            settings.forEachIndexed { index, setting ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        color = borderColor.copy(alpha = 0.5f),
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                    )
+                }
+                val openSettingCd = stringResource(R.string.cd_drawer_open_setting, setting.title)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clickable { onSettingClick(setting) }
+                        .semantics { contentDescription = openSettingCd }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .testTag("drawer_setting_row_${setting.id}"),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.18f))
+                            .border(1.dp, accentColor.copy(alpha = 0.38f), CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = setting.icon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = setting.title,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = primaryInkColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = setting.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedInkColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = mutedInkColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DrawerContactsSection(
     contacts: List<DeviceContact>,
+    showHeader: Boolean = true,
     cardColor: Color,
     borderColor: Color,
     primaryInkColor: Color,
@@ -1433,14 +1810,16 @@ private fun DrawerContactsSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
+                .padding(vertical = if (showHeader) 8.dp else 4.dp),
         ) {
-            Text(
-                text = stringResource(R.string.drawer_contacts_section_label),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = mutedInkColor,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-            )
+            if (showHeader) {
+                Text(
+                    text = stringResource(R.string.drawer_contacts_section_label),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = mutedInkColor,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                )
+            }
 
             contacts.forEachIndexed { index, contact ->
                 val primaryNumber = contact.phoneNumbers.firstOrNull { it.isNotBlank() }.orEmpty()
@@ -1652,6 +2031,7 @@ internal fun launchPlaceNavigationIntent(context: Context, fullText: String): Bo
 @Composable
 private fun DrawerPlacesSection(
     predictions: List<com.example.model.PlacePredictionItem>,
+    showHeader: Boolean = true,
     cardColor: Color,
     borderColor: Color,
     primaryInkColor: Color,
@@ -1674,14 +2054,16 @@ private fun DrawerPlacesSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
+                .padding(vertical = if (showHeader) 8.dp else 4.dp),
         ) {
-            Text(
-                text = stringResource(R.string.drawer_places_section_label),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = mutedInkColor,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-            )
+            if (showHeader) {
+                Text(
+                    text = stringResource(R.string.drawer_places_section_label),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = mutedInkColor,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                )
+            }
 
             visible.forEachIndexed { index, place ->
                 if (index > 0) {

@@ -83,6 +83,7 @@ import com.example.model.WidgetSlotConfig
 import com.example.service.EdgePanelOverlayService
 import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
+import com.example.service.WakeUpAlarmScheduler
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.BedtimeSpotifySettingsDialog
 import com.example.ui.components.ClockSettingsDialog
@@ -153,6 +154,8 @@ class MainActivity : ComponentActivity() {
     private var openEdgePanelPickerRequested by mutableStateOf(false)
     private var showAccessibilityLockDialog by mutableStateOf(false)
     private var showAccessibilityScreenshotDialog by mutableStateOf(false)
+    private var showWakeUpAlarmPermissionDialog by mutableStateOf(false)
+    private var pendingEnableWakeUpAlarmAfterPermission: Boolean = false
     private var currentLightNavBar: Boolean = false
     private var currentLightStatusBar: Boolean = false
     private var lastAppliedShowStatusBar: Boolean? = null
@@ -211,6 +214,13 @@ class MainActivity : ComponentActivity() {
         hasOverlayPermission = canDraw
         if (pendingOverlayPermissionReturn) {
             pendingOverlayPermissionReturn = false
+        }
+        if (pendingEnableWakeUpAlarmAfterPermission) {
+            pendingEnableWakeUpAlarmAfterPermission = false
+            if (WakeUpAlarmScheduler.canScheduleExactAlarms(this)) {
+                showWakeUpAlarmPermissionDialog = false
+                viewModel.setWakeUpAlarmEnabled(true)
+            }
         }
         syncEdgePanelOverlayService(resumeSnapshot.preferences, canDraw)
         spotifyAppRemoteController.connectForegroundIfNeeded(
@@ -808,6 +818,7 @@ class MainActivity : ComponentActivity() {
                             onSwipeDownButton = viewModel::launchButtonSwipeDownOrOpenSettings,
                             onSwipeRightButton = viewModel::launchButtonSwipeRightOrOpenSettings,
                             onSetActionButtonHorizontalBias = viewModel::setActionButtonHorizontalBias,
+                            onSetActionButtonPosition = viewModel::setActionButtonPosition,
                             onRequestWeatherPermission = {
                                 locationPermissionLauncher.launch(
                                     Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -1050,6 +1061,17 @@ class MainActivity : ComponentActivity() {
                             onSetAdaptiveNightContrastEnabled = viewModel::setAdaptiveNightContrastEnabled,
                             onSetAdaptiveContrastBrightnessThresholdPercent = viewModel::setAdaptiveContrastBrightnessThresholdPercent,
                             onSetBedtimeSpotifyEnabled = viewModel::setBedtimeSpotifyEnabled,
+                            onToggleWakeUpAlarm = { enabled ->
+                                if (!enabled) {
+                                    pendingEnableWakeUpAlarmAfterPermission = false
+                                    viewModel.setWakeUpAlarmEnabled(false)
+                                } else if (WakeUpAlarmScheduler.canScheduleExactAlarms(this@MainActivity)) {
+                                    viewModel.setWakeUpAlarmEnabled(true)
+                                } else {
+                                    pendingEnableWakeUpAlarmAfterPermission = true
+                                    showWakeUpAlarmPermissionDialog = true
+                                }
+                            },
                             onSetShowNotificationDots = viewModel::setShowNotificationDots,
                             onSetNotificationPreviewPrivacy = viewModel::setNotificationPreviewPrivacy,
                             onToggleQuickReplyBubbles = { enabled ->
@@ -1088,6 +1110,11 @@ class MainActivity : ComponentActivity() {
                             onCreateFanFolder = { showAddFanFolderDialog = true },
                             onEditFanFolder = { folder -> homeEditFolderTarget = folder },
                             onMoveFolderToDesktop = viewModel::moveFolderToDesktop,
+                            onReorderFanFolders = viewModel::reorderFolders,
+                            onMoveActionButtonOnHome = viewModel::requestMoveActionButton,
+                            onResetActionButtonPosition = {
+                                viewModel.setActionButtonPosition(1.0f, 1.0f)
+                            },
                             onSetEdgePanelEnabled = { enabled ->
                                 viewModel.setEdgePanelEnabled(enabled)
                                 if (enabled) {
@@ -1893,6 +1920,29 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        if (showWakeUpAlarmPermissionDialog) {
+            WakeUpAlarmPermissionDialog(
+                onOpenAlarmSettings = {
+                    showWakeUpAlarmPermissionDialog = false
+                    val intent = WakeUpAlarmScheduler.createScheduleExactAlarmSettingsIntent(this@MainActivity)
+                    runCatching { startActivity(intent) }.onFailure {
+                        runCatching {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:$packageName"),
+                                ),
+                            )
+                        }
+                    }
+                },
+                onDismiss = {
+                    pendingEnableWakeUpAlarmAfterPermission = false
+                    showWakeUpAlarmPermissionDialog = false
+                },
+            )
+        }
+
         var pendingSpotifyAuthorize by remember { mutableStateOf(false) }
         LaunchedEffect(pendingSpotifyAuthorize) {
             if (pendingSpotifyAuthorize) {
@@ -2094,4 +2144,53 @@ private fun AccessibilityLockPermissionDialog(
         },
     )
 }
+
+@Composable
+private fun WakeUpAlarmPermissionDialog(
+    onOpenAlarmSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val accentColor = LocalVeilAccent.current
+    val dialogShape = RoundedCornerShape(28.dp)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = dialogShape,
+        containerColor = VeilDarkGlassDeep,
+        titleContentColor = VeilSilver,
+        textContentColor = VeilMutedSilver,
+        modifier = Modifier
+            .border(1.dp, VeilHairlineStrong, dialogShape)
+            .testTag("wake_up_alarm_permission_dialog"),
+        title = {
+            Text(
+                text = stringResource(R.string.wake_up_alarm_permission_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.wake_up_alarm_permission_body),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onOpenAlarmSettings,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentColor,
+                    contentColor = Color(0xFF06131A),
+                ),
+                modifier = Modifier.testTag("wake_up_alarm_permission_open_settings"),
+            ) {
+                Text(stringResource(R.string.wake_up_alarm_permission_open_settings))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
+            }
+        },
+    )
+}
+
 

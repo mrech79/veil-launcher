@@ -74,6 +74,7 @@ import com.example.model.WidgetSlotConfig
 import com.example.service.NotificationListenerSnapshot
 import com.example.service.ReplyableMessagingNotification
 import com.example.service.VeilNotificationListener
+import com.example.service.WakeUpAlarmScheduler
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
 import com.example.ui.theme.ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD
 import com.example.ui.theme.AdaptiveContrastState
@@ -141,6 +142,7 @@ private data class InteractionState(
     val reorderingFolderId: String? = null,
     val isReorderingFolders: Boolean = false,
     val isReorderingFavorites: Boolean = false,
+    val actionButtonMoveRequestTick: Int = 0,
     val shadeStage: Int = 0,
     val isNotificationAccessPromptDismissed: Boolean = false,
     val isMiniPlayerDismissed: Boolean = false,
@@ -748,6 +750,7 @@ class LauncherViewModel(
             reorderingFolderId = ui.reorderingFolderId,
             isReorderingFolders = ui.isReorderingFolders,
             isReorderingFavorites = ui.isReorderingFavorites,
+            actionButtonMoveRequestTick = ui.actionButtonMoveRequestTick,
             shadeStage = ui.shadeStage,
             hasContactsPermission = quickReplyData.hasContactsPermission,
             deviceContacts = quickReplyData.deviceContacts,
@@ -990,6 +993,12 @@ class LauncherViewModel(
     fun refreshBadgeDetection() = refreshNotificationListenerStatus()
 
     fun refreshNextAlarm() {
+        val prefs = uiState.value.preferences
+        if (prefs.wakeUpAlarmEnabled && !WakeUpAlarmScheduler.canScheduleExactAlarms(appContext)) {
+            viewModelScope.launch {
+                prefsRepository.setWakeUpAlarmEnabled(false)
+            }
+        }
         nextAlarmFlow.value = readNextAlarmFormatted()
     }
 
@@ -3055,6 +3064,22 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setActionButtonHorizontalBias(bias) }
     }
 
+    fun setActionButtonPosition(horizontalBias: Float, verticalBias: Float) {
+        viewModelScope.launch {
+            prefsRepository.setActionButtonPosition(horizontalBias, verticalBias)
+        }
+    }
+
+    fun requestMoveActionButton() {
+        interactionStateFlow.update {
+            it.copy(
+                isSettingsOpen = false,
+                settingsTargetGroupId = null,
+                actionButtonMoveRequestTick = it.actionButtonMoveRequestTick + 1,
+            )
+        }
+    }
+
     fun setActionButtonDynamicColor(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setActionButtonDynamicColor(enabled) }
     }
@@ -3521,6 +3546,24 @@ class LauncherViewModel(
                     }
                 }
             }
+        }
+    }
+
+    fun setWakeUpAlarmEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            val prefs = uiState.value.preferences
+            if (enabled) {
+                val scheduled = WakeUpAlarmScheduler.schedule(
+                    context = appContext,
+                    hour = prefs.wakeUpAlarmHour,
+                    minute = prefs.wakeUpAlarmMinute,
+                )
+                prefsRepository.setWakeUpAlarmEnabled(scheduled)
+            } else {
+                WakeUpAlarmScheduler.cancel(appContext)
+                prefsRepository.setWakeUpAlarmEnabled(false)
+            }
+            nextAlarmFlow.value = readNextAlarmFormatted()
         }
     }
 }

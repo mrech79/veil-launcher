@@ -28,10 +28,10 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -184,6 +184,7 @@ fun DualActionButton(
     onRadialMove: (pointerInRootPx: Offset) -> Unit = {},
     onRadialEnd: (committed: Boolean) -> Unit = {},
     onRepositionDeltaPx: (Float) -> Unit = {},
+    onRepositionDeltaOffsetPx: (Offset) -> Unit = { delta -> onRepositionDeltaPx(delta.x) },
     onRepositionDragEnd: () -> Unit = {},
     onConfirmMoveMode: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -269,6 +270,7 @@ fun DualActionButton(
     val latestRadialMove by rememberUpdatedState(onRadialMove)
     val latestRadialEnd by rememberUpdatedState(onRadialEnd)
     val latestRepositionDeltaPx by rememberUpdatedState(onRepositionDeltaPx)
+    val latestRepositionDeltaOffsetPx by rememberUpdatedState(onRepositionDeltaOffsetPx)
     val latestRepositionDragEnd by rememberUpdatedState(onRepositionDragEnd)
     val latestConfirmMoveMode by rememberUpdatedState(onConfirmMoveMode)
 
@@ -380,7 +382,7 @@ fun DualActionButton(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val touchSlop = viewConfiguration.touchSlop
-                        var totalDragX = 0f
+                        var totalDrag = Offset.Zero
                         var moved = false
                         while (true) {
                             val event = awaitPointerEvent()
@@ -389,14 +391,14 @@ fun DualActionButton(
                                 change.consume()
                                 break
                             }
-                            val dx = change.positionChange().x
-                            if (dx != 0f) {
-                                totalDragX += dx
-                                if (!moved && abs(totalDragX) > touchSlop) {
+                            val delta = change.positionChange()
+                            if (delta != Offset.Zero) {
+                                totalDrag += delta
+                                if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlop) {
                                     moved = true
                                 }
                                 if (moved) {
-                                    latestRepositionDeltaPx(dx)
+                                    latestRepositionDeltaOffsetPx(delta)
                                     change.consume()
                                 }
                             }
@@ -626,7 +628,7 @@ fun DualActionButton(
                     when (state) {
                         ActionButtonCenterState.Repositioning -> {
                             Icon(
-                                imageVector = Icons.Outlined.SwapHoriz,
+                                imageVector = Icons.Outlined.OpenWith,
                                 contentDescription = stringResource(R.string.cd_move_action_button),
                                 tint = activeDirectionColor,
                                 modifier = Modifier.size(26.dp),

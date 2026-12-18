@@ -90,6 +90,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.RadioButtonChecked
@@ -214,6 +215,7 @@ import com.example.ui.components.HealthEdgePillOverlay
 import com.example.ui.components.HomeMusicPlayerCard
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.QuickReplyContactBubblesOverlay
+import com.example.ui.components.RadialArcSafeInsets
 import com.example.ui.components.RadialArcTarget
 import com.example.ui.components.RadialFolderMenuOverlay
 import com.example.ui.components.WidgetSlotView
@@ -282,6 +284,9 @@ fun HomeScreen(
     onSwipeDownButton: () -> Unit,
     onSwipeRightButton: () -> Unit,
     onSetActionButtonHorizontalBias: (Float) -> Unit,
+    onSetActionButtonPosition: (Float, Float) -> Unit = { horizontalBias, _ ->
+        onSetActionButtonHorizontalBias(horizontalBias)
+    },
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     onOpenMusicApp: () -> Unit,
@@ -383,7 +388,17 @@ fun HomeScreen(
     val sysRightPx = systemGestures.getRight(density, layoutDirection).toFloat()
     val sysBottomPx = systemGestures.getBottom(density).toFloat()
     val navBottomPx = navInsets.getBottom(density).toFloat()
-    val safeTopDp = with(density) { WindowInsets.safeDrawing.getTop(this).toDp().value }
+    val safeDrawingInsets = WindowInsets.safeDrawing
+    val radialSafeInsets = RadialArcSafeInsets(
+        leftPx = safeDrawingInsets.getLeft(density, layoutDirection).toFloat(),
+        topPx = safeDrawingInsets.getTop(density).toFloat(),
+        rightPx = safeDrawingInsets.getRight(density, layoutDirection).toFloat(),
+        bottomPx = maxOf(
+            navBottomPx,
+            safeDrawingInsets.getBottom(density).toFloat(),
+        ),
+    )
+    val safeTopDp = with(density) { safeDrawingInsets.getTop(this).toDp().value }
     val canvasMinYDp = -(safeTopDp - 4f).coerceAtLeast(0f)
     val sideExclusionPx = maxOf(sysLeftPx, sysRightPx, with(density) { 24.dp.toPx() })
     val bottomExclusionPx = maxOf(navBottomPx, sysBottomPx, with(density) { 56.dp.toPx() })
@@ -424,6 +439,27 @@ fun HomeScreen(
     var activeBedtimeRadialSlotId by remember { mutableStateOf<String?>(null) }
     var isButtonSettingsMenuExpanded by remember { mutableStateOf(false) }
     var isButtonMoveMode by remember { mutableStateOf(false) }
+    var liveHorizontalBias by remember {
+        mutableFloatStateOf(state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f))
+    }
+    var liveVerticalBias by remember {
+        mutableFloatStateOf(state.preferences.actionButtonVerticalBias.coerceIn(0f, 1f))
+    }
+    LaunchedEffect(
+        state.preferences.actionButtonHorizontalBias,
+        state.preferences.actionButtonVerticalBias,
+        isButtonMoveMode,
+    ) {
+        if (!isButtonMoveMode) {
+            liveHorizontalBias = state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f)
+            liveVerticalBias = state.preferences.actionButtonVerticalBias.coerceIn(0f, 1f)
+        }
+    }
+    LaunchedEffect(state.actionButtonMoveRequestTick) {
+        if (state.actionButtonMoveRequestTick > 0) {
+            isButtonMoveMode = true
+        }
+    }
     var draggingFolderIdForFan by remember { mutableStateOf<String?>(null) }
     var isFolderDropHoveringButton by remember { mutableStateOf(false) }
 
@@ -629,6 +665,7 @@ fun HomeScreen(
         isButtonSettingsMenuExpanded = false
     }
     BackHandler(enabled = isButtonMoveMode) {
+        onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
         isButtonMoveMode = false
     }
 
@@ -698,6 +735,7 @@ fun HomeScreen(
                         if (isButtonSettingsMenuExpanded) {
                             isButtonSettingsMenuExpanded = false
                         } else if (isButtonMoveMode) {
+                            onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
                             isButtonMoveMode = false
                         } else if (emptySpaceMenuExpanded) {
                             emptySpaceMenuExpanded = false
@@ -760,6 +798,7 @@ fun HomeScreen(
                 state.expandedContactBubbleId,
                 emptySpaceMenuExpanded,
                 isHealthPillExpanded,
+                isButtonMoveMode,
             ) {
                 if (state.editingWidgetKey != null ||
                     state.shadeStage > 0 ||
@@ -770,7 +809,8 @@ fun HomeScreen(
                     state.isEdgePanelOpen ||
                     state.expandedContactBubbleId != null ||
                     emptySpaceMenuExpanded ||
-                    isHealthPillExpanded
+                    isHealthPillExpanded ||
+                    isButtonMoveMode
                 ) {
                     return@pointerInput
                 }
@@ -1736,6 +1776,7 @@ fun HomeScreen(
                 activeSlotId = activeRadialSlotId,
                 showNotificationDots = state.preferences.showNotificationDots,
                 surfaceOpacity = state.preferences.folderPopupOpacity,
+                safeInsets = radialSafeInsets,
             )
 
             val bedtimeSpotifyEntryIds = remember(state.preferences.spotifySleepPlaylists) {
@@ -1775,7 +1816,7 @@ fun HomeScreen(
                 },
             )
 
-            // 5-action circular floating button + Bedtime-only Spotify quick-play icon
+            // Bedtime-only Spotify quick-play icon (anchored to bottom corner, yielding when 5-way sits bottom-left)
             BoxWithConstraints(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1785,17 +1826,11 @@ fun HomeScreen(
             ) {
                 val buttonSizeDp = 60.dp
                 val maxTravelPx = with(density) { (maxWidth - buttonSizeDp).coerceAtLeast(0.dp).toPx() }
-                var liveHorizontalBias by remember {
-                    mutableFloatStateOf(state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f))
+                val bedtimeSpotifyOffsetXPx = if (liveHorizontalBias < 0.35f && liveVerticalBias > 0.72f) {
+                    maxTravelPx.roundToInt()
+                } else {
+                    0
                 }
-
-                LaunchedEffect(state.preferences.actionButtonHorizontalBias, isButtonMoveMode) {
-                    if (!isButtonMoveMode) {
-                        liveHorizontalBias = state.preferences.actionButtonHorizontalBias.coerceIn(0f, 1f)
-                    }
-                }
-
-                val bedtimeSpotifyOffsetXPx = if (liveHorizontalBias < 0.35f) maxTravelPx.roundToInt() else 0
                 AnimatedVisibility(
                     visible = isBedtimeSpotifyVisible,
                     enter = fadeIn(animationSpec = tween(220)),
@@ -1890,6 +1925,29 @@ fun HomeScreen(
                         },
                     )
                 }
+            }
+
+            // 5-action circular floating button unlocked for full-screen 2D positioning within safe bounds
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                val buttonSizePx = with(density) { 60.dp.toPx() }
+                val padLeftPx = maxOf(radialSafeInsets.leftPx, with(density) { 24.dp.toPx() })
+                val padRightPx = maxOf(radialSafeInsets.rightPx, with(density) { 24.dp.toPx() })
+                val padTopPx = maxOf(
+                    radialSafeInsets.topPx + with(density) { 8.dp.toPx() },
+                    with(density) { 20.dp.toPx() },
+                )
+                val padBottomPx = radialSafeInsets.bottomPx + with(density) { 22.dp.toPx() }
+
+                val minXPx = padLeftPx
+                val maxXPx = (constraints.maxWidth.toFloat() - padRightPx - buttonSizePx).coerceAtLeast(minXPx)
+                val minYPx = padTopPx
+                val maxYPx = (constraints.maxHeight.toFloat() - padBottomPx - buttonSizePx).coerceAtLeast(minYPx)
+                val travelXPx = (maxXPx - minXPx).coerceAtLeast(0f)
+                val travelYPx = (maxYPx - minYPx).coerceAtLeast(0f)
+                val buttonXPx = (minXPx + travelXPx * liveHorizontalBias).coerceIn(minXPx, maxXPx)
+                val buttonYPx = (minYPx + travelYPx * liveVerticalBias).coerceIn(minYPx, maxYPx)
 
                 DualActionButton(
                     primaryApp = state.primaryButtonApp,
@@ -1926,6 +1984,7 @@ fun HomeScreen(
                             screenHeightPx = screenH,
                             density = density.density,
                             entryIds = radialEntryIds,
+                            safeInsets = radialSafeInsets,
                         )
                         val nextSlot = hitTestRadialSlot(layout, pointerRootPx)?.entryId
                         if (nextSlot != activeRadialSlotId) {
@@ -1943,6 +2002,7 @@ fun HomeScreen(
                                 screenHeightPx = homeScreenSizePx.height.toFloat().coerceAtLeast(1f),
                                 density = density.density,
                                 entryIds = radialEntryIds,
+                                safeInsets = radialSafeInsets,
                             )
                             val slot = layout.slots.firstOrNull { it.entryId == activeRadialSlotId }
                             resolveRadialTarget(slot, radialFanFolders)
@@ -1964,22 +2024,30 @@ fun HomeScreen(
                         }
                     },
                     onRepositionDeltaPx = { dx ->
-                        if (maxTravelPx > 0f) {
-                            liveHorizontalBias = (liveHorizontalBias + dx / maxTravelPx).coerceIn(0f, 1f)
+                        if (travelXPx > 0f) {
+                            liveHorizontalBias = (liveHorizontalBias + dx / travelXPx).coerceIn(0f, 1f)
+                        }
+                    },
+                    onRepositionDeltaOffsetPx = { delta ->
+                        if (travelXPx > 0f) {
+                            liveHorizontalBias = (liveHorizontalBias + delta.x / travelXPx).coerceIn(0f, 1f)
+                        }
+                        if (travelYPx > 0f) {
+                            liveVerticalBias = (liveVerticalBias + delta.y / travelYPx).coerceIn(0f, 1f)
                         }
                     },
                     onRepositionDragEnd = {
-                        onSetActionButtonHorizontalBias(liveHorizontalBias)
+                        onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
                     },
                     onConfirmMoveMode = {
-                        onSetActionButtonHorizontalBias(liveHorizontalBias)
+                        onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
                         isButtonMoveMode = false
                     },
                     modifier = Modifier
                         .offset {
                             IntOffset(
-                                x = (maxTravelPx * liveHorizontalBias).roundToInt(),
-                                y = 0,
+                                x = buttonXPx.roundToInt(),
+                                y = buttonYPx.roundToInt(),
                             )
                         }
                         .onGloballyPositioned { coords ->
@@ -2031,10 +2099,17 @@ fun HomeScreen(
                 visible = isButtonMoveMode,
                 enter = fadeIn(tween(150)) + expandVertically(),
                 exit = fadeOut(tween(130)) + shrinkVertically(),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 24.dp, vertical = 92.dp),
+                modifier = if (liveVerticalBias > 0.45f) {
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(horizontal = 24.dp, vertical = 16.dp)
+                } else {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(horizontal = 24.dp, vertical = 28.dp)
+                },
             ) {
                 val movePalette = resolveUnifiedObsidianSurfacePalette(
                     opacity = resolveUnifiedSurfaceOpacity(state.preferences.folderPopupOpacity, adaptiveContrast),
@@ -2052,7 +2127,7 @@ fun HomeScreen(
                         modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.SwapHoriz,
+                            imageVector = Icons.Outlined.OpenWith,
                             contentDescription = null,
                             tint = accentColor,
                             modifier = Modifier.size(18.dp),
@@ -2063,7 +2138,10 @@ fun HomeScreen(
                             color = VeilSilver,
                         )
                         TextButton(
-                            onClick = { isButtonMoveMode = false },
+                            onClick = {
+                                onSetActionButtonPosition(liveHorizontalBias, liveVerticalBias)
+                                isButtonMoveMode = false
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("radial_move_mode_done_button"),
@@ -2187,7 +2265,7 @@ fun HomeScreen(
                 FloatingMenuAction(
                     id = "move_button",
                     label = stringResource(R.string.radial_button_menu_move),
-                    icon = Icons.Outlined.SwapHoriz,
+                    icon = Icons.Outlined.OpenWith,
                     testTag = "radial_button_menu_move",
                     onClick = { isButtonMoveMode = true },
                 ),
@@ -2204,11 +2282,22 @@ fun HomeScreen(
             val menuWidthPx = with(density) { 216.dp.roundToPx() }
             val menuHeightEstPx = with(density) { 124.dp.roundToPx() }
             val safePadPx = with(density) { 16.dp.roundToPx() }
+            val leftSafeMenuPx = maxOf(safePadPx, radialSafeInsets.leftPx.roundToInt() + safePadPx)
+            val rightSafeMenuPx = (rootWidthPx - radialSafeInsets.rightPx.roundToInt() - menuWidthPx - safePadPx)
+                .coerceAtLeast(leftSafeMenuPx)
+            val topSafeMenuPx = maxOf(safePadPx, radialSafeInsets.topPx.roundToInt() + safePadPx)
+            val bottomSafeMenuPx = (rootHeightPx - radialSafeInsets.bottomPx.roundToInt() - menuHeightEstPx - safePadPx)
+                .coerceAtLeast(topSafeMenuPx)
+            val gapPx = with(density) { 12.dp.roundToPx() }
             val buttonCenter = dualButtonBoundsInRoot.center
-            val anchorX = (buttonCenter.x.roundToInt() - menuWidthPx / 2)
-                .coerceIn(safePadPx, (rootWidthPx - menuWidthPx - safePadPx).coerceAtLeast(safePadPx))
-            val anchorY = ((dualButtonBoundsInRoot.top - menuHeightEstPx - with(density) { 12.dp.toPx() }).roundToInt())
-                .coerceIn(safePadPx, (rootHeightPx - menuHeightEstPx - safePadPx).coerceAtLeast(safePadPx))
+            val anchorX = (buttonCenter.x.roundToInt() - menuWidthPx / 2).coerceIn(leftSafeMenuPx, rightSafeMenuPx)
+            val aboveY = dualButtonBoundsInRoot.top.roundToInt() - menuHeightEstPx - gapPx
+            val belowY = dualButtonBoundsInRoot.bottom.roundToInt() + gapPx
+            val anchorY = if (aboveY >= topSafeMenuPx) {
+                aboveY.coerceAtMost(bottomSafeMenuPx)
+            } else {
+                belowY.coerceIn(topSafeMenuPx, bottomSafeMenuPx)
+            }
 
             FloatingGlassActionMenuPopup(
                 expanded = true,

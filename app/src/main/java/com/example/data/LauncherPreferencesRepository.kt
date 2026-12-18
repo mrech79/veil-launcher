@@ -150,6 +150,7 @@ class LauncherPreferencesRepository(
         val BUTTON_SWIPE_RIGHT_KEY = stringPreferencesKey("button_swipe_right_key")
         val DUAL_BUTTON_ICON_KEY = stringPreferencesKey("dual_button_icon_key")
         val ACTION_BUTTON_HORIZONTAL_BIAS = floatPreferencesKey("action_button_horizontal_bias")
+        val ACTION_BUTTON_VERTICAL_BIAS = floatPreferencesKey("action_button_vertical_bias")
         val ACTION_BUTTON_DYNAMIC_COLOR = booleanPreferencesKey("action_button_dynamic_color")
         val ACTION_BUTTON_COLOR_ARGB = longPreferencesKey("action_button_color_argb")
         val ACTION_BUTTON_ICON_COLOR_ARGB = longPreferencesKey("action_button_icon_color_argb")
@@ -210,6 +211,9 @@ class LauncherPreferencesRepository(
         val SPOTIFY_SLEEP_PLAYLISTS_JSON = stringPreferencesKey("spotify_sleep_playlists_json")
         val DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID = stringPreferencesKey("default_spotify_sleep_playlist_id")
         val BEDTIME_SPOTIFY_ENABLED = booleanPreferencesKey("bedtime_spotify_enabled")
+        val WAKE_UP_ALARM_ENABLED = booleanPreferencesKey("wake_up_alarm_enabled")
+        val WAKE_UP_ALARM_HOUR = intPreferencesKey("wake_up_alarm_hour")
+        val WAKE_UP_ALARM_MINUTE = intPreferencesKey("wake_up_alarm_minute")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -375,6 +379,7 @@ class LauncherPreferencesRepository(
             buttonSwipeRightAppKey = prefs[Keys.BUTTON_SWIPE_RIGHT_KEY]?.takeIf { it.isNotBlank() },
             dualButtonIconKey = prefs[Keys.DUAL_BUTTON_ICON_KEY] ?: DualButtonIconKey.AUTO,
             actionButtonHorizontalBias = (prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] ?: 1.0f).coerceIn(0f, 1f),
+            actionButtonVerticalBias = (prefs[Keys.ACTION_BUTTON_VERTICAL_BIAS] ?: 1.0f).coerceIn(0f, 1f),
             actionButtonDynamicColor = prefs[Keys.ACTION_BUTTON_DYNAMIC_COLOR] ?: false,
             actionButtonColorArgb = prefs[Keys.ACTION_BUTTON_COLOR_ARGB],
             actionButtonIconColorArgb = prefs[Keys.ACTION_BUTTON_ICON_COLOR_ARGB],
@@ -492,6 +497,9 @@ class LauncherPreferencesRepository(
             defaultSpotifySleepPlaylistId = prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID]
                 ?.takeIf { it.isNotBlank() },
             bedtimeSpotifyEnabled = prefs[Keys.BEDTIME_SPOTIFY_ENABLED] ?: true,
+            wakeUpAlarmEnabled = prefs[Keys.WAKE_UP_ALARM_ENABLED] ?: false,
+            wakeUpAlarmHour = (prefs[Keys.WAKE_UP_ALARM_HOUR] ?: 7).coerceIn(0, 23),
+            wakeUpAlarmMinute = (prefs[Keys.WAKE_UP_ALARM_MINUTE] ?: 0).coerceIn(0, 59),
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -662,6 +670,9 @@ class LauncherPreferencesRepository(
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
             prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 15
             prefs[Keys.BEDTIME_SPOTIFY_ENABLED] = true
+            prefs[Keys.WAKE_UP_ALARM_ENABLED] = false
+            prefs[Keys.WAKE_UP_ALARM_HOUR] = 7
+            prefs[Keys.WAKE_UP_ALARM_MINUTE] = 0
             prefs[Keys.WIDGET_APPEARANCE_MODE] = WidgetAppearanceMode.FOLLOW_THEME
             prefs[Keys.CLOCK_GLASS_OPACITY] = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
@@ -719,6 +730,7 @@ class LauncherPreferencesRepository(
             buttonSwipeRightAppKey = current.buttonSwipeRightAppKey,
             dualButtonIconKey = current.dualButtonIconKey,
             actionButtonHorizontalBias = current.actionButtonHorizontalBias,
+            actionButtonVerticalBias = current.actionButtonVerticalBias,
             actionButtonDynamicColor = current.actionButtonDynamicColor,
             actionButtonColorArgb = current.actionButtonColorArgb,
             actionButtonIconColorArgb = current.actionButtonIconColorArgb,
@@ -775,6 +787,9 @@ class LauncherPreferencesRepository(
             spotifySleepPlaylists = current.spotifySleepPlaylists,
             defaultSpotifySleepPlaylistId = current.defaultSpotifySleepPlaylistId,
             bedtimeSpotifyEnabled = current.bedtimeSpotifyEnabled,
+            wakeUpAlarmEnabled = current.wakeUpAlarmEnabled,
+            wakeUpAlarmHour = current.wakeUpAlarmHour,
+            wakeUpAlarmMinute = current.wakeUpAlarmMinute,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -855,6 +870,7 @@ class LauncherPreferencesRepository(
             else prefs[Keys.BUTTON_SWIPE_RIGHT_KEY] = parsed.buttonSwipeRightAppKey
             prefs[Keys.DUAL_BUTTON_ICON_KEY] = parsed.dualButtonIconKey
             prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] = parsed.actionButtonHorizontalBias.coerceIn(0f, 1f)
+            prefs[Keys.ACTION_BUTTON_VERTICAL_BIAS] = parsed.actionButtonVerticalBias.coerceIn(0f, 1f)
             prefs[Keys.ACTION_BUTTON_DYNAMIC_COLOR] = parsed.actionButtonDynamicColor
             if (parsed.actionButtonColorArgb == null) prefs.remove(Keys.ACTION_BUTTON_COLOR_ARGB)
             else prefs[Keys.ACTION_BUTTON_COLOR_ARGB] = parsed.actionButtonColorArgb
@@ -997,6 +1013,9 @@ class LauncherPreferencesRepository(
                 prefs[Keys.DEFAULT_SPOTIFY_SLEEP_PLAYLIST_ID] = validDefaultId
             }
             prefs[Keys.BEDTIME_SPOTIFY_ENABLED] = parsed.bedtimeSpotifyEnabled
+            prefs[Keys.WAKE_UP_ALARM_ENABLED] = parsed.wakeUpAlarmEnabled
+            prefs[Keys.WAKE_UP_ALARM_HOUR] = parsed.wakeUpAlarmHour.coerceIn(0, 23)
+            prefs[Keys.WAKE_UP_ALARM_MINUTE] = parsed.wakeUpAlarmMinute.coerceIn(0, 59)
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -1977,6 +1996,13 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun setActionButtonPosition(horizontalBias: Float, verticalBias: Float) {
+        context.launcherDataStore.edit {
+            it[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] = horizontalBias.coerceIn(0f, 1f)
+            it[Keys.ACTION_BUTTON_VERTICAL_BIAS] = verticalBias.coerceIn(0f, 1f)
+        }
+    }
+
     suspend fun setActionButtonDynamicColor(enabled: Boolean) {
         context.launcherDataStore.edit {
             it[Keys.ACTION_BUTTON_DYNAMIC_COLOR] = enabled
@@ -2375,5 +2401,9 @@ class LauncherPreferencesRepository(
 
     suspend fun setBedtimeSpotifyEnabled(enabled: Boolean) {
         context.launcherDataStore.edit { it[Keys.BEDTIME_SPOTIFY_ENABLED] = enabled }
+    }
+
+    suspend fun setWakeUpAlarmEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.WAKE_UP_ALARM_ENABLED] = enabled }
     }
 }
