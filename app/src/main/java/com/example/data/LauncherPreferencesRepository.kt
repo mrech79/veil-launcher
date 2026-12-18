@@ -38,6 +38,11 @@ import com.example.model.WallpaperHubState
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
+import com.example.ui.theme.VeilComponentOverride
+import com.example.ui.theme.VeilThemePresetIds
+import com.example.ui.theme.VeilThemePresets
+import com.example.ui.theme.VeilThemeSpec
+import com.example.ui.theme.mapLegacyTransparencyToComponentOverrides
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import kotlinx.coroutines.flow.Flow
@@ -55,7 +60,7 @@ class LauncherPreferencesRepository(
     private val context: Context,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 16
+        const val CURRENT_SCHEMA_VERSION = 17
         const val PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS = 20L * 60L * 1000L
 
         @Volatile
@@ -99,6 +104,12 @@ class LauncherPreferencesRepository(
     private val wallpaperHubStateAdapter = moshi.adapter(WallpaperHubState::class.java)
     private val spotifySleepPlaylistListAdapter = moshi.adapter<List<SpotifySleepPlaylist>>(
         Types.newParameterizedType(List::class.java, SpotifySleepPlaylist::class.java),
+    )
+    private val veilThemeListAdapter = moshi.adapter<List<VeilThemeSpec>>(
+        Types.newParameterizedType(List::class.java, VeilThemeSpec::class.java),
+    )
+    private val veilComponentOverrideMapAdapter = moshi.adapter<Map<String, VeilComponentOverride>>(
+        Types.newParameterizedType(Map::class.java, String::class.java, VeilComponentOverride::class.java),
     )
     private val backupAdapter = moshi.adapter(LauncherBackupSnapshot::class.java).indent("  ")
 
@@ -215,6 +226,9 @@ class LauncherPreferencesRepository(
         val WAKE_UP_ALARM_ENABLED = booleanPreferencesKey("wake_up_alarm_enabled")
         val WAKE_UP_ALARM_HOUR = intPreferencesKey("wake_up_alarm_hour")
         val WAKE_UP_ALARM_MINUTE = intPreferencesKey("wake_up_alarm_minute")
+        val ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
+        val CUSTOM_THEMES_JSON = stringPreferencesKey("custom_themes_json")
+        val ACTIVE_THEME_OVERRIDES_JSON = stringPreferencesKey("active_theme_overrides_json")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -502,6 +516,22 @@ class LauncherPreferencesRepository(
             wakeUpAlarmEnabled = prefs[Keys.WAKE_UP_ALARM_ENABLED] ?: false,
             wakeUpAlarmHour = (prefs[Keys.WAKE_UP_ALARM_HOUR] ?: 7).coerceIn(0, 23),
             wakeUpAlarmMinute = (prefs[Keys.WAKE_UP_ALARM_MINUTE] ?: 0).coerceIn(0, 59),
+            activeThemeId = run {
+                val parsedCustom = prefs[Keys.CUSTOM_THEMES_JSON]?.let { json ->
+                    runCatching { veilThemeListAdapter.fromJson(json) }.getOrNull()
+                }.orEmpty()
+                val rawId = prefs[Keys.ACTIVE_THEME_ID]?.trim().orEmpty()
+                when {
+                    rawId.isNotEmpty() && (VeilThemePresets.isBuiltInId(rawId) || parsedCustom.any { it.id == rawId }) -> rawId
+                    else -> VeilThemePresetIds.FROSTED
+                }
+            },
+            customThemes = prefs[Keys.CUSTOM_THEMES_JSON]?.let { json ->
+                runCatching { veilThemeListAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty().map { it.copy(isBuiltIn = false) }.distinctBy { it.id },
+            activeThemeOverrides = prefs[Keys.ACTIVE_THEME_OVERRIDES_JSON]?.let { json ->
+                runCatching { veilComponentOverrideMapAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty(),
             hasInitializedDefaults = prefs[Keys.INITIALIZED_DEFAULTS] ?: false,
         )
     }
@@ -794,6 +824,9 @@ class LauncherPreferencesRepository(
             wakeUpAlarmEnabled = current.wakeUpAlarmEnabled,
             wakeUpAlarmHour = current.wakeUpAlarmHour,
             wakeUpAlarmMinute = current.wakeUpAlarmMinute,
+            activeThemeId = current.activeThemeId,
+            customThemes = current.customThemes,
+            activeThemeOverrides = current.activeThemeOverrides,
         )
         return backupAdapter.toJson(snapshot)
     }
@@ -1021,6 +1054,18 @@ class LauncherPreferencesRepository(
             prefs[Keys.WAKE_UP_ALARM_ENABLED] = parsed.wakeUpAlarmEnabled
             prefs[Keys.WAKE_UP_ALARM_HOUR] = parsed.wakeUpAlarmHour.coerceIn(0, 23)
             prefs[Keys.WAKE_UP_ALARM_MINUTE] = parsed.wakeUpAlarmMinute.coerceIn(0, 59)
+            val sanitizedCustomThemes = parsed.customThemes
+                .filter { it.id.isNotBlank() && !VeilThemePresets.isBuiltInId(it.id) }
+                .map { it.copy(isBuiltIn = false) }
+                .distinctBy { it.id }
+            prefs[Keys.CUSTOM_THEMES_JSON] = veilThemeListAdapter.toJson(sanitizedCustomThemes)
+            val validThemeId = parsed.activeThemeId.trim().takeIf { id ->
+                id.isNotEmpty() && (VeilThemePresets.isBuiltInId(id) || sanitizedCustomThemes.any { it.id == id })
+            } ?: VeilThemePresetIds.FROSTED
+            prefs[Keys.ACTIVE_THEME_ID] = validThemeId
+            val sanitizedOverrides = parsed.activeThemeOverrides
+                .filterKeys { it.isNotBlank() }
+            prefs[Keys.ACTIVE_THEME_OVERRIDES_JSON] = veilComponentOverrideMapAdapter.toJson(sanitizedOverrides)
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -2419,5 +2464,84 @@ class LauncherPreferencesRepository(
 
     suspend fun setWakeUpAlarmEnabled(enabled: Boolean) {
         context.launcherDataStore.edit { it[Keys.WAKE_UP_ALARM_ENABLED] = enabled }
+    }
+
+    fun getMergedComponentOverrides(preferences: LauncherPreferences): Map<String, VeilComponentOverride> =
+        mapLegacyTransparencyToComponentOverrides(preferences)
+
+    suspend fun selectVeilTheme(themeId: String) {
+        val cleanId = themeId.trim()
+        if (cleanId.isEmpty()) return
+        context.launcherDataStore.edit { prefs ->
+            val customThemes = prefs[Keys.CUSTOM_THEMES_JSON]?.let { json ->
+                runCatching { veilThemeListAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty()
+            val resolvedId = if (VeilThemePresets.isBuiltInId(cleanId) || customThemes.any { it.id == cleanId }) {
+                cleanId
+            } else {
+                VeilThemePresetIds.FROSTED
+            }
+            prefs[Keys.ACTIVE_THEME_ID] = resolvedId
+        }
+    }
+
+    suspend fun saveCustomTheme(theme: VeilThemeSpec) {
+        val cleanId = theme.id.trim().ifEmpty { "custom_${UUID.randomUUID()}" }
+        if (VeilThemePresets.isBuiltInId(cleanId)) return
+        val sanitized = theme.copy(
+            id = cleanId,
+            name = theme.name.trim().ifEmpty { "Custom Theme" },
+            isBuiltIn = false,
+        )
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_THEMES_JSON]?.let { json ->
+                runCatching { veilThemeListAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty().toMutableList()
+            val existingIdx = current.indexOfFirst { it.id == cleanId }
+            if (existingIdx >= 0) {
+                current[existingIdx] = sanitized
+            } else {
+                current.add(sanitized)
+            }
+            prefs[Keys.CUSTOM_THEMES_JSON] = veilThemeListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun deleteCustomTheme(themeId: String) {
+        val cleanId = themeId.trim()
+        if (cleanId.isEmpty() || VeilThemePresets.isBuiltInId(cleanId)) return
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_THEMES_JSON]?.let { json ->
+                runCatching { veilThemeListAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty()
+            val remaining = current.filterNot { it.id == cleanId }
+            prefs[Keys.CUSTOM_THEMES_JSON] = veilThemeListAdapter.toJson(remaining)
+            if (prefs[Keys.ACTIVE_THEME_ID] == cleanId) {
+                prefs[Keys.ACTIVE_THEME_ID] = VeilThemePresetIds.FROSTED
+            }
+        }
+    }
+
+    suspend fun setComponentOverride(key: String, override: VeilComponentOverride?) {
+        val cleanKey = key.trim()
+        if (cleanKey.isEmpty()) return
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.ACTIVE_THEME_OVERRIDES_JSON]?.let { json ->
+                runCatching { veilComponentOverrideMapAdapter.fromJson(json) }.getOrNull()
+            }.orEmpty().toMutableMap()
+            if (override == null) {
+                current.remove(cleanKey)
+            } else {
+                current[cleanKey] = override
+            }
+            prefs[Keys.ACTIVE_THEME_OVERRIDES_JSON] = veilComponentOverrideMapAdapter.toJson(current)
+        }
+    }
+
+    suspend fun restoreDefaultTheme() {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_THEME_ID] = VeilThemePresetIds.FROSTED
+            prefs.remove(Keys.ACTIVE_THEME_OVERRIDES_JSON)
+        }
     }
 }

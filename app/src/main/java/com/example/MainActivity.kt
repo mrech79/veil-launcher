@@ -44,6 +44,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -106,12 +108,14 @@ import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.resolveActiveVeilTheme
 import java.util.UUID
 import kotlinx.coroutines.delay
 
@@ -752,6 +756,24 @@ class MainActivity : ComponentActivity() {
                 val isLightWallpaper = LocalIsLightWallpaper.current
                 val wallpaperTint = LocalWallpaperTint.current
                 val adaptiveContrast = LocalAdaptiveContrast.current
+                val resolvedVeilTheme = remember(
+                    state.preferences.activeThemeId,
+                    state.preferences.customThemes,
+                    state.preferences.activeThemeOverrides,
+                    state.preferences.folderPopupOpacity,
+                    state.preferences.clockGlassOpacity,
+                    state.preferences.edgePanelHandleOpacity,
+                    state.preferences.dynamicWallpaperAccent,
+                    state.preferences.masterAccentColorArgb,
+                    adaptiveContrast.wallpaperLuminance,
+                    wallpaperTint,
+                ) {
+                    resolveActiveVeilTheme(
+                        preferences = state.preferences,
+                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                        wallpaperAccentArgb = wallpaperTint.toArgb().toLong() and 0xFFFFFFFFL,
+                    )
+                }
                 val resolvedButtonIconColor = resolveDualActionButtonIconColor(
                     dynamicWallpaperColor = false,
                     customColorArgb = null,
@@ -781,6 +803,7 @@ class MainActivity : ComponentActivity() {
                         useLightStatusBar = useLightStatusBar,
                     )
                 }
+                CompositionLocalProvider(LocalVeilTheme provides resolvedVeilTheme) {
                 Scaffold(
                     containerColor = Color.Transparent,
                     snackbarHost = {
@@ -1236,6 +1259,7 @@ class MainActivity : ComponentActivity() {
                             onShowAddFanFolderDialogChange = { showAddFanFolderDialog = it },
                         )
                     }
+                }
                 }
             }
         }

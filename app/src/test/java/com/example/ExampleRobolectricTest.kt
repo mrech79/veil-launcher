@@ -167,10 +167,21 @@ import com.example.ui.theme.AdaptiveOffWhiteNormal
 import com.example.ui.theme.NORMAL_LUMINANCE_THRESHOLD
 import com.example.ui.theme.OVERRIDE_LUMINANCE_THRESHOLD
 import com.example.ui.theme.LocalScreenBoundsSize
+import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperLuminanceSampler
+import com.example.ui.theme.VeilComponentKeys
+import com.example.ui.theme.VeilComponentOverride
+import com.example.ui.theme.VeilGlassMode
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilPopupBase
+import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.VeilThemePolarity
+import com.example.ui.theme.VeilThemePresetIds
+import com.example.ui.theme.VeilThemePresets
 import com.example.ui.theme.WallpaperLuminanceSampler
+import com.example.ui.theme.mapLegacyTransparencyToComponentOverrides
+import com.example.ui.theme.resolveActiveVeilTheme
+import com.example.ui.theme.resolveEffectiveSurfaceSpec
 import com.example.ui.theme.convertLinearToGammaSliderFraction
 import com.example.ui.theme.readAdaptiveContrastState
 import com.example.ui.theme.resolveAdaptiveColor
@@ -4448,6 +4459,226 @@ class ExampleRobolectricTest {
     rimDots = emptyList()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("dual_action_button_rim_dots").assertDoesNotExist()
+  }
+
+  @Test
+  fun `veil theme built-in presets include all 6 modes with widgetsInheritTheme enabled by default`() {
+    val builtIns = VeilThemePresets.allBuiltIn
+    assertEquals(6, builtIns.size)
+    assertEquals(
+      listOf(
+        VeilThemePresetIds.FROSTED,
+        VeilThemePresetIds.CLEAR,
+        VeilThemePresetIds.TINTED,
+        VeilThemePresetIds.LIQUID,
+        VeilThemePresetIds.SMOKED,
+        VeilThemePresetIds.AMBIENT,
+      ),
+      builtIns.map { it.id },
+    )
+    assertEquals(VeilThemePresetIds.FROSTED, VeilThemePresets.defaultTheme.id)
+    assertEquals(VeilGlassMode.AMBIENT, VeilThemePresets.Ambient.glassMode)
+
+    builtIns.forEach { preset ->
+      assertTrue("Built-in preset ${preset.id} must set isBuiltIn=true", preset.isBuiltIn)
+      assertTrue(
+        "Built-in preset ${preset.id} must have widgetsInheritTheme=true by default",
+        preset.widgetsInheritTheme,
+      )
+      VeilSurfaceTier.entries.forEach { tier ->
+        val spec = preset.surfaceTiers[tier]
+        assertNotNull("Preset ${preset.id} missing surface tier $tier", spec)
+        assertTrue(spec!!.opacity in 0f..1f)
+        assertTrue(spec.blurRadiusDp >= 0f)
+      }
+    }
+
+    // Ambient wallpaper sync adapts dynamically to bright vs dark wallpapers
+    val ambientBright = VeilThemePresets.applyLiveWallpaperSync(
+      base = VeilThemePresets.Ambient,
+      wallpaperLuminance = 0.85f,
+      wallpaperAccentArgb = 0xFF44AAFFL,
+    )
+    val ambientDark = VeilThemePresets.applyLiveWallpaperSync(
+      base = VeilThemePresets.Ambient,
+      wallpaperLuminance = 0.12f,
+      wallpaperAccentArgb = 0xFF44AAFFL,
+    )
+    assertTrue(
+      "Ambient bright wallpaper surface should be brighter than dark wallpaper surface",
+      Color(ambientBright.surfaceBaseArgb.toInt()).luminance() >
+        Color(ambientDark.surfaceBaseArgb.toInt()).luminance(),
+    )
+  }
+
+  @Test
+  fun `resolveEffectiveSurfaceSpec merges component overrides and applies Adaptive Night Contrast boost`() {
+    val baseTheme = VeilThemePresets.Frosted.copy(
+      componentOverrides = mapOf(
+        VeilComponentKeys.FOLDERS to VeilComponentOverride(
+          opacity = 0.25f,
+          blurRadiusDp = 12f,
+          borderHighlightAlpha = 0.55f,
+          inheritMasterTheme = false,
+        ),
+        VeilComponentKeys.CLOCK_WIDGETS to VeilComponentOverride(
+          opacity = 0.30f,
+          inheritMasterTheme = true,
+        ),
+      ),
+    )
+
+    // Baseline elevated tier without overrides (neutral wallpaper luminance)
+    val baseline = resolveEffectiveSurfaceSpec(
+      theme = baseTheme,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.ALL_APPS,
+      wallpaperLuminance = 0.30f,
+      isAdaptiveNightActive = false,
+    )
+    assertEquals(VeilThemePresets.Frosted.surfaceTiers.getValue(VeilSurfaceTier.ELEVATED).opacity, baseline.opacity, 0.001f)
+
+    // Explicit component override (inheritMasterTheme = false) replaces opacity, blur, and border highlight
+    val folderSpec = resolveEffectiveSurfaceSpec(
+      theme = baseTheme,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.FOLDERS,
+      wallpaperLuminance = 0.30f,
+      isAdaptiveNightActive = false,
+    )
+    assertEquals(0.25f, folderSpec.opacity, 0.001f)
+    assertEquals(12f, folderSpec.blurRadiusDp, 0.001f)
+    assertEquals(0.55f, folderSpec.borderHighlightAlpha, 0.001f)
+
+    // Field-level override even when inheritMasterTheme = true still merges non-null fields
+    val clockSpec = resolveEffectiveSurfaceSpec(
+      theme = baseTheme,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+      wallpaperLuminance = 0.30f,
+      isAdaptiveNightActive = false,
+    )
+    assertEquals(0.30f, clockSpec.opacity, 0.001f)
+    assertEquals(
+      VeilThemePresets.Frosted.surfaceTiers.getValue(VeilSurfaceTier.ELEVATED).blurRadiusDp,
+      clockSpec.blurRadiusDp,
+      0.001f,
+    )
+
+    // Adaptive Night Contrast boosts opacity and rim highlight safely for legibility
+    val folderNightSpec = resolveEffectiveSurfaceSpec(
+      theme = baseTheme,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.FOLDERS,
+      wallpaperLuminance = 0.25f,
+      isAdaptiveNightActive = true,
+    )
+    assertTrue(
+      "Expected Adaptive Night Contrast to boost opacity (${folderNightSpec.opacity} > ${folderSpec.opacity})",
+      folderNightSpec.opacity > folderSpec.opacity,
+    )
+    assertTrue(
+      "Expected Adaptive Night Contrast to boost border highlight (${folderNightSpec.borderHighlightAlpha} > ${folderSpec.borderHighlightAlpha})",
+      folderNightSpec.borderHighlightAlpha > folderSpec.borderHighlightAlpha,
+    )
+
+    // Legacy transparency mapping preserves existing opacity settings without deleting fields
+    val legacyMapped = mapLegacyTransparencyToComponentOverrides(
+      LauncherPreferences(
+        folderPopupOpacity = 0.33f,
+        clockGlassOpacity = 0.44f,
+        activeThemeOverrides = mapOf(
+          VeilComponentKeys.FOLDERS to VeilComponentOverride(opacity = 0.50f, inheritMasterTheme = false),
+        ),
+      ),
+    )
+    assertEquals(0.50f, legacyMapped[VeilComponentKeys.FOLDERS]?.opacity ?: -1f, 0.001f)
+    assertEquals(0.44f, legacyMapped[VeilComponentKeys.CLOCK_WIDGETS]?.opacity ?: -1f, 0.001f)
+
+    // Verify LocalVeilTheme resolves cleanly in Compose
+    var observedThemeId = ""
+    val resolvedTheme = resolveActiveVeilTheme(
+      preferences = LauncherPreferences(activeThemeId = VeilThemePresetIds.LIQUID),
+      wallpaperLuminance = 0.20f,
+      wallpaperAccentArgb = 0xFF7FD8FFL,
+    )
+    composeTestRule.setContent {
+      androidx.compose.runtime.CompositionLocalProvider(LocalVeilTheme provides resolvedTheme) {
+        observedThemeId = LocalVeilTheme.current.id
+      }
+    }
+    composeTestRule.waitForIdle()
+    assertEquals(VeilThemePresetIds.LIQUID, observedThemeId)
+  }
+
+  @Test
+  fun `veil theme active id custom themes and component overrides persist in DataStore and backup JSON`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    val customTheme = VeilThemePresets.Liquid.copy(
+      id = "custom_aurora_veil",
+      name = "Aurora Veil",
+      description = "Personal aurora glass theme",
+      isBuiltIn = false,
+      polarity = VeilThemePolarity.DARK,
+      primaryAccentArgb = 0xFF56F0C8L,
+      widgetsInheritTheme = true,
+    )
+    val folderOverride = VeilComponentOverride(
+      opacity = 0.38f,
+      blurRadiusDp = 19f,
+      borderHighlightAlpha = 0.61f,
+      inheritMasterTheme = false,
+    )
+    val healthOverride = VeilComponentOverride(
+      opacity = 0.20f,
+      inheritMasterTheme = false,
+    )
+
+    try {
+      repo.saveCustomTheme(customTheme)
+      repo.selectVeilTheme(customTheme.id)
+      repo.setComponentOverride(VeilComponentKeys.FOLDERS, folderOverride)
+      repo.setComponentOverride(VeilComponentKeys.HEALTH_BAR, healthOverride)
+
+      val persisted = repo.preferencesFlow.first()
+      assertEquals(customTheme.id, persisted.activeThemeId)
+      assertTrue(persisted.customThemes.any { it.id == customTheme.id && it.name == "Aurora Veil" })
+      assertEquals(folderOverride, persisted.activeThemeOverrides[VeilComponentKeys.FOLDERS])
+      assertEquals(healthOverride, persisted.activeThemeOverrides[VeilComponentKeys.HEALTH_BAR])
+
+      // Export full backup JSON, reset theme to defaults & delete custom theme, then re-import JSON
+      val exportedJson = repo.exportBackupJson()
+      assertTrue(exportedJson.contains("custom_aurora_veil"))
+
+      repo.restoreDefaultTheme()
+      repo.deleteCustomTheme(customTheme.id)
+      val afterReset = repo.preferencesFlow.first()
+      assertEquals(VeilThemePresetIds.FROSTED, afterReset.activeThemeId)
+      assertTrue(afterReset.customThemes.none { it.id == customTheme.id })
+      assertTrue(afterReset.activeThemeOverrides.isEmpty())
+
+      val importedOk = repo.importBackupJson(exportedJson)
+      assertTrue("Backup JSON import should succeed", importedOk)
+
+      val restored = repo.preferencesFlow.first()
+      assertEquals(customTheme.id, restored.activeThemeId)
+      val restoredCustom = restored.customThemes.firstOrNull { it.id == customTheme.id }
+      assertNotNull("Custom theme should survive JSON backup round-trip", restoredCustom)
+      assertEquals("Aurora Veil", restoredCustom!!.name)
+      assertEquals(0xFF56F0C8L, restoredCustom.primaryAccentArgb)
+      assertEquals(VeilGlassMode.LIQUID, restoredCustom.glassMode)
+      assertEquals(
+        customTheme.surfaceTiers.getValue(VeilSurfaceTier.OVERLAY),
+        restoredCustom.surfaceTiers[VeilSurfaceTier.OVERLAY],
+      )
+      assertEquals(folderOverride, restored.activeThemeOverrides[VeilComponentKeys.FOLDERS])
+      assertEquals(healthOverride, restored.activeThemeOverrides[VeilComponentKeys.HEALTH_BAR])
+    } finally {
+      repo.restoreDefaultTheme()
+      repo.deleteCustomTheme(customTheme.id)
+    }
   }
 }
 

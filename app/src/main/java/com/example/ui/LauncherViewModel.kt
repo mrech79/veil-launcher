@@ -83,6 +83,8 @@ import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.MAX_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT
 import com.example.ui.theme.MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT
 import com.example.ui.theme.SETTINGS_SCREEN_BRIGHTNESS_FLOAT
+import com.example.ui.theme.VeilComponentOverride
+import com.example.ui.theme.VeilThemeSpec
 import com.example.ui.theme.WallpaperLuminanceSampler
 import com.example.ui.theme.readAdaptiveContrastState
 import com.example.wallpaper.WallpaperMediaManager
@@ -3335,6 +3337,26 @@ class LauncherViewModel(
                 ),
             )
         }
+    }
+
+    fun selectVeilTheme(themeId: String) {
+        viewModelScope.launch { prefsRepository.selectVeilTheme(themeId) }
+    }
+
+    fun saveCustomTheme(theme: VeilThemeSpec) {
+        viewModelScope.launch { prefsRepository.saveCustomTheme(theme) }
+    }
+
+    fun deleteCustomTheme(themeId: String) {
+        viewModelScope.launch { prefsRepository.deleteCustomTheme(themeId) }
+    }
+
+    fun setComponentOverride(key: String, override: VeilComponentOverride?) {
+        viewModelScope.launch { prefsRepository.setComponentOverride(key, override) }
+    }
+
+    fun restoreDefaultTheme() {
+        viewModelScope.launch { prefsRepository.restoreDefaultTheme() }
     }
 
     fun refreshContactsPermission() {

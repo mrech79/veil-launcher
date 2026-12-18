@@ -7,6 +7,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import com.example.ui.theme.VeilComponentOverride
+import com.example.ui.theme.VeilThemePresetIds
+import com.example.ui.theme.VeilThemeSpec
 import com.squareup.moshi.JsonClass
 
 @Immutable
@@ -916,12 +919,15 @@ data class LauncherPreferences(
     val wakeUpAlarmEnabled: Boolean = false,
     val wakeUpAlarmHour: Int = 7,
     val wakeUpAlarmMinute: Int = 0,
+    val activeThemeId: String = VeilThemePresetIds.FROSTED,
+    val customThemes: List<VeilThemeSpec> = emptyList(),
+    val activeThemeOverrides: Map<String, VeilComponentOverride> = emptyMap(),
     val hasInitializedDefaults: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
 data class LauncherBackupSnapshot(
-    val schemaVersion: Int = 16,
+    val schemaVersion: Int = 17,
     val favoriteAppKeys: List<String> = emptyList(),
     val folders: List<AppFolder> = emptyList(),
     val headerWidgets: List<WidgetSlotConfig> = emptyList(),
@@ -1029,6 +1035,9 @@ data class LauncherBackupSnapshot(
     val wakeUpAlarmEnabled: Boolean = false,
     val wakeUpAlarmHour: Int = 7,
     val wakeUpAlarmMinute: Int = 0,
+    val activeThemeId: String = VeilThemePresetIds.FROSTED,
+    val customThemes: List<VeilThemeSpec> = emptyList(),
+    val activeThemeOverrides: Map<String, VeilComponentOverride> = emptyMap(),
 )
 
 @Immutable
