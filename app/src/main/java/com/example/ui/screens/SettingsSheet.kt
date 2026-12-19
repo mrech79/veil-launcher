@@ -245,8 +245,6 @@ fun SettingsBottomSheet(
     onSetIconStyle: (useMonochrome: Boolean, iconPackPackage: String?) -> Unit,
     onSelectFilledColorIconStyle: () -> Unit = {},
     onSetGlobalFolderColorArgb: (Long?) -> Unit = {},
-    onSetAdaptiveNightContrastEnabled: (Boolean) -> Unit = {},
-    onSetAdaptiveContrastBrightnessThresholdPercent: (Int) -> Unit = {},
     onOpenWallpaperStylesAndThemes: () -> Unit = {},
     onSetBedtimeSpotifyEnabled: (Boolean) -> Unit = {},
     onToggleWakeUpAlarm: (Boolean) -> Unit = {},
@@ -492,7 +490,6 @@ fun SettingsBottomSheet(
     val wallpaperStylesThemesTitle = stringResource(R.string.settings_wallpaper_style_title)
     val iconPackTitle = stringResource(R.string.settings_icon_style)
     val iconSizeTitle = stringResource(R.string.settings_menu_icon_size)
-    val adaptiveNightContrastTitle = stringResource(R.string.settings_adaptive_night_contrast_title)
     val bedtimeSpotifyToggleTitle = stringResource(R.string.settings_bedtime_spotify_enabled_title)
 
     val iconsThemeHeaderMatch = matchesFilter(
@@ -506,10 +503,7 @@ fun SettingsBottomSheet(
         "styles",
         "wallpaper",
         "glass",
-        "night",
-        "contrast",
         "bedtime",
-        "brightness",
         "spotify",
         "playlist",
     )
@@ -535,14 +529,7 @@ fun SettingsBottomSheet(
         "storm",
         "overcast",
         "sun",
-    )
-    val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw", "filled", "color", "style")
-    val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale", "folder", "color", "palette")
-    val adaptiveNightContrastMatch = iconsThemeHeaderMatch || matchesFilter(
-        trimmedQuery,
-        adaptiveNightContrastTitle,
         "adaptive night contrast",
-        "bedtime",
         "extra dim",
         "brightness",
         "threshold",
@@ -550,6 +537,8 @@ fun SettingsBottomSheet(
         "luminance",
         "night",
     )
+    val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw", "filled", "color", "style")
+    val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale", "folder", "color", "palette")
     val bedtimeSpotifyToggleMatch = iconsThemeHeaderMatch || matchesFilter(
         trimmedQuery,
         bedtimeSpotifyToggleTitle,
@@ -566,7 +555,6 @@ fun SettingsBottomSheet(
         wallpaperStylesThemesMatch ||
         iconPackMatch ||
         iconSizeMatch ||
-        adaptiveNightContrastMatch ||
         bedtimeSpotifyToggleMatch
 
     // Group 3 labels: 5-Way Action Button
@@ -1303,98 +1291,6 @@ fun SettingsBottomSheet(
                                     }
                                 },
                             )
-                        }
-
-                        if (!isSearching || adaptiveNightContrastMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
-
-                            SettingsSwitchRow(
-                                title = adaptiveNightContrastTitle,
-                                subtitle = stringResource(R.string.settings_adaptive_night_contrast_desc),
-                                checked = state.preferences.adaptiveNightContrastEnabled,
-                                onCheckedChange = onSetAdaptiveNightContrastEnabled,
-                                testTag = "setting_adaptive_night_contrast",
-                            )
-
-                            val adaptiveStatus = state.adaptiveContrastStatus
-                            if (state.preferences.adaptiveNightContrastEnabled || isSearching) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.settings_adaptive_brightness_threshold_title),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = VeilSilver,
-                                        )
-                                        Text(
-                                            text = stringResource(
-                                                R.string.settings_adaptive_brightness_threshold_desc,
-                                                adaptiveStatus.thresholdPercent,
-                                            ),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = VeilMutedSilver,
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "${adaptiveStatus.thresholdPercent}%",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = accentColor,
-                                    )
-                                }
-                                VeilSlider(
-                                    value = adaptiveStatus.thresholdPercent.toFloat(),
-                                    onValueChange = { onSetAdaptiveContrastBrightnessThresholdPercent(it.roundToInt()) },
-                                    valueRange = 5f..50f,
-                                    wallpaperLuminance = wallpaperLuma,
-                                    isAdaptiveNightActive = isNightActive,
-                                    modifier = Modifier.testTag("setting_adaptive_brightness_threshold_slider"),
-                                )
-                            }
-                            val wallpaperLumaPercent = (adaptiveStatus.wallpaperLuminance * 100f).roundToInt().coerceIn(0, 100)
-                            val brightnessLabel = stringResource(
-                                R.string.settings_adaptive_status_brightness,
-                                adaptiveStatus.brightnessPercent,
-                            )
-                            val bedtimeLabel = stringResource(
-                                if (adaptiveStatus.isBedtimeOrNightActive) {
-                                    R.string.settings_adaptive_status_bedtime_active
-                                } else {
-                                    R.string.settings_adaptive_status_bedtime_off
-                                },
-                            )
-                            val wallpaperLabel = stringResource(
-                                if (adaptiveStatus.isLightWallpaperRegion) {
-                                    R.string.settings_adaptive_status_wallpaper_light
-                                } else {
-                                    R.string.settings_adaptive_status_wallpaper_dark
-                                },
-                                wallpaperLumaPercent,
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp, bottom = 4.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(VeilCardGlass)
-                                    .border(1.dp, VeilHairline, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    .testTag("setting_adaptive_night_contrast_status"),
-                            ) {
-                                Text(
-                                    text = "$brightnessLabel  ·  $bedtimeLabel  ·  $wallpaperLabel",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (adaptiveStatus.isNightOverrideActive) accentColor else VeilMutedSilver,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
 
                         if (!isSearching || bedtimeSpotifyToggleMatch) {

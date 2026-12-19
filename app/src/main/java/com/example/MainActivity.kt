@@ -1099,8 +1099,6 @@ class MainActivity : ComponentActivity() {
                             onSetIconStyle = viewModel::setIconStyle,
                             onSelectFilledColorIconStyle = viewModel::setFilledColorIconStyle,
                             onSetGlobalFolderColorArgb = viewModel::setGlobalFolderColorArgb,
-                            onSetAdaptiveNightContrastEnabled = viewModel::setAdaptiveNightContrastEnabled,
-                            onSetAdaptiveContrastBrightnessThresholdPercent = viewModel::setAdaptiveContrastBrightnessThresholdPercent,
                             onOpenWallpaperStylesAndThemes = viewModel::openWallpaperStyle,
                             onSetBedtimeSpotifyEnabled = viewModel::setBedtimeSpotifyEnabled,
                             onToggleWakeUpAlarm = { enabled ->
