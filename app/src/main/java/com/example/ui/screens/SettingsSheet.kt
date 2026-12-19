@@ -274,6 +274,7 @@ fun SettingsBottomSheet(
     onReorderFanFolders: (List<String>) -> Unit = {},
     onMoveActionButtonOnHome: () -> Unit = {},
     onResetActionButtonPosition: () -> Unit = {},
+    onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
     onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
     onSetEdgePanelHandleHeightFraction: (Float) -> Unit = {},
@@ -583,10 +584,12 @@ fun SettingsBottomSheet(
     // Group 3 labels: 5-Way Action Button
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
     val fanFoldersTitle = stringResource(R.string.settings_fan_folders_title)
+    val radialTierSlideDistanceTitle = stringResource(R.string.settings_radial_tier_slide_distance_title)
     val actionHeaderMatch = matchesFilter(
         trimmedQuery,
         actionGroupTitle,
         fanFoldersTitle,
+        radialTierSlideDistanceTitle,
         "action",
         "button",
         "5-way",
@@ -600,6 +603,11 @@ fun SettingsBottomSheet(
         "right",
         "fan",
         "radial",
+        "tier",
+        "slide",
+        "distance",
+        "sensitivity",
+        "threshold",
         "folder",
         "folders",
         "new folder",
@@ -1455,6 +1463,7 @@ fun SettingsBottomSheet(
                                 useFilledColorIcons = state.preferences.useFilledColorIcons,
                                 actionButtonHorizontalBias = state.preferences.actionButtonHorizontalBias,
                                 actionButtonVerticalBias = state.preferences.actionButtonVerticalBias,
+                                radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                                 homeFolders = state.homeFolders,
                                 folderPackIcons = state.folderPackIcons,
                                 fanFoldersTitle = fanFoldersTitle,
@@ -1468,6 +1477,7 @@ fun SettingsBottomSheet(
                                 onPickSwipeRightButton = { subDialog = SettingsSubDialog.PickSwipeRightButton },
                                 onResetActionButtonPosition = onResetActionButtonPosition,
                                 onMoveActionButtonOnHome = onMoveActionButtonOnHome,
+                                onSetRadialTierSlideDistanceDp = onSetRadialTierSlideDistanceDp,
                                 onCreateFanFolder = onCreateFanFolder,
                                 onEditFanFolder = onEditFanFolder,
                                 onMoveFolderToDesktop = onMoveFolderToDesktop,

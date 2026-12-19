@@ -545,6 +545,12 @@
     <string name="settings_action_button_position_desc">Drag the 5-way button anywhere within safe screen bounds</string>
     <string name="settings_action_button_move_btn">Move</string>
     <string name="settings_action_button_reset_pos_btn">Reset</string>
+    <string name="settings_radial_tier_slide_distance_title">Tier Slide Distance</string>
+    <string name="settings_radial_tier_slide_distance_desc">Vertical slide distance to step between radial fan tiers or cancel</string>
+    <string name="settings_radial_tier_slide_distance_value">%1$d dp</string>
+    <string name="settings_radial_tier_slide_distance_shorter">Shorter</string>
+    <string name="settings_radial_tier_slide_distance_longer">Longer</string>
+    <string name="settings_radial_tier_slide_distance_reset">Reset</string>
     <string name="settings_fan_folders_title">5-Way Fan Folders</string>
     <string name="settings_fan_folders_desc">Folders fanned radially when you press and hold the 5-way button</string>
     <string name="settings_fan_folders_new">New Folder</string>

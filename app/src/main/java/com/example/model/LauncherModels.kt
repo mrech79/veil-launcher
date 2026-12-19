@@ -260,6 +260,12 @@ object DualButtonIconKey {
     val allKeys = listOf(AUTO, BOLT, DOT, APPS, COMPASS, SPARK, SEARCH, PHONE, CAMERA, TERMINAL)
 }
 
+object RadialFanDefaults {
+    const val MIN_TIER_SLIDE_DISTANCE_DP = 20f
+    const val MAX_TIER_SLIDE_DISTANCE_DP = 56f
+    const val DEFAULT_TIER_SLIDE_DISTANCE_DP = 34f
+}
+
 object EdgePanelDefaults {
     const val MAX_APPS = 16
     const val MIN_HANDLE_WIDTH_DP = 4f
@@ -898,6 +904,7 @@ data class LauncherPreferences(
     val dualButtonIconKey: String = DualButtonIconKey.AUTO,
     val actionButtonHorizontalBias: Float = 1.0f,
     val actionButtonVerticalBias: Float = 1.0f,
+    val radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     val actionButtonDynamicColor: Boolean = false,
     val actionButtonColorArgb: Long? = null,
     val actionButtonIconColorArgb: Long? = null,
@@ -1014,6 +1021,7 @@ data class LauncherBackupSnapshot(
     val dualButtonIconKey: String = DualButtonIconKey.AUTO,
     val actionButtonHorizontalBias: Float = 1.0f,
     val actionButtonVerticalBias: Float = 1.0f,
+    val radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     val actionButtonDynamicColor: Boolean = false,
     val actionButtonColorArgb: Long? = null,
     val actionButtonIconColorArgb: Long? = null,

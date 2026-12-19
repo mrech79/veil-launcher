@@ -87,6 +87,7 @@ import com.example.model.FolderPopupDefaults
 import com.example.model.FolderQuickSlot
 import com.example.model.HomeFolderUi
 import com.example.model.NotificationPreviewPrivacy
+import com.example.model.RadialFanDefaults
 import com.example.model.RadialFanNotificationItem
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.normalizeQuickSlots
@@ -119,11 +120,29 @@ const val RADIAL_BOTTOM_DEADZONE_HALF_ANGLE_DEG = 45f
 const val RADIAL_UPPER_ARC_MIN_DEG = -225f
 const val RADIAL_UPPER_ARC_MAX_DEG = 45f
 const val RADIAL_CLEAR_LOCKIN_GRACE_MS = 220L
-const val RADIAL_CANCEL_DOWN_THRESHOLD_DP = 36f
-const val RADIAL_ENTER_LEVEL2_UP_THRESHOLD_DP = 34f
-const val RADIAL_EXIT_LEVEL2_DOWN_THRESHOLD_DP = 30f
-const val RADIAL_ENTER_LEVEL3_UP_THRESHOLD_DP = 32f
-const val RADIAL_EXIT_LEVEL3_DOWN_THRESHOLD_DP = 30f
+
+@Immutable
+data class RadialTierThresholdsDp(
+    val enterLevel2UpDp: Float,
+    val enterLevel3UpDp: Float,
+    val stepBackDownDp: Float,
+    val cancelDownDp: Float,
+)
+
+fun resolveRadialTierThresholdsDp(
+    radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
+): RadialTierThresholdsDp {
+    val baseDp = radialTierSlideDistanceDp.coerceIn(
+        RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
+        RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
+    )
+    return RadialTierThresholdsDp(
+        enterLevel2UpDp = baseDp,
+        enterLevel3UpDp = (baseDp * 0.94f).roundToInt().toFloat(),
+        stepBackDownDp = (baseDp * 0.88f).roundToInt().toFloat(),
+        cancelDownDp = (baseDp * 1.06f).roundToInt().toFloat(),
+    )
+}
 
 /**
  * Returns true if [angleDeg] (in standard Android screen coordinates where 0° = right,
@@ -1160,16 +1179,18 @@ fun stepRadialFanGesture(
     subArcLayouts: Map<String, RadialSubArcLayout> = emptyMap(),
     subArcModels: Map<String, FolderSubArcModel> = emptyMap(),
     nowMs: Long = 0L,
+    radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
 ): RadialFanGestureState {
     val safeDensity = density.coerceAtLeast(0.5f)
     val scrollStepPx = 36f * safeDensity
     val scrubStepPx = 30f * safeDensity
     val level2ScrubStepXPx = 34f * safeDensity
-    val cancelDownThresholdPx = RADIAL_CANCEL_DOWN_THRESHOLD_DP * safeDensity
-    val enterLevel2UpThresholdPx = RADIAL_ENTER_LEVEL2_UP_THRESHOLD_DP * safeDensity
-    val exitLevel2DownThresholdPx = RADIAL_EXIT_LEVEL2_DOWN_THRESHOLD_DP * safeDensity
-    val enterLevel3UpThresholdPx = RADIAL_ENTER_LEVEL3_UP_THRESHOLD_DP * safeDensity
-    val exitLevel3DownThresholdPx = RADIAL_EXIT_LEVEL3_DOWN_THRESHOLD_DP * safeDensity
+    val tierThresholdsDp = resolveRadialTierThresholdsDp(radialTierSlideDistanceDp)
+    val cancelDownThresholdPx = tierThresholdsDp.cancelDownDp * safeDensity
+    val enterLevel2UpThresholdPx = tierThresholdsDp.enterLevel2UpDp * safeDensity
+    val exitLevel2DownThresholdPx = tierThresholdsDp.stepBackDownDp * safeDensity
+    val enterLevel3UpThresholdPx = tierThresholdsDp.enterLevel3UpDp * safeDensity
+    val exitLevel3DownThresholdPx = tierThresholdsDp.stepBackDownDp * safeDensity
     val unlockDownThresholdPx = 42f * safeDensity
     val lockUpwardThresholdPx = 28f * safeDensity
 
@@ -1769,6 +1790,7 @@ fun RadialFolderMenuOverlay(
     isClearAutoPreSelected: Boolean = false,
     clearPreSelectEnteredAtMs: Long = 0L,
     gestureTier: RadialFanTier = RadialFanTier.LEVEL_1_FOLDERS,
+    radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     onClearLockInReadyHaptic: () -> Unit = {},
     onClearAllPillBoundsChanged: (Rect?) -> Unit = {},
     onClearAllNotifications: () -> Unit = {},

@@ -1843,6 +1843,7 @@ fun HomeScreen(
                 isClearAutoPreSelected = radialGestureState.isClearAutoPreSelected,
                 clearPreSelectEnteredAtMs = radialGestureState.clearPreSelectEnteredAtMs,
                 gestureTier = radialGestureState.tier,
+                radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                 onClearLockInReadyHaptic = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
@@ -2162,6 +2163,7 @@ fun HomeScreen(
                             subArcLayouts = subArcLayouts,
                             subArcModels = subArcModelsByFolderId,
                             nowMs = SystemClock.uptimeMillis(),
+                            radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                         )
                         radialGestureState = nextState
                         val hapticChanged = (nextState.tier != prevState.tier) ||

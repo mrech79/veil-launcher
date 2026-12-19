@@ -3063,6 +3063,12 @@ class LauncherViewModel(
         }
     }
 
+    fun setRadialTierSlideDistanceDp(distanceDp: Float) {
+        viewModelScope.launch {
+            prefsRepository.setRadialTierSlideDistanceDp(distanceDp)
+        }
+    }
+
     fun requestMoveActionButton() {
         interactionStateFlow.update {
             it.copy(

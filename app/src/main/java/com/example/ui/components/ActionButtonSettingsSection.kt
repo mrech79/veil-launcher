@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,6 +75,8 @@ import com.example.R
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.HomeFolderUi
+import com.example.model.RadialFanDefaults
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
@@ -81,11 +85,13 @@ import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun ActionButtonSettingsContent(
@@ -99,6 +105,7 @@ fun ActionButtonSettingsContent(
     useFilledColorIcons: Boolean,
     actionButtonHorizontalBias: Float,
     actionButtonVerticalBias: Float,
+    radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     homeFolders: List<HomeFolderUi>,
     folderPackIcons: Map<String, ImageBitmap>,
     fanFoldersTitle: String,
@@ -112,6 +119,7 @@ fun ActionButtonSettingsContent(
     onPickSwipeRightButton: () -> Unit,
     onResetActionButtonPosition: () -> Unit,
     onMoveActionButtonOnHome: () -> Unit,
+    onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onCreateFanFolder: () -> Unit,
     onEditFanFolder: (AppFolder) -> Unit,
     onMoveFolderToDesktop: (String) -> Unit,
@@ -275,6 +283,127 @@ fun ActionButtonSettingsContent(
                 color = accentColor,
                 maxLines = 1,
             )
+        }
+    }
+
+    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+    val clampedTierSlideDp = radialTierSlideDistanceDp.coerceIn(
+        RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
+        RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
+    )
+    val displayTierSlideDpInt = clampedTierSlideDp.roundToInt()
+    val isTierSlideDefault =
+        abs(clampedTierSlideDp - RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP) < 0.5f
+
+    VeilCard(
+        tier = VeilSurfaceTier.SUBTLE,
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isAdaptiveNightActive,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("setting_radial_tier_slide_distance_card"),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_radial_tier_slide_distance_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = VeilSilver,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_radial_tier_slide_distance_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VeilMutedSilver,
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (!isTierSlideDefault) {
+                        TextButton(
+                            onClick = {
+                                onSetRadialTierSlideDistanceDp(RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP)
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("setting_radial_tier_slide_distance_reset"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_radial_tier_slide_distance_reset),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = VeilMutedSilver,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = accentColor.copy(alpha = 0.14f),
+                        border = BorderStroke(0.75.dp, accentColor.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.settings_radial_tier_slide_distance_value,
+                                displayTierSlideDpInt,
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = accentColor,
+                            modifier = Modifier
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .testTag("setting_radial_tier_slide_distance_value"),
+                        )
+                    }
+                }
+            }
+
+            VeilSlider(
+                value = clampedTierSlideDp,
+                onValueChange = { raw ->
+                    val snapped = raw.roundToInt().toFloat().coerceIn(
+                        RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
+                        RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
+                    )
+                    onSetRadialTierSlideDistanceDp(snapped)
+                },
+                valueRange = RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP..RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
+                steps = (
+                    RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP -
+                        RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP
+                    ).roundToInt() - 1,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isAdaptiveNightActive,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("setting_radial_tier_slide_distance_slider"),
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_radial_tier_slide_distance_shorter),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VeilMutedSilver,
+                )
+                Text(
+                    text = stringResource(R.string.settings_radial_tier_slide_distance_longer),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VeilMutedSilver,
+                )
+            }
         }
     }
 

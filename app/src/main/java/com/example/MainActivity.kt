@@ -1157,6 +1157,7 @@ class MainActivity : ComponentActivity() {
                             onResetActionButtonPosition = {
                                 viewModel.setActionButtonPosition(1.0f, 1.0f)
                             },
+                            onSetRadialTierSlideDistanceDp = viewModel::setRadialTierSlideDistanceDp,
                             onSetEdgePanelEnabled = { enabled ->
                                 viewModel.setEdgePanelEnabled(enabled)
                                 if (enabled) {

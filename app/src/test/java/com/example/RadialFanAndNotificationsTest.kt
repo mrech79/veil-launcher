@@ -20,6 +20,7 @@ import com.example.model.DeviceContact
 import com.example.model.FolderIconKey
 import com.example.model.FolderQuickSlot
 import com.example.model.HomeFolderUi
+import com.example.model.RadialFanDefaults
 import com.example.model.RadialFanNotificationItem
 import com.example.service.ActiveNotificationEntry
 import com.example.service.VeilNotificationListener
@@ -47,6 +48,7 @@ import com.example.ui.components.isAngleInBottomDeadZone
 import com.example.ui.components.resolveFolderSubArcModel
 import com.example.ui.components.resolveRadialFolderIconStyle
 import com.example.ui.components.resolveRadialTarget
+import com.example.ui.components.resolveRadialTierThresholdsDp
 import com.example.ui.components.stepRadialFanGesture
 import com.example.ui.filterRadialFanNotifications
 import com.example.ui.screens.HomeNotificationLayoutCandidate
@@ -2164,6 +2166,219 @@ class RadialFanAndNotificationsTest {
     val centerBubble = topSubLayout.slots[2]
     val verticalLiftDp = topFolderSlot.centerPx.y - centerBubble.centerPx.y
     assertTrue("Expected >= 94dp vertical clearance above top folder, got $verticalLiftDp", verticalLiftDp >= 94f)
+  }
+
+  @Test
+  fun `radial fan tier sensitivity clamps to 20 to 56dp, persists in DataStore, and round-trips through backup json`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    // Default value when unset is 34dp
+    assertEquals(
+      RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
+      repo.preferencesFlow.first().radialTierSlideDistanceDp,
+      0.01f,
+    )
+
+    // Lower clamp (< 20dp -> 20dp)
+    repo.setRadialTierSlideDistanceDp(8f)
+    assertEquals(
+      RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
+      repo.preferencesFlow.first().radialTierSlideDistanceDp,
+      0.01f,
+    )
+
+    // Upper clamp (> 56dp -> 56dp)
+    repo.setRadialTierSlideDistanceDp(92f)
+    assertEquals(
+      RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
+      repo.preferencesFlow.first().radialTierSlideDistanceDp,
+      0.01f,
+    )
+
+    // Valid custom value persists and round-trips through backup JSON
+    repo.setRadialTierSlideDistanceDp(46f)
+    assertEquals(46f, repo.preferencesFlow.first().radialTierSlideDistanceDp, 0.01f)
+
+    val backupJson = repo.exportBackupJson()
+    assertTrue(backupJson.contains("radialTierSlideDistanceDp"))
+
+    repo.setRadialTierSlideDistanceDp(24f)
+    assertEquals(24f, repo.preferencesFlow.first().radialTierSlideDistanceDp, 0.01f)
+
+    assertTrue(repo.importBackupJson(backupJson))
+    assertEquals(46f, repo.preferencesFlow.first().radialTierSlideDistanceDp, 0.01f)
+
+    // Older backup JSON without radialTierSlideDistanceDp falls back cleanly to 34dp
+    val legacyJson = """{"schemaVersion": 17, "favoriteAppKeys": []}"""
+    assertTrue(repo.importBackupJson(legacyJson))
+    assertEquals(
+      RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
+      repo.preferencesFlow.first().radialTierSlideDistanceDp,
+      0.01f,
+    )
+  }
+
+  @Test
+  fun `radial fan tier sensitivity updates level 1 to level 2 and cancel thresholds in gesture state machine`() {
+    val screenW = 412f
+    val screenH = 892f
+    val app1 = makeTestApp("com.example.mail", "Mail")
+    val app2 = makeTestApp("com.example.chat", "Chat")
+    val alertApp = makeTestApp("com.example.alert", "Alert")
+    val alertNotif = makeRadialNotif(alertApp, "sbn_sens_1", "Alert", "Ping", 10_000L)
+
+    val folderUi = HomeFolderUi(
+      folder = AppFolder(
+        id = "comm",
+        name = "Comm",
+        appKeys = listOf(app1.componentKey, app2.componentKey, alertApp.componentKey),
+        quickSlots = listOf(
+          FolderQuickSlot.forApp(app1),
+          FolderQuickSlot.forApp(app2),
+        ),
+      ),
+      apps = listOf(app1, app2, alertApp),
+      isExpanded = false,
+    )
+    val primaryLayout = computeRadialArcLayout(
+      originPx = Offset(206f, 760f),
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+      entryIds = listOf(RADIAL_BUTTON_SETTINGS_ID, "folder_comm"),
+    )
+    val commSlot = primaryLayout.slots.first { it.entryId == "folder_comm" }
+    val subModel = resolveFolderSubArcModel(folderUi, listOf(alertNotif))
+    val subLayout = computeRadialSubArcLayout(
+      primaryLayout = primaryLayout,
+      folderSlot = commSlot,
+      subArcModel = subModel,
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+    )
+    val subModels = mapOf("comm" to subModel)
+    val subLayouts = mapOf("comm" to subLayout)
+
+    // Verify derived dp thresholds scale proportionally for 24dp vs 48dp
+    val shortThresholds = resolveRadialTierThresholdsDp(24f)
+    assertEquals(24f, shortThresholds.enterLevel2UpDp, 0.01f)
+    assertEquals(23f, shortThresholds.enterLevel3UpDp, 0.01f)
+    assertEquals(21f, shortThresholds.stepBackDownDp, 0.01f)
+    assertEquals(25f, shortThresholds.cancelDownDp, 0.01f)
+
+    val longThresholds = resolveRadialTierThresholdsDp(48f)
+    assertEquals(48f, longThresholds.enterLevel2UpDp, 0.01f)
+    assertEquals(45f, longThresholds.enterLevel3UpDp, 0.01f)
+    assertEquals(42f, longThresholds.stepBackDownDp, 0.01f)
+    assertEquals(51f, longThresholds.cancelDownDp, 0.01f)
+
+    // 1) Shorter sensitivity (24dp): a 24dp lift enters Level 2 immediately
+    val initial24 = stepRadialFanGesture(
+      current = RadialFanGestureState(),
+      layout = primaryLayout,
+      pointerPx = commSlot.centerPx,
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 1_000L,
+      radialTierSlideDistanceDp = 24f,
+    )
+    assertEquals(RadialFanTier.LEVEL_1_FOLDERS, initial24.tier)
+
+    val lift24Short = stepRadialFanGesture(
+      current = initial24,
+      layout = primaryLayout,
+      pointerPx = commSlot.centerPx + Offset(0f, -24f),
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 1_050L,
+      radialTierSlideDistanceDp = 24f,
+    )
+    assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, lift24Short.tier)
+
+    // Shorter sensitivity (24dp): a 26dp downward slide cancels (>= 25dp threshold)
+    val cancel26Short = stepRadialFanGesture(
+      current = initial24,
+      layout = primaryLayout,
+      pointerPx = commSlot.centerPx + Offset(0f, 26f),
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 1_050L,
+      radialTierSlideDistanceDp = 24f,
+    )
+    assertEquals(RadialFanTier.CANCELLED, cancel26Short.tier)
+
+    // 2) Longer sensitivity (48dp): a 36dp lift stays in Level 1, while 48dp enters Level 2
+    val initial48 = stepRadialFanGesture(
+      current = RadialFanGestureState(),
+      layout = primaryLayout,
+      pointerPx = commSlot.centerPx,
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 2_000L,
+      radialTierSlideDistanceDp = 48f,
+    )
+    val lift36Long = stepRadialFanGesture(
+      current = initial48,
+      layout = primaryLayout,
+      pointerPx = commSlot.centerPx + Offset(0f, -36f),
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 2_050L,
+      radialTierSlideDistanceDp = 48f,
+    )
+    assertEquals(RadialFanTier.LEVEL_1_FOLDERS, lift36Long.tier)
+
+    val lift48Long = stepRadialFanGesture(
+      current = lift36Long,
+      layout = primaryLayout,
+      pointerPx = commSlot.centerPx + Offset(0f, -48f),
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 2_100L,
+      radialTierSlideDistanceDp = 48f,
+    )
+    assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, lift48Long.tier)
+
+    // Longer sensitivity (48dp): a 40dp downward slide does NOT cancel yet (< 51dp), while 52dp cancels
+    val down40Long = stepRadialFanGesture(
+      current = initial48,
+      layout = primaryLayout,
+      pointerPx = commSlot.centerPx + Offset(0f, 40f),
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 2_050L,
+      radialTierSlideDistanceDp = 48f,
+    )
+    assertEquals(RadialFanTier.LEVEL_1_FOLDERS, down40Long.tier)
+
+    val down52Long = stepRadialFanGesture(
+      current = down40Long,
+      layout = primaryLayout,
+      pointerPx = commSlot.centerPx + Offset(0f, 52f),
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 2_100L,
+      radialTierSlideDistanceDp = 48f,
+    )
+    assertEquals(RadialFanTier.CANCELLED, down52Long.tier)
   }
 }
 
