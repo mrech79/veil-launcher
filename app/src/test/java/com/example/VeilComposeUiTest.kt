@@ -163,7 +163,6 @@ class VeilComposeUiTest {
           onSetButtonSwipeLeftApp = {},
           onSetButtonSwipeDownApp = {},
           onSetButtonSwipeRightApp = {},
-          onSetDualButtonIconKey = {},
           onExportBackup = {},
           onImportBackup = {},
         )
@@ -500,7 +499,6 @@ class VeilComposeUiTest {
             swipeLeftApp = null,
             swipeDownApp = null,
             swipeRightApp = null,
-            iconKey = DualButtonIconKey.SPARK,
             rimNotificationDots = rimDots,
             onTapLaunch = {},
             onSwipeUpLaunch = {},

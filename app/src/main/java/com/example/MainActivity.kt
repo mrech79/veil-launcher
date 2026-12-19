@@ -52,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -91,7 +90,6 @@ import com.example.ui.components.QuickControlsDropdown
 import com.example.ui.components.SeasonalWallpaperStudioDialog
 import com.example.ui.components.WallpaperStyleDialog
 import com.example.ui.components.WidgetPickerDialog
-import com.example.ui.components.resolveDualActionButtonIconColor
 import com.example.wallpaper.WallpaperMediaManager
 import com.example.ui.screens.AllAppsDrawer
 import com.example.ui.screens.FolderEditorDialog
@@ -775,13 +773,6 @@ class MainActivity : ComponentActivity() {
                         wallpaperAccentArgb = wallpaperTint.toArgb().toLong() and 0xFFFFFFFFL,
                     )
                 }
-                val resolvedButtonIconColor = resolveDualActionButtonIconColor(
-                    dynamicWallpaperColor = false,
-                    customColorArgb = null,
-                    iconColorArgb = null,
-                    wallpaperTint = wallpaperTint,
-                    adaptiveContrast = adaptiveContrast,
-                )
                 val hasDarkSurfaceAtBottom = state.isDrawerOpen ||
                     state.isSettingsOpen ||
                     state.isClockSettingsOpen ||
@@ -790,7 +781,7 @@ class MainActivity : ComponentActivity() {
                     state.isEdgePanelOpen ||
                     state.shadeStage > 0 ||
                     hasExpandedFolder
-                val useLightNavBar = resolvedButtonIconColor.luminance() < 0.45f && !hasDarkSurfaceAtBottom
+                val useLightNavBar = isLightWallpaper && !adaptiveContrast.isOverrideActive && !hasDarkSurfaceAtBottom
                 val useLightStatusBar = isLightWallpaper && !hasDarkSurfaceAtBottom
                 LaunchedEffect(
                     state.preferences.showSystemBars,
@@ -1170,7 +1161,6 @@ class MainActivity : ComponentActivity() {
                             onSetButtonSwipeLeftApp = viewModel::setButtonSwipeLeftApp,
                             onSetButtonSwipeDownApp = viewModel::setButtonSwipeDownApp,
                             onSetButtonSwipeRightApp = viewModel::setButtonSwipeRightApp,
-                            onSetDualButtonIconKey = viewModel::setDualButtonIconKey,
                             onCreateFanFolder = { showAddFanFolderDialog = true },
                             onEditFanFolder = { folder -> homeEditFolderTarget = folder },
                             onMoveFolderToDesktop = viewModel::moveFolderToDesktop,

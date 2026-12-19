@@ -1279,7 +1279,6 @@ fun StyledClockContent(
             ClockStyleId.ANALOG_FORECAST_CARD -> {
                 val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, PlusJakartaFontFamily)
                 ForecastCardClockWidget(
-                    isAnalog = true,
                     palette = palette,
                     timeText = timeText,
                     weekdayFullText = safeWeekdayFull,
@@ -1346,12 +1345,11 @@ fun StyledClockContent(
             }
 
             ClockStyleId.STACKED_SOFT -> {
-                val isSoft = true
                 val density = LocalDensity.current
                 var statusBarHeightPx by remember { mutableFloatStateOf(0f) }
                 val cutPaddingPx = with(density) { (2f * secondaryScale).dp.toPx() }
                 val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
-                val stackedColor = if (isSoft && !clockDarkTranslucent) {
+                val stackedColor = if (!clockDarkTranslucent) {
                     matchedOpenColor.copy(alpha = 0.80f)
                 } else {
                     matchedOpenColor
@@ -1386,7 +1384,7 @@ fun StyledClockContent(
                             text = safeWeekday.uppercase(),
                             style = MaterialTheme.typography.displayLarge.copy(
                                 fontFamily = primaryFont,
-                                fontWeight = if (isSoft) FontWeight.Light else FontWeight.ExtraLight,
+                                fontWeight = FontWeight.Light,
                                 fontSize = (65f * primaryScale).sp,
                                 lineHeight = (67f * primaryScale).sp,
                                 letterSpacing = (10f * primaryScale).sp,

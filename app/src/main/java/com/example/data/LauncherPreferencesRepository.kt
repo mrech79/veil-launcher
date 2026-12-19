@@ -2066,10 +2066,6 @@ class LauncherPreferencesRepository(
         }
     }
 
-    suspend fun setDualButtonIconKey(iconKey: String) {
-        context.launcherDataStore.edit { it[Keys.DUAL_BUTTON_ICON_KEY] = iconKey }
-    }
-
     suspend fun setActionButtonHorizontalBias(bias: Float) {
         context.launcherDataStore.edit {
             it[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] = bias.coerceIn(0f, 1f)

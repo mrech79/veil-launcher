@@ -187,6 +187,7 @@ import com.example.R
 import com.example.data.LauncherWidgetHost
 import com.example.model.AppFolder
 import com.example.model.AppItem
+import com.example.model.AppsLoadState
 import com.example.model.ContactBubbleThread
 import com.example.model.FolderNotificationItem
 import com.example.model.FolderPopupLayout
@@ -212,7 +213,6 @@ import com.example.ui.components.mapWeatherToProfile
 import com.example.ui.components.EdgePanelOverlay
 import com.example.ui.components.EdgePanelTriggerHandle
 import com.example.ui.components.FloatingGlassActionMenuPopup
-import android.os.SystemClock
 import com.example.model.FolderQuickSlot
 import com.example.ui.components.FloatingMenuAction
 import com.example.ui.components.FolderVectorGlyph
@@ -268,8 +268,6 @@ import com.example.ui.theme.resolveEffectiveSurfaceSpec
 import com.example.ui.theme.resolveSafeBlurRadiusDp
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
-import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
-import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.coroutineScope
@@ -2166,7 +2164,6 @@ fun HomeScreen(
                     swipeLeftApp = state.swipeLeftButtonApp,
                     swipeDownApp = state.swipeDownButtonApp,
                     swipeRightApp = state.swipeRightButtonApp,
-                    iconKey = state.preferences.dualButtonIconKey,
                     appPackIcons = state.appPackIcons,
                     useMonochromeIcons = state.preferences.useMonochromeIcons,
                     surfaceOpacity = state.preferences.folderPopupOpacity,

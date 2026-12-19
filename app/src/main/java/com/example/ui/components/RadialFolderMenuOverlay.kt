@@ -681,23 +681,25 @@ fun resolveFolderSubArcModel(
 
     val pinnedSlots = normalizedSlots.map { slot ->
         if (slot.isApp) {
-            val resolvedApp = allAppsByComponentKey[slot.appComponentKey]
-                ?: folderAppsByKey[slot.appComponentKey]
-                ?: folderAppsByPkg[slot.appPackageName]
-                ?: allAppsByPackageName[slot.appPackageName]
-            if (slot.appComponentKey.isNotBlank()) pinnedAppComponentKeys.add(slot.appComponentKey)
-            if (slot.appPackageName.isNotBlank()) pinnedAppPackageNames.add(slot.appPackageName)
+            val compKey = slot.appComponentKey.orEmpty()
+            val pkgName = slot.appPackageName.orEmpty()
+            val resolvedApp = allAppsByComponentKey[compKey]
+                ?: folderAppsByKey[compKey]
+                ?: folderAppsByPkg[pkgName]
+                ?: allAppsByPackageName[pkgName]
+            if (compKey.isNotBlank()) pinnedAppComponentKeys.add(compKey)
+            if (pkgName.isNotBlank()) pinnedAppPackageNames.add(pkgName)
             if (resolvedApp != null) {
                 pinnedAppComponentKeys.add(resolvedApp.componentKey)
                 pinnedAppPackageNames.add(resolvedApp.packageName)
-                pinnedAppBadgeKeys.add(resolvedApp.badgeKey)
+                pinnedAppBadgeKeys.add(resolvedApp.badgeKey())
             }
             val appAlerts = if (showNotificationDots) {
                 allRadialNotifications
                     .filter { notif ->
-                        (slot.appComponentKey.isNotBlank() && notif.app.componentKey == slot.appComponentKey) ||
-                            (slot.appPackageName.isNotBlank() && notif.packageName == slot.appPackageName) ||
-                            (resolvedApp != null && notif.badgeKey == resolvedApp.badgeKey)
+                        (compKey.isNotBlank() && notif.app.componentKey == compKey) ||
+                            (pkgName.isNotBlank() && notif.packageName == pkgName) ||
+                            (resolvedApp != null && notif.badgeKey == resolvedApp.badgeKey())
                     }
                     .sortedByDescending { it.timestampMs }
             } else {
@@ -710,9 +712,14 @@ fun resolveFolderSubArcModel(
                 activeNotifications = appAlerts,
             )
         } else {
-            val contact = deviceContactsByKey[slot.contactKey]
-            val activeThread = if (showNotificationDots) pinnedContactThreadsByKey[slot.contactKey] else null
-            val contactName = (contact?.displayName ?: slot.contactDisplayName).trim().lowercase()
+            val lookupKey = slot.contactLookupKey.orEmpty()
+            val contact = if (lookupKey.isNotBlank()) deviceContactsByKey[lookupKey] else null
+            val activeThread = if (showNotificationDots && lookupKey.isNotBlank()) {
+                pinnedContactThreadsByKey[lookupKey]
+            } else {
+                null
+            }
+            val contactName = (contact?.displayName ?: slot.contactDisplayName.orEmpty()).trim().lowercase()
             if (contactName.isNotEmpty()) pinnedContactNamesLower.add(contactName)
             if (activeThread != null) {
                 pinnedContactSbnKeys.addAll(activeThread.sbnKeys)
@@ -1105,7 +1112,7 @@ fun resolveSubSlotNotificationBoxModel(
         is SubArcSlot.PinnedApp -> if (subSlot.hasActiveAlert) {
             buildExpandedNotificationBoxModel(
                 sourceSlotId = subSlot.slotId,
-                headerTitle = subSlot.app?.label ?: subSlot.quickSlot.appLabel,
+                headerTitle = subSlot.app?.label ?: subSlot.quickSlot.appLabel.orEmpty(),
                 notifications = subSlot.activeNotifications,
             )
         } else {
@@ -2222,8 +2229,8 @@ fun RadialFolderMenuOverlay(
                         val targetTitle = activeFolderUi.folder.name.uppercase()
                         val hoveredSubSlot = activeSubArcModel.findSlot(activeSubSlotId)
                         val targetCaption = when (hoveredSubSlot) {
-                            is SubArcSlot.PinnedApp -> hoveredSubSlot.app?.label ?: hoveredSubSlot.quickSlot.appLabel
-                            is SubArcSlot.PinnedContact -> hoveredSubSlot.contact?.displayName ?: hoveredSubSlot.quickSlot.contactDisplayName
+                            is SubArcSlot.PinnedApp -> hoveredSubSlot.app?.label ?: hoveredSubSlot.quickSlot.appLabel.orEmpty()
+                            is SubArcSlot.PinnedContact -> hoveredSubSlot.contact?.displayName ?: hoveredSubSlot.quickSlot.contactDisplayName.orEmpty()
                             is SubArcSlot.AdaptiveNotificationBubble -> stringResource(R.string.radial_notif_scrub_hint)
                             null -> stringResource(R.string.radial_menu_swipe_release_hint)
                         }
@@ -2980,7 +2987,7 @@ private fun RadialFolderSubArcLayer(
 
         when (slot) {
             is SubArcSlot.PinnedApp -> {
-                val appLabel = slot.app?.label ?: slot.quickSlot.appLabel
+                val appLabel = slot.app?.label ?: slot.quickSlot.appLabel.orEmpty()
                 val hasAlert = slot.hasActiveAlert
                 Box(
                     contentAlignment = Alignment.Center,
@@ -3053,9 +3060,10 @@ private fun RadialFolderSubArcLayer(
             }
 
             is SubArcSlot.PinnedContact -> {
-                val displayName = slot.contact?.displayName ?: slot.quickSlot.contactDisplayName
+                val displayName = slot.contact?.displayName ?: slot.quickSlot.contactDisplayName.orEmpty()
                 val initials = slot.activeThread?.initials
-                    ?: slot.quickSlot.contactInitials.ifBlank { displayName.take(2).uppercase() }
+                    ?: slot.quickSlot.contactInitials?.takeIf { it.isNotBlank() }
+                    ?: displayName.take(2).uppercase()
                 val photoBitmap = slot.activeThread?.photoBitmap ?: slot.contact?.photoBitmap
                 val hasAlert = slot.hasActiveAlert
                 Box(
@@ -3099,11 +3107,15 @@ private fun RadialFolderSubArcLayer(
                         )
                     }
 
+                    val avatarAccent = if (hasAlert) UnreadFolderOrange else accentColor
                     ContactAvatarCircle(
-                        photoBitmap = photoBitmap,
+                        name = displayName,
                         initials = initials,
-                        accentColor = if (hasAlert) UnreadFolderOrange else accentColor,
+                        photoBitmap = photoBitmap,
                         size = 36.dp,
+                        ringColor = avatarAccent.copy(alpha = 0.85f),
+                        fallbackContainerColor = avatarAccent.copy(alpha = 0.24f),
+                        fallbackTextColor = Color.White,
                     )
 
                     if (hasAlert) {
@@ -3117,7 +3129,7 @@ private fun RadialFolderSubArcLayer(
             }
 
             is SubArcSlot.AdaptiveNotificationBubble -> {
-                val bubbleCd = stringResource(R.string.radial_sub_slot_notifications_cd, slot.notifications.size)
+                val bubbleCd = "${stringResource(R.string.radial_notif_bubble_cd)} (${slot.notifications.size})"
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier

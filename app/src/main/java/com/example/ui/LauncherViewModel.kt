@@ -708,7 +708,7 @@ class LauncherViewModel(
             .asSequence()
             .flatMap { it.quickSlots.asSequence() }
             .filter { it.isContact }
-            .map { it.contactKey }
+            .mapNotNull { it.contactLookupKey?.takeIf { key -> key.isNotBlank() } }
             .toSet()
 
         val pinnedContactThreadsByKey = if (
@@ -3273,10 +3273,6 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setButtonSwipeRightApp(componentKey) }
     }
 
-    fun setDualButtonIconKey(iconKey: String) {
-        viewModelScope.launch { prefsRepository.setDualButtonIconKey(iconKey) }
-    }
-
     fun setActionButtonHorizontalBias(bias: Float) {
         viewModelScope.launch { prefsRepository.setActionButtonHorizontalBias(bias) }
     }
@@ -3643,20 +3639,27 @@ class LauncherViewModel(
 
     fun openPinnedContactQuickReply(slot: FolderQuickSlot) {
         if (!slot.isContact) return
+        val contactKey = slot.contactLookupKey?.takeIf { it.isNotBlank() }
+            ?: slot.contactId?.toString()
+            ?: slot.id
         val currentState = uiState.value
-        val deviceContact = currentState.deviceContacts.firstOrNull { it.lookupKey == slot.contactKey }
-        val liveThread = currentState.pinnedContactThreadsByKey[slot.contactKey]
-            ?: currentState.contactBubbles.firstOrNull { it.contactKey == slot.contactKey }
-        val displayName = deviceContact?.displayName?.ifBlank { slot.contactDisplayName }
-            ?: slot.contactDisplayName
-        val initials = slot.contactInitials.ifBlank { ContactsRepository.computeInitials(displayName) }
+        val deviceContact = currentState.deviceContacts.firstOrNull {
+            (!slot.contactLookupKey.isNullOrBlank() && it.lookupKey == slot.contactLookupKey) ||
+                (slot.contactId != null && it.contactId == slot.contactId)
+        }
+        val liveThread = currentState.pinnedContactThreadsByKey[contactKey]
+            ?: currentState.contactBubbles.firstOrNull { it.contactKey == contactKey }
+        val displayName = deviceContact?.displayName?.ifBlank { slot.contactDisplayName.orEmpty() }
+            ?: slot.contactDisplayName.orEmpty()
+        val initials = slot.contactInitials?.takeIf { it.isNotBlank() }
+            ?: ContactsRepository.computeInitials(displayName)
         val bubble = liveThread ?: ContactBubbleThread(
-            threadId = slot.contactKey,
-            contactKey = slot.contactKey,
+            threadId = contactKey,
+            contactKey = contactKey,
             senderName = displayName,
             initials = initials,
             photoBitmap = deviceContact?.photoBitmap,
-            messageText = appContext.getString(R.string.quick_reply_start_message_hint),
+            messageText = appContext.getString(R.string.quick_reply_start_message_hint, displayName),
             timestampMs = System.currentTimeMillis(),
             unreadCount = 0,
             latestSbnKey = "",
@@ -3667,7 +3670,8 @@ class LauncherViewModel(
         interactionStateFlow.update { current ->
             current.copy(
                 adHocContactBubble = bubble,
-                adHocContactPhoneNumber = deviceContact?.phoneNumbers?.firstOrNull(),
+                adHocContactPhoneNumber = deviceContact?.phoneNumbers?.firstOrNull()
+                    ?: slot.contactPhoneNumber,
                 expandedContactBubbleId = bubble.threadId,
             )
         }

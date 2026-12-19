@@ -1154,7 +1154,7 @@ class RadialFanAndNotificationsTest {
   ): RadialFanNotificationItem = RadialFanNotificationItem(
     sbnKey = sbnKey,
     packageName = app.packageName,
-    badgeKey = app.badgeKey,
+    badgeKey = app.badgeKey(),
     app = app,
     title = title,
     message = message,
@@ -1283,12 +1283,12 @@ class RadialFanAndNotificationsTest {
     assertTrue(savedFolder.quickSlots[0].isApp)
     assertEquals(app1.componentKey, savedFolder.quickSlots[0].appComponentKey)
     assertTrue(savedFolder.quickSlots[1].isContact)
-    assertEquals("lookup_alice", savedFolder.quickSlots[1].contactKey)
+    assertEquals("lookup_alice", savedFolder.quickSlots[1].contactLookupKey)
     assertEquals("AC", savedFolder.quickSlots[1].contactInitials)
     assertTrue(savedFolder.quickSlots[2].isApp)
     assertEquals(app2.componentKey, savedFolder.quickSlots[2].appComponentKey)
     assertTrue(savedFolder.quickSlots[3].isContact)
-    assertEquals("lookup_bob", savedFolder.quickSlots[3].contactKey)
+    assertEquals("lookup_bob", savedFolder.quickSlots[3].contactLookupKey)
 
     // Export JSON backup, delete folder from DataStore, and restore from JSON backup.
     val exportedJson = repo.exportBackupJson()
@@ -1299,7 +1299,7 @@ class RadialFanAndNotificationsTest {
     assertTrue(repo.preferencesFlow.first().folders.none { it.id == "social_quick" })
 
     val importResult = repo.importBackupJson(exportedJson)
-    assertTrue("Expected backup import to succeed: $importResult", importResult.isSuccess)
+    assertTrue("Expected backup import to succeed: $importResult", importResult)
 
     val restoredFolder = repo.preferencesFlow.first().folders.first { it.id == "social_quick" }
     assertEquals(4, restoredFolder.quickSlots.size)

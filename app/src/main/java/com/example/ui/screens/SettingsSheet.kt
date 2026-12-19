@@ -205,7 +205,6 @@ import com.example.model.HomeFolderUi
 import com.example.model.IconPackInfo
 import com.example.model.LauncherUiState
 import com.example.model.NotificationPreviewPrivacy
-import com.example.model.SurfaceStyleId
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WidgetSlotConfig
 import com.example.model.normalizeQuickSlots
@@ -321,7 +320,6 @@ fun SettingsBottomSheet(
     onSetButtonSwipeLeftApp: (String?) -> Unit,
     onSetButtonSwipeDownApp: (String?) -> Unit,
     onSetButtonSwipeRightApp: (String?) -> Unit,
-    onSetDualButtonIconKey: (String) -> Unit = {},
     onCreateFanFolder: () -> Unit = {},
     onEditFanFolder: (AppFolder) -> Unit = {},
     onMoveFolderToDesktop: (String) -> Unit = {},
@@ -5441,7 +5439,7 @@ fun FolderEditorDialog(
 
                 VeilCard(
                     tier = VeilSurfaceTier.SUBTLE,
-                    cornerRadiusDp = veilTheme.shape.mediumCornerDp,
+                    shape = RoundedCornerShape(veilTheme.shape.mediumCornerDp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -6050,7 +6048,7 @@ private fun QuickSlotAppPickerDialog(
             },
             leadingIcon = {
                 Icon(
-                    imageVector = Icons.Outlined.Search,
+                    imageVector = Icons.Rounded.Search,
                     contentDescription = null,
                     tint = VeilMutedSilver,
                 )
@@ -6078,7 +6076,7 @@ private fun QuickSlotAppPickerDialog(
             if (inFolderApps.isNotEmpty()) {
                 item(key = "header_in_folder") {
                     Text(
-                        text = stringResource(R.string.folder_quick_slot_in_folder_header),
+                        text = stringResource(R.string.folder_quick_slot_section_in_folder),
                         style = MaterialTheme.typography.labelMedium,
                         color = activeAccent,
                         fontWeight = FontWeight.SemiBold,
@@ -6119,7 +6117,7 @@ private fun QuickSlotAppPickerDialog(
             if (otherApps.isNotEmpty()) {
                 item(key = "header_all_apps") {
                     Text(
-                        text = stringResource(R.string.folder_quick_slot_all_apps_header),
+                        text = stringResource(R.string.folder_quick_slot_section_all_apps),
                         style = MaterialTheme.typography.labelMedium,
                         color = VeilMutedSilver,
                         fontWeight = FontWeight.SemiBold,
@@ -6160,7 +6158,7 @@ private fun QuickSlotAppPickerDialog(
             if (inFolderApps.isEmpty() && otherApps.isEmpty()) {
                 item(key = "empty_apps") {
                     Text(
-                        text = stringResource(R.string.drawer_no_matches),
+                        text = stringResource(R.string.drawer_empty_results),
                         style = MaterialTheme.typography.bodySmall,
                         color = VeilMutedSilver,
                         modifier = Modifier.padding(vertical = 16.dp),

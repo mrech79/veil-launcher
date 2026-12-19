@@ -25,23 +25,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.OpenWith
-import androidx.compose.material.icons.outlined.Phone
-import androidx.compose.material.icons.outlined.RadioButtonChecked
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,22 +68,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppItem
-import com.example.model.DualButtonIconKey
 import com.example.model.FolderPopupDefaults
-import com.example.model.UnifiedVeilColorScale
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
-import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.UnreadFolderOrange
-import com.example.ui.theme.VeilDarkGlass
-import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
-import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
-import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -126,54 +109,7 @@ private sealed interface ActionButtonCenterState {
         val direction: ActionButtonDirection,
         val appKey: String?,
     ) : ActionButtonCenterState
-    data class Idle(
-        val iconKey: String,
-        val primaryAppKey: String?,
-    ) : ActionButtonCenterState
-}
-
-fun dualButtonVectorForKey(iconKey: String): ImageVector? = when (iconKey) {
-    DualButtonIconKey.BOLT -> Icons.Outlined.Bolt
-    DualButtonIconKey.DOT -> Icons.Outlined.RadioButtonChecked
-    DualButtonIconKey.APPS -> Icons.Outlined.Apps
-    DualButtonIconKey.COMPASS -> Icons.Outlined.Explore
-    DualButtonIconKey.SPARK -> Icons.Outlined.AutoAwesome
-    DualButtonIconKey.SEARCH -> Icons.Outlined.Search
-    DualButtonIconKey.PHONE -> Icons.Outlined.Phone
-    DualButtonIconKey.CAMERA -> Icons.Outlined.CameraAlt
-    DualButtonIconKey.TERMINAL -> Icons.Outlined.Terminal
-    else -> null
-}
-
-fun resolveDualActionButtonIconColor(
-    dynamicWallpaperColor: Boolean,
-    customColorArgb: Long?,
-    iconColorArgb: Long?,
-    wallpaperTint: Color,
-    adaptiveContrast: AdaptiveContrastState,
-    backgroundLuminance: Float = 0.14f,
-): Color {
-    val customTint = UnifiedVeilColorScale.colorFromArgb(customColorArgb)
-    val customIconTint = UnifiedVeilColorScale.colorFromArgb(iconColorArgb)
-    if (adaptiveContrast.isOverrideActive && customIconTint == null && customTint == null) {
-        return Color.White
-    }
-    val rawIdleIconTint = customIconTint ?: when {
-        dynamicWallpaperColor -> lerp(VeilSilver, wallpaperTint, 0.24f)
-        customTint != null -> lerp(VeilSilver, customTint, 0.32f)
-        else -> if (backgroundLuminance >= 0.48f && !adaptiveContrast.isOverrideActive) {
-            Color(0xFF141820)
-        } else {
-            VeilSilver
-        }
-    }
-    return resolveAdaptiveColor(
-        baseColor = rawIdleIconTint,
-        backgroundLuminance = backgroundLuminance,
-        adaptive = adaptiveContrast,
-        allowLightSurfaceDeepening = backgroundLuminance >= 0.48f,
-        rescueDarkOnDarkSurface = true,
-    )
+    data object Idle : ActionButtonCenterState
 }
 
 @Immutable
@@ -230,7 +166,6 @@ fun DualActionButton(
     swipeLeftApp: AppItem?,
     swipeDownApp: AppItem?,
     swipeRightApp: AppItem?,
-    iconKey: String,
     appPackIcons: Map<String, ImageBitmap> = emptyMap(),
     useMonochromeIcons: Boolean = true,
     surfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
@@ -387,10 +322,7 @@ fun DualActionButton(
             direction = armedDirection,
             appKey = armedApp?.componentKey,
         )
-        else -> ActionButtonCenterState.Idle(
-            iconKey = iconKey,
-            primaryAppKey = primaryApp?.componentKey,
-        )
+        else -> ActionButtonCenterState.Idle
     }
 
     val rimUpLength by animateDpAsState(
@@ -967,7 +899,7 @@ fun DualActionButton(
                         }
                     }
 
-                    is ActionButtonCenterState.Idle -> {
+                    ActionButtonCenterState.Idle -> {
                         // Pure transparent convex glass dome — no central icon
                         Box(modifier = Modifier.size(1.dp))
                     }

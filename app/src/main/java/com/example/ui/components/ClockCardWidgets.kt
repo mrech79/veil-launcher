@@ -556,7 +556,6 @@ fun AnalogClockDial(
 
 @Composable
 fun ForecastCardClockWidget(
-    isAnalog: Boolean,
     palette: ResolvedClockPalette,
     timeText: String,
     weekdayFullText: String,
@@ -580,7 +579,6 @@ fun ForecastCardClockWidget(
     val adaptiveContrast = LocalAdaptiveContrast.current
     val nightGlassActive = adaptiveContrast.isOverrideActive
     val cardBgLuma = palette.cardBackground.luminance()
-    val dialBgLuma = palette.dialFace.luminance()
     val resolvedCardForeground by animateColorAsState(
         targetValue = if (nightGlassActive) {
             Color.White
@@ -595,22 +593,7 @@ fun ForecastCardClockWidget(
         animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
         label = "forecast_card_fg",
     )
-    val resolvedDialForeground by animateColorAsState(
-        targetValue = if (nightGlassActive) {
-            Color.White
-        } else {
-            resolveAdaptiveColor(
-                baseColor = palette.dialTickAndHands,
-                backgroundLuminance = dialBgLuma,
-                adaptive = adaptiveContrast,
-                allowLightSurfaceDeepening = !palette.isLightCard && !adaptiveContrast.isOverrideActive,
-            )
-        },
-        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
-        label = "forecast_dial_fg",
-    )
     val cardTextShadow = resolveSmartDesktopTextShadow(resolvedCardForeground)
-    val dialTextShadow = resolveSmartDesktopTextShadow(resolvedDialForeground)
     val safeScale = scale.coerceIn(0.60f, 1.25f)
     val cornerRadius = (28f * safeScale).dp
     val cardShape = RoundedCornerShape(cornerRadius)
@@ -719,34 +702,12 @@ fun ForecastCardClockWidget(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                if (isAnalog) {
-                    AnalogClockDial(
-                        palette = palette,
-                        animateSeconds = animateSeconds,
-                        bezelThickness = bezelThickness,
-                        modifier = Modifier.size(dialSize),
-                    )
-                } else {
-                    SculptedClockDialFrame(
-                        palette = palette,
-                        bezelThickness = bezelThickness,
-                        modifier = Modifier.size(dialSize),
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Text(
-                                text = timeText,
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = primaryFont,
-                                    fontWeight = resolveSmartDesktopFontWeight(resolvedDialForeground, FontWeight.Bold),
-                                    fontSize = ((if (compactCard) 12.5f else 23f) * scale.coerceIn(0.55f, 1.3f)).sp,
-                                    shadow = dialTextShadow,
-                                ),
-                                color = resolvedDialForeground,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
+                AnalogClockDial(
+                    palette = palette,
+                    animateSeconds = animateSeconds,
+                    bezelThickness = bezelThickness,
+                    modifier = Modifier.size(dialSize),
+                )
 
                 Spacer(modifier = Modifier.width(if (compactCard) 8.dp else 14.dp))
 
@@ -912,7 +873,7 @@ fun ForecastCardClockWidget(
                         }
                     } else {
                         val parts = buildList {
-                            if (isAnalog) add(timeText)
+                            add(timeText)
                             if (!nextAlarmText.isNullOrBlank()) add(nextAlarmText)
                             if (showBattery) add("$batteryPercent%${if (isCharging) " ⚡" else ""}")
                         }
