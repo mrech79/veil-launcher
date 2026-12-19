@@ -244,7 +244,7 @@ class SeasonalWallpaperEngine {
     )
 
     private val duskCloudTopShader = makeSoftRadial(0xFF2B314B.toInt())
-    private val duskCloudUndersideShader = makeSoftRadial(0xFFC0A38D.toInt())
+    private val duskCloudUndersideShader = makeSoftRadial(0xFFD2A37A.toInt())
 
     private val sheetLightningShader = RadialGradient(
         0f, 0f, 1f,
@@ -350,8 +350,8 @@ class SeasonalWallpaperEngine {
 
     companion object {
         private const val FOG_SPRITE_SIZE_PX = 256
-        internal const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.40f
-        internal const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = 0.75f
+        internal const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.58f
+        internal const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = 0.78f
 
         internal fun computeDuskDawnProgressionScale(
             rawProgression: Float,
@@ -373,11 +373,11 @@ class SeasonalWallpaperEngine {
             fun scaledAlpha(baseAlpha: Int): Int =
                 (baseAlpha * duskScale).roundToInt().coerceIn(0, 255)
             return intArrayOf(
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 52 else 44), 28, 36, 56),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 42 else 36), 50, 56, 78),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 38 else 32), 110, 90, 94),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 46 else 40), 176, 148, 128),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 52 else 46), 192, 166, 144),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 76 else 64), 24, 32, 56),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 62 else 52), 44, 50, 78),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 56 else 48), 109, 77, 84),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 72 else 64), 186, 134, 98),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 80 else 72), 204, 160, 116),
             )
         }
 
@@ -416,8 +416,8 @@ class SeasonalWallpaperEngine {
             SeasonalAtmospherePreset.DUSK_DAWN -> intArrayOf(
                 Color.rgb(0x16, 0x1E, 0x38),
                 Color.rgb(0x40, 0x34, 0x50),
-                Color.rgb(0xB4, 0x8E, 0x74),
-                Color.rgb(0xC6, 0xA6, 0x8C),
+                Color.rgb(0xC2, 0x87, 0x5E),
+                Color.rgb(0xD6, 0xA8, 0x7A),
             )
             SeasonalAtmospherePreset.RAIN -> intArrayOf(
                 Color.rgb(0x1A, 0x25, 0x35),
@@ -1011,8 +1011,8 @@ class SeasonalWallpaperEngine {
 
                 // Soft feathered warm-lit cloud undersides beneath muted dusk clouds.
                 val drift = sin(elapsedSec * 0.18f) * w * 0.05f
-                val cloudUndersideAlpha = (if (hasCustomPhoto) 0.16f else 0.15f) * duskScale
-                val cloudTopAlpha = (if (hasCustomPhoto) 0.18f else 0.16f) * duskScale
+                val cloudUndersideAlpha = (if (hasCustomPhoto) 0.24f else 0.22f) * duskScale
+                val cloudTopAlpha = (if (hasCustomPhoto) 0.26f else 0.22f) * duskScale
                 for (i in 0 until 4) {
                     val cx = w * (0.15f + i * 0.25f) + drift * (if (i % 2 == 0) 1f else -0.7f)
                     val cy = h * (0.24f + (i % 2) * 0.14f)
@@ -1210,8 +1210,8 @@ class SeasonalWallpaperEngine {
                         0f,
                         h * 0.85f,
                         intArrayOf(
-                            Color.argb(0, 166, 134, 112),
-                            Color.argb(24, 172, 140, 118),
+                            Color.argb(0, 180, 118, 74),
+                            Color.argb(38, 186, 122, 76),
                             Color.argb(0, 10, 16, 30),
                         ),
                         floatArrayOf(0f, 0.55f, 1f),
