@@ -66,7 +66,6 @@ import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.StackedWidgetPage
 import com.example.model.WallpaperFitMode
-import com.example.model.WallpaperHubState
 import com.example.model.WallpaperShuffleResolver
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WallpaperSourceKind

@@ -1,6 +1,5 @@
 package com.example.ui.theme
 
-import android.app.UiModeManager
 import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.Context

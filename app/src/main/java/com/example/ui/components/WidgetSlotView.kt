@@ -108,12 +108,10 @@ import com.example.model.WeatherState
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalSurfaceStyle
-import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft

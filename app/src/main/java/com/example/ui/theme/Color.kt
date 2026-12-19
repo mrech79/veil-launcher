@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import com.example.model.SurfaceStyleId
 import kotlin.math.roundToInt

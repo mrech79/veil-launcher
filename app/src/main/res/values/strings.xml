@@ -7,15 +7,11 @@
     <string name="cd_precip_probability">Precipitation probability</string>
     <string name="cd_folder_icon">Folder</string>
     <string name="cd_folder_expand">Expand folder</string>
-    <string name="cd_folder_collapse">Collapse folder</string>
     <string name="cd_dual_action_button">Quick launch button</string>
     <string name="cd_search_clear">Clear search</string>
     <string name="cd_close_drawer">Close app drawer</string>
     <string name="cd_settings_icon">Launcher settings</string>
-    <string name="cd_delete_folder">Delete folder</string>
-    <string name="cd_edit_folder">Edit folder</string>
     <string name="cd_remove_widget">Remove widget</string>
-    <string name="cd_swipe_up_hint">Swipe up for all apps</string>
 
     <string name="weather_tap_enable">Enable weather</string>
     <string name="weather_loading">Syncing weather…</string>
@@ -25,7 +21,6 @@
     <string name="empty_home_title">Your space is clear</string>
     <string name="empty_home_hint">Long-press anywhere to add widgets &amp; folders, or swipe up for all apps.</string>
     <string name="empty_folder_hint">Empty folder — long-press home to add apps</string>
-    <string name="swipe_up_label">All apps</string>
 
     <string name="drawer_search_placeholder">Search apps &amp; settings…</string>
     <string name="drawer_filter_all">All</string>
@@ -39,71 +34,25 @@
 
     <string name="settings_title">Veil Settings</string>
     <string name="settings_subtitle">Long-press empty home space anytime to return here</string>
-    <string name="settings_section_header_widgets">Header &amp; Widgets</string>
-    <string name="settings_show_clock">Show built-in clock</string>
-    <string name="settings_show_clock_desc">Display minimalist clock, date, and battery in header</string>
-    <string name="settings_show_weather">Show built-in weather</string>
-    <string name="settings_show_weather_desc">Display live local weather summary in header</string>
-    <string name="settings_add_header_widget">Add widget to header</string>
-    <string name="settings_add_header_widget_desc">Pin clock, weather, or Android app widgets at top</string>
-    <string name="settings_header_widgets_count">%1$d extra widget(s) pinned</string>
 
-    <string name="settings_header_font_size">Header font size</string>
-    <string name="settings_header_position">Header vertical position</string>
-
-    <string name="settings_section_music">Music Player</string>
-    <string name="settings_show_music_player">Show music player on home</string>
-    <string name="settings_show_music_player_desc">Display compact playback controls while a music app is playing</string>
-    <string name="settings_music_app">Music app shortcut</string>
-    <string name="settings_music_app_auto">Not assigned</string>
-
-    <string name="settings_section_display">Display &amp; System</string>
-    <string name="settings_show_labels">Show app labels</string>
-    <string name="settings_show_labels_desc">Display app names on home and inside folders</string>
     <string name="settings_show_folder_labels">Show folder labels</string>
     <string name="settings_show_folder_labels_desc">Display folder names on the home screen</string>
     <string name="settings_menu_icon_size">Folder &amp; app icon size</string>
     <string name="settings_menu_icon_size_desc">Adjust icon size across folders and the app drawer</string>
     <string name="settings_show_system_bars">Show top status bar</string>
     <string name="settings_show_system_bars_desc">Keep the top status bar visible; when off, it hides until you swipe down</string>
-    <string name="settings_use_fahrenheit">Fahrenheit (°F)</string>
-    <string name="settings_use_fahrenheit_desc">Switch between °F and °C for local weather</string>
 
-    <string name="settings_section_favorites">Favorites</string>
-    <string name="settings_pick_favorites">Choose favorite apps</string>
-    <string name="settings_favorites_count">%1$d selected</string>
-
-    <string name="settings_section_folders">Folders</string>
-    <string name="settings_folder_section_position">Folder &amp; drawer position</string>
-    <string name="settings_create_folder">Create folder</string>
-    <string name="settings_folder_apps_count">%1$d apps</string>
-    <string name="settings_folder_widget_prefix">Top widget: %1$s</string>
-    <string name="settings_folder_add_widget">Add widget to folder top</string>
-    <string name="settings_folder_change_widget">Change top widget</string>
     <string name="settings_folder_widget_none">No top widget</string>
 
-    <string name="settings_section_dual_button">5-Action Button</string>
-    <string name="settings_button_icon_label">Button icon</string>
-    <string name="settings_button_icon_auto">App</string>
-    <string name="settings_button_tap_app">Tap (click) action</string>
-    <string name="settings_button_swipe_app">Swipe up action</string>
-    <string name="settings_button_swipe_left_app">Swipe left action</string>
-    <string name="settings_button_swipe_down_app">Swipe down action</string>
-    <string name="settings_button_swipe_right_app">Swipe right action</string>
     <string name="settings_button_not_assigned">Not assigned</string>
 
-    <string name="settings_section_launcher">System</string>
     <string name="settings_default_home">Set Veil as default home</string>
     <string name="settings_default_home_desc">Open Android default home app settings</string>
 
-    <string name="picker_music_app_title">Select Music App</string>
     <string name="music_now_playing">Playing media</string>
     <string name="music_paused">Media paused</string>
-    <string name="cd_music_prev">Previous track</string>
     <string name="cd_music_play_pause">Play or pause</string>
-    <string name="cd_music_next">Next track</string>
 
-    <string name="picker_favorites_title">Select Favorites</string>
     <string name="picker_tap_app_title">Assign Tap Action</string>
     <string name="picker_swipe_app_title">Assign Swipe Up Action</string>
     <string name="picker_swipe_left_app_title">Assign Swipe Left Action</string>
@@ -113,7 +62,6 @@
     <string name="picker_folder_title_edit">Edit Folder</string>
     <string name="picker_folder_name_label">Folder name</string>
     <string name="picker_folder_category_label">Folder icon</string>
-    <string name="picker_folder_color_label">Folder icon color</string>
     <string name="picker_folder_top_widget_label">Top widget when opened</string>
     <string name="picker_widget_title">Choose Widget</string>
     <string name="picker_widget_builtin_section">Veil Minimal Widgets</string>
@@ -140,10 +88,8 @@
 
     <string name="error_launch_app">Unable to launch %1$s</string>
     <string name="error_open_weather_app">No weather app found on device</string>
-    <string name="error_bind_widget">Could not bind widget %1$s</string>
     <string name="dual_button_unassigned_hint">Swipe or tap action not set — opening settings</string>
 
-    <string name="swipe_up_home_hint">Swipe up for home</string>
     <string name="widget_stack_toggle">Stackable</string>
     <string name="widget_stack_add">Add to stack</string>
     <string name="widget_stack_remove_page">Remove from stack</string>
@@ -151,7 +97,6 @@
     <string name="widget_drop_to_stack">Drop to stack</string>
     <string name="widget_edit_done">Done</string>
     <string name="widget_reset_layout">Reset size &amp; position</string>
-    <string name="settings_widget_stackable">Stackable (swipe between widgets)</string>
     <string name="settings_folder_widget_stack_count">Top stack: %1$d/3 widgets</string>
     <string name="settings_folder_add_stack_widget">Add widget to stack (%1$d/3)</string>
     <string name="widget_stack_full">Stack is full (%1$d/%1$d)</string>
@@ -195,32 +140,16 @@
     <string name="folder_action_remove_app">Remove from folder</string>
     <string name="picker_folder_apps_title">Apps in %1$s</string>
 
-    <string name="settings_clock_style">Clock style &amp; status options</string>
-    <string name="settings_clock_style_desc">Choose weekday typography, active alarm, and battery display</string>
     <string name="clock_settings_title">Clock Widget Settings</string>
     <string name="clock_settings_styles_label">Clock style</string>
     <string name="clock_style_analog_forecast">Analog Forecast</string>
-    <string name="clock_style_digital_forecast">Digital Forecast</string>
     <string name="clock_style_flip_forecast">Flip Forecast</string>
     <string name="clock_style_convex_flip_glass">Convex Flip Glass</string>
-    <string name="clock_style_bold_numeric_day">Bold Numeric</string>
-    <string name="clock_style_chrono_mono">Chrono Mono</string>
-    <string name="clock_style_stacked_thin">Stacked Thin</string>
     <string name="clock_style_stacked_soft">Stacked Silver</string>
     <string name="clock_style_cursive">Cursive Script</string>
     <string name="clock_style_bold_block">Bold Block</string>
     <string name="clock_style_handwritten">Brush Script</string>
     <string name="clock_style_minimal">Clean Minimal</string>
-    <string name="clock_widget_appearance_label">Widget appearance</string>
-    <string name="widget_appearance_follow_theme">Follow Theme</string>
-    <string name="widget_appearance_translucent_glass">Translucent Glass</string>
-    <string name="widget_appearance_custom_tint">Custom Tint</string>
-    <string name="clock_setting_dark_translucent">Dark translucent</string>
-    <string name="clock_setting_dark_translucent_desc">Apply dark translucent glass &amp; ink to clock and widgets</string>
-    <string name="clock_setting_card_color">Widget background color</string>
-    <string name="clock_setting_card_color_desc">Shifts card backdrop, center dial, hands, and text contrast</string>
-    <string name="clock_setting_custom_tint_desc">Custom tint for widget card backdrop, dial, and hands</string>
-    <string name="clock_setting_card_color_default">Red</string>
     <string name="clock_setting_show_alarm">Show active alarm</string>
     <string name="clock_setting_show_alarm_desc">Display your next scheduled alarm in the clock status line</string>
     <string name="clock_setting_show_battery">Show battery percent</string>
@@ -231,11 +160,6 @@
     <string name="clock_setting_glass_opacity_desc">Adjust frosted glass backing tint for Flip Forecast &amp; Convex Flip Glass</string>
     <string name="clock_open_system_alarms">Open Clock &amp; Alarms</string>
     <string name="cd_active_alarm">Next active alarm</string>
-
-    <string name="settings_list_alignment">Home &amp; folder alignment</string>
-    <string name="settings_list_alignment_desc">Justify home and folder items to the left or right edge</string>
-    <string name="alignment_left">Left</string>
-    <string name="alignment_right">Right</string>
 
     <string name="picker_selected_order_label">Selected order (tap arrows to reorder)</string>
     <string name="cd_move_up">Move up</string>
@@ -276,21 +200,13 @@
     <string name="widget_another_launcher_body">%1$s could not be added because it appears to still be placed in another launcher. Open your other launcher, remove the widget from its home screen, and try again.</string>
     <string name="widget_another_launcher_ok">OK</string>
 
-    <string name="settings_alerts_clear_all">Clear all active alerts</string>
     <string name="settings_alerts_status_default_home">Default Home active: LauncherApps host status enabled.</string>
     <string name="settings_alerts_status_need_default_home">Set Veil as your default Home app below to enable LauncherApps host status.</string>
     <string name="settings_alerts_native_note">Notification Access lets Veil mirror live unread badges, message previews, and active media sessions directly from Android.</string>
-    <string name="settings_open_notification_settings">Open Android notification settings</string>
     <string name="action_change_app_icon">Change icon</string>
     <string name="picker_app_pack_icon_title">Icon for %1$s</string>
     <string name="picker_app_pack_icon_reset">Use default</string>
     <string name="folder_action_clear_alerts">Mark all notifications read</string>
-    <string name="folder_action_reorder_folders">Reorder folders</string>
-    <string name="home_folders_reorder_banner">Hold &amp; drag folders to reorder</string>
-    <string name="clock_font_section_label">Clock font sizes</string>
-    <string name="clock_font_primary_label">Primary text (day / main time)</string>
-    <string name="clock_font_secondary_label">Secondary text (time, date, alarm, battery)</string>
-    <string name="clock_font_reset">Reset sizes</string>
     <string name="cd_move_action_button">Drag to move button anywhere on screen</string>
     <string name="shade_active_alerts_title">Folder Alerts</string>
     <string name="shade_clear_all_alerts">Clear all</string>
@@ -304,40 +220,20 @@
     <string name="picker_folder_apps_empty_unassigned">All installed apps are already assigned to folders</string>
     <string name="picker_folder_apps_empty_in_folder">No apps assigned to this folder yet</string>
     <string name="action_reorder_favorites">Reorder favorites</string>
-    <string name="home_favorites_reorder_banner">Hold &amp; drag favorites to reorder</string>
-    <string name="cd_reorder_favorites">Reorder favorites</string>
     <string name="settings_version_title">Version %1$s (%2$d)</string>
     <string name="settings_version_store_desc">Open app listing in Play Store</string>
 
     <string name="settings_search_placeholder">Search settings…</string>
     <string name="settings_search_empty">No settings match \"%1$s\"</string>
 
-    <string name="settings_group_clock_header">Clock &amp; Header</string>
     <string name="settings_group_home_folders">Home Layout &amp; Folders</string>
     <string name="settings_group_icons_theme">Icons &amp; Theme</string>
     <string name="settings_group_action_button">5-Way Action Button</string>
     <string name="settings_group_notifications_system">Notifications, System &amp; Backup</string>
 
-    <string name="settings_summary_clock_header">%1$s · %2$d widgets</string>
     <string name="settings_summary_home_folders">%1$d folders · %2$d widgets</string>
     <string name="settings_summary_action_button">%1$d/5 actions assigned</string>
 
-    <string name="settings_edit_home_layout">Edit Layout on Home</string>
-    <string name="settings_edit_home_layout_desc">Drag, resize, or stack header widgets directly on Home</string>
-    <string name="settings_temp_unit">Temperature unit</string>
-    <string name="settings_temp_unit_desc">Choose Fahrenheit or Celsius for header weather</string>
-    <string name="settings_unit_f">°F</string>
-    <string name="settings_unit_c">°C</string>
-
-    <string name="settings_show_active_media">Show active media player on Home</string>
-    <string name="settings_show_active_media_desc">Automatically detect playing audio apps and display controls</string>
-    <string name="settings_idle_fallback_player">Idle fallback player</string>
-    <string name="settings_music_app_auto_detect">Auto-detect (active playback)</string>
-
-    <string name="settings_use_monochrome_icons">Monochrome icons</string>
-    <string name="settings_use_monochrome_icons_desc">Tint home and drawer app icons in a unified monochrome palette</string>
-    <string name="settings_dynamic_wallpaper_accent">Dynamic wallpaper accent tint</string>
-    <string name="settings_dynamic_wallpaper_accent_desc">Adapt highlights to blend with your current wallpaper</string>
     <string name="settings_dynamic_weather_effects_title">Dynamic Weather Effects</string>
     <string name="settings_dynamic_weather_effects_desc">Render subtle procedural sun, cloud, fog, rain, or storm ambiance behind widgets</string>
 
@@ -362,9 +258,6 @@
     <string name="settings_edge_panel_width">Edge Bar Thickness</string>
     <string name="settings_edge_panel_length">Edge Bar Length</string>
     <string name="settings_edge_panel_position">Edge Bar Position</string>
-    <string name="settings_edge_panel_opacity">Edge Bar Opacity</string>
-    <string name="settings_edge_panel_auto_fade">Auto-Fade Handle When Idle</string>
-    <string name="settings_edge_panel_auto_fade_desc">Dim handle after 3 seconds of inactivity on Home; restores on touch</string>
     <string name="settings_edge_panel_apps">Manage Edge Panel Apps</string>
     <string name="settings_edge_panel_apps_count">%1$d/16 apps</string>
     <string name="picker_edge_panel_title">Edge Panel Apps</string>
@@ -377,20 +270,9 @@
     <string name="edge_panel_clear_confirm_title">Clear Edge Panel?</string>
     <string name="edge_panel_clear_confirm_message">Remove all pinned shortcuts from the right edge panel?</string>
     <string name="edge_panel_empty_hint">Add apps</string>
-    <string name="settings_edge_panel_show_over_apps">Show Over Open Apps</string>
-    <string name="settings_edge_panel_show_over_apps_desc">Display the edge handle and shortcut panel floating over other apps</string>
-    <string name="settings_edge_panel_overlay_permission_needed">Requires Display over other apps permission</string>
     <string name="edge_panel_service_channel_name">Edge Shortcut Panel</string>
     <string name="edge_panel_service_notification_title">Veil Edge Panel active</string>
     <string name="edge_panel_service_notification_text">Swipe left on the right edge to open shortcuts</string>
-    <string name="settings_folder_popup_layout">Pop-up &amp; drawer layout</string>
-    <string name="settings_folder_popup_layout_desc">Choose vertical List or multi-column Tile grid for folders and All Apps</string>
-    <string name="folder_popup_layout_list">List</string>
-    <string name="folder_popup_layout_tile">Tile</string>
-    <string name="settings_folder_popup_columns">Tile columns</string>
-    <string name="settings_folder_popup_columns_desc">Number of columns shown in Tile pop-ups and All Apps</string>
-    <string name="folder_popup_columns_3">3 Columns</string>
-    <string name="folder_popup_columns_4">4 Columns</string>
     <string name="settings_folder_popup_show_labels">Show app names in pop-ups</string>
     <string name="settings_folder_popup_show_labels_desc">Display names under icons in open folder pop-ups; hide for a compact grid</string>
     <string name="settings_drawer_show_app_names">Show app names in All Apps</string>
@@ -398,14 +280,6 @@
     <string name="settings_folder_popup_opacity">Edge bar &amp; pop-up drawer opacity</string>
     <string name="cd_folder_reorder_toggle">Toggle app reorder mode</string>
     <string name="folder_reorder_remove_drop_zone">Drop here to remove from category</string>
-    <string name="settings_action_button_dynamic_color">Dynamic wallpaper color</string>
-    <string name="settings_action_button_dynamic_color_desc">Blend the button backdrop and tint automatically with your wallpaper</string>
-    <string name="settings_action_button_color_label">Button color</string>
-    <string name="settings_action_button_color_default">Glass</string>
-    <string name="cd_action_button_color_swatch">Select button color</string>
-    <string name="settings_action_button_icon_color_label">Button icon color</string>
-    <string name="settings_action_button_icon_color_default">Default</string>
-    <string name="cd_action_button_icon_color_scale">Drag or tap to select button icon color</string>
 
     <string name="home_menu_add_widget">Add widget</string>
     <string name="home_menu_add_app">Add app</string>
@@ -439,10 +313,6 @@
 
     <string name="settings_global_folder_color_title">Global folder color</string>
     <string name="settings_global_folder_color_desc">Single color scale applied to all home and open folder icons</string>
-    <string name="settings_app_icon_color_title">App icon color</string>
-    <string name="settings_app_icon_color_desc">Tint app icons across Home, Drawer, and Edge Panel</string>
-    <string name="settings_label_font_color_title">Label &amp; font color</string>
-    <string name="settings_label_font_color_desc">Color for app names and folder labels across Home and Drawer</string>
     <string name="settings_color_default">Default</string>
     <string name="cd_unified_color_scale">Drag or tap to select color from white to black</string>
     <string name="settings_color_hex_placeholder">#HEX</string>
@@ -450,21 +320,6 @@
     <string name="cd_color_hex_input">Custom hex color input</string>
     <string name="cd_color_hex_clear">Reset to default color</string>
     <string name="cd_global_folder_color_preview">Selected folder color preview</string>
-    <string name="picker_folder_color_follow_global">Follow Theme</string>
-    <string name="picker_folder_color_follow_global_desc">Following Master Theme color</string>
-    <string name="picker_folder_color_custom_desc">Using custom color for this folder</string>
-    <string name="settings_master_theme_title">Master Theme</string>
-    <string name="settings_master_theme_desc">Unified surface glass, color source, and night legibility</string>
-    <string name="settings_surface_style_label">Surface Style</string>
-    <string name="surface_style_auto_glass">Auto Glass</string>
-    <string name="surface_style_dark_translucent">Dark Translucent</string>
-    <string name="surface_style_light_translucent">Light Translucent</string>
-    <string name="surface_style_clear">Clear</string>
-    <string name="settings_color_source_label">Color Source</string>
-    <string name="color_source_dynamic">Dynamic Wallpaper Tint</string>
-    <string name="color_source_custom_hue">Master Accent Hue</string>
-    <string name="settings_master_accent_hue_title">Master Accent Hue</string>
-    <string name="settings_master_accent_hue_desc">Applies across folders, icons, labels, and widget accents</string>
     <string name="settings_adaptive_night_contrast_title">Adaptive Night Contrast</string>
     <string name="settings_adaptive_night_contrast_desc">Automatically boost text and icon contrast below your brightness threshold or whenever Bedtime / Extra Dim is active</string>
     <string name="settings_adaptive_brightness_threshold_title">Brightness activation threshold</string>
@@ -485,15 +340,11 @@
     <string name="wallpaper_kind_video">Video</string>
     <string name="wallpaper_kind_seasonal">Seasonal Video</string>
     <string name="wallpaper_upload_photo">Upload Photo</string>
-    <string name="wallpaper_upload_photo_subtitle">1 photo or up to 50 for daily shuffle</string>
     <string name="wallpaper_upload_photo_shuffling">%1$d photos • Shuffling</string>
     <string name="wallpaper_upload_video">Upload Video</string>
-    <string name="wallpaper_upload_video_subtitle">Loop MP4 / gallery clip</string>
     <string name="wallpaper_builtin_landscapes">Built-In Landscapes</string>
-    <string name="wallpaper_builtin_landscapes_subtitle">Curated serene nature • Daily shuffle</string>
     <string name="wallpaper_shuffle_next">Next</string>
     <string name="wallpaper_make_dynamic">Make Dynamic</string>
-    <string name="wallpaper_make_dynamic_subtitle">Live weather + day/night atmosphere</string>
     <string name="wallpaper_preview_weather_prefix">Preview Weather: %1$s</string>
     <string name="wallpaper_set_dynamic_cta">Set Dynamic Wallpaper</string>
     <string name="wallpaper_apply_landscape_cta">Apply</string>
@@ -537,10 +388,6 @@
     <string name="notification_access_banner_subtitle">Mirror unread badges, alerts, and active media controls</string>
     <string name="notification_access_enable_btn">Enable</string>
     <string name="cd_dismiss_notification_prompt">Dismiss notification access prompt</string>
-    <string name="settings_notification_access_granted">Notification Access: Granted</string>
-    <string name="settings_notification_access_needed">Notification Access: Not granted</string>
-    <string name="settings_notification_access_enable">Enable Notification Access</string>
-    <string name="settings_notification_access_manage">Manage Notification Access</string>
     <string name="cd_music_rewind_15">Rewind 15 seconds</string>
     <string name="cd_music_forward_15">Fast forward 15 seconds</string>
     <string name="cd_music_seek_slider">Playback progress</string>
@@ -554,7 +401,6 @@
     <string name="settings_double_tap_none">None</string>
     <string name="device_admin_lock_label">Veil Screen Lock</string>
     <string name="device_admin_lock_description">Allows double-tapping empty space on the Home Screen to lock your device.</string>
-    <string name="device_admin_lock_explanation">Grant Screen Lock permission so double-tapping empty space on your Home Screen can immediately lock your device.</string>
 
     <string name="accessibility_lock_service_label">Veil Biometric Screen Lock</string>
     <string name="accessibility_lock_service_description">Allows Veil Launcher to lock the screen on double-tap while keeping fingerprint and face unlock active.</string>
@@ -635,14 +481,6 @@
     <string name="settings_group_health_pill">Health Edge Pill</string>
     <string name="settings_health_pill_enabled_title">Show Health Edge Pill</string>
     <string name="settings_health_pill_enabled_desc">Slide-out edge tab on Home displaying live Health Connect metrics</string>
-    <string name="settings_health_connect_title">Health Connect</string>
-    <string name="settings_health_connect_connected">Connected · %1$d of %2$d metrics allowed</string>
-    <string name="settings_health_connect_disconnected">Grant read access for Steps, Heart Rate, Sleep, Calories, and Distance</string>
-    <string name="settings_health_connect_update_required">Health Connect requires an update or installation on this device</string>
-    <string name="settings_health_connect_unavailable">Health Connect is unavailable on this Android version</string>
-    <string name="settings_health_connect_action_connect">Connect Health Connect</string>
-    <string name="settings_health_connect_action_manage">Manage Permissions</string>
-    <string name="settings_health_connect_action_install">Open Health Connect</string>
     <string name="settings_health_metrics_title">Displayed Metrics</string>
     <string name="settings_health_metrics_desc">Choose which Health Connect metrics appear inside the slide-out pill</string>
     <string name="settings_health_metric_steps">Steps</string>
@@ -689,9 +527,7 @@
     <string name="work_profile_default_launcher_required">Set Veil as default launcher to toggle Work apps</string>
     <string name="radial_menu_swipe_release_hint">Swipe &amp; Release to Open</string>
     <string name="radial_menu_button_settings_title">Button Settings</string>
-    <string name="radial_menu_button_settings_hint">Release for Options</string>
     <string name="radial_menu_clear_all">Clear All</string>
-    <string name="radial_menu_clear_all_slide_hint">Slide ↑ to Clear All</string>
     <string name="radial_menu_clear_all_release_hint">Release to Clear Fan</string>
     <string name="radial_menu_stack_slide_hint">Slide ↑ to Scroll</string>
     <string name="radial_menu_stack_release_hint">Release to Open</string>
@@ -718,9 +554,6 @@
     <string name="settings_fan_folder_move_to_desktop">Move to Desktop</string>
     <string name="settings_fan_folder_remove_cd">Remove %1$s from 5-way fan and place on desktop</string>
     <string name="settings_fan_folder_edit_cd">Edit %1$s</string>
-    <string name="settings_fan_folder_move_up_cd">Move %1$s up in radial fan</string>
-    <string name="settings_fan_folder_move_down_cd">Move %1$s down in radial fan</string>
-    <string name="weather_local_fallback">Local Weather</string>
 
     <string name="settings_group_back_tap">Back Tap Gesture</string>
     <string name="settings_back_tap_summary_on">On · %1$.1f · 2× %2$s · 3× %3$s</string>
@@ -802,7 +635,6 @@
     <string name="bedtime_spotify_max_reached">Maximum of 4 Bedtime playlists reached. Remove one to add another.</string>
     <string name="bedtime_spotify_set_default_cd">Set %1$s as default quick-tap playlist</string>
     <string name="bedtime_spotify_remove_cd">Remove %1$s</string>
-    <string name="bedtime_spotify_aar_not_added">Spotify App Remote .aar not yet added</string>
     <string name="bedtime_spotify_settings_done">Done</string>
     <string name="bedtime_spotify_auth_label">Spotify Authorization</string>
     <string name="bedtime_spotify_status_connected">Connected</string>
@@ -881,7 +713,6 @@
     <string name="theme_component_notifications">Notifications</string>
 
     <string name="folder_quick_slots_title">Quick-Drag Slots (Max 4)</string>
-    <string name="folder_quick_slots_subtitle">Pinned apps &amp; contacts appear in fixed order on the outer arc</string>
     <string name="folder_quick_slot_empty_label">Slot %1$d</string>
     <string name="folder_quick_slot_choose_title">Add Quick-Drag Slot</string>
     <string name="folder_quick_slot_pick_app">Pick App</string>
@@ -902,7 +733,5 @@
     <string name="radial_notif_clear_hold_hint">Hold briefly to arm…</string>
     <string name="radial_notif_scrub_hint">Slide ↑↓ · Release</string>
     <string name="radial_notif_bubble_cd">Folder notifications</string>
-    <string name="radial_sub_slot_app_cd">Quick app %1$s</string>
-    <string name="radial_sub_slot_contact_cd">Quick message %1$s</string>
     <string name="quick_reply_start_message_hint">Start a message to %1$s</string>
 </resources>

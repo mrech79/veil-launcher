@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +60,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -109,8 +107,6 @@ import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.acos
-import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -2805,34 +2801,6 @@ private fun RadialNotificationStackRow(
             }
         }
     }
-}
-
-private fun DrawScope.drawSparkleStar(
-    center: Offset,
-    armPx: Float,
-    alpha: Float,
-) {
-    if (alpha <= 0.02f) return
-    val color = Color.White.copy(alpha = alpha)
-    drawLine(
-        color = color,
-        start = Offset(center.x - armPx, center.y),
-        end = Offset(center.x + armPx, center.y),
-        strokeWidth = 1.6.dp.toPx(),
-        cap = StrokeCap.Round,
-    )
-    drawLine(
-        color = color,
-        start = Offset(center.x, center.y - armPx),
-        end = Offset(center.x, center.y + armPx),
-        strokeWidth = 1.6.dp.toPx(),
-        cap = StrokeCap.Round,
-    )
-    drawCircle(
-        color = color,
-        radius = armPx * 0.28f,
-        center = center,
-    )
 }
 
 /**
