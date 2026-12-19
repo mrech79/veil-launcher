@@ -245,7 +245,6 @@ fun SettingsBottomSheet(
     onSetIconStyle: (useMonochrome: Boolean, iconPackPackage: String?) -> Unit,
     onSelectFilledColorIconStyle: () -> Unit = {},
     onSetGlobalFolderColorArgb: (Long?) -> Unit = {},
-    onSetDynamicWeatherWallpaperEnabled: (Boolean) -> Unit = {},
     onSetAdaptiveNightContrastEnabled: (Boolean) -> Unit = {},
     onSetAdaptiveContrastBrightnessThresholdPercent: (Int) -> Unit = {},
     onOpenWallpaperStylesAndThemes: () -> Unit = {},
@@ -494,7 +493,6 @@ fun SettingsBottomSheet(
     val iconPackTitle = stringResource(R.string.settings_icon_style)
     val iconSizeTitle = stringResource(R.string.settings_menu_icon_size)
     val adaptiveNightContrastTitle = stringResource(R.string.settings_adaptive_night_contrast_title)
-    val dynamicWeatherEffectsTitle = stringResource(R.string.settings_dynamic_weather_effects_title)
     val bedtimeSpotifyToggleTitle = stringResource(R.string.settings_bedtime_spotify_enabled_title)
 
     val iconsThemeHeaderMatch = matchesFilter(
@@ -514,10 +512,6 @@ fun SettingsBottomSheet(
         "brightness",
         "spotify",
         "playlist",
-        "weather",
-        "rain",
-        "fog",
-        "storm",
     )
     val wallpaperStylesThemesMatch = iconsThemeHeaderMatch || matchesFilter(
         trimmedQuery,
@@ -533,6 +527,14 @@ fun SettingsBottomSheet(
         "liquid",
         "preset",
         "override",
+        "dynamic weather",
+        "weather",
+        "effects",
+        "rain",
+        "fog",
+        "storm",
+        "overcast",
+        "sun",
     )
     val iconPackMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconPackTitle, "icon", "pack", "nova", "adw", "filled", "color", "style")
     val iconSizeMatch = iconsThemeHeaderMatch || matchesFilter(trimmedQuery, iconSizeTitle, "icon", "size", "scale", "folder", "color", "palette")
@@ -547,19 +549,6 @@ fun SettingsBottomSheet(
         "contrast",
         "luminance",
         "night",
-    )
-    val dynamicWeatherEffectsMatch = iconsThemeHeaderMatch || matchesFilter(
-        trimmedQuery,
-        dynamicWeatherEffectsTitle,
-        "dynamic weather",
-        "weather",
-        "effects",
-        "wallpaper",
-        "rain",
-        "fog",
-        "storm",
-        "overcast",
-        "sun",
     )
     val bedtimeSpotifyToggleMatch = iconsThemeHeaderMatch || matchesFilter(
         trimmedQuery,
@@ -578,7 +567,6 @@ fun SettingsBottomSheet(
         iconPackMatch ||
         iconSizeMatch ||
         adaptiveNightContrastMatch ||
-        dynamicWeatherEffectsMatch ||
         bedtimeSpotifyToggleMatch
 
     // Group 3 labels: 5-Way Action Button
@@ -1407,18 +1395,6 @@ fun SettingsBottomSheet(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                        }
-
-                        if (!isSearching || dynamicWeatherEffectsMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
-
-                            SettingsSwitchRow(
-                                title = dynamicWeatherEffectsTitle,
-                                subtitle = stringResource(R.string.settings_dynamic_weather_effects_desc),
-                                checked = state.preferences.dynamicWeatherWallpaperEnabled,
-                                onCheckedChange = onSetDynamicWeatherWallpaperEnabled,
-                                testTag = "setting_dynamic_weather_effects",
-                            )
                         }
 
                         if (!isSearching || bedtimeSpotifyToggleMatch) {

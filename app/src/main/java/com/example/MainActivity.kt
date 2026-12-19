@@ -1099,7 +1099,6 @@ class MainActivity : ComponentActivity() {
                             onSetIconStyle = viewModel::setIconStyle,
                             onSelectFilledColorIconStyle = viewModel::setFilledColorIconStyle,
                             onSetGlobalFolderColorArgb = viewModel::setGlobalFolderColorArgb,
-                            onSetDynamicWeatherWallpaperEnabled = viewModel::setDynamicWeatherWallpaperEnabled,
                             onSetAdaptiveNightContrastEnabled = viewModel::setAdaptiveNightContrastEnabled,
                             onSetAdaptiveContrastBrightnessThresholdPercent = viewModel::setAdaptiveContrastBrightnessThresholdPercent,
                             onOpenWallpaperStylesAndThemes = viewModel::openWallpaperStyle,

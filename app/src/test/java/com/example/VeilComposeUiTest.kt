@@ -1451,4 +1451,135 @@ class VeilComposeUiTest {
       repo.restoreDefaultTheme()
     }
   }
+
+  @Test
+  fun `dynamic weather effects toggle is removed from icons and theme settings and search routes to theme page`() {
+    val uiState = LauncherUiState(
+      isSettingsOpen = true,
+      settingsTargetGroupId = SettingsGroupId.ICONS_THEME,
+      preferences = LauncherPreferences(dynamicWeatherWallpaperEnabled = true),
+    )
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        SettingsBottomSheet(
+          state = uiState,
+          onDismiss = {},
+          onSetShowFolderLabels = {},
+          onSetMenuIconScale = {},
+          onSetIconStyle = { _, _ -> },
+          onSetShowNotificationDots = {},
+          onSetNotificationPreviewPrivacy = {},
+          onSetShowSystemBars = {},
+          onSetAutoOpenDrawerKeyboard = {},
+          onSetPrimaryButtonApp = {},
+          onSetSecondaryButtonApp = {},
+          onSetButtonSwipeLeftApp = {},
+          onSetButtonSwipeDownApp = {},
+          onSetButtonSwipeRightApp = {},
+          onExportBackup = {},
+          onImportBackup = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("setting_dynamic_weather_effects").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Dynamic Weather & Time Effects").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("settings_search_input").performScrollTo().performTextInput("Dynamic Weather")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("setting_dynamic_weather_effects").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("setting_wallpaper_styles_themes").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `theme settings page owns unified dynamic weather effects toggle, status, and preview controls`() = runBlocking<Unit> {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+    repo.setDynamicWeatherWallpaperEnabled(true)
+
+    var dynamicWeatherEnabled by mutableStateOf(repo.preferencesFlow.first().dynamicWeatherWallpaperEnabled)
+    val activeTheme = VeilThemePresets.Frosted
+    val loadedWeather = WeatherState.Loaded(
+      temperatureC = 19.0,
+      weatherCode = 61,
+      summary = "Light Rain",
+      isDay = true,
+    )
+
+    composeTestRule.mainClock.autoAdvance = false
+    try {
+      composeTestRule.setContent {
+        CompositionLocalProvider(LocalVeilTheme provides activeTheme) {
+          MyApplicationTheme {
+            WallpaperStyleDialog(
+              visible = true,
+              initialTab = WallpaperThemeHubTab.WALLPAPER_CONTRAST,
+              homeSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+              lockSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
+              hubState = WallpaperHubState(),
+              weatherState = loadedWeather,
+              useFahrenheit = true,
+              pendingDraft = null,
+              isVeilLiveWallpaperActive = false,
+              isBusy = false,
+              onPickPhotoUris = {},
+              onPickVideoUri = {},
+              onSelectBuiltInLandscapes = {},
+              onApplyBuiltInLandscapeStatic = {},
+              onAdvanceShuffleNext = {},
+              dynamicWeatherEffectsEnabled = dynamicWeatherEnabled,
+              onToggleDynamicWeatherEffects = { next ->
+                runBlocking {
+                  repo.setDynamicWeatherWallpaperEnabled(next)
+                  dynamicWeatherEnabled = repo.preferencesFlow.first().dynamicWeatherWallpaperEnabled
+                }
+              },
+              onCyclePreviewWeather = {},
+              onRequestWeatherPermission = {},
+              onOpenSeasonalStudio = {},
+              onToggleDraftFitMode = {},
+              onApplyDraft = {},
+              onDiscardDraft = {},
+              onClearSlot = {},
+              onActivateSystemLiveWallpaper = {},
+              onOpenSystemWallpaperChooser = {},
+              onDismiss = {},
+              activeTheme = activeTheme,
+              activeThemeId = activeTheme.id,
+            )
+          }
+        }
+      }
+
+      composeTestRule.mainClock.advanceTimeBy(400L)
+      composeTestRule.onNodeWithTag("wallpaper_dynamic_weather_effects_card", useUnmergedTree = true)
+        .performScrollTo()
+        .assertIsDisplayed()
+      composeTestRule.onNodeWithTag("wallpaper_dynamic_weather_effects_switch", useUnmergedTree = true)
+        .assertIsOn()
+      composeTestRule.onNodeWithTag("wallpaper_dynamic_status_line", useUnmergedTree = true)
+        .performScrollTo()
+        .assertIsDisplayed()
+      composeTestRule.onNodeWithTag("wallpaper_preview_weather_btn", useUnmergedTree = true)
+        .performScrollTo()
+        .assertIsDisplayed()
+
+      composeTestRule.onNodeWithTag("wallpaper_dynamic_weather_effects_switch", useUnmergedTree = true)
+        .performScrollTo()
+        .performClick()
+      composeTestRule.mainClock.advanceTimeBy(600L)
+
+      assertFalse(dynamicWeatherEnabled)
+      assertFalse(repo.preferencesFlow.first().dynamicWeatherWallpaperEnabled)
+      composeTestRule.onNodeWithTag("wallpaper_dynamic_weather_effects_switch", useUnmergedTree = true)
+        .assertIsOff()
+      composeTestRule.onNodeWithTag("wallpaper_dynamic_panel", useUnmergedTree = true)
+        .assertDoesNotExist()
+    } finally {
+      composeTestRule.mainClock.autoAdvance = true
+      repo.setDynamicWeatherWallpaperEnabled(true)
+    }
+  }
 }
