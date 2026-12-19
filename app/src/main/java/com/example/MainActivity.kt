@@ -342,8 +342,6 @@ class MainActivity : ComponentActivity() {
                 snapshot.isBedtimeSpotifySettingsOpen ||
                 snapshot.homeFolders.any { it.isExpanded } ||
                 snapshot.editingWidgetKey != null ||
-                snapshot.isReorderingFolders ||
-                snapshot.isReorderingFavorites ||
                 snapshot.shadeStage > 0
             val elapsedSinceResume = SystemClock.elapsedRealtime() - lastResumedElapsedMs
             if (!wasPaused && !hasOpenOverlay && elapsedSinceResume > 450L) {
@@ -847,7 +845,6 @@ class MainActivity : ComponentActivity() {
                             onSwipeLeftButton = viewModel::launchButtonSwipeLeftOrOpenSettings,
                             onSwipeDownButton = viewModel::launchButtonSwipeDownOrOpenSettings,
                             onSwipeRightButton = viewModel::launchButtonSwipeRightOrOpenSettings,
-                            onSetActionButtonHorizontalBias = viewModel::setActionButtonHorizontalBias,
                             onSetActionButtonPosition = viewModel::setActionButtonPosition,
                             onRequestWeatherPermission = {
                                 locationPermissionLauncher.launch(
@@ -1104,14 +1101,8 @@ class MainActivity : ComponentActivity() {
                             onSetMenuIconScale = viewModel::setMenuIconScale,
                             onSetIconStyle = viewModel::setIconStyle,
                             onSelectFilledColorIconStyle = viewModel::setFilledColorIconStyle,
-                            onSetUseMonochromeIcons = viewModel::setUseMonochromeIcons,
                             onSetGlobalFolderColorArgb = viewModel::setGlobalFolderColorArgb,
-                            onSetAppIconColorArgb = viewModel::setAppIconColorArgb,
-                            onSetLabelFontColorArgb = viewModel::setLabelFontColorArgb,
-                            onSetDynamicWallpaperAccent = viewModel::setDynamicWallpaperAccent,
                             onSetDynamicWeatherWallpaperEnabled = viewModel::setDynamicWeatherWallpaperEnabled,
-                            onSetSurfaceStyle = viewModel::setSurfaceStyle,
-                            onSetMasterAccentColorArgb = viewModel::setMasterAccentColorArgb,
                             onSetAdaptiveNightContrastEnabled = viewModel::setAdaptiveNightContrastEnabled,
                             onSetAdaptiveContrastBrightnessThresholdPercent = viewModel::setAdaptiveContrastBrightnessThresholdPercent,
                             onOpenWallpaperStylesAndThemes = viewModel::openWallpaperStyle,

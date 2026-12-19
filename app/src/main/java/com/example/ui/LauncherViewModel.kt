@@ -146,8 +146,6 @@ private data class InteractionState(
     val isEdgePanelOpen: Boolean = false,
     val editingWidgetKey: String? = null,
     val reorderingFolderId: String? = null,
-    val isReorderingFolders: Boolean = false,
-    val isReorderingFavorites: Boolean = false,
     val actionButtonMoveRequestTick: Int = 0,
     val shadeStage: Int = 0,
     val isNotificationAccessPromptDismissed: Boolean = false,
@@ -245,12 +243,14 @@ class LauncherViewModel(
             deviceContacts = contacts,
             replyableMessages = replyables,
         )
-    }
+    }.distinctUntilChanged()
 
     private val installedAppsFlow = appsRepository.observeInstalledApps()
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val nativeSessionFlow: StateFlow<NativeSessionSnapshot> = mediaPlaybackRepository.observeNativeSession()
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, NativeSessionSnapshot())
 
     private val appPackIconsFlow: StateFlow<Map<String, ImageBitmap>> = combine(
@@ -308,7 +308,7 @@ class LauncherViewModel(
             val millisUntilNextMinute = 60_000L - (System.currentTimeMillis() % 60_000L)
             delay(millisUntilNextMinute.coerceAtLeast(1_000L))
         }
-    }
+    }.distinctUntilChanged()
 
     private val batteryFlow: Flow<BatterySnapshot> = callbackFlow {
         fun parseBattery(intent: Intent?): BatterySnapshot {
@@ -333,7 +333,7 @@ class LauncherViewModel(
         awaitClose {
             runCatching { appContext.unregisterReceiver(receiver) }
         }
-    }
+    }.distinctUntilChanged()
 
     private val wallpaperLuminanceSampler = WallpaperLuminanceSampler(appContext)
     private val adaptiveWallpaperLuminanceFlow = MutableStateFlow(
@@ -447,7 +447,7 @@ class LauncherViewModel(
                 runCatching { wallpaperManager.removeOnColorsChangedListener(colorsListener) }
             }
         }
-    }
+    }.distinctUntilChanged()
 
     private val alarmChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -802,7 +802,6 @@ class LauncherViewModel(
             isCharging = battery.isCharging,
             weatherState = weather,
             musicPlayback = musicPlayback,
-            isMiniPlayerDismissed = ui.isMiniPlayerDismissed,
             musicApp = musicApp,
             appsLoadState = if (labeledApps.isEmpty()) AppsLoadState.Loading else AppsLoadState.Ready(labeledApps),
             preferences = prefs,
@@ -844,8 +843,6 @@ class LauncherViewModel(
             isEdgePanelOpen = ui.isEdgePanelOpen,
             editingWidgetKey = ui.editingWidgetKey,
             reorderingFolderId = ui.reorderingFolderId,
-            isReorderingFolders = ui.isReorderingFolders,
-            isReorderingFavorites = ui.isReorderingFavorites,
             actionButtonMoveRequestTick = ui.actionButtonMoveRequestTick,
             shadeStage = ui.shadeStage,
             hasContactsPermission = quickReplyData.hasContactsPermission,
@@ -861,7 +858,7 @@ class LauncherViewModel(
             isBedtimeSpotifySettingsOpen = ui.isBedtimeSpotifySettingsOpen,
             statusMessage = ui.statusMessage,
         )
-    }.stateIn(
+    }.distinctUntilChanged().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = currentClockSnapshot().let { snap ->
@@ -960,7 +957,7 @@ class LauncherViewModel(
                     null
                 }
                 Triple(isQualifying, isQualifying && nativeSession.isPlaying, currentSig)
-            }.collect { (isQualifying, isPlaying, currentSig) ->
+            }.distinctUntilChanged().collect { (isQualifying, isPlaying, currentSig) ->
                 val nowElapsed = SystemClock.elapsedRealtime()
                 interactionStateFlow.update { ui ->
                     val resolution = resolveMiniPlayerAutoRestore(
@@ -1004,7 +1001,7 @@ class LauncherViewModel(
                 hasLocationPermissionFlow,
             ) { (isOpen, query), (apiKey, useLocationBias), hasLocationPerm ->
                 listOf(isOpen, query, apiKey, useLocationBias && hasLocationPerm)
-            }.collectLatest { params ->
+            }.distinctUntilChanged().collectLatest { params ->
                 val isOpen = params[0] as Boolean
                 val query = params[1] as String
                 val apiKey = params[2] as String
@@ -1086,8 +1083,6 @@ class LauncherViewModel(
             }
         }
     }
-
-    fun refreshBadgeDetection() = refreshNotificationListenerStatus()
 
     fun refreshNextAlarm() {
         val prefs = uiState.value.preferences
@@ -1309,10 +1304,6 @@ class LauncherViewModel(
 
     fun mediaPlayPause() = togglePlayPause()
 
-    fun mediaNext() = skipNext()
-
-    fun mediaPrevious() = skipPrevious()
-
     fun mediaRewind15() {
         val targetPkg = uiState.value.musicPlayback.activePackageName
         mediaPlaybackRepository.rewind15s(targetPkg)
@@ -1331,16 +1322,6 @@ class LauncherViewModel(
     fun togglePlayPause() {
         val targetPkg = uiState.value.musicPlayback.activePackageName
         mediaPlaybackRepository.togglePlayPause(targetPkg)
-    }
-
-    fun skipNext() {
-        val targetPkg = uiState.value.musicPlayback.activePackageName
-        mediaPlaybackRepository.skipNext(targetPkg)
-    }
-
-    fun skipPrevious() {
-        val targetPkg = uiState.value.musicPlayback.activePackageName
-        mediaPlaybackRepository.skipPrevious(targetPkg)
     }
 
     fun dismissHomeMediaCard() {
@@ -1547,48 +1528,8 @@ class LauncherViewModel(
                 isEdgePanelOpen = false,
                 editingWidgetKey = null,
                 reorderingFolderId = null,
-                isReorderingFolders = false,
-                isReorderingFavorites = false,
             )
         }
-    }
-
-    fun startReorderFavorites() {
-        interactionStateFlow.update {
-            it.copy(
-                expandedFolderIds = emptySet(),
-                reorderingFolderId = null,
-                isReorderingFolders = false,
-                isReorderingFavorites = true,
-                editingWidgetKey = null,
-            )
-        }
-    }
-
-    fun stopReorderFavorites() {
-        interactionStateFlow.update { it.copy(isReorderingFavorites = false) }
-    }
-
-    fun reorderFavorites(orderedAppKeys: List<String>) {
-        viewModelScope.launch {
-            prefsRepository.reorderFavorites(orderedAppKeys)
-        }
-    }
-
-    fun startReorderFolders() {
-        interactionStateFlow.update {
-            it.copy(
-                expandedFolderIds = emptySet(),
-                reorderingFolderId = null,
-                isReorderingFolders = true,
-                isReorderingFavorites = false,
-                editingWidgetKey = null,
-            )
-        }
-    }
-
-    fun stopReorderFolders() {
-        interactionStateFlow.update { it.copy(isReorderingFolders = false) }
     }
 
     fun reorderFolders(orderedFolderIds: List<String>) {
@@ -1602,8 +1543,6 @@ class LauncherViewModel(
             it.copy(
                 expandedFolderIds = setOf(folderId),
                 reorderingFolderId = folderId,
-                isReorderingFolders = false,
-                isReorderingFavorites = false,
                 editingWidgetKey = null,
             )
         }
@@ -1631,8 +1570,6 @@ class LauncherViewModel(
                 isEdgePanelOpen = false,
                 editingWidgetKey = null,
                 reorderingFolderId = null,
-                isReorderingFolders = false,
-                isReorderingFavorites = false,
                 shadeStage = 0,
             )
         }
@@ -1658,8 +1595,6 @@ class LauncherViewModel(
                 expandedFolderIds = emptySet(),
                 editingWidgetKey = null,
                 reorderingFolderId = null,
-                isReorderingFolders = false,
-                isReorderingFavorites = false,
                 shadeStage = 0,
             )
         }
@@ -1684,8 +1619,6 @@ class LauncherViewModel(
                 expandedFolderIds = emptySet(),
                 editingWidgetKey = null,
                 reorderingFolderId = null,
-                isReorderingFolders = false,
-                isReorderingFavorites = false,
                 shadeStage = 0,
             )
         }
@@ -1703,37 +1636,7 @@ class LauncherViewModel(
 
     fun enterWidgetEditMode(widgetKey: String) {
         interactionStateFlow.update {
-            it.copy(
-                editingWidgetKey = widgetKey,
-                isReorderingFolders = false,
-                isReorderingFavorites = false,
-            )
-        }
-    }
-
-    fun enterHomeLayoutEditMode() {
-        val prefs = uiState.value.preferences
-        val targetWidgetKey = when {
-            prefs.showBuiltInClock || prefs.showBuiltInWeather || prefs.builtInHeaderStackedPages.isNotEmpty() ->
-                BUILTIN_HEADER_WIDGET_KEY
-            prefs.headerWidgets.isNotEmpty() -> "header_${prefs.headerWidgets.first().id}"
-            else -> null
-        }
-        interactionStateFlow.update {
-            it.copy(
-                isSettingsOpen = false,
-                isDrawerOpen = false,
-                isClockSettingsOpen = false,
-                editingClockWidgetSlotId = null,
-                isWallpaperStyleOpen = false,
-                isSeasonalStudioOpen = false,
-                isEdgePanelOpen = false,
-                expandedFolderIds = emptySet(),
-                editingWidgetKey = targetWidgetKey,
-                isReorderingFolders = false,
-                isReorderingFavorites = false,
-                shadeStage = 0,
-            )
+            it.copy(editingWidgetKey = widgetKey)
         }
     }
 
@@ -1771,8 +1674,6 @@ class LauncherViewModel(
                 isEdgePanelOpen = false,
                 editingWidgetKey = null,
                 reorderingFolderId = null,
-                isReorderingFolders = false,
-                isReorderingFavorites = false,
             )
         }
     }
@@ -1813,7 +1714,6 @@ class LauncherViewModel(
             snapshotShowClockAlarm = currentPrefs.showClockAlarm,
             snapshotShowClockBattery = currentPrefs.showClockBattery,
             snapshotShowBuiltInWeather = currentPrefs.showBuiltInWeather,
-            snapshotUseFahrenheit = true,
             snapshotPrimaryFontFamily = currentPrefs.clockPrimaryFontFamily,
             snapshotSecondaryFontFamily = currentPrefs.clockSecondaryFontFamily,
             snapshotTextAlignment = currentPrefs.clockTextAlignment,
@@ -1868,7 +1768,6 @@ class LauncherViewModel(
                     showBattery = pending.snapshotShowClockBattery,
                 )
                 prefsRepository.setShowBuiltInWeather(pending.snapshotShowBuiltInWeather)
-                prefsRepository.setUseFahrenheit(true)
                 prefsRepository.setClockFontFamilies(
                     primaryFont = pending.snapshotPrimaryFontFamily,
                     secondaryFont = pending.snapshotSecondaryFontFamily,
@@ -1987,10 +1886,6 @@ class LauncherViewModel(
                 )
             }
         }
-    }
-
-    fun pickPhotoForWallpaper(uri: Uri) {
-        pickPhotosForWallpaper(listOf(uri))
     }
 
     fun pickPhotosForWallpaper(uris: List<Uri>) {
@@ -2354,10 +2249,6 @@ class LauncherViewModel(
         interactionStateFlow.update { it.copy(statusMessage = null) }
     }
 
-    fun setShowBuiltInClock(show: Boolean) {
-        viewModelScope.launch { prefsRepository.setShowBuiltInClock(show) }
-    }
-
     fun setShowBuiltInWeather(show: Boolean) {
         viewModelScope.launch { prefsRepository.setShowBuiltInWeather(show) }
     }
@@ -2384,18 +2275,6 @@ class LauncherViewModel(
                     showBattery = showBattery,
                 )
             }
-        }
-    }
-
-    fun setClockFontScales(
-        primaryScale: Float,
-        secondaryScale: Float,
-    ) {
-        viewModelScope.launch {
-            prefsRepository.setClockFontScales(
-                primaryScale = primaryScale,
-                secondaryScale = secondaryScale,
-            )
         }
     }
 
@@ -2472,10 +2351,6 @@ class LauncherViewModel(
         }
     }
 
-    fun setHeaderTopOffsetDp(offsetDp: Float) {
-        viewModelScope.launch { prefsRepository.setHeaderTopOffsetDp(offsetDp) }
-    }
-
     fun setBuiltInHeaderTransform(
         topOffsetDp: Float,
         offsetXDp: Float,
@@ -2492,20 +2367,8 @@ class LauncherViewModel(
         }
     }
 
-    fun setFolderSectionOffsetDp(offsetDp: Float) {
-        viewModelScope.launch { prefsRepository.setFolderSectionOffsetDp(offsetDp) }
-    }
-
-    fun setShowMusicPlayerOnHome(show: Boolean) {
-        viewModelScope.launch { prefsRepository.setShowMusicPlayerOnHome(show) }
-    }
-
     fun setMusicPlayerPosition(xDp: Float, yDp: Float) {
         viewModelScope.launch { prefsRepository.setMusicPlayerPosition(xDp, yDp) }
-    }
-
-    fun setMusicAppKey(componentKey: String?) {
-        viewModelScope.launch { prefsRepository.setMusicAppKey(componentKey) }
     }
 
     fun addHeaderBuiltInWidget(
@@ -2837,24 +2700,12 @@ class LauncherViewModel(
         }
     }
 
-    fun setShowAppLabels(show: Boolean) {
-        viewModelScope.launch { prefsRepository.setShowAppLabels(show) }
-    }
-
     fun setShowFolderLabels(show: Boolean) {
         viewModelScope.launch { prefsRepository.setShowFolderLabels(show) }
     }
 
     fun setHideDesktopFolders(hide: Boolean) {
         viewModelScope.launch { prefsRepository.setHideDesktopFolders(hide) }
-    }
-
-    fun setFolderPopupLayout(layout: String) {
-        viewModelScope.launch { prefsRepository.setFolderPopupLayout(layout) }
-    }
-
-    fun setFolderPopupTileColumns(columns: Int) {
-        viewModelScope.launch { prefsRepository.setFolderPopupTileColumns(columns) }
     }
 
     fun setFolderPopupShowLabels(show: Boolean) {
@@ -2869,24 +2720,8 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setFolderPopupOpacity(opacity) }
     }
 
-    fun setListAlignment(alignment: String) {
-        viewModelScope.launch { prefsRepository.setListAlignment(alignment) }
-    }
-
-    fun setFolderIconColorOverride(mode: String) {
-        viewModelScope.launch { prefsRepository.setFolderIconColorOverride(mode) }
-    }
-
     fun setGlobalFolderColorArgb(argb: Long?) {
         viewModelScope.launch { prefsRepository.setGlobalFolderColorArgb(argb) }
-    }
-
-    fun setAppIconColorArgb(argb: Long?) {
-        viewModelScope.launch { prefsRepository.setAppIconColorArgb(argb) }
-    }
-
-    fun setLabelFontColorArgb(argb: Long?) {
-        viewModelScope.launch { prefsRepository.setLabelFontColorArgb(argb) }
     }
 
     fun renameApp(componentKey: String, customLabel: String?) {
@@ -2904,14 +2739,6 @@ class LauncherViewModel(
         }
     }
 
-    fun moveFavorite(componentKey: String, delta: Int) {
-        viewModelScope.launch { prefsRepository.moveFavorite(componentKey, delta) }
-    }
-
-    fun moveFolderApp(folderId: String, componentKey: String, delta: Int) {
-        viewModelScope.launch { prefsRepository.moveFolderApp(folderId, componentKey, delta) }
-    }
-
     fun setMenuIconScale(scale: Float) {
         viewModelScope.launch { prefsRepository.setMenuIconScale(scale) }
     }
@@ -2922,10 +2749,6 @@ class LauncherViewModel(
 
     fun setFilledColorIconStyle() {
         viewModelScope.launch { prefsRepository.setFilledColorIconStyle() }
-    }
-
-    fun setUseMonochromeIcons(useMonochrome: Boolean) {
-        viewModelScope.launch { prefsRepository.setUseMonochromeIcons(useMonochrome) }
     }
 
     suspend fun loadPackDrawableNames(packPackage: String): List<String> =
@@ -2977,14 +2800,6 @@ class LauncherViewModel(
         }
     }
 
-    fun setHeaderFontScale(scale: Float) {
-        viewModelScope.launch { prefsRepository.setHeaderFontScale(scale) }
-    }
-
-    fun setUseFahrenheit(useFahrenheit: Boolean) {
-        viewModelScope.launch { prefsRepository.setUseFahrenheit(useFahrenheit) }
-    }
-
     fun setShowNotificationDots(show: Boolean) {
         viewModelScope.launch {
             prefsRepository.setShowNotificationDots(show)
@@ -2995,20 +2810,8 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setNotificationPreviewPrivacy(mode) }
     }
 
-    fun setDynamicWallpaperAccent(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setDynamicWallpaperAccent(enabled) }
-    }
-
     fun setDynamicWeatherWallpaperEnabled(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setDynamicWeatherWallpaperEnabled(enabled) }
-    }
-
-    fun setSurfaceStyle(style: String) {
-        viewModelScope.launch { prefsRepository.setSurfaceStyle(style) }
-    }
-
-    fun setMasterAccentColorArgb(argb: Long?) {
-        viewModelScope.launch { prefsRepository.setMasterAccentColorArgb(argb) }
     }
 
     fun setAdaptiveNightContrastEnabled(enabled: Boolean) {
@@ -3159,10 +2962,6 @@ class LauncherViewModel(
         }
     }
 
-    fun setFavoriteApps(keys: List<String>) {
-        viewModelScope.launch { prefsRepository.setFavorites(keys) }
-    }
-
     fun toggleFavorite(componentKey: String) {
         viewModelScope.launch { prefsRepository.toggleFavorite(componentKey) }
     }
@@ -3195,20 +2994,6 @@ class LauncherViewModel(
     fun moveFolderToDesktop(folderId: String) {
         viewModelScope.launch {
             prefsRepository.moveFolderToDesktop(folderId)
-        }
-    }
-
-    fun setFolderPlacement(
-        folderId: String,
-        showOnDesktop: Boolean,
-        showInRadialFan: Boolean,
-    ) {
-        viewModelScope.launch {
-            prefsRepository.setFolderPlacement(
-                folderId = folderId,
-                showOnDesktop = showOnDesktop,
-                showInRadialFan = showInRadialFan,
-            )
         }
     }
 
@@ -3273,10 +3058,6 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setButtonSwipeRightApp(componentKey) }
     }
 
-    fun setActionButtonHorizontalBias(bias: Float) {
-        viewModelScope.launch { prefsRepository.setActionButtonHorizontalBias(bias) }
-    }
-
     fun setActionButtonPosition(horizontalBias: Float, verticalBias: Float) {
         viewModelScope.launch {
             prefsRepository.setActionButtonPosition(horizontalBias, verticalBias)
@@ -3293,21 +3074,6 @@ class LauncherViewModel(
         }
     }
 
-    fun setActionButtonDynamicColor(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setActionButtonDynamicColor(enabled) }
-    }
-
-    fun setActionButtonColorArgb(argb: Long?) {
-        viewModelScope.launch {
-            prefsRepository.setActionButtonColorArgb(argb)
-            prefsRepository.setActionButtonDynamicColor(false)
-        }
-    }
-
-    fun setActionButtonIconColorArgb(argb: Long?) {
-        viewModelScope.launch { prefsRepository.setActionButtonIconColorArgb(argb) }
-    }
-
     fun setEdgePanelEnabled(enabled: Boolean) {
         viewModelScope.launch {
             prefsRepository.setEdgePanelEnabled(enabled)
@@ -3315,14 +3081,6 @@ class LauncherViewModel(
                 interactionStateFlow.update { it.copy(isEdgePanelOpen = false) }
             }
         }
-    }
-
-    fun setEdgePanelAutoHideIdle(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setEdgePanelAutoHideIdle(enabled) }
-    }
-
-    fun setEdgePanelShowOverApps(showOverApps: Boolean) {
-        viewModelScope.launch { prefsRepository.setEdgePanelShowOverApps(showOverApps) }
     }
 
     fun setEdgePanelHandleWidthDp(widthDp: Float) {
@@ -3335,10 +3093,6 @@ class LauncherViewModel(
 
     fun setEdgePanelHandleOffsetYFraction(fraction: Float) {
         viewModelScope.launch { prefsRepository.setEdgePanelHandleOffsetYFraction(fraction) }
-    }
-
-    fun setEdgePanelHandleOpacity(opacity: Float) {
-        viewModelScope.launch { prefsRepository.setEdgePanelHandleOpacity(opacity) }
     }
 
     fun setEdgePanelApps(keys: List<String>) {
@@ -3381,10 +3135,6 @@ class LauncherViewModel(
         if (action == com.example.model.BackTapAction.TAKE_SCREENSHOT) {
             onRequestScreenshotAccessibility()
         }
-    }
-
-    fun addEdgePanelApp(componentKey: String) {
-        viewModelScope.launch { prefsRepository.addEdgePanelAppKey(componentKey) }
     }
 
     fun removeEdgePanelApp(componentKey: String) {

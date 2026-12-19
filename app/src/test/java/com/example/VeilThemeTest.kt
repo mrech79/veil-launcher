@@ -173,8 +173,11 @@ class VeilThemeTest {
 
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
-    repo.setFolderPopupLayout(FolderPopupLayout.LIST)
-    repo.setShowMusicPlayerOnHome(false)
+    assertTrue(
+      repo.importBackupJson(
+        """{"folderPopupLayout":"list","showMusicPlayerOnHome":false,"edgePanelHandleOpacity":0.9}""",
+      ),
+    )
     repo.setFolderPopupOpacity(0.37f)
 
     val loaded = repo.preferencesFlow.first()

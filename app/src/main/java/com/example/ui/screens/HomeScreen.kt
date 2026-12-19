@@ -303,10 +303,7 @@ fun HomeScreen(
     onSwipeLeftButton: () -> Unit,
     onSwipeDownButton: () -> Unit,
     onSwipeRightButton: () -> Unit,
-    onSetActionButtonHorizontalBias: (Float) -> Unit,
-    onSetActionButtonPosition: (Float, Float) -> Unit = { horizontalBias, _ ->
-        onSetActionButtonHorizontalBias(horizontalBias)
-    },
+    onSetActionButtonPosition: (Float, Float) -> Unit = { _, _ -> },
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     onOpenMusicApp: () -> Unit,

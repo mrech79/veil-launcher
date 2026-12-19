@@ -624,17 +624,6 @@ object ActionButtonIconColorScale {
 }
 
 @Immutable
-@JsonClass(generateAdapter = true)
-data class ActiveMedia(
-    val packageName: String,
-    val title: String? = null,
-    val artist: String? = null,
-    val isPlaying: Boolean = false,
-    val isExternalSource: Boolean = false,
-    val updatedAt: Long = System.currentTimeMillis(),
-)
-
-@Immutable
 data class MusicPlaybackState(
     val isPlaying: Boolean = false,
     val hasActiveSession: Boolean = false,
@@ -883,16 +872,12 @@ data class LauncherPreferences(
     val musicPlayerOffsetXdp: Float? = null,
     val musicPlayerOffsetYdp: Float? = null,
     val musicAppKey: String? = null,
-    val showAppLabels: Boolean = true,
     val showFolderLabels: Boolean = true,
     val hideDesktopFolders: Boolean = false,
     val folderPopupLayout: String = FolderPopupDefaults.DEFAULT_LAYOUT,
-    val folderPopupTileColumns: Int = FolderPopupDefaults.DEFAULT_TILE_COLUMNS,
     val folderPopupShowLabels: Boolean = FolderPopupDefaults.DEFAULT_SHOW_LABELS,
     val drawerShowAppNames: Boolean = true,
     val folderPopupOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
-    val listAlignment: String = ListAlignment.LEFT,
-    val folderIconColorOverride: String = FolderIconColorOverride.DEFAULT,
     val globalFolderColorArgb: Long? = null,
     val appIconColorArgb: Long? = null,
     val labelFontColorArgb: Long? = null,
@@ -935,9 +920,6 @@ data class LauncherPreferences(
     val adaptiveNightContrastEnabled: Boolean = true,
     val adaptiveContrastBrightnessThresholdPercent: Int = 15,
     val autoOpenDrawerKeyboard: Boolean = false,
-    val unreadAppKeys: Set<String> = emptySet(),
-    val unreadPreviews: Map<String, UnreadPreview> = emptyMap(),
-    val activeMedia: ActiveMedia? = null,
     val edgePanelEnabled: Boolean = false,
     val edgePanelAppKeys: List<String> = emptyList(),
     val edgePanelHandleWidthDp: Float = EdgePanelDefaults.DEFAULT_HANDLE_WIDTH_DP,
@@ -945,7 +927,6 @@ data class LauncherPreferences(
     val edgePanelHandleOffsetYFraction: Float = EdgePanelDefaults.DEFAULT_HANDLE_OFFSET_Y_FRACTION,
     val edgePanelHandleOpacity: Float = EdgePanelDefaults.DEFAULT_HANDLE_OPACITY,
     val edgePanelAutoHideIdle: Boolean = false,
-    val edgePanelShowOverApps: Boolean = true,
     val homeWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val lockWallpaperSpec: WallpaperSlotSpec = WallpaperSlotSpec(),
     val wallpaperHubState: WallpaperHubState = WallpaperHubState(),
@@ -980,7 +961,6 @@ data class LauncherPreferences(
     val customThemes: List<VeilThemeSpec> = emptyList(),
     val activeThemeOverrides: Map<String, VeilComponentOverride> = emptyMap(),
     val activeThemeMasterEdits: VeilMasterThemeEdits? = null,
-    val hasInitializedDefaults: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1196,7 +1176,6 @@ data class PendingClockWidgetInsert(
     val snapshotShowClockAlarm: Boolean = true,
     val snapshotShowClockBattery: Boolean = true,
     val snapshotShowBuiltInWeather: Boolean = true,
-    val snapshotUseFahrenheit: Boolean = true,
     val snapshotPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
     val snapshotSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     val snapshotTextAlignment: String = ClockTextAlignment.LEFT,
@@ -1216,7 +1195,6 @@ data class LauncherUiState(
     val isCharging: Boolean = false,
     val weatherState: WeatherState = WeatherState.NeedsPermission,
     val musicPlayback: MusicPlaybackState = MusicPlaybackState(),
-    val isMiniPlayerDismissed: Boolean = false,
     val musicApp: AppItem? = null,
     val appsLoadState: AppsLoadState = AppsLoadState.Loading,
     val preferences: LauncherPreferences = LauncherPreferences(),
@@ -1258,8 +1236,6 @@ data class LauncherUiState(
     val isEdgePanelOpen: Boolean = false,
     val editingWidgetKey: String? = null,
     val reorderingFolderId: String? = null,
-    val isReorderingFolders: Boolean = false,
-    val isReorderingFavorites: Boolean = false,
     val actionButtonMoveRequestTick: Int = 0,
     val shadeStage: Int = 0,
     val hasContactsPermission: Boolean = false,

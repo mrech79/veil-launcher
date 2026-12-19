@@ -541,7 +541,6 @@ class WallpaperClockAndMediaTest {
     val application = ApplicationProvider.getApplicationContext<Application>()
     val repo = LauncherPreferencesRepository(application)
     repo.setClockSettings(clockStyleId = ClockStyleId.STACKED_SOFT, showAlarm = true, showBattery = true)
-    repo.setUseFahrenheit(true)
     repo.setShowBuiltInWeather(true)
 
     suspend fun awaitPrefs(predicate: (LauncherPreferences) -> Boolean): LauncherPreferences =
@@ -587,7 +586,6 @@ class WallpaperClockAndMediaTest {
         showAlarm = false,
         showBattery = false,
       )
-      viewModel.setUseFahrenheit(false)
       awaitPrefs { it.clockStyleId == ClockStyleId.BOLD_BLOCK }
 
       viewModel.cancelPendingClockWidgetInsert()
@@ -612,7 +610,6 @@ class WallpaperClockAndMediaTest {
         showAlarm = true,
         showBattery = true,
       )
-      viewModel.setUseFahrenheit(false)
       awaitPrefs { it.clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD }
       withTimeout(3_000L) {
         while (viewModel.uiState.value.preferences.clockStyleId != ClockStyleId.ANALOG_FORECAST_CARD) {
