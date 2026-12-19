@@ -148,7 +148,14 @@ class VeilWallpaperService : WallpaperService() {
             synchronized(renderLock) {
                 surfaceWidth = width.coerceAtLeast(1)
                 surfaceHeight = height.coerceAtLeast(1)
-                activeSpec.seasonalConfig?.let { seasonalEngine.configure(it, surfaceWidth, surfaceHeight) }
+                activeSpec.seasonalConfig?.let {
+                    seasonalEngine.configure(
+                        config = it,
+                        width = surfaceWidth,
+                        height = surfaceHeight,
+                        isLockScreen = !isPreview && isLockScreenShowing,
+                    )
+                }
             }
             if (mediaPlayer == null) {
                 if (liveSeasonalRunning && visible) {
@@ -327,7 +334,12 @@ class VeilWallpaperService : WallpaperService() {
 
             if (sameSeasonalStream) {
                 synchronized(renderLock) {
-                    seasonalEngine.configure(seasonal, surfaceWidth, surfaceHeight)
+                    seasonalEngine.configure(
+                        config = seasonal,
+                        width = surfaceWidth,
+                        height = surfaceHeight,
+                        isLockScreen = !isPreview && isLockScreenShowing,
+                    )
                 }
                 if (visible && !liveSeasonalRunning) {
                     startLiveSeasonalLoop()
@@ -344,7 +356,12 @@ class VeilWallpaperService : WallpaperService() {
                 seasonalBgBitmap = seasonal.backgroundPhotoPath?.let { path ->
                     WallpaperMediaManager.decodeScaledBitmapFromFile(path, max(surfaceWidth, surfaceHeight))
                 }
-                seasonalEngine.resetSimulation(seasonal, surfaceWidth, surfaceHeight)
+                seasonalEngine.resetSimulation(
+                    config = seasonal,
+                    width = surfaceWidth,
+                    height = surfaceHeight,
+                    isLockScreen = !isPreview && isLockScreenShowing,
+                )
                 lastFrameNanos = 0L
                 elapsedSec = 0f
             }
@@ -380,7 +397,12 @@ class VeilWallpaperService : WallpaperService() {
                             seasonalBgBitmap = fallbackSeasonal.backgroundPhotoPath?.let { p ->
                                 WallpaperMediaManager.decodeScaledBitmapFromFile(p, max(surfaceWidth, surfaceHeight))
                             }
-                            seasonalEngine.resetSimulation(fallbackSeasonal, surfaceWidth, surfaceHeight)
+                            seasonalEngine.resetSimulation(
+                                config = fallbackSeasonal,
+                                width = surfaceWidth,
+                                height = surfaceHeight,
+                                isLockScreen = !isPreview && isLockScreenShowing,
+                            )
                             lastFrameNanos = 0L
                             elapsedSec = 0f
                         }

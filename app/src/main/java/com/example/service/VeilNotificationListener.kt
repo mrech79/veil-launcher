@@ -17,6 +17,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Icon
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -375,6 +376,82 @@ class VeilNotificationListener : NotificationListenerService() {
                 cancelOnService(keys)
             }
             return sent
+        }
+
+        fun sendDirectAttachmentReply(
+            context: Context,
+            primarySbnKey: String,
+            sbnKeysToClear: List<String>,
+            attachmentUri: Uri,
+            mimeType: String,
+            replyText: String = "",
+        ): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+            val entry = synchronized(lock) {
+                activeReplyableByKey[primarySbnKey]
+            } ?: return false
+
+            val replyAction = entry.replyAction
+            val remoteInputs = replyAction.remoteInputs ?: return false
+            val actionIntent = replyAction.actionIntent ?: return false
+
+            val dataRemoteInput = remoteInputs.firstOrNull { input ->
+                val allowed = input.allowedDataTypes
+                !allowed.isNullOrEmpty() && allowed.any { pattern -> mimeTypeMatches(pattern, mimeType) }
+            } ?: return false
+
+            val resultIntent = Intent()
+            val trimmed = replyText.trim()
+            if (trimmed.isNotEmpty()) {
+                val textInputs = remoteInputs.filter { it.allowFreeFormInput }
+                if (textInputs.isNotEmpty()) {
+                    val resultsBundle = Bundle()
+                    textInputs.forEach { input ->
+                        resultsBundle.putCharSequence(input.resultKey, trimmed)
+                    }
+                    RemoteInput.addResultsToIntent(textInputs.toTypedArray(), resultIntent, resultsBundle)
+                }
+            }
+
+            RemoteInput.addDataResultToIntent(
+                dataRemoteInput,
+                resultIntent,
+                mapOf(mimeType to attachmentUri),
+            )
+            runCatching {
+                context.applicationContext.grantUriPermission(
+                    entry.packageName,
+                    attachmentUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+
+            val sent = runCatching {
+                actionIntent.send(context.applicationContext, 0, resultIntent)
+                true
+            }.getOrDefault(false)
+
+            if (sent) {
+                val keys = (sbnKeysToClear + primarySbnKey).distinct()
+                synchronized(lock) {
+                    locallyDismissedKeys.addAll(keys)
+                    publishSnapshotLocked(isConnected = activeInstance != null)
+                }
+                cancelOnService(keys)
+            }
+            return sent
+        }
+
+        private fun mimeTypeMatches(pattern: String, mimeType: String): Boolean {
+            val p = pattern.trim().lowercase()
+            val m = mimeType.trim().lowercase()
+            if (p.isEmpty() || m.isEmpty()) return false
+            if (p == "*/*" || p == m) return true
+            if (p.endsWith("/*")) {
+                val prefix = p.removeSuffix("*")
+                return m.startsWith(prefix)
+            }
+            return false
         }
 
         fun markAsReadAndDismiss(

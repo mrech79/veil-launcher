@@ -58,6 +58,29 @@ enum class WeatherVisualProfile {
     CLEAR_NIGHT,
 }
 
+internal const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.40f
+internal const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = 0.75f
+
+internal fun clampDuskDawnProgression(rawIntensity: Float): Float =
+    rawIntensity.coerceIn(0f, 1f).coerceAtMost(MAX_DUSK_DAWN_PROGRESSION_ALPHA)
+
+internal fun computeEffectiveDuskDawnAlpha(
+    rawAlpha: Float,
+    isLockScreen: Boolean = false,
+): Float {
+    val capped = rawAlpha.coerceIn(0f, MAX_DUSK_DAWN_PROGRESSION_ALPHA)
+    return if (isLockScreen) capped * LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE else capped
+}
+
+internal val DUSK_DAWN_SKY_GRADIENT_COLORS = intArrayOf(
+    0x341C2438.toInt(),
+    0x2A32384E.toInt(),
+    0x266E5A5E.toInt(),
+    0x2EB09480.toInt(),
+    0x34C0A690.toInt(),
+    0x26A48B78.toInt(),
+)
+
 /**
  * Maps a WMO weather interpretation code, optional precipitation probability (%),
  * and time-of-day parameters to the corresponding [WeatherVisualProfile].
@@ -151,6 +174,7 @@ fun DynamicWeatherOverlay(
     sunriseTimeIso: String? = null,
     sunsetTimeIso: String? = null,
     isPreviewOverride: Boolean = false,
+    isLockScreen: Boolean = false,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val elapsedSecState = remember { mutableDoubleStateOf(0.0) }
@@ -214,10 +238,10 @@ fun DynamicWeatherOverlay(
         val progress = transitionProgress.value.coerceIn(0f, 1f)
         val outgoing = previousProfile
         if (outgoing != null && progress < 0.999f) {
-            drawProfile(outgoing, t, masterAlpha * (1f - progress), timeWeights, isPreviewOverride, resources)
-            drawProfile(activeProfile, t, masterAlpha * progress, timeWeights, isPreviewOverride, resources)
+            drawProfile(outgoing, t, masterAlpha * (1f - progress), timeWeights, isPreviewOverride, isLockScreen, resources)
+            drawProfile(activeProfile, t, masterAlpha * progress, timeWeights, isPreviewOverride, isLockScreen, resources)
         } else {
-            drawProfile(activeProfile, t, masterAlpha, timeWeights, isPreviewOverride, resources)
+            drawProfile(activeProfile, t, masterAlpha, timeWeights, isPreviewOverride, isLockScreen, resources)
         }
     }
 }
@@ -228,6 +252,7 @@ private fun DrawScope.drawProfile(
     masterAlpha: Float,
     timeWeights: TimeOfDayWeights,
     isPreviewOverride: Boolean,
+    isLockScreen: Boolean,
     resources: WeatherOverlayResources,
 ) {
     if (masterAlpha <= 0.001f) return
@@ -236,12 +261,12 @@ private fun DrawScope.drawProfile(
             if (isPreviewOverride) {
                 drawClearSun(t, masterAlpha, TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f), resources)
             } else {
-                val twilight = (timeWeights.sunrise + timeWeights.sunset).coerceIn(0f, 1f)
+                val twilight = clampDuskDawnProgression(timeWeights.sunrise + timeWeights.sunset)
                 if (timeWeights.day > 0.001f) {
                     drawClearSun(t, masterAlpha * timeWeights.day, TimeOfDayWeights(day = 1f, night = 0f, sunrise = 0f, sunset = 0f), resources)
                 }
                 if (twilight > 0.001f) {
-                    drawDuskDawn(t, masterAlpha * twilight, resources)
+                    drawDuskDawn(t, masterAlpha * twilight, isLockScreen = isLockScreen, res = resources)
                 }
                 if (timeWeights.night > 0.001f) {
                     drawClearNight(t, masterAlpha * timeWeights.night, resources)
@@ -253,7 +278,18 @@ private fun DrawScope.drawProfile(
         WeatherVisualProfile.FOG -> drawFog(t, masterAlpha, resources)
         WeatherVisualProfile.LIGHT_RAIN -> drawLightRain(t, masterAlpha, resources)
         WeatherVisualProfile.HEAVY_STORM -> drawHeavyStorm(t, masterAlpha, resources)
-        WeatherVisualProfile.DUSK_DAWN -> drawDuskDawn(t, masterAlpha, resources)
+        WeatherVisualProfile.DUSK_DAWN -> {
+            val rawTwilight = if (isPreviewOverride) {
+                1f
+            } else {
+                (timeWeights.sunrise + timeWeights.sunset).coerceAtLeast(0.25f)
+            }
+            val cappedTwilight = clampDuskDawnProgression(rawTwilight)
+            drawDuskDawn(t, masterAlpha * cappedTwilight, isLockScreen = isLockScreen, res = resources)
+            if (!isPreviewOverride && timeWeights.night > 0.001f) {
+                drawClearNight(t, masterAlpha * timeWeights.night * 0.65f, resources)
+            }
+        }
         WeatherVisualProfile.CLEAR_NIGHT -> drawClearNight(t, masterAlpha, resources)
     }
 }
@@ -268,9 +304,9 @@ private fun DrawScope.drawClearSun(
     val h = size.height
 
     val dayFactor = timeWeights.day
-    val sunriseFactor = timeWeights.sunrise
-    val sunsetFactor = timeWeights.sunset
-    val goldenHourFactor = (sunriseFactor + sunsetFactor).coerceIn(0f, 1f)
+    val sunriseFactor = clampDuskDawnProgression(timeWeights.sunrise)
+    val sunsetFactor = clampDuskDawnProgression(timeWeights.sunset)
+    val goldenHourFactor = clampDuskDawnProgression(sunriseFactor + sunsetFactor)
     val warmSunFactor = (dayFactor + goldenHourFactor * 0.85f).coerceIn(0f, 1f)
     val nightFactor = timeWeights.night
 
@@ -300,11 +336,11 @@ private fun DrawScope.drawClearSun(
                 shader = res.sunriseRadialShader,
                 paint = res.shaderPaint,
                 matrix = res.matrix,
-                alpha = (0.14f + 0.04f * sunriseBreath) * sunriseAlpha,
+                alpha = (0.09f + 0.03f * sunriseBreath) * sunriseAlpha,
             )
         }
 
-        // 2. Directional Sunset Amber Tint (warm amber from east shifting/deepening across to SW/west).
+        // 2. Directional Sunset Amber Tint (soft warm amber from east shifting gently toward SW/west).
         if (sunsetFactor > 0.001f) {
             val sunsetAlpha = sunsetFactor * masterAlpha
             val sunsetBreath = 0.90f + 0.10f * sin((2.0 * PI * t / 14.2) + 1.1).toFloat()
@@ -327,7 +363,7 @@ private fun DrawScope.drawClearSun(
                 shader = res.sunsetEastRadialShader,
                 paint = res.shaderPaint,
                 matrix = res.matrix,
-                alpha = (0.13f + 0.03f * sunsetBreath) * sunsetAlpha,
+                alpha = (0.08f + 0.02f * sunsetBreath) * sunsetAlpha,
             )
             drawRadialEllipse(
                 nativeCanvas = native,
@@ -339,7 +375,7 @@ private fun DrawScope.drawClearSun(
                 shader = res.sunsetSwRadialShader,
                 paint = res.shaderPaint,
                 matrix = res.matrix,
-                alpha = (0.11f + 0.03f * sunsetBreath) * sunsetAlpha,
+                alpha = (0.07f + 0.02f * sunsetBreath) * sunsetAlpha,
             )
         }
 
@@ -806,15 +842,21 @@ private fun DrawScope.drawPreStormOvercast(
 private fun DrawScope.drawDuskDawn(
     t: Double,
     masterAlpha: Float,
+    isLockScreen: Boolean = false,
     res: WeatherOverlayResources,
 ) {
     val w = size.width
     val h = size.height
+    val effectiveAlpha = computeEffectiveDuskDawnAlpha(
+        rawAlpha = masterAlpha,
+        isLockScreen = isLockScreen,
+    )
+    if (effectiveAlpha <= 0.001f) return
 
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // 1. Deep slate/indigo upper sky transitioning into a rich warm amber/golden-orange horizon glow.
+        // 1. Soft translucent slate/indigo upper sky transitioning into a muted warm peach-amber horizon glaze.
         drawFullVerticalGradient(
             nativeCanvas = native,
             width = w,
@@ -822,10 +864,10 @@ private fun DrawScope.drawDuskDawn(
             shader = res.duskDawnSkyShader,
             paint = res.shaderPaint,
             matrix = res.matrix,
-            alpha = masterAlpha,
+            alpha = effectiveAlpha,
         )
 
-        // 2. Prominent warm amber / golden-orange horizon glow band with gentle breathing drift.
+        // 2. Soft translucent desaturated warm horizon glow band with gentle breathing drift.
         val glowDriftX = sin((2.0 * PI * t / 18.0)).toFloat() * w * 0.04f
         val glowBreath = 0.90f + 0.10f * sin((2.0 * PI * t / 12.5)).toFloat()
         drawRadialEllipse(
@@ -838,7 +880,7 @@ private fun DrawScope.drawDuskDawn(
             shader = res.duskDawnHorizonGlowShader,
             paint = res.shaderPaint,
             matrix = res.matrix,
-            alpha = 0.76f * glowBreath * masterAlpha,
+            alpha = 0.18f * glowBreath * effectiveAlpha,
         )
         drawRadialEllipse(
             nativeCanvas = native,
@@ -850,22 +892,23 @@ private fun DrawScope.drawDuskDawn(
             shader = res.duskDawnSunCoreShader,
             paint = res.shaderPaint,
             matrix = res.matrix,
-            alpha = 0.54f * glowBreath * masterAlpha,
+            alpha = 0.14f * glowBreath * effectiveAlpha,
         )
 
         // 3. Subtle early twilight stars high in the deep indigo zenith.
+        val starIntensity = (effectiveAlpha / MAX_DUSK_DAWN_PROGRESSION_ALPHA).coerceIn(0f, 1f)
         for (i in res.nightStars.indices) {
             val star = res.nightStars[i]
             if (star.yNorm > 0.34f) continue
             val altitudeFade = (1f - star.yNorm / 0.34f).coerceIn(0f, 1f)
             val twinkle = 0.55f + 0.45f * sin((2.0 * PI * t / star.twinklePeriodSec) + star.phase).toFloat()
-            val starAlpha = star.baseAlpha * 0.48f * altitudeFade * twinkle * masterAlpha
+            val starAlpha = star.baseAlpha * 0.44f * altitudeFade * twinkle * starIntensity
             res.fillPaint.color = COLOR_MOON_MOTE_CORE
             res.fillPaint.alpha = (starAlpha * 255f).roundToInt().coerceIn(0, 255)
             native.drawCircle(star.xNorm * w, star.yNorm * h, star.radiusDp.dp.toPx(), res.fillPaint)
         }
 
-        // 4. Twilight cloud deck with vivid warm-lit amber/golden undersides beneath dark dusk cloud tops.
+        // 4. Soft twilight cloud deck with gentle muted warm undersides beneath slate dusk cloud tops.
         for (i in res.duskDawnClouds.indices) {
             val puff = res.duskDawnClouds[i]
             val rx = w * puff.rxNorm
@@ -876,7 +919,7 @@ private fun DrawScope.drawDuskDawn(
             val undulateY = sin((2.0 * PI * t / puff.bobPeriodSec) + puff.bobPhase).toFloat() * h * 0.009f
             val cy = h * puff.yNorm + undulateY
 
-            // Warm-lit cloud underside (shifted lower so backlit golden-amber belly shines beneath cloud).
+            // Soft backlit cloud underside.
             drawRadialEllipse(
                 nativeCanvas = native,
                 cx = cx,
@@ -887,10 +930,10 @@ private fun DrawScope.drawDuskDawn(
                 shader = res.duskCloudUndersideShaders[puff.shaderIndex],
                 paint = res.shaderPaint,
                 matrix = res.matrix,
-                alpha = (puff.alpha * 1.08f).coerceAtMost(0.72f) * masterAlpha,
+                alpha = (puff.alpha * 0.32f).coerceAtMost(0.18f) * effectiveAlpha,
             )
 
-            // Deep slate-indigo cloud body slightly above the glowing underside.
+            // Soft slate-indigo cloud body slightly above the glowing underside.
             drawRadialEllipse(
                 nativeCanvas = native,
                 cx = cx,
@@ -901,7 +944,7 @@ private fun DrawScope.drawDuskDawn(
                 shader = res.duskCloudTopShaders[puff.shaderIndex],
                 paint = res.shaderPaint,
                 matrix = res.matrix,
-                alpha = puff.alpha * masterAlpha,
+                alpha = (puff.alpha * 0.36f).coerceAtMost(0.22f) * effectiveAlpha,
             )
         }
     }
@@ -1909,7 +1952,7 @@ private class WeatherOverlayResources {
 
     val amberSunRayShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(0xE8FFDC94.toInt(), 0xA4FFBF60.toInt(), 0x4EFFA946, 0x16FF9B38, 0x00FF9B38, 0x00FF9B38),
+        intArrayOf(0xB4F0DEC2.toInt(), 0x7CE4C8A2, 0x38D4B38C, 0x10C4A27E, 0x00C4A27E, 0x00C4A27E),
         floatArrayOf(0f, 0.22f, 0.45f, 0.66f, 0.84f, 1f),
         Shader.TileMode.CLAMP,
     )
@@ -1949,39 +1992,39 @@ private class WeatherOverlayResources {
         Shader.TileMode.CLAMP,
     )
 
-    // Sunrise: warm amber/golden-orange originating bottom-left / SW-to-west, fading into warmer amber moving eastward.
+    // Sunrise: soft desaturated warm horizon tint originating bottom-left / SW-to-west.
     val sunriseLinearShader = LinearGradient(
         0f, 1f, 1f, 0.25f,
-        intArrayOf(0x3EFF9A36, 0x30FFB34D, 0x1CFFCC70, 0x00FFE3A6),
+        intArrayOf(0x18B89982, 0x12C6AC96, 0x0AD2BEAA, 0x00DDD0C0),
         floatArrayOf(0f, 0.36f, 0.72f, 1f),
         Shader.TileMode.CLAMP,
     )
 
     val sunriseRadialShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(0xFFFFA33B.toInt(), 0x9EFFC15E.toInt(), 0x2EFFD685, 0x00FFE7B5),
+        intArrayOf(0x7AC8AF98, 0x46D0BCAA, 0x18D8C8B8, 0x00E0D4C8),
         floatArrayOf(0f, 0.44f, 0.78f, 1f),
         Shader.TileMode.CLAMP,
     )
 
-    // Sunset: mirrored warm amber originating on the east side, shifting/deepening across to SW/west side.
+    // Sunset: soft desaturated warm glaze originating on the east side, shifting gently toward SW/west.
     val sunsetLinearShader = LinearGradient(
         1f, 0.32f, 0f, 0.90f,
-        intArrayOf(0x38FFB34A, 0x2EFF9538, 0x3AE66D28, 0x18D65824),
+        intArrayOf(0x16C4AA94, 0x12B99A84, 0x18A98A76, 0x0A9A7F6E),
         floatArrayOf(0f, 0.38f, 0.76f, 1f),
         Shader.TileMode.CLAMP,
     )
 
     val sunsetEastRadialShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(0xFFFFB24D.toInt(), 0x99FF943A.toInt(), 0x24FF7D2E, 0x00FF7D2E),
+        intArrayOf(0x78C8AE98, 0x44BC9E88, 0x14AF917D, 0x00AF917D),
         floatArrayOf(0f, 0.42f, 0.78f, 1f),
         Shader.TileMode.CLAMP,
     )
 
     val sunsetSwRadialShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(0xFFE66D28.toInt(), 0x90E8752E.toInt(), 0x26D95926, 0x00D95926),
+        intArrayOf(0x70B39480, 0x40B39582, 0x12A58978, 0x00A58978),
         floatArrayOf(0f, 0.44f, 0.78f, 1f),
         Shader.TileMode.CLAMP,
     )
@@ -2089,45 +2132,38 @@ private class WeatherOverlayResources {
         makeCloudShader(0xFF1A2029.toInt()),
     )
 
-    // DUSK_DAWN shaders — deep slate/indigo upper sky -> vivid warm amber/golden-orange horizon + backlit clouds
+    // DUSK_DAWN shaders — translucent slate/indigo upper sky -> soft desaturated peach-amber horizon + subtle clouds
     val duskDawnSkyShader = LinearGradient(
         0f, 0f, 0f, 1f,
-        intArrayOf(
-            0xBA0E1630.toInt(),
-            0x9E21274B.toInt(),
-            0x907A3B48.toInt(),
-            0xC4EC7722.toInt(),
-            0xD4FFAE42.toInt(),
-            0xA2D45820.toInt(),
-        ),
+        DUSK_DAWN_SKY_GRADIENT_COLORS,
         floatArrayOf(0f, 0.28f, 0.56f, 0.78f, 0.92f, 1f),
         Shader.TileMode.CLAMP,
     )
 
     val duskDawnHorizonGlowShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(0xFFFFE599.toInt(), 0xDCFFA63D.toInt(), 0x82EC6B22.toInt(), 0x00D8521E),
+        intArrayOf(0x78DFCFC0, 0x52C9B09A, 0x26B39884, 0x00A48A78),
         floatArrayOf(0f, 0.34f, 0.68f, 1f),
         Shader.TileMode.CLAMP,
     )
 
     val duskDawnSunCoreShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(0xFFFFF1BA.toInt(), 0xC8FFBC4C.toInt(), 0x44F27928, 0x00E05E22),
+        intArrayOf(0x6CE6D8C8, 0x44CDB59E, 0x1CB39A86, 0x00A48C7A),
         floatArrayOf(0f, 0.38f, 0.72f, 1f),
         Shader.TileMode.CLAMP,
     )
 
     val duskCloudTopShaders = arrayOf(
-        makeCloudShader(0xFF2E3352.toInt()),
-        makeCloudShader(0xFF232844.toInt()),
-        makeCloudShader(0xFF1A1F38.toInt()),
+        makeCloudShader(0xFF333852.toInt()),
+        makeCloudShader(0xFF282D45.toInt()),
+        makeCloudShader(0xFF1F243A.toInt()),
     )
 
     val duskCloudUndersideShaders = arrayOf(
-        makeCloudShader(0xFFFFB652.toInt()),
-        makeCloudShader(0xFFF68236.toInt()),
-        makeCloudShader(0xFFE7612A.toInt()),
+        makeCloudShader(0xFFC4AA94.toInt()),
+        makeCloudShader(0xFFB69B86.toInt()),
+        makeCloudShader(0xFFA68C78.toInt()),
     )
 
     // CLEAR_NIGHT shaders

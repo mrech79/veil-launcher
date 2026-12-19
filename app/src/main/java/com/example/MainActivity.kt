@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -634,6 +635,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            var pendingAttachmentThreadId by rememberSaveable { mutableStateOf<String?>(null) }
+            val attachmentPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                val targetThreadId = pendingAttachmentThreadId
+                pendingAttachmentThreadId = null
+                if (targetThreadId != null && uri != null) {
+                    viewModel.handleContactBubbleAttachment(targetThreadId, uri)
+                }
+            }
+
             val drawerSpeechRecognizerLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.StartActivityForResult(),
             ) { result ->
@@ -974,6 +986,17 @@ class MainActivity : ComponentActivity() {
                             onSwipeRightContactBubble = viewModel::swipeRightContactBubble,
                             onPersistContactBubbleAnchor = viewModel::setQuickReplyAnchorPosition,
                             onContactBubbleDraftChange = viewModel::updateBubbleReplyDraft,
+                            onLaunchContactBubbleAttachment = { bubble ->
+                                pendingAttachmentThreadId = bubble.threadId
+                                runCatching {
+                                    attachmentPickerLauncher.launch(arrayOf("*/*"))
+                                }.onFailure {
+                                    pendingAttachmentThreadId = null
+                                    viewModel.showStatusMessage(
+                                        getString(R.string.quick_reply_attach_failed),
+                                    )
+                                }
+                            },
                             onLaunchContactBubbleVoice = { bubble ->
                                 pendingSpeechThreadId = bubble.threadId
                                 val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {

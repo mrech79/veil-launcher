@@ -157,6 +157,8 @@ class SeasonalWallpaperEngine {
     private var heightPx: Int = 0
     private var fitMode: String = WallpaperFitMode.COVER
     private var atmospherePreset: String = SeasonalAtmospherePreset.NONE
+    private var isLockScreenLayer: Boolean = false
+    private var duskDawnProgression: Float = 1f
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -240,6 +242,9 @@ class SeasonalWallpaperEngine {
         makeSoftRadial(0xFF0C1118.toInt()),
         makeSoftRadial(0xFF080C12.toInt()),
     )
+
+    private val duskCloudTopShader = makeSoftRadial(0xFF2B314B.toInt())
+    private val duskCloudUndersideShader = makeSoftRadial(0xFFC0A38D.toInt())
 
     private val sheetLightningShader = RadialGradient(
         0f, 0f, 1f,
@@ -345,6 +350,36 @@ class SeasonalWallpaperEngine {
 
     companion object {
         private const val FOG_SPRITE_SIZE_PX = 256
+        internal const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.40f
+        internal const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = 0.75f
+
+        internal fun computeDuskDawnProgressionScale(
+            rawProgression: Float,
+            isLockScreen: Boolean,
+        ): Float {
+            val capped = rawProgression.coerceIn(0f, 1f).coerceAtMost(MAX_DUSK_DAWN_PROGRESSION_ALPHA)
+            return if (isLockScreen) capped * LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE else capped
+        }
+
+        internal fun duskDawnOverlayStops(
+            hasCustomPhoto: Boolean,
+            duskDawnProgression: Float,
+            isLockScreen: Boolean,
+        ): IntArray {
+            val duskScale = computeDuskDawnProgressionScale(
+                rawProgression = duskDawnProgression,
+                isLockScreen = isLockScreen,
+            )
+            fun scaledAlpha(baseAlpha: Int): Int =
+                (baseAlpha * duskScale).roundToInt().coerceIn(0, 255)
+            return intArrayOf(
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 52 else 44), 28, 36, 56),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 42 else 36), 50, 56, 78),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 38 else 32), 110, 90, 94),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 46 else 40), 176, 148, 128),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 52 else 46), 192, 166, 144),
+            )
+        }
 
         fun computeFogWrapMarginPx(
             radiusX: Float,
@@ -379,10 +414,10 @@ class SeasonalWallpaperEngine {
                 Color.rgb(0x8A, 0x97, 0xA6),
             )
             SeasonalAtmospherePreset.DUSK_DAWN -> intArrayOf(
-                Color.rgb(0x12, 0x1A, 0x38),
-                Color.rgb(0x45, 0x32, 0x54),
-                Color.rgb(0xEC, 0x7C, 0x28),
-                Color.rgb(0xFF, 0xB3, 0x47),
+                Color.rgb(0x16, 0x1E, 0x38),
+                Color.rgb(0x40, 0x34, 0x50),
+                Color.rgb(0xB4, 0x8E, 0x74),
+                Color.rgb(0xC6, 0xA6, 0x8C),
             )
             SeasonalAtmospherePreset.RAIN -> intArrayOf(
                 Color.rgb(0x1A, 0x25, 0x35),
@@ -421,11 +456,15 @@ class SeasonalWallpaperEngine {
         config: SeasonalWallpaperConfig,
         width: Int,
         height: Int,
+        isLockScreen: Boolean = false,
+        duskDawnProgress: Float = 1f,
     ) {
         val sizeChanged = widthPx != width || heightPx != height
         widthPx = width.coerceAtLeast(1)
         heightPx = height.coerceAtLeast(1)
         fitMode = config.fitMode
+        isLockScreenLayer = isLockScreen
+        duskDawnProgression = duskDawnProgress
         atmospherePreset = if (config.dynamicWeatherEnabled) {
             config.atmospherePreset
         } else {
@@ -436,10 +475,22 @@ class SeasonalWallpaperEngine {
         syncSlot(1, config.slot2, sizeChanged)
     }
 
-    fun resetSimulation(config: SeasonalWallpaperConfig, width: Int, height: Int) {
+    fun resetSimulation(
+        config: SeasonalWallpaperConfig,
+        width: Int,
+        height: Int,
+        isLockScreen: Boolean = false,
+        duskDawnProgress: Float = 1f,
+    ) {
         slots[0] = LayerRuntime()
         slots[1] = LayerRuntime()
-        configure(config, width, height)
+        configure(
+            config = config,
+            width = width,
+            height = height,
+            isLockScreen = isLockScreen,
+            duskDawnProgress = duskDawnProgress,
+        )
     }
 
     fun release() {
@@ -936,18 +987,21 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalAtmospherePreset.DUSK_DAWN -> {
-                // Deep slate/indigo upper sky transitioning to vivid warm amber/golden-orange horizon glow
+                val duskScale = computeDuskDawnProgressionScale(
+                    rawProgression = duskDawnProgression,
+                    isLockScreen = isLockScreenLayer,
+                )
+
+                // Soft translucent slate/indigo upper sky transitioning to muted warm peach-amber horizon glaze.
                 fillPaint.shader = LinearGradient(
                     0f,
                     0f,
                     0f,
                     h,
-                    intArrayOf(
-                        Color.argb(if (hasCustomPhoto) 178 else 112, 14, 22, 48),
-                        Color.argb(if (hasCustomPhoto) 148 else 88, 34, 39, 75),
-                        Color.argb(if (hasCustomPhoto) 136 else 84, 126, 60, 74),
-                        Color.argb(if (hasCustomPhoto) 192 else 148, 236, 119, 34),
-                        Color.argb(if (hasCustomPhoto) 204 else 164, 255, 174, 66),
+                    duskDawnOverlayStops(
+                        hasCustomPhoto = hasCustomPhoto,
+                        duskDawnProgression = duskDawnProgression,
+                        isLockScreen = isLockScreenLayer,
                     ),
                     floatArrayOf(0f, 0.28f, 0.56f, 0.80f, 1f),
                     Shader.TileMode.CLAMP,
@@ -955,17 +1009,35 @@ class SeasonalWallpaperEngine {
                 canvas.drawRect(0f, 0f, w, h, fillPaint)
                 fillPaint.shader = null
 
-                // Warm amber-lit cloud undersides beneath deep dusk clouds
+                // Soft feathered warm-lit cloud undersides beneath muted dusk clouds.
                 val drift = sin(elapsedSec * 0.18f) * w * 0.05f
+                val cloudUndersideAlpha = (if (hasCustomPhoto) 0.16f else 0.15f) * duskScale
+                val cloudTopAlpha = (if (hasCustomPhoto) 0.18f else 0.16f) * duskScale
                 for (i in 0 until 4) {
                     val cx = w * (0.15f + i * 0.25f) + drift * (if (i % 2 == 0) 1f else -0.7f)
                     val cy = h * (0.24f + (i % 2) * 0.14f)
                     val rx = w * 0.34f
                     val ry = h * 0.075f
-                    fillPaint.color = Color.argb(if (hasCustomPhoto) 136 else 118, 252, 152, 62)
-                    canvas.drawOval(cx - rx, cy - ry * 0.4f, cx + rx, cy + ry * 1.15f, fillPaint)
-                    fillPaint.color = Color.argb(if (hasCustomPhoto) 142 else 118, 34, 40, 68)
-                    canvas.drawOval(cx - rx, cy - ry, cx + rx, cy + ry * 0.6f, fillPaint)
+                    drawUnitShaderEllipse(
+                        canvas = canvas,
+                        cx = cx,
+                        cy = cy + ry * 0.38f,
+                        rx = rx,
+                        ry = ry * 0.82f,
+                        angleDeg = 0f,
+                        shader = duskCloudUndersideShader,
+                        alpha = cloudUndersideAlpha,
+                    )
+                    drawUnitShaderEllipse(
+                        canvas = canvas,
+                        cx = cx,
+                        cy = cy - ry * 0.20f,
+                        rx = rx,
+                        ry = ry * 0.80f,
+                        angleDeg = 0f,
+                        shader = duskCloudTopShader,
+                        alpha = cloudTopAlpha,
+                    )
                 }
             }
 
@@ -1138,8 +1210,8 @@ class SeasonalWallpaperEngine {
                         0f,
                         h * 0.85f,
                         intArrayOf(
-                            Color.argb(0, 180, 118, 74),
-                            Color.argb(38, 186, 122, 76),
+                            Color.argb(0, 166, 134, 112),
+                            Color.argb(24, 172, 140, 118),
                             Color.argb(0, 10, 16, 30),
                         ),
                         floatArrayOf(0f, 0.55f, 1f),

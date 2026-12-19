@@ -501,6 +501,7 @@ private fun WallpaperDualPreviewRow(
             spec = lockSpec,
             accentColor = accentColor,
             isPreviewAnimating = isPreviewAnimating,
+            isLockScreen = true,
             onClick = lockClick,
             onClear = clearLock,
             modifier = Modifier
@@ -1049,6 +1050,7 @@ private fun WallpaperSlotPreviewCard(
     onClick: (() -> Unit)?,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    isLockScreen: Boolean = false,
     weatherOverlayProfile: WeatherVisualProfile? = null,
     weatherOverlayIsPreviewOverride: Boolean = false,
     weatherTimeMeta: WeatherOverlayTimeMeta = WeatherOverlayTimeMeta(),
@@ -1151,6 +1153,7 @@ private fun WallpaperSlotPreviewCard(
                         spec = spec,
                         isPlaying = isPreviewAnimating,
                         maxDecodeDimensionPx = PREVIEW_CARD_MAX_DECODE_PX,
+                        isLockScreen = isLockScreen,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1164,6 +1167,7 @@ private fun WallpaperSlotPreviewCard(
                         sunriseTimeIso = weatherTimeMeta.sunriseTimeIso,
                         sunsetTimeIso = weatherTimeMeta.sunsetTimeIso,
                         isPreviewOverride = weatherOverlayIsPreviewOverride,
+                        isLockScreen = isLockScreen,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

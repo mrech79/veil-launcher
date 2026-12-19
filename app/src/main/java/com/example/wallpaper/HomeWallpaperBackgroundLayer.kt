@@ -49,6 +49,7 @@ fun WallpaperSpecCanvas(
     modifier: Modifier = Modifier,
     isPlaying: Boolean = true,
     maxDecodeDimensionPx: Int? = null,
+    isLockScreen: Boolean = false,
 ) {
     val context = LocalContext.current
     val contentScale = if (spec.fitMode == WallpaperFitMode.CONTAIN) {
@@ -95,6 +96,7 @@ fun WallpaperSpecCanvas(
                     config = seasonalCfg.copy(fitMode = spec.fitMode),
                     isPlaying = isPlaying,
                     maxDecodeDimensionPx = maxDecodeDimensionPx,
+                    isLockScreen = isLockScreen,
                     modifier = modifier.fillMaxSize(),
                 )
             } else {
@@ -119,6 +121,7 @@ fun WallpaperSpecCanvas(
                         config = seasonal,
                         isPlaying = isPlaying,
                         maxDecodeDimensionPx = maxDecodeDimensionPx,
+                        isLockScreen = isLockScreen,
                         modifier = modifier.fillMaxSize(),
                     )
                 }
@@ -136,6 +139,7 @@ fun SeasonalLiveCanvas(
     config: SeasonalWallpaperConfig,
     isPlaying: Boolean = true,
     maxDecodeDimensionPx: Int? = null,
+    isLockScreen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -180,7 +184,7 @@ fun SeasonalLiveCanvas(
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width.toInt().coerceAtLeast(1)
         val h = size.height.toInt().coerceAtLeast(1)
-        engine.configure(config, w, h)
+        engine.configure(config, w, h, isLockScreen = isLockScreen)
         val dt = if (frameTickNanos != 0L && frameTickNanos != lastAppliedTickNanos) {
             lastAppliedTickNanos = frameTickNanos
             lastFrameDtSec

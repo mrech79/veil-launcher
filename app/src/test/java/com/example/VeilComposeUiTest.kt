@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasParent
 import androidx.compose.ui.test.hasTestTag
@@ -32,7 +33,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.LauncherWidgetHost
@@ -40,6 +43,7 @@ import com.example.model.AdaptiveNightContrastStatus
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
+import com.example.model.ContactBubbleThread
 import com.example.model.DailyWeatherForecast
 import com.example.model.DrawerProfileFilter
 import com.example.model.DualButtonIconKey
@@ -56,6 +60,7 @@ import com.example.ui.components.ConvexFlipGlassClockWidget
 import com.example.ui.components.DualActionButton
 import com.example.ui.components.FlipForecastClockWidget
 import com.example.ui.components.FlipFourDayForecastWidget
+import com.example.ui.components.QuickReplyContactBubblesOverlay
 import com.example.ui.components.RadialRimNotificationDot
 import com.example.ui.components.WallpaperStyleDialog
 import com.example.ui.components.WallpaperThemeHubTab
@@ -1744,5 +1749,125 @@ class VeilComposeUiTest {
       repo.setAdaptiveNightContrastEnabled(true)
       repo.setAdaptiveContrastBrightnessThresholdPercent(15)
     }
+  }
+
+  @Test
+  fun `quick reply popup expands attachment mic and send touch targets and blocks edge fallthrough`() {
+    val bubble = ContactBubbleThread(
+      threadId = "thread_maya",
+      contactKey = "maya",
+      senderName = "Maya Lin",
+      initials = "ML",
+      messageText = "Are we still on for coffee?",
+      timestampMs = System.currentTimeMillis(),
+      unreadCount = 2,
+      latestSbnKey = "sbn_maya_1",
+      sbnKeys = listOf("sbn_maya_1"),
+      packageName = "com.google.android.apps.messaging",
+    )
+
+    var draftText by mutableStateOf("")
+    var attachmentClickedCount = 0
+    var micClickedCount = 0
+    var sentReplies = mutableListOf<String>()
+    var openConversationCount = 0
+    var minTargetPx = 0f
+
+    composeTestRule.setContent {
+      minTargetPx = with(LocalDensity.current) { 48.dp.toPx() }
+      MyApplicationTheme {
+        QuickReplyContactBubblesOverlay(
+          bubbles = listOf(bubble),
+          expandedBubbleId = bubble.threadId,
+          draftsByThreadId = mapOf(bubble.threadId to draftText),
+          anchorXFraction = 1f,
+          anchorYFraction = 0.5f,
+          surfaceOpacity = 0.9f,
+          onTapBubble = {},
+          onCollapseBubble = {},
+          onSwipeLeftBubble = {},
+          onSwipeRightBubble = {},
+          onPersistAnchorPosition = { _, _ -> },
+          onDraftChange = { _, updated -> draftText = updated },
+          onLaunchAttachmentPicker = { attachmentClickedCount++ },
+          onLaunchVoiceInput = { micClickedCount++ },
+          onSendReply = { _, msg -> sentReplies.add(msg) },
+          onOpenConversation = { openConversationCount++ },
+          onOverlayBoundsChanged = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+
+    val attachNode = composeTestRule.onNodeWithTag("quick_reply_attach_${bubble.threadId}", useUnmergedTree = true)
+    val inputNode = composeTestRule.onNodeWithTag("quick_reply_input_container_${bubble.threadId}", useUnmergedTree = true)
+    val micNode = composeTestRule.onNodeWithTag("quick_reply_mic_${bubble.threadId}", useUnmergedTree = true)
+    val sendNode = composeTestRule.onNodeWithTag("quick_reply_send_${bubble.threadId}", useUnmergedTree = true)
+    val inputBarNode = composeTestRule.onNodeWithTag("quick_reply_input_bar_${bubble.threadId}", useUnmergedTree = true)
+
+    attachNode.assertIsDisplayed()
+    inputNode.assertIsDisplayed()
+    micNode.assertIsDisplayed()
+    sendNode.assertIsDisplayed()
+
+    val attachBounds = attachNode.getBoundsInRoot()
+    val inputBounds = inputNode.getBoundsInRoot()
+    val micBounds = micNode.getBoundsInRoot()
+    val sendBounds = sendNode.getBoundsInRoot()
+
+    // Enforce >= 48dp x 48dp touch targets for Attach, Mic, and Send
+    with(composeTestRule.density) {
+      assertTrue("Attach width should be >= 48dp", (attachBounds.right - attachBounds.left).toPx() >= minTargetPx - 0.5f)
+      assertTrue("Attach height should be >= 48dp", (attachBounds.bottom - attachBounds.top).toPx() >= minTargetPx - 0.5f)
+      assertTrue("Mic width should be >= 48dp", (micBounds.right - micBounds.left).toPx() >= minTargetPx - 0.5f)
+      assertTrue("Mic height should be >= 48dp", (micBounds.bottom - micBounds.top).toPx() >= minTargetPx - 0.5f)
+      assertTrue("Send width should be >= 48dp", (sendBounds.right - sendBounds.left).toPx() >= minTargetPx - 0.5f)
+      assertTrue("Send height should be >= 48dp", (sendBounds.bottom - sendBounds.top).toPx() >= minTargetPx - 0.5f)
+    }
+
+    // Standard chat row layout: Attach -> Input -> Mic -> Send
+    assertTrue("Attach must be left of text input", attachBounds.right <= inputBounds.left + 1.dp)
+    assertTrue("Mic must be right of text input", micBounds.left >= inputBounds.right - 1.dp)
+    assertTrue("Send must be right of mic", sendBounds.left >= micBounds.right - 1.dp)
+    assertTrue("Text input should remain wide enough to type in", (inputBounds.right - inputBounds.left) >= 100.dp)
+
+    // Tapping empty Send button and near the edges of Send / input bar must NEVER fall through
+    sendNode.performTouchInput {
+      click(Offset(width - 1f, height - 1f))
+      click(Offset(1f, 1f))
+    }
+    inputBarNode.performTouchInput {
+      click(Offset(width - 1f, height - 1f))
+      click(Offset(width - 1f, 1f))
+    }
+    composeTestRule.waitForIdle()
+    assertEquals(0, openConversationCount)
+    assertTrue(sentReplies.isEmpty())
+
+    // Attachment & Mic buttons invoke their respective callbacks without opening the messaging app
+    attachNode.performClick()
+    micNode.performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, attachmentClickedCount)
+    assertEquals(1, micClickedCount)
+    assertEquals(0, openConversationCount)
+
+    // Entering draft text and tapping near the edge of Send triggers send without opening app
+    composeTestRule.onNodeWithTag("quick_reply_input_${bubble.threadId}", useUnmergedTree = true)
+      .performTextInput("On my way!")
+    composeTestRule.waitForIdle()
+    sendNode.performTouchInput {
+      click(Offset(width - 2f, height - 2f))
+    }
+    composeTestRule.waitForIdle()
+    assertEquals(listOf("On my way!"), sentReplies)
+    assertEquals(0, openConversationCount)
+
+    // Tapping the message body above the input bar still opens the conversation
+    composeTestRule.onNodeWithText("Are we still on for coffee?", useUnmergedTree = true)
+      .performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, openConversationCount)
   }
 }

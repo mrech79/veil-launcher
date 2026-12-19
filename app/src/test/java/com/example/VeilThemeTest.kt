@@ -707,7 +707,7 @@ class VeilThemeTest {
     val masterEditedTheme = resolveActiveVeilTheme(
       preferences = runtimeDefaultPrefs.copy(
         activeThemeId = VeilThemePresetIds.FROSTED,
-        masterThemeEdits = VeilMasterThemeEdits(
+        activeThemeMasterEdits = VeilMasterThemeEdits(
           primaryAccentArgb = 0xFF00E5FFL,
           polarity = VeilThemePolarity.LIGHT,
           surfaceOpacity = 0.62f,

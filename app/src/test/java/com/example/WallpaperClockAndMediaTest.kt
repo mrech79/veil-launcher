@@ -44,7 +44,12 @@ import com.example.model.WeatherState
 import com.example.model.WidgetAppearanceMode
 import com.example.service.VeilWallpaperService
 import com.example.ui.LauncherViewModel
+import com.example.ui.components.DUSK_DAWN_SKY_GRADIENT_COLORS
+import com.example.ui.components.LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE
+import com.example.ui.components.MAX_DUSK_DAWN_PROGRESSION_ALPHA
 import com.example.ui.components.WeatherVisualProfile
+import com.example.ui.components.clampDuskDawnProgression
+import com.example.ui.components.computeEffectiveDuskDawnAlpha
 import com.example.ui.components.extractFlipClockTimeParts
 import com.example.ui.components.formatCityLabels
 import com.example.ui.components.formatCompactDegree
@@ -1495,5 +1500,111 @@ class WallpaperClockAndMediaTest {
       it.action == Intent.ACTION_MEDIA_BUTTON && it.`package` == "com.spotify.music"
     }
     assertEquals(2, broadcasts.size)
+  }
+
+  @Test
+  fun `dusk and dawn overlays soften saturation, cap progression intensity, and keep lock screen subtler`() {
+    assertEquals(MAX_DUSK_DAWN_PROGRESSION_ALPHA, clampDuskDawnProgression(1.0f), 1e-4f)
+    assertEquals(MAX_DUSK_DAWN_PROGRESSION_ALPHA, clampDuskDawnProgression(0.85f), 1e-4f)
+    assertEquals(0.32f, clampDuskDawnProgression(0.32f), 1e-4f)
+    assertEquals(0f, clampDuskDawnProgression(-0.2f), 1e-4f)
+
+    val homeMax = computeEffectiveDuskDawnAlpha(rawAlpha = 1.0f, isLockScreen = false)
+    val lockMax = computeEffectiveDuskDawnAlpha(rawAlpha = 1.0f, isLockScreen = true)
+    assertEquals(MAX_DUSK_DAWN_PROGRESSION_ALPHA, homeMax, 1e-4f)
+    assertEquals(MAX_DUSK_DAWN_PROGRESSION_ALPHA * LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE, lockMax, 1e-4f)
+    assertTrue(lockMax < homeMax)
+
+    assertEquals(
+      SeasonalWallpaperEngine.MAX_DUSK_DAWN_PROGRESSION_ALPHA,
+      SeasonalWallpaperEngine.computeDuskDawnProgressionScale(rawProgression = 1.5f, isLockScreen = false),
+      1e-4f,
+    )
+    assertEquals(
+      SeasonalWallpaperEngine.MAX_DUSK_DAWN_PROGRESSION_ALPHA * SeasonalWallpaperEngine.LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE,
+      SeasonalWallpaperEngine.computeDuskDawnProgressionScale(rawProgression = 1.0f, isLockScreen = true),
+      1e-4f,
+    )
+
+    val hsv = FloatArray(3)
+    DUSK_DAWN_SKY_GRADIENT_COLORS.forEachIndexed { index, argb ->
+      val alpha = android.graphics.Color.alpha(argb)
+      assertTrue("Expected translucent base alpha <= 0x50, got $alpha", alpha <= 0x50)
+      android.graphics.Color.colorToHSV(argb, hsv)
+      assertTrue("Expected softened saturation <= 0.60f at stop $index, got ${hsv[1]}", hsv[1] <= 0.60f)
+      if (index >= 3) {
+        assertTrue("Expected warm horizon stop $index saturation <= 0.48f, got ${hsv[1]}", hsv[1] <= 0.48f)
+      }
+    }
+
+    val engine = SeasonalWallpaperEngine()
+    val origR = 30
+    val origG = 110
+    val origB = 185
+    val customPhoto = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888).apply {
+      eraseColor(android.graphics.Color.rgb(origR, origG, origB))
+    }
+    val homeOut = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+    val lockOut = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+    val duskConfig = SeasonalDynamicWeatherMapper.applyDynamicWeather(
+      config = SeasonalWallpaperConfig(dynamicWeatherEnabled = true),
+      weatherCode = 0,
+      isDay = true,
+      isTwilight = true,
+    )
+
+    engine.configure(duskConfig, 120, 240, isLockScreen = false, duskDawnProgress = 1.0f)
+    engine.renderFrame(android.graphics.Canvas(homeOut), backgroundBitmap = customPhoto, dtSec = 0.016f, elapsedSec = 0.5f)
+
+    engine.configure(duskConfig, 120, 240, isLockScreen = true, duskDawnProgress = 1.0f)
+    engine.renderFrame(android.graphics.Canvas(lockOut), backgroundBitmap = customPhoto, dtSec = 0.016f, elapsedSec = 0.5f)
+
+    val homeStops = SeasonalWallpaperEngine.duskDawnOverlayStops(
+      hasCustomPhoto = true,
+      duskDawnProgression = 1.0f,
+      isLockScreen = false,
+    )
+    val lockStops = SeasonalWallpaperEngine.duskDawnOverlayStops(
+      hasCustomPhoto = true,
+      duskDawnProgression = 1.0f,
+      isLockScreen = true,
+    )
+    val uncappedStops = SeasonalWallpaperEngine.duskDawnOverlayStops(
+      hasCustomPhoto = true,
+      duskDawnProgression = 0.58f,
+      isLockScreen = false,
+    )
+    assertEquals(uncappedStops.toList(), homeStops.toList())
+    homeStops.forEachIndexed { idx, homeArgb ->
+      val homeAlpha = android.graphics.Color.alpha(homeArgb)
+      val lockAlpha = android.graphics.Color.alpha(lockStops[idx])
+      assertTrue("Expected translucent home stop $idx alpha <= 48, got $homeAlpha", homeAlpha <= 48)
+      assertTrue("Expected lock stop $idx alpha ($lockAlpha) < home ($homeAlpha)", lockAlpha < homeAlpha)
+    }
+
+    // Composite the strongest lower-horizon stop over a cool blue photo and verify
+    // the background photo's blue dominance remains clearly visible on both screens.
+    val bgColor = android.graphics.Color.rgb(origR, origG, origB)
+    val homeComposited = ColorUtils.compositeColors(homeStops.last(), bgColor)
+    val lockComposited = ColorUtils.compositeColors(lockStops.last(), bgColor)
+    assertTrue(
+      "Expected blue channel to remain above red in lower home horizon (${android.graphics.Color.red(homeComposited)} vs ${android.graphics.Color.blue(homeComposited)})",
+      android.graphics.Color.blue(homeComposited) > android.graphics.Color.red(homeComposited),
+    )
+    assertTrue(
+      "Expected blue channel to remain above red in lower lock horizon",
+      android.graphics.Color.blue(lockComposited) > android.graphics.Color.red(lockComposited),
+    )
+
+    val homeDelta = kotlin.math.abs(android.graphics.Color.red(homeComposited) - origR) +
+      kotlin.math.abs(android.graphics.Color.blue(homeComposited) - origB)
+    val lockDelta = kotlin.math.abs(android.graphics.Color.red(lockComposited) - origR) +
+      kotlin.math.abs(android.graphics.Color.blue(lockComposited) - origB)
+    assertTrue("Expected lock screen tint ($lockDelta) to be subtler than home screen ($homeDelta)", lockDelta < homeDelta)
+
+    engine.release()
+    customPhoto.recycle()
+    homeOut.recycle()
+    lockOut.recycle()
   }
 }

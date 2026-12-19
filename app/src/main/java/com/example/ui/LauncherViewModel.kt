@@ -5,6 +5,7 @@ import android.app.AlarmManager
 import android.app.Application
 import android.app.WallpaperManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -18,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.provider.Telephony
 import android.text.format.DateFormat
 import android.view.Display
 import androidx.compose.ui.graphics.ImageBitmap
@@ -3556,6 +3558,102 @@ class LauncherViewModel(
             }
         } else {
             showStatusMessage(appContext.getString(R.string.quick_reply_send_failed))
+        }
+    }
+
+    fun handleContactBubbleAttachment(threadId: String, attachmentUri: Uri) {
+        val currentState = uiState.value
+        val bubble = currentState.contactBubbles.firstOrNull { it.threadId == threadId }
+            ?: interactionStateFlow.value.adHocContactBubble?.takeIf { it.threadId == threadId }
+            ?: return
+        val draftText = currentState.bubbleReplyDrafts[threadId].orEmpty().trim()
+        val resolvedMimeType = appContext.contentResolver.getType(attachmentUri)
+            ?.takeIf { it.isNotBlank() }
+            ?: "*/*"
+
+        if (bubble.latestSbnKey.isNotBlank()) {
+            val sentInline = VeilNotificationListener.sendDirectAttachmentReply(
+                context = appContext,
+                primarySbnKey = bubble.latestSbnKey,
+                sbnKeysToClear = bubble.sbnKeys,
+                attachmentUri = attachmentUri,
+                mimeType = resolvedMimeType,
+                replyText = draftText,
+            )
+            if (sentInline) {
+                interactionStateFlow.update { current ->
+                    val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
+                    current.copy(
+                        expandedContactBubbleId = null,
+                        adHocContactBubble = null,
+                        adHocContactPhoneNumber = null,
+                        bubbleReplyDrafts = updatedDrafts,
+                    )
+                }
+                return
+            }
+        }
+
+        val phone = interactionStateFlow.value.adHocContactPhoneNumber
+            ?: currentState.deviceContacts
+                .firstOrNull { it.lookupKey == bubble.contactKey }
+                ?.phoneNumbers
+                ?.firstOrNull()
+        val targetPackage = bubble.packageName.takeIf { it.isNotBlank() }
+            ?: runCatching { Telephony.Sms.getDefaultSmsPackage(appContext) }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+
+        val clip = ClipData.newUri(appContext.contentResolver, "attachment", attachmentUri)
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = resolvedMimeType
+            putExtra(Intent.EXTRA_STREAM, attachmentUri)
+            if (draftText.isNotEmpty()) {
+                putExtra(Intent.EXTRA_TEXT, draftText)
+                putExtra("sms_body", draftText)
+            }
+            if (!phone.isNullOrBlank()) {
+                putExtra("address", phone)
+            }
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        val pm = appContext.packageManager
+        val directPackageIntent = targetPackage?.let { pkg ->
+            Intent(shareIntent).setPackage(pkg)
+        }?.takeIf { pm.resolveActivity(it, 0) != null }
+
+        val launched = if (directPackageIntent != null) {
+            runCatching {
+                appContext.startActivity(directPackageIntent)
+                true
+            }.getOrDefault(false)
+        } else {
+            val chooser = Intent.createChooser(
+                shareIntent,
+                appContext.getString(R.string.quick_reply_attach_share_title, bubble.senderName),
+            ).apply {
+                clipData = clip
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching {
+                appContext.startActivity(chooser)
+                true
+            }.getOrDefault(false)
+        }
+
+        if (launched) {
+            interactionStateFlow.update { current ->
+                val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
+                current.copy(
+                    expandedContactBubbleId = null,
+                    adHocContactBubble = null,
+                    adHocContactPhoneNumber = null,
+                    bubbleReplyDrafts = updatedDrafts,
+                )
+            }
+        } else {
+            showStatusMessage(appContext.getString(R.string.quick_reply_attach_failed))
         }
     }
 
