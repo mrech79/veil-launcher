@@ -212,26 +212,34 @@ import com.example.ui.components.mapWeatherToProfile
 import com.example.ui.components.EdgePanelOverlay
 import com.example.ui.components.EdgePanelTriggerHandle
 import com.example.ui.components.FloatingGlassActionMenuPopup
+import android.os.SystemClock
+import com.example.model.FolderQuickSlot
 import com.example.ui.components.FloatingMenuAction
 import com.example.ui.components.FolderVectorGlyph
 import com.example.ui.components.HealthEdgePillOverlay
 import com.example.ui.components.HomeMusicPlayerCard
 import com.example.ui.components.MonochromeAppIcon
+import com.example.ui.components.NotificationBoxSelection
 import com.example.ui.components.QuickReplyContactBubblesOverlay
 import com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID
 import com.example.ui.components.RadialArcSafeInsets
 import com.example.ui.components.RadialArcTarget
 import com.example.ui.components.RadialFanGestureState
 import com.example.ui.components.RadialFolderMenuOverlay
+import com.example.ui.components.SubArcSlot
 import com.example.ui.components.WidgetSlotView
 import com.example.ui.components.buildBedtimeSpotifyRadialEntryIds
+import com.example.ui.components.canCommitClearNotifications
 import com.example.ui.components.computeRadialArcLayout
 import com.example.ui.components.computeRadialRimNotificationDots
+import com.example.ui.components.computeRadialSubArcLayout
 import com.example.ui.components.folderIconForKey
 import com.example.ui.components.hitTestRadialSlot
 import com.example.ui.components.monochromeTintColorFilter
 import com.example.ui.components.resolveBedtimeSpotifyRadialTarget
+import com.example.ui.components.resolveFolderSubArcModel
 import com.example.ui.components.resolveRadialTarget
+import com.example.ui.components.resolveSubSlotNotificationBoxModel
 import com.example.ui.components.stepRadialFanGesture
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
@@ -350,7 +358,9 @@ fun HomeScreen(
     onDismissAlert: (String) -> Unit,
     onClearFolderAlerts: (folderId: String) -> Unit,
     onClearRadialFanNotifications: () -> Unit = {},
+    onClearRadialFanAlertItems: (List<RadialFanNotificationItem>) -> Unit = {},
     onOpenRadialFanNotification: (RadialFanNotificationItem) -> Unit = {},
+    onOpenPinnedContactQuickReply: (FolderQuickSlot) -> Unit = {},
     onSetFavoriteAppPosition: (String, Float, Float) -> Unit,
     onRemoveFavoriteApp: (AppItem) -> Unit,
     onRenameApp: (AppItem) -> Unit,
@@ -1810,12 +1820,63 @@ fun HomeScreen(
                     radialFanFolders.forEach { add("folder_${it.folder.id}") }
                 }
             }
+            val allAppsList = remember(state.appsLoadState) {
+                when (val load = state.appsLoadState) {
+                    is AppsLoadState.Ready -> load.apps
+                    AppsLoadState.Loading -> emptyList()
+                }
+            }
+            val allAppsByComponentKey = remember(allAppsList) {
+                allAppsList.associateBy { it.componentKey }
+            }
+            val allAppsByPackageName = remember(allAppsList) {
+                allAppsList.associateBy { it.packageName }
+            }
+            val deviceContactsByKey = remember(state.deviceContacts) {
+                state.deviceContacts.associateBy { it.lookupKey }
+            }
+            val allRadialNotifications = remember(state.radialFanNotificationsByFolderId) {
+                state.radialFanNotificationsByFolderId.values.flatten().distinctBy { it.sbnKey }
+            }
+            val subArcModelsByFolderId = remember(
+                radialFanFolders,
+                state.radialFanNotificationsByFolderId,
+                allAppsByComponentKey,
+                allAppsByPackageName,
+                deviceContactsByKey,
+                state.pinnedContactThreadsByKey,
+                allRadialNotifications,
+                state.preferences.showNotificationDots,
+            ) {
+                radialFanFolders.associate { folderUi ->
+                    folderUi.folder.id to resolveFolderSubArcModel(
+                        folderUi = folderUi,
+                        folderNotifications = state.radialFanNotificationsByFolderId[folderUi.folder.id].orEmpty(),
+                        allAppsByComponentKey = allAppsByComponentKey,
+                        allAppsByPackageName = allAppsByPackageName,
+                        deviceContactsByKey = deviceContactsByKey,
+                        pinnedContactThreadsByKey = state.pinnedContactThreadsByKey,
+                        allRadialNotifications = allRadialNotifications,
+                        showNotificationDots = state.preferences.showNotificationDots,
+                    )
+                }
+            }
             val radialFolderNotificationCounts = remember(
                 state.radialFanNotificationsByFolderId,
+                subArcModelsByFolderId,
                 state.preferences.showNotificationDots,
             ) {
                 if (state.preferences.showNotificationDots) {
-                    state.radialFanNotificationsByFolderId.mapValues { it.value.size }
+                    radialFanFolders.associate { folderUi ->
+                        val folderId = folderUi.folder.id
+                        val baseCount = state.radialFanNotificationsByFolderId[folderId]?.size ?: 0
+                        val pinnedContactCount = subArcModelsByFolderId[folderId]
+                            ?.pinnedSlots
+                            ?.filterIsInstance<SubArcSlot.PinnedContact>()
+                            ?.sumOf { it.activeThread?.unreadCount ?: 0 }
+                            ?: 0
+                        folderId to (baseCount + pinnedContactCount)
+                    }.filterValues { it > 0 }
                 } else {
                     emptyMap()
                 }
@@ -1840,6 +1901,15 @@ fun HomeScreen(
                 isClearAllArmed = radialGestureState.isClearAllArmed,
                 notificationPreviewPrivacy = state.preferences.notificationPreviewPrivacy,
                 appPackIcons = state.appPackIcons,
+                subArcModelsByFolderId = subArcModelsByFolderId,
+                activeSubSlotId = radialGestureState.activeSubSlotId,
+                isNotificationBoxOpen = radialGestureState.isNotificationBoxOpen,
+                notificationBoxSelection = radialGestureState.notificationBoxSelection,
+                isClearAutoPreSelected = radialGestureState.isClearAutoPreSelected,
+                clearPreSelectEnteredAtMs = radialGestureState.clearPreSelectEnteredAtMs,
+                onClearLockInReadyHaptic = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                },
                 onClearAllPillBoundsChanged = { radialClearAllPillBounds = it },
                 onClearAllNotifications = {
                     isRadialMenuOpen = false
@@ -1854,6 +1924,27 @@ fun HomeScreen(
                     radialClearAllPillBounds = null
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onOpenRadialFanNotification(item)
+                },
+                onLaunchPinnedApp = { app ->
+                    isRadialMenuOpen = false
+                    radialGestureState = RadialFanGestureState()
+                    radialClearAllPillBounds = null
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLaunchApp(app)
+                },
+                onOpenPinnedContactQuickReply = { quickSlot ->
+                    isRadialMenuOpen = false
+                    radialGestureState = RadialFanGestureState()
+                    radialClearAllPillBounds = null
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onOpenPinnedContactQuickReply(quickSlot)
+                },
+                onClearRadialAlertItems = { items ->
+                    isRadialMenuOpen = false
+                    radialGestureState = RadialFanGestureState()
+                    radialClearAllPillBounds = null
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onClearRadialFanAlertItems(items)
                 },
                 safeInsets = radialSafeInsets,
             )
@@ -2110,6 +2201,22 @@ fun HomeScreen(
                             iconScale = state.preferences.menuIconScale,
                         )
                         val prevState = radialGestureState
+                        val subArcLayouts = layout.slots.mapNotNull { slot ->
+                            if (!slot.entryId.startsWith("folder_")) return@mapNotNull null
+                            val fId = slot.entryId.removePrefix("folder_")
+                            val model = subArcModelsByFolderId[fId] ?: return@mapNotNull null
+                            if (model.allSlots.isEmpty()) return@mapNotNull null
+                            fId to computeRadialSubArcLayout(
+                                primaryLayout = layout,
+                                folderSlot = slot,
+                                subArcModel = model,
+                                screenWidthPx = screenW,
+                                screenHeightPx = screenH,
+                                density = density.density,
+                                safeInsets = radialSafeInsets,
+                                iconScale = state.preferences.menuIconScale,
+                            )
+                        }.toMap()
                         val nextState = stepRadialFanGesture(
                             current = prevState,
                             layout = layout,
@@ -2117,9 +2224,14 @@ fun HomeScreen(
                             density = density.density,
                             folderNotificationCounts = radialFolderNotificationCounts,
                             clearAllPillBoundsPx = radialClearAllPillBounds,
+                            subArcLayouts = subArcLayouts,
+                            subArcModels = subArcModelsByFolderId,
+                            nowMs = SystemClock.uptimeMillis(),
                         )
                         radialGestureState = nextState
                         val hapticChanged = (nextState.activeSlotId != prevState.activeSlotId && nextState.activeSlotId != null) ||
+                            (nextState.activeSubSlotId != prevState.activeSubSlotId && nextState.activeSubSlotId != null) ||
+                            (nextState.notificationBoxSelection != prevState.notificationBoxSelection && nextState.notificationBoxSelection != null) ||
                             (nextState.isStackScrollLocked != prevState.isStackScrollLocked && nextState.isStackScrollLocked) ||
                             (nextState.highlightedNotificationIndex != prevState.highlightedNotificationIndex && nextState.highlightedNotificationIndex != null) ||
                             (nextState.isClearAllArmed != prevState.isClearAllArmed && nextState.isClearAllArmed)
@@ -2129,11 +2241,66 @@ fun HomeScreen(
                     },
                     onRadialEnd = { committed ->
                         val finalGesture = radialGestureState
+                        val commitNowMs = SystemClock.uptimeMillis()
                         isRadialMenuOpen = false
                         radialGestureState = RadialFanGestureState()
                         radialClearAllPillBounds = null
                         if (committed) {
+                            val activeFolderId = finalGesture.activeSlotId
+                                ?.takeIf { it.startsWith("folder_") }
+                                ?.removePrefix("folder_")
+                            val activeSubModel = activeFolderId?.let { subArcModelsByFolderId[it] }
                             when {
+                                finalGesture.isNotificationBoxOpen && activeSubModel != null -> {
+                                    val folderName = radialFanFolders
+                                        .firstOrNull { it.folder.id == activeFolderId }
+                                        ?.folder?.name.orEmpty()
+                                    val boxModel = resolveSubSlotNotificationBoxModel(
+                                        subArcModel = activeSubModel,
+                                        subSlotId = finalGesture.activeSubSlotId,
+                                        folderName = folderName,
+                                    )
+                                    val selection = finalGesture.notificationBoxSelection
+                                        ?: boxModel?.defaultSelection
+                                    if (boxModel != null && selection != null) {
+                                        when (selection) {
+                                            is NotificationBoxSelection.NotificationRow -> {
+                                                val item = boxModel.displayedNotifications.getOrNull(selection.index)
+                                                if (item != null) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onOpenRadialFanNotification(item)
+                                                }
+                                            }
+                                            NotificationBoxSelection.ClearAllButton -> {
+                                                if (canCommitClearNotifications(finalGesture, commitNowMs)) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onClearRadialFanAlertItems(boxModel.allAlertsToClear)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                finalGesture.activeSubSlotId != null && activeSubModel != null -> {
+                                    when (val subSlot = activeSubModel.findSlot(finalGesture.activeSubSlotId)) {
+                                        is SubArcSlot.PinnedApp -> {
+                                            subSlot.app?.let { pinnedApp ->
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onLaunchApp(pinnedApp)
+                                            }
+                                        }
+                                        is SubArcSlot.PinnedContact -> {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onOpenPinnedContactQuickReply(subSlot.quickSlot)
+                                        }
+                                        is SubArcSlot.AdaptiveNotificationBubble -> {
+                                            subSlot.notifications.firstOrNull()?.let { latest ->
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onOpenRadialFanNotification(latest)
+                                            }
+                                        }
+                                        null -> Unit
+                                    }
+                                }
                                 finalGesture.isClearAllArmed && finalGesture.activeSlotId == RADIAL_BUTTON_SETTINGS_ID -> {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onClearRadialFanNotifications()
@@ -2534,7 +2701,7 @@ fun HomeScreen(
             )
         }
 
-        val showQuickReplyBubbles = state.preferences.quickReplyBubblesEnabled &&
+        val showQuickReplyBubbles = (state.preferences.quickReplyBubblesEnabled || state.expandedContactBubbleId != null) &&
             state.contactBubbles.isNotEmpty() &&
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&

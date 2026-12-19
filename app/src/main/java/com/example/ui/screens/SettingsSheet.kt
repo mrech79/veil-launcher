@@ -82,14 +82,17 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
@@ -182,15 +185,18 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.ContactsRepository
 import com.example.data.SystemWidgetProviderUi
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
 import com.example.model.BackTapAction
 import com.example.model.ContactBubbleFilterMode
+import com.example.model.DeviceContact
 import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
 import com.example.model.FolderPopupDefaults
+import com.example.model.FolderQuickSlot
 import com.example.model.HealthConnectAvailability
 import com.example.model.HealthEdgePillDefaults
 import com.example.model.HealthMetricType
@@ -202,12 +208,15 @@ import com.example.model.NotificationPreviewPrivacy
 import com.example.model.SurfaceStyleId
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WidgetSlotConfig
+import com.example.model.normalizeQuickSlots
 import java.text.NumberFormat
 import java.util.Locale
 import com.example.ui.components.BackTapSettingsContent
+import com.example.ui.components.ContactAvatarCircle
 import com.example.ui.components.FolderVectorGlyph
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.SelectedContactsPickerDialog
+import com.example.ui.components.SingleContactPickerDialog
 import com.example.ui.components.WidgetPickerDialog
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
@@ -4914,6 +4923,9 @@ fun FolderEditorDialog(
     useMonochromeIcons: Boolean,
     useFilledColorIcons: Boolean = false,
     appPackIcons: Map<String, ImageBitmap>,
+    deviceContacts: List<DeviceContact> = emptyList(),
+    hasContactsPermission: Boolean = false,
+    onRequestContactsPermission: () -> Unit = {},
     loadPackDrawableNames: suspend (String) -> List<String>,
     loadPackDrawableBitmap: suspend (String, String) -> ImageBitmap?,
     systemWidgetProviders: () -> List<SystemWidgetProviderUi>,
@@ -4932,6 +4944,17 @@ fun FolderEditorDialog(
     var pendingDraftReplace by remember { mutableStateOf<PendingFolderWidgetReplace?>(null) }
     var showPackIconPicker by remember { mutableStateOf(false) }
     var selectedPackBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+
+    val quickSlots = remember(existing?.id) {
+        mutableStateListOf<FolderQuickSlot>().apply {
+            existing?.quickSlots?.normalizeQuickSlots()?.let { addAll(it) }
+        }
+    }
+    var selectedQuickSlotIndex by remember { mutableStateOf<Int?>(null) }
+    var slotActionTargetIndex by remember { mutableStateOf<Int?>(null) }
+    var showQuickSlotTypeChooser by remember { mutableStateOf(false) }
+    var showQuickSlotAppPicker by remember { mutableStateOf(false) }
+    var showQuickSlotContactPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(iconPackPackage, iconPackDrawable) {
         val pkg = iconPackPackage
@@ -5408,7 +5431,247 @@ fun FolderEditorDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Compact "Quick-Drag Slots (Max 4)" section at the bottom of the Folder Editor
+                val appsByComponentKey = remember(allApps) { allApps.associateBy { it.componentKey } }
+                val contactsByLookupKey = remember(deviceContacts) { deviceContacts.associateBy { it.lookupKey } }
+                val activeAccent = LocalVeilAccent.current
+                val veilTheme = LocalVeilTheme.current
+
+                VeilCard(
+                    tier = VeilSurfaceTier.SUBTLE,
+                    cornerRadiusDp = veilTheme.shape.mediumCornerDp,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("folder_quick_slots_section"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.folder_quick_slots_title),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = activeAccent,
+                        )
+                        Text(
+                            text = "${quickSlots.size}/${FolderQuickSlot.MAX_SLOTS}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VeilMutedSilver,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        for (slotIdx in 0 until FolderQuickSlot.MAX_SLOTS) {
+                            val slot = quickSlots.getOrNull(slotIdx)
+                            val isSelectedSlot = slot != null && selectedQuickSlotIndex == slotIdx
+                            val emptyCd = stringResource(R.string.folder_quick_slot_add_cd, slotIdx + 1)
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelectedSlot) {
+                                    activeAccent.copy(alpha = 0.16f)
+                                } else {
+                                    VeilCardGlass
+                                },
+                                border = BorderStroke(
+                                    width = if (isSelectedSlot) 1.25.dp else 0.75.dp,
+                                    color = if (isSelectedSlot) activeAccent else VeilHairline,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 64.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        if (slot == null) {
+                                            slotActionTargetIndex = null
+                                            selectedQuickSlotIndex = null
+                                            showQuickSlotTypeChooser = true
+                                        } else {
+                                            selectedQuickSlotIndex = if (isSelectedSlot) null else slotIdx
+                                        }
+                                    }
+                                    .semantics {
+                                        if (slot == null) contentDescription = emptyCd
+                                    }
+                                    .testTag("folder_quick_slot_$slotIdx"),
+                            ) {
+                                if (slot == null) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Add,
+                                            contentDescription = null,
+                                            tint = VeilMutedSilver,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = stringResource(R.string.folder_quick_slot_empty_label, slotIdx + 1),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = VeilMutedSilver,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                } else {
+                                    val resolvedApp = slot.appComponentKey?.let { appsByComponentKey[it] }
+                                    val resolvedContact = slot.contactLookupKey?.let { contactsByLookupKey[it] }
+                                    val slotLabel = when {
+                                        slot.isApp -> resolvedApp?.label ?: slot.appLabel.orEmpty()
+                                        slot.isContact -> resolvedContact?.displayName ?: slot.contactDisplayName.orEmpty()
+                                        else -> ""
+                                    }
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                                    ) {
+                                        if (slot.isApp && resolvedApp != null) {
+                                            MonochromeAppIcon(
+                                                app = resolvedApp,
+                                                size = 24.dp,
+                                                packBitmap = appPackIcons[resolvedApp.componentKey],
+                                                monochrome = useMonochromeIcons,
+                                            )
+                                        } else if (slot.isContact) {
+                                            val displayName = resolvedContact?.displayName
+                                                ?: slot.contactDisplayName.orEmpty()
+                                            val initials = slot.contactInitials?.takeIf { it.isNotBlank() }
+                                                ?: ContactsRepository.computeInitials(displayName)
+                                            ContactAvatarCircle(
+                                                name = displayName,
+                                                initials = initials,
+                                                photoBitmap = resolvedContact?.photoBitmap,
+                                                size = 24.dp,
+                                                ringColor = activeAccent.copy(alpha = 0.72f),
+                                                fallbackContainerColor = activeAccent.copy(alpha = 0.22f),
+                                                fallbackTextColor = VeilSilver,
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Apps,
+                                                contentDescription = null,
+                                                tint = VeilSilver,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = slotLabel.ifBlank { stringResource(R.string.folder_quick_slot_empty_label, slotIdx + 1) },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = VeilSilver,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val activeIndex = selectedQuickSlotIndex?.takeIf { it in quickSlots.indices }
+                    AnimatedVisibility(
+                        visible = activeIndex != null,
+                        enter = fadeIn(veilTheme.motion.snappy.toAnimationSpec()) +
+                            expandVertically(veilTheme.motion.snappy.toAnimationSpec()),
+                        exit = fadeOut(veilTheme.motion.snappy.toAnimationSpec()) +
+                            shrinkVertically(veilTheme.motion.snappy.toAnimationSpec()),
+                    ) {
+                        val idx = activeIndex ?: return@AnimatedVisibility
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .testTag("folder_quick_slot_actions"),
+                        ) {
+                            IconButton(
+                                enabled = idx > 0,
+                                onClick = {
+                                    if (idx > 0) {
+                                        val moved = quickSlots.removeAt(idx)
+                                        quickSlots.add(idx - 1, moved)
+                                        selectedQuickSlotIndex = idx - 1
+                                    }
+                                },
+                                modifier = Modifier.testTag("folder_quick_slot_move_left"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronLeft,
+                                    contentDescription = stringResource(R.string.folder_quick_slot_move_left_cd),
+                                    tint = if (idx > 0) VeilSilver else VeilMutedSilver.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            IconButton(
+                                enabled = idx < quickSlots.lastIndex,
+                                onClick = {
+                                    if (idx < quickSlots.lastIndex) {
+                                        val moved = quickSlots.removeAt(idx)
+                                        quickSlots.add(idx + 1, moved)
+                                        selectedQuickSlotIndex = idx + 1
+                                    }
+                                },
+                                modifier = Modifier.testTag("folder_quick_slot_move_right"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = stringResource(R.string.folder_quick_slot_move_right_cd),
+                                    tint = if (idx < quickSlots.lastIndex) VeilSilver else VeilMutedSilver.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    slotActionTargetIndex = idx
+                                    showQuickSlotTypeChooser = true
+                                },
+                                modifier = Modifier.testTag("folder_quick_slot_replace"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SwapHoriz,
+                                    contentDescription = stringResource(R.string.folder_quick_slot_replace_cd),
+                                    tint = activeAccent,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx in quickSlots.indices) {
+                                        quickSlots.removeAt(idx)
+                                        selectedQuickSlotIndex = null
+                                    }
+                                },
+                                modifier = Modifier.testTag("folder_quick_slot_remove"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.folder_quick_slot_remove_cd),
+                                    tint = VeilMutedSilver,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     horizontalArrangement = Arrangement.End,
                     modifier = Modifier.fillMaxWidth(),
@@ -5431,6 +5694,7 @@ fun FolderEditorDialog(
                                     iconPackDrawable = iconPackDrawable,
                                     topWidget = topWidget,
                                     appKeys = selectedKeys.toList(),
+                                    quickSlots = quickSlots.toList().normalizeQuickSlots(),
                                     offsetXdp = existing?.offsetXdp,
                                     offsetYdp = existing?.offsetYdp,
                                     showOnDesktop = existing?.showOnDesktop ?: true,
@@ -5450,6 +5714,188 @@ fun FolderEditorDialog(
                         )
                     }
                 }
+    }
+
+    fun assignQuickSlot(newSlot: FolderQuickSlot) {
+        val duplicateIdx = quickSlots.indexOfFirst { it.id == newSlot.id }
+        val replaceIdx = slotActionTargetIndex?.takeIf { it in quickSlots.indices }
+        if (replaceIdx != null) {
+            if (duplicateIdx >= 0 && duplicateIdx != replaceIdx) {
+                quickSlots.removeAt(duplicateIdx)
+                val adjustedIdx = if (duplicateIdx < replaceIdx) replaceIdx - 1 else replaceIdx
+                quickSlots[adjustedIdx.coerceIn(0, quickSlots.lastIndex)] = newSlot
+            } else {
+                quickSlots[replaceIdx] = newSlot
+            }
+            selectedQuickSlotIndex = null
+        } else if (duplicateIdx >= 0) {
+            quickSlots[duplicateIdx] = newSlot
+        } else if (quickSlots.size < FolderQuickSlot.MAX_SLOTS) {
+            quickSlots.add(newSlot)
+        }
+        slotActionTargetIndex = null
+    }
+
+    if (showQuickSlotTypeChooser) {
+        val activeAccent = LocalVeilAccent.current
+        VeilDialog(
+            onDismissRequest = {
+                showQuickSlotTypeChooser = false
+                slotActionTargetIndex = null
+            },
+            contentPadding = PaddingValues(20.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .testTag("folder_quick_slot_type_chooser"),
+        ) {
+            Text(
+                text = stringResource(R.string.folder_quick_slot_choose_title),
+                style = MaterialTheme.typography.headlineSmall,
+                color = VeilSilver,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = VeilCardGlass,
+                border = BorderStroke(1.dp, VeilHairline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable {
+                        showQuickSlotTypeChooser = false
+                        showQuickSlotAppPicker = true
+                    }
+                    .testTag("quick_slot_pick_app"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Apps,
+                        contentDescription = null,
+                        tint = activeAccent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.folder_quick_slot_pick_app),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VeilSilver,
+                        )
+                        Text(
+                            text = stringResource(R.string.folder_quick_slot_pick_app_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VeilMutedSilver,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = VeilMutedSilver,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = VeilCardGlass,
+                border = BorderStroke(1.dp, VeilHairline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable {
+                        showQuickSlotTypeChooser = false
+                        showQuickSlotContactPicker = true
+                    }
+                    .testTag("quick_slot_pick_contact"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Person,
+                        contentDescription = null,
+                        tint = activeAccent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.folder_quick_slot_pick_contact),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VeilSilver,
+                        )
+                        Text(
+                            text = stringResource(R.string.folder_quick_slot_pick_contact_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VeilMutedSilver,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = VeilMutedSilver,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                TextButton(
+                    onClick = {
+                        showQuickSlotTypeChooser = false
+                        slotActionTargetIndex = null
+                    },
+                ) {
+                    Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
+                }
+            }
+        }
+    }
+
+    if (showQuickSlotAppPicker) {
+        val folderKeySet = selectedKeys.toSet()
+        QuickSlotAppPickerDialog(
+            allApps = allApps,
+            folderAppKeys = folderKeySet,
+            appPackIcons = appPackIcons,
+            useMonochromeIcons = useMonochromeIcons,
+            onDismiss = {
+                showQuickSlotAppPicker = false
+                slotActionTargetIndex = null
+            },
+            onSelectApp = { app ->
+                assignQuickSlot(FolderQuickSlot.forApp(app))
+                showQuickSlotAppPicker = false
+            },
+        )
+    }
+
+    if (showQuickSlotContactPicker) {
+        SingleContactPickerDialog(
+            title = stringResource(R.string.folder_quick_slot_contact_picker_title),
+            contacts = deviceContacts,
+            hasContactsPermission = hasContactsPermission,
+            onRequestContactsPermission = onRequestContactsPermission,
+            onDismiss = {
+                showQuickSlotContactPicker = false
+                slotActionTargetIndex = null
+            },
+            onSelect = { contact ->
+                val initials = ContactsRepository.computeInitials(contact.displayName)
+                assignQuickSlot(FolderQuickSlot.forContact(contact, initials))
+                showQuickSlotContactPicker = false
+            },
+        )
     }
 
     if (showWidgetPicker) {
@@ -5543,6 +5989,195 @@ fun FolderEditorDialog(
             onResetToDefault = null,
             onDismiss = { showPackIconPicker = false },
         )
+    }
+}
+
+@Composable
+private fun QuickSlotAppPickerDialog(
+    allApps: List<AppItem>,
+    folderAppKeys: Set<String>,
+    appPackIcons: Map<String, ImageBitmap>,
+    useMonochromeIcons: Boolean,
+    onDismiss: () -> Unit,
+    onSelectApp: (AppItem) -> Unit,
+) {
+    val activeAccent = LocalVeilAccent.current
+    var query by remember { mutableStateOf("") }
+    val sortedGroups = remember(allApps, folderAppKeys, query) {
+        val trimmed = query.trim()
+        val matches = if (trimmed.isBlank()) {
+            allApps
+        } else {
+            allApps.filter {
+                it.label.contains(trimmed, ignoreCase = true) ||
+                    it.packageName.contains(trimmed, ignoreCase = true)
+            }
+        }
+        val inFolder = matches
+            .filter { it.componentKey in folderAppKeys }
+            .sortedBy { it.label.lowercase() }
+        val others = matches
+            .filter { it.componentKey !in folderAppKeys }
+            .sortedBy { it.label.lowercase() }
+        inFolder to others
+    }
+    val (inFolderApps, otherApps) = sortedGroups
+
+    VeilDialog(
+        onDismissRequest = onDismiss,
+        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth(0.94f)
+            .heightIn(max = 600.dp)
+            .testTag("folder_quick_slot_app_picker_dialog"),
+    ) {
+        Text(
+            text = stringResource(R.string.folder_quick_slot_app_picker_title),
+            style = MaterialTheme.typography.headlineSmall,
+            color = VeilSilver,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.drawer_search_placeholder),
+                    color = VeilMutedSilver,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = VeilMutedSilver,
+                )
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = activeAccent,
+                unfocusedBorderColor = VeilHairline,
+                focusedTextColor = VeilSilver,
+                unfocusedTextColor = VeilSilver,
+                cursorColor = activeAccent,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("folder_quick_slot_app_search"),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .heightIn(max = 400.dp),
+        ) {
+            if (inFolderApps.isNotEmpty()) {
+                item(key = "header_in_folder") {
+                    Text(
+                        text = stringResource(R.string.folder_quick_slot_in_folder_header),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = activeAccent,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                    )
+                }
+                items(items = inFolderApps, key = { "folder_${it.componentKey}" }) { app ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelectApp(app) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("quick_slot_app_row_${app.packageName}"),
+                    ) {
+                        MonochromeAppIcon(
+                            app = app,
+                            size = 34.dp,
+                            tint = activeAccent,
+                            showGlassBackdrop = true,
+                            packBitmap = appPackIcons[app.componentKey],
+                            monochrome = useMonochromeIcons,
+                        )
+                        Text(
+                            text = app.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VeilSilver,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            if (otherApps.isNotEmpty()) {
+                item(key = "header_all_apps") {
+                    Text(
+                        text = stringResource(R.string.folder_quick_slot_all_apps_header),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VeilMutedSilver,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    )
+                }
+                items(items = otherApps, key = { "all_${it.componentKey}" }) { app ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelectApp(app) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("quick_slot_app_row_${app.packageName}"),
+                    ) {
+                        MonochromeAppIcon(
+                            app = app,
+                            size = 34.dp,
+                            tint = activeAccent,
+                            showGlassBackdrop = true,
+                            packBitmap = appPackIcons[app.componentKey],
+                            monochrome = useMonochromeIcons,
+                        )
+                        Text(
+                            text = app.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VeilSilver,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+            if (inFolderApps.isEmpty() && otherApps.isEmpty()) {
+                item(key = "empty_apps") {
+                    Text(
+                        text = stringResource(R.string.drawer_no_matches),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VeilMutedSilver,
+                        modifier = Modifier.padding(vertical = 16.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
+            }
+        }
     }
 }
 

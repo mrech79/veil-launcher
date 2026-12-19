@@ -291,6 +291,199 @@ fun SelectedContactsPickerDialog(
 }
 
 @Composable
+fun SingleContactPickerDialog(
+    title: String,
+    contacts: List<DeviceContact>,
+    hasContactsPermission: Boolean = true,
+    onRequestContactsPermission: () -> Unit = {},
+    onDismiss: () -> Unit,
+    onSelect: (DeviceContact) -> Unit,
+) {
+    val accentColor = LocalVeilAccent.current
+    var search by remember { mutableStateOf("") }
+
+    val filtered = remember(contacts, search) {
+        val q = search.trim().lowercase()
+        val qDigits = q.filter { it.isDigit() }
+        if (q.isEmpty()) {
+            contacts
+        } else {
+            contacts.filter { contact ->
+                contact.displayName.lowercase().contains(q) ||
+                    contact.phoneNumbers.any { phone ->
+                        phone.lowercase().contains(q) ||
+                            (qDigits.isNotEmpty() && phone.filter { it.isDigit() }.contains(qDigits))
+                    }
+            }
+        }
+    }
+
+    VeilDialog(
+        onDismissRequest = onDismiss,
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .heightIn(max = 600.dp)
+            .testTag("single_contact_picker_dialog"),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = VeilSilver,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (!hasContactsPermission && contacts.isEmpty()) {
+            Text(
+                text = stringResource(R.string.settings_quick_reply_permission_needed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = VeilMutedSilver,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            VeilPillButton(
+                onClick = onRequestContactsPermission,
+                selected = true,
+                tier = VeilSurfaceTier.ELEVATED,
+                modifier = Modifier.testTag("single_contact_picker_grant_permission"),
+            ) {
+                Text(stringResource(R.string.settings_quick_reply_grant_permission))
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        } else {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.picker_contacts_search),
+                        color = VeilMutedSilver,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = VeilMutedSilver,
+                    )
+                },
+                trailingIcon = {
+                    if (search.isNotEmpty()) {
+                        IconButton(onClick = { search = "" }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_search_clear),
+                                tint = VeilMutedSilver,
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accentColor.copy(alpha = 0.7f),
+                    unfocusedBorderColor = VeilHairline,
+                    focusedTextColor = VeilSilver,
+                    unfocusedTextColor = VeilSilver,
+                    focusedContainerColor = VeilCardGlass,
+                    unfocusedContainerColor = VeilCardGlass,
+                    cursorColor = accentColor,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("single_contact_picker_search"),
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .heightIn(max = 340.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (filtered.isEmpty()) {
+                    item(key = "empty_single_contacts") {
+                        Text(
+                            text = stringResource(R.string.picker_contacts_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VeilMutedSilver,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp, horizontal = 12.dp),
+                        )
+                    }
+                } else {
+                    items(filtered, key = { "${it.contactId}_${it.lookupKey}" }) { contact ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelect(contact) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("single_contact_row_${contact.contactId}"),
+                        ) {
+                            ContactAvatarCircle(
+                                name = contact.displayName,
+                                initials = ContactsRepository.computeInitials(contact.displayName),
+                                photoBitmap = contact.photoBitmap,
+                                size = 38.dp,
+                                ringColor = VeilHairlineStrong,
+                                fallbackContainerColor = accentColor.copy(alpha = 0.18f),
+                                fallbackTextColor = VeilSilver,
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = contact.displayName,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = VeilSilver,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (contact.isStarred) {
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.Star,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = contact.phoneNumbers.firstOrNull()
+                                        ?: stringResource(R.string.picker_contacts_no_phone),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VeilMutedSilver,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
+            }
+        }
+    }
+}
+
+@Composable
 fun ContactAvatarCircle(
     name: String,
     initials: String,

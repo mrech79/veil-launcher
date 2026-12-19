@@ -902,7 +902,9 @@ class MainActivity : ComponentActivity() {
                             onDismissAlert = viewModel::dismissAppAlert,
                             onClearFolderAlerts = viewModel::clearAlertsForFolder,
                             onClearRadialFanNotifications = viewModel::clearRadialFanNotifications,
+                            onClearRadialFanAlertItems = viewModel::clearRadialFanAlertItems,
                             onOpenRadialFanNotification = viewModel::openRadialFanNotification,
+                            onOpenPinnedContactQuickReply = viewModel::openPinnedContactQuickReply,
                             onSetFavoriteAppPosition = viewModel::setFavoriteAppPosition,
                             onRemoveFavoriteApp = { app ->
                                 viewModel.removeFavoriteApp(app.componentKey)
@@ -1259,6 +1261,9 @@ class MainActivity : ComponentActivity() {
                             onShowAddFolderOnHomeDialogChange = { showAddFolderOnHomeDialog = it },
                             showAddFanFolderDialog = showAddFanFolderDialog,
                             onShowAddFanFolderDialogChange = { showAddFanFolderDialog = it },
+                            onRequestContactsPermission = {
+                                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            },
                         )
                     }
                 }
@@ -1711,6 +1716,7 @@ class MainActivity : ComponentActivity() {
         onShowAddFolderOnHomeDialogChange: (Boolean) -> Unit,
         showAddFanFolderDialog: Boolean,
         onShowAddFanFolderDialogChange: (Boolean) -> Unit,
+        onRequestContactsPermission: () -> Unit,
     ) {
         val targetFolder = homeFolderAppsTarget
         if (targetFolder != null) {
@@ -1782,6 +1788,9 @@ class MainActivity : ComponentActivity() {
                 onBindSystemWidget = { provider, onBound ->
                     startBindSystemWidget(provider, onBound = onBound)
                 },
+                deviceContacts = state.deviceContacts,
+                hasContactsPermission = state.hasContactsPermission,
+                onRequestContactsPermission = onRequestContactsPermission,
                 onDismiss = { onHomeEditFolderTargetChange(null) },
                 onSave = { updated ->
                     viewModel.saveFolder(updated)
@@ -1867,6 +1876,9 @@ class MainActivity : ComponentActivity() {
                 onBindSystemWidget = { provider, onBound ->
                     startBindSystemWidget(provider, onBound = onBound)
                 },
+                deviceContacts = state.deviceContacts,
+                hasContactsPermission = state.hasContactsPermission,
+                onRequestContactsPermission = onRequestContactsPermission,
                 onDismiss = { onShowAddFolderOnHomeDialogChange(false) },
                 onSave = { created ->
                     val (ox, oy) = pendingHomeInsertPosDp ?: (null to null)
@@ -1914,6 +1926,9 @@ class MainActivity : ComponentActivity() {
                 onBindSystemWidget = { provider, onBound ->
                     startBindSystemWidget(provider, onBound = onBound)
                 },
+                deviceContacts = state.deviceContacts,
+                hasContactsPermission = state.hasContactsPermission,
+                onRequestContactsPermission = onRequestContactsPermission,
                 onDismiss = { onShowAddFanFolderDialogChange(false) },
                 onSave = { created ->
                     viewModel.saveFolder(

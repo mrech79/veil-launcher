@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClearAll
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +48,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,11 +82,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.AppItem
+import com.example.model.ContactBubbleThread
+import com.example.model.DeviceContact
 import com.example.model.FolderPopupDefaults
+import com.example.model.FolderQuickSlot
 import com.example.model.HomeFolderUi
 import com.example.model.NotificationPreviewPrivacy
 import com.example.model.RadialFanNotificationItem
 import com.example.model.UnifiedVeilColorScale
+import com.example.model.normalizeQuickSlots
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
@@ -97,6 +106,7 @@ import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
@@ -108,6 +118,23 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 const val RADIAL_BUTTON_SETTINGS_ID = "__button_settings__"
+const val RADIAL_ADAPTIVE_NOTIF_SLOT_ID = "__adaptive_notifications__"
+const val RADIAL_BOTTOM_DEADZONE_HALF_ANGLE_DEG = 45f
+const val RADIAL_UPPER_ARC_MIN_DEG = -225f
+const val RADIAL_UPPER_ARC_MAX_DEG = 45f
+const val RADIAL_CLEAR_LOCKIN_GRACE_MS = 220L
+
+/**
+ * Returns true if [angleDeg] (in standard Android screen coordinates where 0° = right,
+ * +90° = straight down toward the thumb, -90° = straight up) lies inside the restricted
+ * bottom ~90° thumb-occlusion cone `(45°, 135°)`.
+ */
+fun isAngleInBottomDeadZone(angleDeg: Float): Boolean {
+    var normalized = angleDeg % 360f
+    if (normalized < 0f) normalized += 360f
+    return normalized > (90f - RADIAL_BOTTOM_DEADZONE_HALF_ANGLE_DEG) &&
+        normalized < (90f + RADIAL_BOTTOM_DEADZONE_HALF_ANGLE_DEG)
+}
 
 sealed interface RadialArcTarget {
     data object ButtonSettings : RadialArcTarget
@@ -156,26 +183,41 @@ private data class RadialArcCandidate(
 )
 
 private fun findLongestValidAngleInterval(
-    originPx: Offset,
+    arcAnchorPx: Offset,
+    domeOriginPx: Offset,
     radiusPx: Float,
     leftLimitPx: Float,
     rightLimitPx: Float,
     topLimitPx: Float,
     bottomLimitPx: Float,
 ): RadialAngleInterval? {
-    val valid = BooleanArray(360)
+    // Strictly scan only the 270° upper/side arc [-225°, +45°], completely excluding
+    // the bottom 90° thumb-occlusion cone (45°, 135°).
+    val minDegInt = RADIAL_UPPER_ARC_MIN_DEG.toInt()
+    val maxDegInt = RADIAL_UPPER_ARC_MAX_DEG.toInt()
+    val sampleCount = maxDegInt - minDegInt + 1
+    val valid = BooleanArray(sampleCount)
     var validCount = 0
-    for (i in 0 until 360) {
-        val deg = i - 180
+    for (i in 0 until sampleCount) {
+        val deg = minDegInt + i
         val rad = deg * PI.toFloat() / 180f
-        val x = originPx.x + radiusPx * cos(rad)
-        val y = originPx.y + radiusPx * sin(rad)
-        val inside = x in leftLimitPx..rightLimitPx && y in topLimitPx..bottomLimitPx
-        valid[i] = inside
-        if (inside) validCount++
+        val x = arcAnchorPx.x + radiusPx * cos(rad)
+        val y = arcAnchorPx.y + radiusPx * sin(rad)
+        val insideBounds = x in leftLimitPx..rightLimitPx && y in topLimitPx..bottomLimitPx
+        val actualFromDomeDeg = Math.toDegrees(
+            atan2((y - domeOriginPx.y).toDouble(), (x - domeOriginPx.x).toDouble()),
+        ).toFloat()
+        val outsideDeadZone = !isAngleInBottomDeadZone(actualFromDomeDeg)
+        val ok = insideBounds && outsideDeadZone
+        valid[i] = ok
+        if (ok) validCount++
     }
-    if (validCount == 360) {
-        return RadialAngleInterval(startDeg = -180f, endDeg = 180f, allValid = true)
+    if (validCount == sampleCount) {
+        return RadialAngleInterval(
+            startDeg = RADIAL_UPPER_ARC_MIN_DEG,
+            endDeg = RADIAL_UPPER_ARC_MAX_DEG,
+            allValid = true,
+        )
     }
     if (validCount == 0) {
         return null
@@ -183,40 +225,36 @@ private fun findLongestValidAngleInterval(
 
     val runs = mutableListOf<RadialAngleInterval>()
     var idx = 0
-    while (idx < 360) {
+    while (idx < sampleCount) {
         if (!valid[idx]) {
             idx++
             continue
         }
         val runStart = idx
-        while (idx + 1 < 360 && valid[idx + 1]) {
+        while (idx + 1 < sampleCount && valid[idx + 1]) {
             idx++
         }
         val runEnd = idx
         runs.add(
             RadialAngleInterval(
-                startDeg = (runStart - 180).toFloat(),
-                endDeg = (runEnd - 180).toFloat(),
+                startDeg = (minDegInt + runStart).toFloat(),
+                endDeg = (minDegInt + runEnd).toFloat(),
             ),
         )
         idx++
     }
 
-    // Merge wrap-around interval across +179 -> -180 so leftward arcs remain contiguous.
-    if (runs.size >= 2 && valid[0] && valid[359]) {
-        val first = runs.removeAt(0)
-        val last = runs.removeAt(runs.lastIndex)
-        runs.add(
-            RadialAngleInterval(
-                startDeg = last.startDeg,
-                endDeg = first.endDeg + 360f,
-            ),
-        )
+    // Prefer longest contiguous interval; on ties prefer the interval centered closest to straight up (-90°)
+    // biased gently inward when the dome sits near a horizontal edge.
+    val screenCenterX = (leftLimitPx + rightLimitPx) * 0.5f
+    val inwardPreferenceDeg = when {
+        domeOriginPx.x < screenCenterX - 60f -> -45f
+        domeOriginPx.x > screenCenterX + 60f -> -135f
+        else -> -90f
     }
-
     return runs.maxWithOrNull(
         compareBy<RadialAngleInterval> { it.spanDeg }
-            .thenBy { -abs(((it.startDeg + it.endDeg) * 0.5f) - (-90f)) },
+            .thenBy { -abs(((it.startDeg + it.endDeg) * 0.5f) - inwardPreferenceDeg) },
     )
 }
 
@@ -240,8 +278,8 @@ fun computeRadialArcLayout(
     val bottomLimitPx = minOf(safeHeight - 44f * density, safeHeight - safeInsets.bottomPx - slotClearancePx)
         .coerceAtLeast(topLimitPx)
 
-    // If the center button sits near/past an edge or system bar inset, shift the arc anchor
-    // inward into safe bounds so the expanded fan never clips off-screen.
+    // If the center button sits near/past a screen edge or system bar inset, bias the arc anchor
+    // inward into safe bounds while never pushing downward into the bottom thumb cone.
     val arcAnchorPx = Offset(
         x = originPx.x.coerceIn(leftLimitPx, rightLimitPx),
         y = originPx.y.coerceIn(topLimitPx, bottomLimitPx),
@@ -251,15 +289,16 @@ fun computeRadialArcLayout(
     val desiredSpanDeg = when {
         entryIds.size <= 1 -> 0f
         entryIds.size <= 6 -> 166f
-        else -> ((entryIds.size - 1) * 31f).coerceIn(166f, 228f)
+        else -> ((entryIds.size - 1) * 32f).coerceIn(166f, 258f)
     }
 
-    val candidateRadii = listOf(176f, 194f, 212f, 160f, 144f, 126f, 108f, 92f).map { it * density }
+    val candidateRadii = listOf(176f, 194f, 212f, 160f, 144f, 126f, 108f, 92f, 78f).map { it * density }
     val evaluatedCandidates = mutableListOf<RadialArcCandidate>()
 
     for (radiusPx in candidateRadii) {
         val interval = findLongestValidAngleInterval(
-            originPx = arcAnchorPx,
+            arcAnchorPx = arcAnchorPx,
+            domeOriginPx = originPx,
             radiusPx = radiusPx,
             leftLimitPx = leftLimitPx,
             rightLimitPx = rightLimitPx,
@@ -273,20 +312,22 @@ fun computeRadialArcLayout(
             entryIds.size <= 1 -> {
                 val centerAngle = when {
                     interval.allValid || (-90f in interval.startDeg..interval.endDeg) -> -90f
-                    270f in interval.startDeg..interval.endDeg -> -90f
                     else -> (interval.startDeg + interval.endDeg) * 0.5f
                 }
                 centerAngle to centerAngle
             }
             interval.allValid ||
-                (interval.startDeg <= -90f - halfDesired && interval.endDeg >= -90f + halfDesired) ||
-                (interval.startDeg <= 270f - halfDesired && interval.endDeg >= 270f + halfDesired) -> {
-                (-90f - halfDesired) to (-90f + halfDesired)
+                (interval.startDeg <= -90f - halfDesired && interval.endDeg >= -90f + halfDesired) -> {
+                (-90f - halfDesired).coerceAtLeast(RADIAL_UPPER_ARC_MIN_DEG) to
+                    (-90f + halfDesired).coerceAtMost(RADIAL_UPPER_ARC_MAX_DEG)
             }
             else -> {
                 val usedSpan = minOf(interval.spanDeg, desiredSpanDeg)
                 val midAngle = (interval.startDeg + interval.endDeg) * 0.5f
-                (midAngle - usedSpan * 0.5f) to (midAngle + usedSpan * 0.5f)
+                val rawMin = (midAngle - usedSpan * 0.5f).coerceAtLeast(interval.startDeg)
+                val rawMax = (rawMin + usedSpan).coerceAtMost(interval.endDeg)
+                rawMin.coerceAtLeast(RADIAL_UPPER_ARC_MIN_DEG) to
+                    rawMax.coerceAtMost(RADIAL_UPPER_ARC_MAX_DEG)
             }
         }
 
@@ -315,23 +356,36 @@ fun computeRadialArcLayout(
     } ?: evaluatedCandidates.maxByOrNull {
         minOf(it.chordDistancePx, 64f * density) + (it.maxAngleDeg - it.minAngleDeg) * 0.12f
     } ?: run {
-        val centerTargetX = (leftLimitPx + rightLimitPx) * 0.5f
-        val centerTargetY = (topLimitPx + bottomLimitPx) * 0.5f
-        val towardCenterDeg = Math.toDegrees(
-            atan2((centerTargetY - arcAnchorPx.y).toDouble(), (centerTargetX - arcAnchorPx.x).toDouble()),
-        ).toFloat()
+        // Fallback strictly constrained to the 270° upper/side arc [-225°, +45°], biased inward from screen edges.
+        val screenCenterX = (leftLimitPx + rightLimitPx) * 0.5f
+        val fallbackMid = when {
+            originPx.x < screenCenterX - 40f -> -25f
+            originPx.x > screenCenterX + 40f -> -155f
+            else -> -90f
+        }
         val fallbackSpan = if (entryIds.size <= 1) 0f else 96f
+        val fMin = (fallbackMid - fallbackSpan * 0.5f).coerceIn(RADIAL_UPPER_ARC_MIN_DEG, RADIAL_UPPER_ARC_MAX_DEG)
+        val fMax = (fallbackMid + fallbackSpan * 0.5f).coerceIn(fMin, RADIAL_UPPER_ARC_MAX_DEG)
         RadialArcCandidate(
-            radiusPx = 104f * density,
-            minAngleDeg = towardCenterDeg - fallbackSpan * 0.5f,
-            maxAngleDeg = towardCenterDeg + fallbackSpan * 0.5f,
+            radiusPx = 96f * density,
+            minAngleDeg = fMin,
+            maxAngleDeg = fMax,
             chordDistancePx = minPreferredChordPx,
         )
     }
 
     val radiusPx = chosen.radiusPx
-    val chosenMinAngleDeg = chosen.minAngleDeg
-    val chosenMaxAngleDeg = chosen.maxAngleDeg
+    val chosenMinAngleDeg = chosen.minAngleDeg.coerceIn(RADIAL_UPPER_ARC_MIN_DEG, RADIAL_UPPER_ARC_MAX_DEG)
+    val chosenMaxAngleDeg = chosen.maxAngleDeg.coerceIn(chosenMinAngleDeg, RADIAL_UPPER_ARC_MAX_DEG)
+
+    fun clampOutsideBottomDeadZone(candidate: Offset): Offset {
+        val clampedX = candidate.x.coerceIn(leftLimitPx, rightLimitPx)
+        // Geometric guarantee: y <= origin.y + |x - origin.x| iff angle from origin is outside (45°, 135°).
+        val maxNonDeadZoneY = originPx.y + abs(clampedX - originPx.x) - 0.5f
+        val effectiveBottom = minOf(bottomLimitPx, maxNonDeadZoneY).coerceAtLeast(topLimitPx)
+        val clampedY = candidate.y.coerceIn(topLimitPx, effectiveBottom)
+        return Offset(x = clampedX, y = clampedY)
+    }
 
     val rawPositions = when {
         entryIds.isEmpty() -> emptyList()
@@ -339,9 +393,11 @@ fun computeRadialArcLayout(
             val midAngle = (chosenMinAngleDeg + chosenMaxAngleDeg) * 0.5f
             val rad = midAngle * PI.toFloat() / 180f
             listOf(
-                entryIds.first() to Offset(
-                    x = (arcAnchorPx.x + radiusPx * cos(rad)).coerceIn(leftLimitPx, rightLimitPx),
-                    y = (arcAnchorPx.y + radiusPx * sin(rad)).coerceIn(topLimitPx, bottomLimitPx),
+                entryIds.first() to clampOutsideBottomDeadZone(
+                    Offset(
+                        x = arcAnchorPx.x + radiusPx * cos(rad),
+                        y = arcAnchorPx.y + radiusPx * sin(rad),
+                    ),
                 ),
             )
         }
@@ -350,19 +406,25 @@ fun computeRadialArcLayout(
             entryIds.mapIndexed { index, id ->
                 val angleDeg = chosenMinAngleDeg + step * index
                 val rad = angleDeg * PI.toFloat() / 180f
-                id to Offset(
-                    x = (arcAnchorPx.x + radiusPx * cos(rad)).coerceIn(leftLimitPx, rightLimitPx),
-                    y = (arcAnchorPx.y + radiusPx * sin(rad)).coerceIn(topLimitPx, bottomLimitPx),
+                id to clampOutsideBottomDeadZone(
+                    Offset(
+                        x = arcAnchorPx.x + radiusPx * cos(rad),
+                        y = arcAnchorPx.y + radiusPx * sin(rad),
+                    ),
                 )
             }
         }
     }
 
     val chosenMidAngle = (chosenMinAngleDeg + chosenMaxAngleDeg) * 0.5f
-    val slots = rawPositions.map { (id, centerPx) ->
-        var slotAngleDeg = if (arcAnchorPx == originPx) {
-            // Preserve exact arc parameterization when unshifted
-            val idx = rawPositions.indexOfFirst { it.first == id }
+    val slots = rawPositions.mapIndexed { idx, (id, centerPx) ->
+        var slotAngleDeg = if (arcAnchorPx == originPx &&
+            !isAngleInBottomDeadZone(
+                Math.toDegrees(
+                    atan2((centerPx.y - originPx.y).toDouble(), (centerPx.x - originPx.x).toDouble()),
+                ).toFloat(),
+            )
+        ) {
             if (rawPositions.size <= 1) chosenMidAngle
             else chosenMinAngleDeg + ((chosenMaxAngleDeg - chosenMinAngleDeg) / (rawPositions.size - 1).toFloat()) * idx
         } else {
@@ -370,8 +432,12 @@ fun computeRadialArcLayout(
                 atan2((centerPx.y - originPx.y).toDouble(), (centerPx.x - originPx.x).toDouble()),
             ).toFloat()
         }
-        while (slotAngleDeg - chosenMidAngle > 180f) slotAngleDeg -= 360f
-        while (slotAngleDeg - chosenMidAngle < -180f) slotAngleDeg += 360f
+        while (slotAngleDeg > RADIAL_UPPER_ARC_MAX_DEG + 1f && slotAngleDeg - 360f >= RADIAL_UPPER_ARC_MIN_DEG - 1f) {
+            slotAngleDeg -= 360f
+        }
+        while (slotAngleDeg < RADIAL_UPPER_ARC_MIN_DEG - 1f && slotAngleDeg + 360f <= RADIAL_UPPER_ARC_MAX_DEG + 1f) {
+            slotAngleDeg += 360f
+        }
         RadialArcSlot(
             entryId = id,
             angleDeg = slotAngleDeg,
@@ -405,8 +471,13 @@ fun hitTestRadialSlot(
         return null
     }
 
+    val rawAngleDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+    if (isAngleInBottomDeadZone(rawAngleDeg)) {
+        return null
+    }
+
     val midAngleDeg = (layout.minAngleDeg + layout.maxAngleDeg) * 0.5f
-    var angleDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+    var angleDeg = rawAngleDeg
     while (angleDeg - midAngleDeg > 180f) angleDeg -= 360f
     while (angleDeg - midAngleDeg < -180f) angleDeg += 360f
 
@@ -494,6 +565,501 @@ fun computeRadialRimNotificationDots(
     }
 }
 
+sealed interface AdaptiveBubbleDisplay {
+    data class SingleApp(val app: AppItem) : AdaptiveBubbleDisplay
+    data class DualApps(val firstApp: AppItem, val secondApp: AppItem) : AdaptiveBubbleDisplay
+    data class OverflowApps(val mostRecentApp: AppItem, val additionalAppCount: Int) : AdaptiveBubbleDisplay
+}
+
+@Immutable
+sealed interface SubArcSlot {
+    val slotId: String
+
+    @Immutable
+    data class PinnedApp(
+        override val slotId: String,
+        val quickSlot: FolderQuickSlot,
+        val app: AppItem?,
+        val activeNotifications: List<RadialFanNotificationItem>,
+    ) : SubArcSlot {
+        val hasActiveAlert: Boolean get() = activeNotifications.isNotEmpty()
+    }
+
+    @Immutable
+    data class PinnedContact(
+        override val slotId: String,
+        val quickSlot: FolderQuickSlot,
+        val contact: DeviceContact?,
+        val activeThread: ContactBubbleThread?,
+    ) : SubArcSlot {
+        val hasActiveAlert: Boolean get() = activeThread != null
+    }
+
+    @Immutable
+    data class AdaptiveNotificationBubble(
+        override val slotId: String = RADIAL_ADAPTIVE_NOTIF_SLOT_ID,
+        val display: AdaptiveBubbleDisplay,
+        val notifications: List<RadialFanNotificationItem>,
+        val distinctAppCount: Int,
+    ) : SubArcSlot
+}
+
+@Immutable
+data class FolderSubArcModel(
+    val folderId: String,
+    val pinnedSlots: List<SubArcSlot>,
+    val adaptiveNotificationSlot: SubArcSlot.AdaptiveNotificationBubble?,
+) {
+    val allSlots: List<SubArcSlot>
+        get() = if (adaptiveNotificationSlot != null) {
+            pinnedSlots + adaptiveNotificationSlot
+        } else {
+            pinnedSlots
+        }
+
+    fun findSlot(slotId: String?): SubArcSlot? =
+        if (slotId == null) null else allSlots.firstOrNull { it.slotId == slotId }
+}
+
+@Immutable
+data class RadialSubArcSlotLayout(
+    val slotId: String,
+    val angleDeg: Float,
+    val centerPx: Offset,
+    val hitRadiusPx: Float,
+)
+
+@Immutable
+data class RadialSubArcLayout(
+    val folderId: String,
+    val anchorCenterPx: Offset,
+    val subRadiusPx: Float,
+    val slots: List<RadialSubArcSlotLayout>,
+)
+
+sealed interface NotificationBoxSelection {
+    data class NotificationRow(val index: Int) : NotificationBoxSelection
+    data object ClearAllButton : NotificationBoxSelection
+}
+
+@Immutable
+data class ExpandedNotificationBoxModel(
+    val sourceSlotId: String,
+    val headerTitle: String,
+    val displayedNotifications: List<RadialFanNotificationItem>,
+    val allAlertsToClear: List<RadialFanNotificationItem>,
+    val defaultSelection: NotificationBoxSelection,
+    val requiresClearGrace: Boolean,
+    val isSingleAppMode: Boolean,
+)
+
+/**
+ * Resolves a folder's predictable 4-slot sub-arc plus adaptive 5th notification bubble
+ * with strict deduplication: pinned favorite apps and pinned contact quick-message bubbles
+ * NEVER appear inside the 5th adaptive notification bubble.
+ */
+fun resolveFolderSubArcModel(
+    folderUi: HomeFolderUi,
+    folderNotifications: List<RadialFanNotificationItem>,
+    allAppsByComponentKey: Map<String, AppItem> = emptyMap(),
+    allAppsByPackageName: Map<String, AppItem> = emptyMap(),
+    deviceContactsByKey: Map<String, DeviceContact> = emptyMap(),
+    pinnedContactThreadsByKey: Map<String, ContactBubbleThread> = emptyMap(),
+    allRadialNotifications: List<RadialFanNotificationItem> = folderNotifications,
+    showNotificationDots: Boolean = true,
+): FolderSubArcModel {
+    val normalizedSlots = folderUi.folder.quickSlots.normalizeQuickSlots()
+    val folderAppsByKey = folderUi.apps.associateBy { it.componentKey }
+    val folderAppsByPkg = folderUi.apps.associateBy { it.packageName }
+
+    val pinnedAppComponentKeys = mutableSetOf<String>()
+    val pinnedAppPackageNames = mutableSetOf<String>()
+    val pinnedAppBadgeKeys = mutableSetOf<String>()
+    val pinnedContactSbnKeys = mutableSetOf<String>()
+    val pinnedContactConversationIds = mutableSetOf<String>()
+    val pinnedContactNamesLower = mutableSetOf<String>()
+
+    val pinnedSlots = normalizedSlots.map { slot ->
+        if (slot.isApp) {
+            val resolvedApp = allAppsByComponentKey[slot.appComponentKey]
+                ?: folderAppsByKey[slot.appComponentKey]
+                ?: folderAppsByPkg[slot.appPackageName]
+                ?: allAppsByPackageName[slot.appPackageName]
+            if (slot.appComponentKey.isNotBlank()) pinnedAppComponentKeys.add(slot.appComponentKey)
+            if (slot.appPackageName.isNotBlank()) pinnedAppPackageNames.add(slot.appPackageName)
+            if (resolvedApp != null) {
+                pinnedAppComponentKeys.add(resolvedApp.componentKey)
+                pinnedAppPackageNames.add(resolvedApp.packageName)
+                pinnedAppBadgeKeys.add(resolvedApp.badgeKey)
+            }
+            val appAlerts = if (showNotificationDots) {
+                allRadialNotifications
+                    .filter { notif ->
+                        (slot.appComponentKey.isNotBlank() && notif.app.componentKey == slot.appComponentKey) ||
+                            (slot.appPackageName.isNotBlank() && notif.packageName == slot.appPackageName) ||
+                            (resolvedApp != null && notif.badgeKey == resolvedApp.badgeKey)
+                    }
+                    .sortedByDescending { it.timestampMs }
+            } else {
+                emptyList()
+            }
+            SubArcSlot.PinnedApp(
+                slotId = slot.id,
+                quickSlot = slot,
+                app = resolvedApp,
+                activeNotifications = appAlerts,
+            )
+        } else {
+            val contact = deviceContactsByKey[slot.contactKey]
+            val activeThread = if (showNotificationDots) pinnedContactThreadsByKey[slot.contactKey] else null
+            val contactName = (contact?.displayName ?: slot.contactDisplayName).trim().lowercase()
+            if (contactName.isNotEmpty()) pinnedContactNamesLower.add(contactName)
+            if (activeThread != null) {
+                pinnedContactSbnKeys.addAll(activeThread.sbnKeys)
+                if (activeThread.latestSbnKey.isNotBlank()) pinnedContactSbnKeys.add(activeThread.latestSbnKey)
+                pinnedContactConversationIds.addAll(activeThread.conversationIds.map { it.trim().lowercase() })
+                val senderLower = activeThread.senderName.trim().lowercase()
+                if (senderLower.isNotEmpty()) pinnedContactNamesLower.add(senderLower)
+            }
+            SubArcSlot.PinnedContact(
+                slotId = slot.id,
+                quickSlot = slot,
+                contact = contact,
+                activeThread = activeThread,
+            )
+        }
+    }
+
+    val nonFavoriteAlerts = if (showNotificationDots) {
+        folderNotifications
+            .filter { notif ->
+                val matchesPinnedApp = notif.app.componentKey in pinnedAppComponentKeys ||
+                    notif.packageName in pinnedAppPackageNames ||
+                    notif.badgeKey in pinnedAppBadgeKeys
+                val convLower = notif.conversationId?.trim()?.lowercase().orEmpty()
+                val titleLower = notif.title.trim().lowercase()
+                val matchesPinnedContact = notif.sbnKey in pinnedContactSbnKeys ||
+                    (convLower.isNotEmpty() && convLower in pinnedContactConversationIds) ||
+                    (titleLower.isNotEmpty() && titleLower in pinnedContactNamesLower)
+                !matchesPinnedApp && !matchesPinnedContact
+            }
+            .sortedByDescending { it.timestampMs }
+    } else {
+        emptyList()
+    }
+
+    val adaptiveSlot = if (nonFavoriteAlerts.isEmpty()) {
+        null
+    } else {
+        val distinctApps = linkedMapOf<String, AppItem>()
+        nonFavoriteAlerts.forEach { notif ->
+            val appKey = notif.app.componentKey.ifBlank { notif.badgeKey }
+            if (appKey !in distinctApps) {
+                distinctApps[appKey] = notif.app
+            }
+        }
+        val appsByRecency = distinctApps.values.toList()
+        val display = when (appsByRecency.size) {
+            1 -> AdaptiveBubbleDisplay.SingleApp(appsByRecency[0])
+            2 -> AdaptiveBubbleDisplay.DualApps(appsByRecency[0], appsByRecency[1])
+            else -> AdaptiveBubbleDisplay.OverflowApps(
+                mostRecentApp = appsByRecency[0],
+                additionalAppCount = appsByRecency.size - 1,
+            )
+        }
+        SubArcSlot.AdaptiveNotificationBubble(
+            slotId = RADIAL_ADAPTIVE_NOTIF_SLOT_ID,
+            display = display,
+            notifications = nonFavoriteAlerts,
+            distinctAppCount = appsByRecency.size,
+        )
+    }
+
+    return FolderSubArcModel(
+        folderId = folderUi.folder.id,
+        pinnedSlots = pinnedSlots,
+        adaptiveNotificationSlot = adaptiveSlot,
+    )
+}
+
+/**
+ * Computes screen-safe positions for a spotlighted folder's secondary mini-arc (Slots 1–4 +
+ * optional adaptive 5th notification bubble), anchored cleanly beside the folder and biased
+ * inward away from screen edges and the bottom thumb-occlusion zone.
+ */
+fun computeRadialSubArcLayout(
+    primaryLayout: RadialArcLayout,
+    folderSlot: RadialArcSlot,
+    subArcModel: FolderSubArcModel,
+    screenWidthPx: Float,
+    screenHeightPx: Float,
+    density: Float,
+    safeInsets: RadialArcSafeInsets = RadialArcSafeInsets(),
+    iconScale: Float = 1.0f,
+): RadialSubArcLayout {
+    val subSlots = subArcModel.allSlots
+    if (subSlots.isEmpty()) {
+        return RadialSubArcLayout(
+            folderId = subArcModel.folderId,
+            anchorCenterPx = folderSlot.centerPx,
+            subRadiusPx = 0f,
+            slots = emptyList(),
+        )
+    }
+
+    val safeDensity = density.coerceAtLeast(0.5f)
+    val clampedScale = iconScale.coerceIn(0.85f, 1.35f)
+    val bubbleClearancePx = 28f * safeDensity * clampedScale
+    val leftLimit = maxOf(bubbleClearancePx, safeInsets.leftPx + bubbleClearancePx)
+    val rightLimit = minOf(screenWidthPx - bubbleClearancePx, screenWidthPx - safeInsets.rightPx - bubbleClearancePx)
+        .coerceAtLeast(leftLimit)
+    val topLimit = maxOf(34f * safeDensity, safeInsets.topPx + bubbleClearancePx)
+    val bottomLimit = minOf(
+        screenHeightPx - bubbleClearancePx,
+        screenHeightPx - safeInsets.bottomPx - bubbleClearancePx,
+    ).coerceAtLeast(topLimit)
+
+    val origin = primaryLayout.originPx
+    val anchor = folderSlot.centerPx
+    val outwardDeg = Math.toDegrees(
+        atan2((anchor.y - origin.y).toDouble(), (anchor.x - origin.x).toDouble()),
+    ).toFloat()
+
+    // Bias preferred sub-arc orientation inward away from left, right, or top screen edges.
+    val screenCenterX = (leftLimit + rightLimit) * 0.5f
+    val desiredCenterDeg = when {
+        anchor.y < topLimit + 64f * safeDensity -> {
+            if (anchor.x <= screenCenterX) 15f else 165f
+        }
+        anchor.x < leftLimit + 56f * safeDensity -> -38f
+        anchor.x > rightLimit - 56f * safeDensity -> -142f
+        else -> outwardDeg
+    }
+
+    val desiredSpanDeg = when (subSlots.size) {
+        1 -> 0f
+        2 -> 48f
+        3 -> 92f
+        4 -> 132f
+        else -> 162f
+    }
+    val minOriginClearancePx = primaryLayout.innerDeadzonePx + 24f * safeDensity
+    val candidateRadii = listOf(66f, 58f, 74f, 52f).map { it * safeDensity * clampedScale }
+
+    var bestRadius = candidateRadii.first()
+    var bestStartDeg = desiredCenterDeg - desiredSpanDeg * 0.5f
+    var bestEndDeg = desiredCenterDeg + desiredSpanDeg * 0.5f
+    var foundValid = false
+
+    for (subRadius in candidateRadii) {
+        val valid = BooleanArray(360)
+        var validCount = 0
+        for (i in 0 until 360) {
+            val deg = i - 180
+            val rad = deg * PI.toFloat() / 180f
+            val x = anchor.x + subRadius * cos(rad)
+            val y = anchor.y + subRadius * sin(rad)
+            val inBounds = x in leftLimit..rightLimit && y in topLimit..bottomLimit
+            val distToOrigin = hypot(x - origin.x, y - origin.y)
+            val angleFromOrigin = Math.toDegrees(
+                atan2((y - origin.y).toDouble(), (x - origin.x).toDouble()),
+            ).toFloat()
+            val ok = inBounds &&
+                distToOrigin >= minOriginClearancePx &&
+                !isAngleInBottomDeadZone(angleFromOrigin)
+            valid[i] = ok
+            if (ok) validCount++
+        }
+        if (validCount == 0) continue
+
+        val runs = mutableListOf<RadialAngleInterval>()
+        if (validCount == 360) {
+            runs.add(RadialAngleInterval(-180f, 180f, allValid = true))
+        } else {
+            var idx = 0
+            while (idx < 360) {
+                if (!valid[idx]) {
+                    idx++
+                    continue
+                }
+                val start = idx
+                while (idx + 1 < 360 && valid[idx + 1]) idx++
+                runs.add(RadialAngleInterval((start - 180).toFloat(), (idx - 180).toFloat()))
+                idx++
+            }
+            if (runs.size >= 2 && valid[0] && valid[359]) {
+                val first = runs.removeAt(0)
+                val last = runs.removeAt(runs.lastIndex)
+                runs.add(RadialAngleInterval(last.startDeg, first.endDeg + 360f))
+            }
+        }
+
+        fun angularDistance(a: Float, b: Float): Float {
+            var d = (a - b) % 360f
+            if (d > 180f) d -= 360f
+            if (d < -180f) d += 360f
+            return abs(d)
+        }
+
+        val chosenRun = runs.maxWithOrNull(
+            compareBy<RadialAngleInterval> { minOf(it.spanDeg, desiredSpanDeg.coerceAtLeast(36f)) }
+                .thenBy { -angularDistance((it.startDeg + it.endDeg) * 0.5f, desiredCenterDeg) },
+        ) ?: continue
+
+        if (subSlots.size == 1 || chosenRun.spanDeg >= minOf(desiredSpanDeg * 0.65f, 40f)) {
+            bestRadius = subRadius
+            if (subSlots.size == 1) {
+                var target = desiredCenterDeg
+                while (target < chosenRun.startDeg) target += 360f
+                while (target > chosenRun.endDeg) target -= 360f
+                val snapped = if (target in chosenRun.startDeg..chosenRun.endDeg) {
+                    target
+                } else {
+                    (chosenRun.startDeg + chosenRun.endDeg) * 0.5f
+                }
+                bestStartDeg = snapped
+                bestEndDeg = snapped
+            } else {
+                val span = minOf(chosenRun.spanDeg, desiredSpanDeg)
+                var target = desiredCenterDeg
+                while (target < chosenRun.startDeg) target += 360f
+                while (target > chosenRun.endDeg) target -= 360f
+                val center = target.coerceIn(
+                    chosenRun.startDeg + span * 0.5f,
+                    chosenRun.endDeg - span * 0.5f,
+                )
+                bestStartDeg = center - span * 0.5f
+                bestEndDeg = center + span * 0.5f
+            }
+            foundValid = true
+            break
+        }
+    }
+
+    val hitRadiusPx = 28f * safeDensity * clampedScale
+    val stepDeg = if (subSlots.size <= 1) 0f else (bestEndDeg - bestStartDeg) / (subSlots.size - 1).toFloat()
+    val layoutSlots = subSlots.mapIndexed { index, subSlot ->
+        val angleDeg = bestStartDeg + stepDeg * index
+        val rad = angleDeg * PI.toFloat() / 180f
+        val rawX = (anchor.x + bestRadius * cos(rad)).coerceIn(leftLimit, rightLimit)
+        val maxNonDeadY = origin.y + abs(rawX - origin.x) - 0.5f
+        val effectiveBottom = if (foundValid) bottomLimit else minOf(bottomLimit, maxNonDeadY).coerceAtLeast(topLimit)
+        val rawY = (anchor.y + bestRadius * sin(rad)).coerceIn(topLimit, effectiveBottom)
+        RadialSubArcSlotLayout(
+            slotId = subSlot.slotId,
+            angleDeg = angleDeg,
+            centerPx = Offset(rawX, rawY),
+            hitRadiusPx = hitRadiusPx,
+        )
+    }
+
+    return RadialSubArcLayout(
+        folderId = subArcModel.folderId,
+        anchorCenterPx = anchor,
+        subRadiusPx = bestRadius,
+        slots = layoutSlots,
+    )
+}
+
+fun hitTestRadialSubArcSlot(
+    subLayout: RadialSubArcLayout,
+    pointerPx: Offset,
+): RadialSubArcSlotLayout? {
+    if (subLayout.slots.isEmpty()) return null
+    val closest = subLayout.slots.minByOrNull { (it.centerPx - pointerPx).getDistance() } ?: return null
+    val dist = (closest.centerPx - pointerPx).getDistance()
+    return if (dist <= closest.hitRadiusPx * 1.18f) closest else null
+}
+
+/**
+ * Builds the grouped notification box model and default one-thumb auto pre-selection:
+ * - 1 app with 1+ alerts: displays ALL notifications for that app (latest first) and
+ *   auto pre-selects the latest notification (row 0).
+ * - 2+ apps with alerts: displays ONLY the latest notification per app (latest first) and
+ *   auto pre-selects the brighter orange "Clear Notifications" button with a short lock-in grace period.
+ */
+fun buildExpandedNotificationBoxModel(
+    sourceSlotId: String,
+    headerTitle: String,
+    notifications: List<RadialFanNotificationItem>,
+): ExpandedNotificationBoxModel {
+    val sortedDesc = notifications.sortedByDescending { it.timestampMs }
+    val groupedByApp = linkedMapOf<String, MutableList<RadialFanNotificationItem>>()
+    sortedDesc.forEach { item ->
+        val appKey = item.app.componentKey.ifBlank { item.badgeKey }
+        groupedByApp.getOrPut(appKey) { mutableListOf() }.add(item)
+    }
+
+    val isSingleApp = groupedByApp.size <= 1
+    val displayed = if (isSingleApp) {
+        sortedDesc
+    } else {
+        groupedByApp.values.map { it.first() }
+    }
+    val defaultSelection = if (isSingleApp && displayed.isNotEmpty()) {
+        NotificationBoxSelection.NotificationRow(0)
+    } else {
+        NotificationBoxSelection.ClearAllButton
+    }
+    return ExpandedNotificationBoxModel(
+        sourceSlotId = sourceSlotId,
+        headerTitle = headerTitle,
+        displayedNotifications = displayed,
+        allAlertsToClear = sortedDesc,
+        defaultSelection = defaultSelection,
+        requiresClearGrace = !isSingleApp,
+        isSingleAppMode = isSingleApp,
+    )
+}
+
+/**
+ * Computes screen-safe bounds for the expanded themed notification box anchored above/inward
+ * from the active sub-arc bubble so it never clips off-screen or sits beneath the thumb.
+ */
+fun computeExpandedNotificationBoxBounds(
+    bubbleCenterPx: Offset,
+    rowCount: Int,
+    screenWidthPx: Float,
+    screenHeightPx: Float,
+    density: Float,
+    safeInsets: RadialArcSafeInsets = RadialArcSafeInsets(),
+): Rect {
+    val safeDensity = density.coerceAtLeast(0.5f)
+    val safePadPx = 12f * safeDensity
+    val leftSafeX = maxOf(safePadPx, safeInsets.leftPx + safePadPx)
+    val rightMarginPx = maxOf(safePadPx, safeInsets.rightPx + safePadPx)
+    val maxAvailWidthPx = (screenWidthPx - leftSafeX - rightMarginPx).coerceAtLeast(180f * safeDensity)
+    val boxWidthPx = minOf(286f * safeDensity, maxAvailWidthPx)
+
+    val visibleRows = rowCount.coerceIn(1, 4)
+    val boxHeightPx = (36f + visibleRows * 56f + 56f + 16f) * safeDensity
+
+    val screenCenterX = screenWidthPx * 0.5f
+    val desiredCenterX = bubbleCenterPx.x * 0.65f + screenCenterX * 0.35f
+    val maxLeftX = (screenWidthPx - boxWidthPx - rightMarginPx).coerceAtLeast(leftSafeX)
+    val leftX = (desiredCenterX - boxWidthPx * 0.5f).coerceIn(leftSafeX, maxLeftX)
+
+    val topSafeY = maxOf(16f * safeDensity, safeInsets.topPx + safePadPx)
+    val bottomSafeY = (screenHeightPx - safeInsets.bottomPx - boxHeightPx - safePadPx)
+        .coerceAtLeast(topSafeY)
+
+    // Prefer above the bubble so the box never sits beneath the thumb.
+    val preferredAboveY = bubbleCenterPx.y - (36f * safeDensity) - boxHeightPx
+    val topY = if (preferredAboveY >= topSafeY) {
+        preferredAboveY.coerceAtMost(bottomSafeY)
+    } else {
+        // Near top edge: anchor cleanly at top safe inset rather than dropping under the thumb at bottom.
+        topSafeY
+    }
+
+    return Rect(
+        left = leftX,
+        top = topY,
+        right = leftX + boxWidthPx,
+        bottom = topY + boxHeightPx,
+    )
+}
+
 @Immutable
 data class RadialFanGestureState(
     val activeSlotId: String? = null,
@@ -503,7 +1069,51 @@ data class RadialFanGestureState(
     val highlightedNotificationIndex: Int? = null,
     val isClearAllArmed: Boolean = false,
     val clearAllAnchorYPx: Float = 0f,
+    val activeSubSlotId: String? = null,
+    val isNotificationBoxOpen: Boolean = false,
+    val notificationBoxSelection: NotificationBoxSelection? = null,
+    val notificationBoxAnchorYPx: Float = 0f,
+    val isClearAutoPreSelected: Boolean = false,
+    val clearPreSelectEnteredAtMs: Long = 0L,
 )
+
+/**
+ * Enforces the short lock-in grace period when "Clear Notifications" was auto pre-selected
+ * on a 2+ app bubble so a fast accidental drag does not wipe active alerts.
+ */
+fun canCommitClearNotifications(
+    state: RadialFanGestureState,
+    nowMs: Long,
+): Boolean {
+    if (state.notificationBoxSelection != NotificationBoxSelection.ClearAllButton) return false
+    if (!state.isClearAutoPreSelected) return true
+    return (nowMs - state.clearPreSelectEnteredAtMs) >= RADIAL_CLEAR_LOCKIN_GRACE_MS
+}
+
+fun resolveSubSlotNotificationBoxModel(
+    subArcModel: FolderSubArcModel?,
+    subSlotId: String?,
+    folderName: String = "",
+): ExpandedNotificationBoxModel? {
+    val subSlot = subArcModel?.findSlot(subSlotId) ?: return null
+    return when (subSlot) {
+        is SubArcSlot.AdaptiveNotificationBubble -> buildExpandedNotificationBoxModel(
+            sourceSlotId = subSlot.slotId,
+            headerTitle = folderName.ifBlank { "Notifications" },
+            notifications = subSlot.notifications,
+        )
+        is SubArcSlot.PinnedApp -> if (subSlot.hasActiveAlert) {
+            buildExpandedNotificationBoxModel(
+                sourceSlotId = subSlot.slotId,
+                headerTitle = subSlot.app?.label ?: subSlot.quickSlot.appLabel,
+                notifications = subSlot.activeNotifications,
+            )
+        } else {
+            null
+        }
+        is SubArcSlot.PinnedContact -> null
+    }
+}
 
 fun stepRadialFanGesture(
     current: RadialFanGestureState,
@@ -512,13 +1122,100 @@ fun stepRadialFanGesture(
     density: Float,
     folderNotificationCounts: Map<String, Int>,
     clearAllPillBoundsPx: Rect? = null,
+    subArcLayouts: Map<String, RadialSubArcLayout> = emptyMap(),
+    subArcModels: Map<String, FolderSubArcModel> = emptyMap(),
+    nowMs: Long = 0L,
 ): RadialFanGestureState {
     val safeDensity = density.coerceAtLeast(0.5f)
     val scrollStepPx = 36f * safeDensity
+    val scrubStepPx = 30f * safeDensity
     val unlockDownThresholdPx = 42f * safeDensity
     val lockUpwardThresholdPx = 28f * safeDensity
 
-    // 1) Locked stack-scroll mode: horizontal wobble cannot switch adjacent folders.
+    // 0) Active expanded notification box (from Slot 5 or a Pinned App with active alerts):
+    //    One-thumb vertical scrubbing between notification rows and bottom Clear Notifications button.
+    val currentFolderIdForSub = current.activeSlotId?.takeIf { it.startsWith("folder_") }?.removePrefix("folder_")
+    val activeSubLayout = currentFolderIdForSub?.let { subArcLayouts[it] }
+    val activeSubModel = currentFolderIdForSub?.let { subArcModels[it] }
+    if (current.isNotificationBoxOpen && currentFolderIdForSub != null && activeSubLayout != null && activeSubModel != null) {
+        val boxModel = resolveSubSlotNotificationBoxModel(activeSubModel, current.activeSubSlotId)
+        val activeBubbleLayout = activeSubLayout.slots.firstOrNull { it.slotId == current.activeSubSlotId }
+        if (boxModel != null && activeBubbleLayout != null) {
+            val distFromOrigin = hypot(
+                pointerPx.x - layout.originPx.x,
+                pointerPx.y - layout.originPx.y,
+            )
+            val horizFromBubble = abs(pointerPx.x - activeBubbleLayout.centerPx.x)
+            val otherSubHit = hitTestRadialSubArcSlot(activeSubLayout, pointerPx)
+                ?.takeIf { it.slotId != current.activeSubSlotId }
+            val shouldStayInBox = distFromOrigin >= layout.innerDeadzonePx * 0.85f &&
+                otherSubHit == null &&
+                horizFromBubble <= 82f * safeDensity
+            if (shouldStayInBox) {
+                val rowCount = boxModel.displayedNotifications.size
+                val baseIdx = when (val def = boxModel.defaultSelection) {
+                    is NotificationBoxSelection.NotificationRow -> def.index.coerceIn(0, (rowCount - 1).coerceAtLeast(0))
+                    NotificationBoxSelection.ClearAllButton -> rowCount
+                }
+                val deltaY = pointerPx.y - current.notificationBoxAnchorYPx
+                val stepOffset = (deltaY / scrubStepPx).toInt()
+                val targetIdx = (baseIdx + stepOffset).coerceIn(0, rowCount)
+                val nextSelection = if (targetIdx >= rowCount) {
+                    NotificationBoxSelection.ClearAllButton
+                } else {
+                    NotificationBoxSelection.NotificationRow(targetIdx)
+                }
+                // Once the user actively scrubs onto a notification row, Clear is no longer an accidental auto-selection.
+                val stillAutoClear = current.isClearAutoPreSelected &&
+                    nextSelection == NotificationBoxSelection.ClearAllButton
+                return current.copy(
+                    notificationBoxSelection = nextSelection,
+                    isClearAutoPreSelected = stillAutoClear,
+                )
+            }
+        }
+    }
+
+    // 0b) Sub-arc hit-testing for the currently spotlighted folder (Slots 1–4 + Slot 5).
+    if (currentFolderIdForSub != null && activeSubLayout != null && activeSubModel != null && activeSubLayout.slots.isNotEmpty()) {
+        val hitSub = hitTestRadialSubArcSlot(activeSubLayout, pointerPx)
+        if (hitSub != null) {
+            val boxModel = resolveSubSlotNotificationBoxModel(activeSubModel, hitSub.slotId)
+            return if (boxModel != null) {
+                val isSameSub = current.activeSubSlotId == hitSub.slotId && current.isNotificationBoxOpen
+                val autoClear = boxModel.requiresClearGrace &&
+                    boxModel.defaultSelection == NotificationBoxSelection.ClearAllButton
+                if (isSameSub) {
+                    current
+                } else {
+                    current.copy(
+                        isStackScrollLocked = false,
+                        highlightedNotificationIndex = null,
+                        isClearAllArmed = false,
+                        activeSubSlotId = hitSub.slotId,
+                        isNotificationBoxOpen = true,
+                        notificationBoxSelection = boxModel.defaultSelection,
+                        notificationBoxAnchorYPx = pointerPx.y,
+                        isClearAutoPreSelected = autoClear,
+                        clearPreSelectEnteredAtMs = if (autoClear) nowMs else 0L,
+                    )
+                }
+            } else {
+                current.copy(
+                    isStackScrollLocked = false,
+                    highlightedNotificationIndex = null,
+                    isClearAllArmed = false,
+                    activeSubSlotId = hitSub.slotId,
+                    isNotificationBoxOpen = false,
+                    notificationBoxSelection = null,
+                    isClearAutoPreSelected = false,
+                    clearPreSelectEnteredAtMs = 0L,
+                )
+            }
+        }
+    }
+
+    // 1) Locked stack-scroll mode (legacy fallback when a folder has no sub-arc slots):
     if (current.isStackScrollLocked) {
         val folderId = current.activeSlotId?.removePrefix("folder_")
         val count = folderId?.let { folderNotificationCounts[it] } ?: 0
@@ -533,13 +1230,15 @@ fun stepRadialFanGesture(
             if (!shouldUnlock) {
                 val rawIndex = if (upwardTravelPx <= 0f) 0 else (upwardTravelPx / scrollStepPx).toInt()
                 val clampedIndex = rawIndex.coerceIn(0, count - 1)
-                // Prevent excess dead-slack above the highest notification so pulling down scrolls back immediately.
                 val maxTrackedAnchorY = pointerPx.y + (count - 1) * scrollStepPx + scrollStepPx * 0.75f
                 val adjustedAnchorY = minOf(current.stackLockAnchorYPx, maxTrackedAnchorY)
                 return current.copy(
                     stackLockAnchorYPx = adjustedAnchorY,
                     highlightedNotificationIndex = clampedIndex,
                     isClearAllArmed = false,
+                    activeSubSlotId = null,
+                    isNotificationBoxOpen = false,
+                    notificationBoxSelection = null,
                 )
             }
         }
@@ -581,13 +1280,18 @@ fun stepRadialFanGesture(
                 highlightedNotificationIndex = null,
                 isClearAllArmed = true,
                 clearAllAnchorYPx = pointerPx.y,
+                activeSubSlotId = null,
+                isNotificationBoxOpen = false,
+                notificationBoxSelection = null,
             )
         }
     }
 
-    // 3) Check transition from a spotlighted folder with active notifications into stack-scroll mode.
+    // 3) Check transition from a spotlighted folder with active notifications into stack-scroll mode
+    //    (only when no sub-arc slots are configured/provided for that folder).
     val hitSlot = hitTestRadialSlot(layout, pointerPx)
-    if (current.activeSlotId != null && current.activeSlotId.startsWith("folder_")) {
+    val hasSubArcForCurrent = activeSubLayout != null && activeSubLayout.slots.isNotEmpty()
+    if (!hasSubArcForCurrent && current.activeSlotId != null && current.activeSlotId.startsWith("folder_")) {
         val currentFolderId = current.activeSlotId.removePrefix("folder_")
         val activeCount = folderNotificationCounts[currentFolderId] ?: 0
         if (activeCount > 0 && current.slotEntryPointerPx != Offset.Zero) {
@@ -618,6 +1322,30 @@ fun stepRadialFanGesture(
         }
     }
 
+    // 3b) While moving radially outward from a spotlighted folder toward its own sub-arc, keep the
+    //     folder latched if the pointer is within the corridor around the folder & its sub-slots.
+    if (hasSubArcForCurrent && current.activeSlotId != null && activeSubLayout != null) {
+        val folderCenter = activeSubLayout.anchorCenterPx
+        val distToFolder = (pointerPx - folderCenter).getDistance()
+        val nearSubCorridor = activeSubLayout.slots.any {
+            (pointerPx - it.centerPx).getDistance() <= it.hitRadiusPx * 1.65f
+        }
+        if ((hitSlot == null || hitSlot.entryId == current.activeSlotId) &&
+            (distToFolder <= activeSubLayout.subRadiusPx + 42f * safeDensity || nearSubCorridor)
+        ) {
+            val distFromOrigin = hypot(pointerPx.x - layout.originPx.x, pointerPx.y - layout.originPx.y)
+            if (distFromOrigin >= layout.innerDeadzonePx) {
+                return current.copy(
+                    activeSubSlotId = null,
+                    isNotificationBoxOpen = false,
+                    notificationBoxSelection = null,
+                    isClearAutoPreSelected = false,
+                    clearPreSelectEnteredAtMs = 0L,
+                )
+            }
+        }
+    }
+
     // 4) Standard arc slot hit-testing.
     return if (hitSlot?.entryId != current.activeSlotId) {
         RadialFanGestureState(
@@ -630,7 +1358,6 @@ fun stepRadialFanGesture(
             clearAllAnchorYPx = 0f,
         )
     } else if (hitSlot != null) {
-        // Track the lowest resting Y while staying on the same slot so a slight upward slide responds immediately.
         val nextEntryPointer = if (pointerPx.y > current.slotEntryPointerPx.y) {
             pointerPx
         } else {
@@ -641,6 +1368,11 @@ fun stepRadialFanGesture(
             isStackScrollLocked = false,
             highlightedNotificationIndex = null,
             isClearAllArmed = false,
+            activeSubSlotId = null,
+            isNotificationBoxOpen = false,
+            notificationBoxSelection = null,
+            isClearAutoPreSelected = false,
+            clearPreSelectEnteredAtMs = 0L,
         )
     } else {
         RadialFanGestureState()
@@ -803,9 +1535,19 @@ fun RadialFolderMenuOverlay(
     isClearAllArmed: Boolean = false,
     notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
     appPackIcons: Map<String, ImageBitmap> = emptyMap(),
+    subArcModelsByFolderId: Map<String, FolderSubArcModel> = emptyMap(),
+    activeSubSlotId: String? = null,
+    isNotificationBoxOpen: Boolean = false,
+    notificationBoxSelection: NotificationBoxSelection? = null,
+    isClearAutoPreSelected: Boolean = false,
+    clearPreSelectEnteredAtMs: Long = 0L,
+    onClearLockInReadyHaptic: () -> Unit = {},
     onClearAllPillBoundsChanged: (Rect?) -> Unit = {},
     onClearAllNotifications: () -> Unit = {},
     onOpenNotification: (RadialFanNotificationItem) -> Unit = {},
+    onLaunchPinnedApp: (AppItem) -> Unit = {},
+    onOpenPinnedContactQuickReply: (FolderQuickSlot) -> Unit = {},
+    onClearRadialAlertItems: (List<RadialFanNotificationItem>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val veilTheme = LocalVeilTheme.current
@@ -1187,8 +1929,13 @@ fun RadialFolderMenuOverlay(
                         val packBitmap = folderPackIcons[folderUi.folder.id]
                         val vector = folderIconForKey(folderUi.folder.iconKey)
                         val fanNotifications = folderNotificationsByFolderId[folderUi.folder.id].orEmpty()
-                        val showFolderUnread = showNotificationDots && fanNotifications.isNotEmpty()
-                        val totalUnreadInFolder = fanNotifications.size
+                        val subModel = subArcModelsByFolderId[folderUi.folder.id]
+                        val pinnedContactAlertCount = subModel?.pinnedSlots
+                            ?.filterIsInstance<SubArcSlot.PinnedContact>()
+                            ?.sumOf { it.activeThread?.unreadCount ?: 0 }
+                            ?: 0
+                        val totalUnreadInFolder = fanNotifications.size + pinnedContactAlertCount
+                        val showFolderUnread = showNotificationDots && totalUnreadInFolder > 0
 
                         Box(
                             contentAlignment = Alignment.Center,
@@ -1363,8 +2110,179 @@ fun RadialFolderMenuOverlay(
                 } else {
                     emptyList()
                 }
+                val activeSubArcModel = subArcModelsByFolderId[activeFolderId]
+                val hasSubArcSlots = activeSubArcModel != null && activeSubArcModel.allSlots.isNotEmpty()
+                val activeSubArcLayout = remember(
+                    layout,
+                    activeSlot,
+                    activeSubArcModel,
+                    screenSizePx,
+                    density.density,
+                    safeInsets,
+                    clampedIconScale,
+                ) {
+                    if (activeSubArcModel != null && activeSubArcModel.allSlots.isNotEmpty()) {
+                        computeRadialSubArcLayout(
+                            primaryLayout = layout,
+                            folderSlot = activeSlot,
+                            subArcModel = activeSubArcModel,
+                            screenWidthPx = screenSizePx.first,
+                            screenHeightPx = screenSizePx.second,
+                            density = density.density,
+                            safeInsets = safeInsets,
+                            iconScale = clampedIconScale,
+                        )
+                    } else {
+                        null
+                    }
+                }
 
-                if (activeFolderUi != null && activeFolderNotifications.isNotEmpty()) {
+                if (activeFolderUi != null && hasSubArcSlots && activeSubArcModel != null && activeSubArcLayout != null) {
+                    RadialFolderSubArcLayer(
+                        subArcModel = activeSubArcModel,
+                        subArcLayout = activeSubArcLayout,
+                        activeSubSlotId = activeSubSlotId,
+                        accentColor = accentColor,
+                        appPackIcons = appPackIcons,
+                        useMonochromeIcons = useMonochromeIcons,
+                        onLaunchPinnedApp = onLaunchPinnedApp,
+                        onOpenPinnedContactQuickReply = onOpenPinnedContactQuickReply,
+                    )
+
+                    val activeBoxModel = remember(activeSubArcModel, activeSubSlotId, activeFolderUi.folder.name) {
+                        if (isNotificationBoxOpen) {
+                            resolveSubSlotNotificationBoxModel(
+                                subArcModel = activeSubArcModel,
+                                subSlotId = activeSubSlotId,
+                                folderName = activeFolderUi.folder.name,
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                    val activeBubbleLayout = remember(activeSubArcLayout, activeSubSlotId) {
+                        activeSubArcLayout.slots.firstOrNull { it.slotId == activeSubSlotId }
+                    }
+
+                    if (isNotificationBoxOpen && activeBoxModel != null && activeBubbleLayout != null) {
+                        var isClearLockInReady by remember(
+                            activeBoxModel.sourceSlotId,
+                            isClearAutoPreSelected,
+                            clearPreSelectEnteredAtMs,
+                        ) {
+                            mutableStateOf(!isClearAutoPreSelected)
+                        }
+                        LaunchedEffect(
+                            activeBoxModel.sourceSlotId,
+                            isClearAutoPreSelected,
+                            clearPreSelectEnteredAtMs,
+                        ) {
+                            if (isClearAutoPreSelected) {
+                                isClearLockInReady = false
+                                delay(RADIAL_CLEAR_LOCKIN_GRACE_MS)
+                                isClearLockInReady = true
+                                onClearLockInReadyHaptic()
+                            } else {
+                                isClearLockInReady = true
+                            }
+                        }
+
+                        val boxBounds = remember(
+                            activeBubbleLayout,
+                            activeBoxModel.displayedNotifications.size,
+                            screenSizePx,
+                            density.density,
+                            safeInsets,
+                        ) {
+                            computeExpandedNotificationBoxBounds(
+                                bubbleCenterPx = activeBubbleLayout.centerPx,
+                                rowCount = activeBoxModel.displayedNotifications.size,
+                                screenWidthPx = screenSizePx.first,
+                                screenHeightPx = screenSizePx.second,
+                                density = density.density,
+                                safeInsets = safeInsets,
+                            )
+                        }
+                        ExpandedRadialNotificationBox(
+                            model = activeBoxModel,
+                            boundsPx = boxBounds,
+                            selection = notificationBoxSelection ?: activeBoxModel.defaultSelection,
+                            isClearAutoPreSelected = isClearAutoPreSelected,
+                            isClearLockInReady = isClearLockInReady,
+                            accentColor = accentColor,
+                            notificationPreviewPrivacy = notificationPreviewPrivacy,
+                            appPackIcons = appPackIcons,
+                            useMonochromeIcons = useMonochromeIcons,
+                            onOpenNotification = onOpenNotification,
+                            onClearNotifications = {
+                                onClearRadialAlertItems(activeBoxModel.allAlertsToClear)
+                            },
+                        )
+                    } else {
+                        val targetTitle = activeFolderUi.folder.name.uppercase()
+                        val hoveredSubSlot = activeSubArcModel.findSlot(activeSubSlotId)
+                        val targetCaption = when (hoveredSubSlot) {
+                            is SubArcSlot.PinnedApp -> hoveredSubSlot.app?.label ?: hoveredSubSlot.quickSlot.appLabel
+                            is SubArcSlot.PinnedContact -> hoveredSubSlot.contact?.displayName ?: hoveredSubSlot.quickSlot.contactDisplayName
+                            is SubArcSlot.AdaptiveNotificationBubble -> stringResource(R.string.radial_notif_scrub_hint)
+                            null -> stringResource(R.string.radial_menu_swipe_release_hint)
+                        }
+                        val labelBoxWidthDp = 196.dp
+                        val labelWidthPx = with(density) { labelBoxWidthDp.toPx() }
+                        val labelHeightPx = with(density) { 48.dp.toPx() }
+                        val safePadPx = with(density) { 12.dp.toPx() }
+                        val topSafeY = maxOf(with(density) { 16.dp.toPx() }, safeInsets.topPx + safePadPx)
+                        val bottomSafeY = (screenSizePx.second - safeInsets.bottomPx - labelHeightPx - safePadPx)
+                            .coerceAtLeast(topSafeY)
+                        val leftSafeX = maxOf(safePadPx, safeInsets.leftPx + safePadPx)
+                        val rightSafeX = (screenSizePx.first - labelWidthPx - maxOf(safePadPx, safeInsets.rightPx + safePadPx))
+                            .coerceAtLeast(leftSafeX)
+                        val highestSubY = activeSubArcLayout.slots.minOfOrNull { it.centerPx.y } ?: activeSlot.centerPx.y
+                        val labelX = (activeSlot.centerPx.x - labelWidthPx / 2f).coerceIn(leftSafeX, rightSafeX)
+                        val preferredAboveY = minOf(activeSlot.centerPx.y, highestSubY) - with(density) { 38.dp.toPx() } - labelHeightPx
+                        val labelY = if (preferredAboveY >= topSafeY) {
+                            preferredAboveY.coerceAtMost(bottomSafeY)
+                        } else {
+                            topSafeY
+                        }
+                        val titleShadow = resolveSmartDesktopTextShadow(Color.White)
+                        val captionColor = Color.White.copy(alpha = 0.92f)
+                        val captionShadow = resolveSmartDesktopTextShadow(captionColor)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .offset { IntOffset(labelX.roundToInt(), labelY.roundToInt()) }
+                                .size(width = labelBoxWidthDp, height = 48.dp)
+                                .testTag("radial_spotlight_caption"),
+                        ) {
+                            Text(
+                                text = targetTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 16.sp,
+                                    fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold),
+                                    letterSpacing = 1.sp,
+                                    shadow = titleShadow,
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = targetCaption,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = resolveSmartDesktopFontWeight(captionColor, FontWeight.Medium),
+                                    shadow = captionShadow,
+                                ),
+                                color = captionColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                } else if (activeFolderUi != null && activeFolderNotifications.isNotEmpty()) {
                     val visibleRowCount = minOf(activeFolderNotifications.size, 3)
                     val stackBounds = remember(
                         layout,
@@ -1909,3 +2827,604 @@ private fun DrawScope.drawSparkleStar(
         center = center,
     )
 }
+
+/**
+ * Optical translucent orange glass bubble matching the 5-way rim bead refractive aesthetic.
+ */
+private fun DrawScope.drawOpticalOrangeGlassBubble(
+    center: Offset,
+    radius: Float,
+    isHighlighted: Boolean,
+) {
+    // 1) Outer warm orange caustic bloom
+    val bloomRadius = radius * if (isHighlighted) 1.56f else 1.32f
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to Color(0xFFFF9826).copy(alpha = if (isHighlighted) 0.52f else 0.34f),
+                0.55f to Color(0xFFFF6D00).copy(alpha = if (isHighlighted) 0.24f else 0.14f),
+                1.00f to Color.Transparent,
+            ),
+            center = center,
+            radius = bloomRadius,
+        ),
+        radius = bloomRadius,
+        center = center,
+    )
+
+    // 2) Translucent amber-to-tangerine optical glass body
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to Color(0xFFFFC56B).copy(alpha = if (isHighlighted) 0.92f else 0.80f),
+                0.42f to UnreadFolderOrange.copy(alpha = if (isHighlighted) 0.88f else 0.74f),
+                0.80f to Color(0xFFEA5200).copy(alpha = if (isHighlighted) 0.92f else 0.80f),
+                1.00f to Color(0xFFB53200).copy(alpha = 0.90f),
+            ),
+            center = Offset(center.x - radius * 0.22f, center.y - radius * 0.22f),
+            radius = radius * 1.18f,
+        ),
+        radius = radius,
+        center = center,
+    )
+
+    // 3) Lower-right internal refracted caustic bounce
+    val innerCausticCenter = Offset(center.x + radius * 0.26f, center.y + radius * 0.28f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFFFE59E).copy(alpha = 0.62f),
+                Color(0xFFFF9800).copy(alpha = 0.16f),
+                Color.Transparent,
+            ),
+            center = innerCausticCenter,
+            radius = radius * 0.56f,
+        ),
+        radius = radius * 0.56f,
+        center = innerCausticCenter,
+    )
+
+    // 4) Upper-left specular reflection highlight
+    val glintCenter = Offset(center.x - radius * 0.32f, center.y - radius * 0.34f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.84f),
+                Color(0xFFFFF0D4).copy(alpha = 0.30f),
+                Color.Transparent,
+            ),
+            center = glintCenter,
+            radius = radius * 0.44f,
+        ),
+        radius = radius * 0.44f,
+        center = glintCenter,
+    )
+
+    // 5) Sweep-gradient refractive glass rim stroke
+    drawCircle(
+        brush = Brush.sweepGradient(
+            colorStops = arrayOf(
+                0.00f to Color(0xFFFFB25E).copy(alpha = 0.70f),
+                0.25f to Color(0xFF8C2500).copy(alpha = 0.55f),
+                0.55f to Color(0xFFFFD8A8).copy(alpha = 0.82f),
+                0.70f to Color.White.copy(alpha = if (isHighlighted) 0.98f else 0.84f),
+                0.88f to Color(0xFFFF9A3D).copy(alpha = 0.62f),
+                1.00f to Color(0xFFFFB25E).copy(alpha = 0.70f),
+            ),
+            center = center,
+        ),
+        radius = radius - 0.8.dp.toPx(),
+        center = center,
+        style = Stroke(width = if (isHighlighted) 2.0.dp.toPx() else 1.25.dp.toPx()),
+    )
+}
+
+@Composable
+private fun RadialFolderSubArcLayer(
+    subArcModel: FolderSubArcModel,
+    subArcLayout: RadialSubArcLayout,
+    activeSubSlotId: String?,
+    accentColor: Color,
+    appPackIcons: Map<String, ImageBitmap>,
+    useMonochromeIcons: Boolean,
+    onLaunchPinnedApp: (AppItem) -> Unit,
+    onOpenPinnedContactQuickReply: (FolderQuickSlot) -> Unit,
+) {
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val density = LocalDensity.current
+    val bubbleSizeDp = 48.dp
+    val bubblePx = with(density) { bubbleSizeDp.toPx() }
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
+
+    // Subtle radial tether connectors from spotlighted folder to each sub-slot
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val anchor = subArcLayout.anchorCenterPx
+        subArcLayout.slots.forEach { slotLayout ->
+            val isTargeted = slotLayout.slotId == activeSubSlotId
+            val isAdaptive = slotLayout.slotId == RADIAL_ADAPTIVE_NOTIF_SLOT_ID
+            val dx = slotLayout.centerPx.x - anchor.x
+            val dy = slotLayout.centerPx.y - anchor.y
+            val dist = hypot(dx, dy).coerceAtLeast(1f)
+            val ux = dx / dist
+            val uy = dy / dist
+            val start = Offset(anchor.x + ux * 24.dp.toPx(), anchor.y + uy * 24.dp.toPx())
+            val end = Offset(slotLayout.centerPx.x - ux * 24.dp.toPx(), slotLayout.centerPx.y - uy * 24.dp.toPx())
+            if (hypot(end.x - start.x, end.y - start.y) > 4f) {
+                drawLine(
+                    color = when {
+                        isAdaptive -> UnreadFolderOrange.copy(alpha = if (isTargeted) 0.92f else 0.56f)
+                        isTargeted -> Color.White.copy(alpha = 0.88f)
+                        else -> Color.White.copy(alpha = 0.34f)
+                    },
+                    start = start,
+                    end = end,
+                    strokeWidth = if (isTargeted) 1.8.dp.toPx() else 1.1.dp.toPx(),
+                    pathEffect = if (isTargeted) null else dashEffect,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+    }
+
+    subArcLayout.slots.forEach { slotLayout ->
+        val slot = subArcModel.findSlot(slotLayout.slotId) ?: return@forEach
+        val isTargeted = slot.slotId == activeSubSlotId
+        val scale by animateFloatAsState(
+            targetValue = if (isTargeted) 1.22f else 1.0f,
+            animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+            label = "radial_sub_slot_scale_${slot.slotId}",
+        )
+        val x = (slotLayout.centerPx.x - bubblePx / 2f).roundToInt()
+        val y = (slotLayout.centerPx.y - bubblePx / 2f).roundToInt()
+
+        when (slot) {
+            is SubArcSlot.PinnedApp -> {
+                val appLabel = slot.app?.label ?: slot.quickSlot.appLabel
+                val hasAlert = slot.hasActiveAlert
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .offset { IntOffset(x, y) }
+                        .size(bubbleSizeDp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .semantics { contentDescription = appLabel }
+                        .clickable {
+                            slot.app?.let(onLaunchPinnedApp)
+                        }
+                        .testTag("radial_sub_slot_app_${slot.slotId}"),
+                ) {
+                    if (hasAlert) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawOpticalOrangeGlassBubble(
+                                center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                radius = (size.minDimension * 0.46f),
+                                isHighlighted = isTargeted,
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .veilSurface(
+                                    tier = VeilSurfaceTier.OVERLAY,
+                                    componentKey = VeilComponentKeys.RADIAL_FAN,
+                                    shape = CircleShape,
+                                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                    isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                                )
+                                .border(
+                                    width = if (isTargeted) 1.8.dp else 1.dp,
+                                    color = if (isTargeted) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.28f),
+                                    shape = CircleShape,
+                                ),
+                        )
+                    }
+
+                    if (slot.app != null) {
+                        MonochromeAppIcon(
+                            app = slot.app,
+                            size = 26.dp,
+                            tint = if (hasAlert || isTargeted) Color.White else accentColor,
+                            showGlassBackdrop = false,
+                            packBitmap = appPackIcons[slot.app.componentKey],
+                            monochrome = useMonochromeIcons && !hasAlert,
+                        )
+                    } else {
+                        Text(
+                            text = appLabel.take(2).uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                    if (hasAlert) {
+                        SubArcOrangeCountBadge(
+                            text = if (slot.activeNotifications.size > 9) "9+" else slot.activeNotifications.size.toString(),
+                            modifier = Modifier.align(Alignment.TopEnd),
+                        )
+                    }
+                }
+            }
+
+            is SubArcSlot.PinnedContact -> {
+                val displayName = slot.contact?.displayName ?: slot.quickSlot.contactDisplayName
+                val initials = slot.activeThread?.initials
+                    ?: slot.quickSlot.contactInitials.ifBlank { displayName.take(2).uppercase() }
+                val photoBitmap = slot.activeThread?.photoBitmap ?: slot.contact?.photoBitmap
+                val hasAlert = slot.hasActiveAlert
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .offset { IntOffset(x, y) }
+                        .size(bubbleSizeDp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .semantics { contentDescription = displayName }
+                        .clickable { onOpenPinnedContactQuickReply(slot.quickSlot) }
+                        .testTag("radial_sub_slot_contact_${slot.slotId}"),
+                ) {
+                    if (hasAlert) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawOpticalOrangeGlassBubble(
+                                center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                radius = size.minDimension * 0.48f,
+                                isHighlighted = isTargeted,
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .veilSurface(
+                                    tier = VeilSurfaceTier.OVERLAY,
+                                    componentKey = VeilComponentKeys.RADIAL_FAN,
+                                    shape = CircleShape,
+                                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                    isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                                )
+                                .border(
+                                    width = if (isTargeted) 1.8.dp else 1.dp,
+                                    color = if (isTargeted) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.30f),
+                                    shape = CircleShape,
+                                ),
+                        )
+                    }
+
+                    ContactAvatarCircle(
+                        photoBitmap = photoBitmap,
+                        initials = initials,
+                        accentColor = if (hasAlert) UnreadFolderOrange else accentColor,
+                        size = 36.dp,
+                    )
+
+                    if (hasAlert) {
+                        val unread = slot.activeThread?.unreadCount ?: 1
+                        SubArcOrangeCountBadge(
+                            text = if (unread > 9) "9+" else unread.toString(),
+                            modifier = Modifier.align(Alignment.TopEnd),
+                        )
+                    }
+                }
+            }
+
+            is SubArcSlot.AdaptiveNotificationBubble -> {
+                val bubbleCd = stringResource(R.string.radial_sub_slot_notifications_cd, slot.notifications.size)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .offset { IntOffset(x, y) }
+                        .size(bubbleSizeDp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .semantics { contentDescription = bubbleCd }
+                        .testTag("radial_sub_slot_adaptive_notifications"),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawOpticalOrangeGlassBubble(
+                            center = Offset(size.width * 0.5f, size.height * 0.5f),
+                            radius = size.minDimension * 0.47f,
+                            isHighlighted = isTargeted,
+                        )
+                    }
+
+                    when (val display = slot.display) {
+                        is AdaptiveBubbleDisplay.SingleApp -> {
+                            MonochromeAppIcon(
+                                app = display.app,
+                                size = 25.dp,
+                                tint = Color.White,
+                                showGlassBackdrop = false,
+                                packBitmap = appPackIcons[display.app.componentKey],
+                                monochrome = false,
+                            )
+                        }
+                        is AdaptiveBubbleDisplay.DualApps -> {
+                            Box(modifier = Modifier.size(34.dp)) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.24f)),
+                                ) {
+                                    MonochromeAppIcon(
+                                        app = display.firstApp,
+                                        size = 16.dp,
+                                        tint = Color.White,
+                                        showGlassBackdrop = false,
+                                        packBitmap = appPackIcons[display.firstApp.componentKey],
+                                        monochrome = false,
+                                    )
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.28f))
+                                        .border(0.75.dp, Color.White.copy(alpha = 0.50f), CircleShape),
+                                ) {
+                                    MonochromeAppIcon(
+                                        app = display.secondApp,
+                                        size = 16.dp,
+                                        tint = Color.White,
+                                        showGlassBackdrop = false,
+                                        packBitmap = appPackIcons[display.secondApp.componentKey],
+                                        monochrome = false,
+                                    )
+                                }
+                            }
+                        }
+                        is AdaptiveBubbleDisplay.OverflowApps -> {
+                            MonochromeAppIcon(
+                                app = display.mostRecentApp,
+                                size = 24.dp,
+                                tint = Color.White,
+                                showGlassBackdrop = false,
+                                packBitmap = appPackIcons[display.mostRecentApp.componentKey],
+                                monochrome = false,
+                            )
+                            SubArcOrangeCountBadge(
+                                text = "+${display.additionalAppCount}",
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .testTag("radial_adaptive_overflow_badge"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubArcOrangeCountBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .widthIn(min = 17.dp)
+            .height(17.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF1A0900).copy(alpha = 0.90f))
+            .border(1.dp, Color(0xFFFFD18A).copy(alpha = 0.92f), CircleShape)
+            .padding(horizontal = 4.dp),
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 9.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ExpandedRadialNotificationBox(
+    model: ExpandedNotificationBoxModel,
+    boundsPx: Rect,
+    selection: NotificationBoxSelection,
+    isClearAutoPreSelected: Boolean,
+    isClearLockInReady: Boolean,
+    accentColor: Color,
+    notificationPreviewPrivacy: String,
+    appPackIcons: Map<String, ImageBitmap>,
+    useMonochromeIcons: Boolean,
+    onOpenNotification: (RadialFanNotificationItem) -> Unit,
+    onClearNotifications: () -> Unit,
+) {
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val density = LocalDensity.current
+    val widthDp = with(density) { boundsPx.width.toDp() }
+    val boxShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
+    val surfaceVisuals = remember(veilTheme, adaptiveContrast) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.OVERLAY,
+            componentKey = VeilComponentKeys.NOTIFICATIONS,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
+    }
+    val primaryInk = surfaceVisuals.effectiveContentColor
+    val mutedInk = primaryInk.copy(alpha = 0.72f)
+
+    // Sliding window of up to 4 rows (latest first at index 0 -> top)
+    val notifications = model.displayedNotifications
+    val activeRowIdx = (selection as? NotificationBoxSelection.NotificationRow)?.index ?: 0
+    val maxVisible = 4
+    val windowStart = if (notifications.size <= maxVisible) {
+        0
+    } else {
+        (activeRowIdx - 1).coerceIn(0, notifications.size - maxVisible)
+    }
+    val windowEnd = minOf(notifications.size, windowStart + maxVisible)
+    val visibleIndices = (windowStart until windowEnd).toList()
+
+    val isClearSelected = selection == NotificationBoxSelection.ClearAllButton
+    val clearButtonScale by animateFloatAsState(
+        targetValue = if (isClearSelected) 1.03f else 1.0f,
+        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+        label = "radial_expanded_clear_scale",
+    )
+    val clearButtonBg = when {
+        isClearSelected && isClearLockInReady -> Color(0xFFFF7A1A)
+        isClearSelected && !isClearLockInReady -> UnreadFolderOrange.copy(alpha = 0.72f)
+        else -> UnreadFolderOrange.copy(alpha = 0.86f)
+    }
+    val clearButtonBorder = when {
+        isClearSelected && isClearLockInReady -> Color(0xFFFFF0D4)
+        isClearSelected -> Color(0xFFFFC56B).copy(alpha = 0.82f)
+        else -> Color(0xFFFFB25E).copy(alpha = 0.45f)
+    }
+    val clearButtonLabel = when {
+        isClearSelected && isClearAutoPreSelected && !isClearLockInReady ->
+            stringResource(R.string.radial_notif_clear_hold_hint)
+        model.allAlertsToClear.size <= 1 ->
+            stringResource(R.string.radial_notif_clear_one)
+        else ->
+            stringResource(R.string.radial_notif_clear_many, model.allAlertsToClear.size)
+    }
+
+    Surface(
+        shape = boxShape,
+        color = Color.Transparent,
+        border = BorderStroke(1.25.dp, UnreadFolderOrange.copy(alpha = 0.65f)),
+        shadowElevation = 14.dp,
+        modifier = Modifier
+            .offset { IntOffset(boundsPx.left.roundToInt(), boundsPx.top.roundToInt()) }
+            .width(widthDp)
+            .veilSurface(
+                tier = VeilSurfaceTier.OVERLAY,
+                componentKey = VeilComponentKeys.NOTIFICATIONS,
+                shape = boxShape,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+            )
+            .testTag("radial_expanded_notification_box"),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(UnreadFolderOrange),
+                )
+                Text(
+                    text = model.headerTitle.uppercase(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.9.sp,
+                    ),
+                    color = primaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(R.string.radial_notif_scrub_hint),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = mutedInk,
+                    maxLines = 1,
+                )
+            }
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                visibleIndices.forEach { idx ->
+                    val item = notifications[idx]
+                    val isRowSelected = selection == NotificationBoxSelection.NotificationRow(idx)
+                    RadialNotificationStackRow(
+                        item = item,
+                        isSelected = isRowSelected,
+                        primaryInkColor = primaryInk,
+                        accentColor = accentColor,
+                        notificationPreviewPrivacy = notificationPreviewPrivacy,
+                        appPackIcon = appPackIcons[item.app.componentKey],
+                        useMonochromeIcons = useMonochromeIcons,
+                        onClick = { onOpenNotification(item) },
+                    )
+                }
+            }
+
+            // Brighter orange Clear Notification(s) button at the bottom of the box
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = clearButtonBg,
+                border = BorderStroke(if (isClearSelected) 1.6.dp else 1.dp, clearButtonBorder),
+                shadowElevation = if (isClearSelected) 8.dp else 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .graphicsLayer {
+                        scaleX = clearButtonScale
+                        scaleY = clearButtonScale
+                    }
+                    .clickable(onClick = onClearNotifications)
+                    .testTag("radial_expanded_clear_notifications_button"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ClearAll,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = clearButtonLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+

@@ -16,20 +16,34 @@ import com.example.data.LauncherPreferencesRepository
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.ContactBubbleThread
+import com.example.model.DeviceContact
 import com.example.model.FolderIconKey
+import com.example.model.FolderQuickSlot
 import com.example.model.HomeFolderUi
+import com.example.model.RadialFanNotificationItem
 import com.example.service.ActiveNotificationEntry
 import com.example.service.VeilNotificationListener
 import com.example.ui.LauncherViewModel
 import com.example.ui.buildRadialFanNotificationsByFolderId
+import com.example.ui.components.AdaptiveBubbleDisplay
+import com.example.ui.components.NotificationBoxSelection
+import com.example.ui.components.RADIAL_ADAPTIVE_NOTIF_SLOT_ID
 import com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID
+import com.example.ui.components.RADIAL_CLEAR_LOCKIN_GRACE_MS
 import com.example.ui.components.RadialArcTarget
 import com.example.ui.components.RadialFanGestureState
+import com.example.ui.components.SubArcSlot
+import com.example.ui.components.buildExpandedNotificationBoxModel
+import com.example.ui.components.canCommitClearNotifications
+import com.example.ui.components.computeExpandedNotificationBoxBounds
 import com.example.ui.components.computeRadialArcLayout
 import com.example.ui.components.computeRadialClearAllPillBounds
 import com.example.ui.components.computeRadialNotificationStackBounds
 import com.example.ui.components.computeRadialRimNotificationDots
+import com.example.ui.components.computeRadialSubArcLayout
 import com.example.ui.components.hitTestRadialSlot
+import com.example.ui.components.isAngleInBottomDeadZone
+import com.example.ui.components.resolveFolderSubArcModel
 import com.example.ui.components.resolveRadialFolderIconStyle
 import com.example.ui.components.resolveRadialTarget
 import com.example.ui.components.stepRadialFanGesture
@@ -1118,4 +1132,437 @@ class RadialFanAndNotificationsTest {
       VeilNotificationListener.seedEntriesForTesting(emptyList(), isConnected = false)
     }
   }
+
+  private fun makeTestApp(pkg: String, label: String): AppItem = AppItem(
+    componentKey = "$pkg/.Main|0",
+    packageName = pkg,
+    className = "$pkg.Main",
+    label = label,
+    userHandle = Process.myUserHandle(),
+    userSerialNumber = 0L,
+    isWorkProfile = false,
+    iconBitmap = null,
+  )
+
+  private fun makeRadialNotif(
+    app: AppItem,
+    sbnKey: String,
+    title: String,
+    message: String,
+    timestampMs: Long,
+    conversationId: String? = null,
+  ): RadialFanNotificationItem = RadialFanNotificationItem(
+    sbnKey = sbnKey,
+    packageName = app.packageName,
+    badgeKey = app.badgeKey,
+    app = app,
+    title = title,
+    message = message,
+    timestampMs = timestampMs,
+    groupKey = null,
+    conversationId = conversationId,
+    contentIntent = null,
+  )
+
+  @Test
+  fun `radial fan 270 excludes bottom 90 degree dead zone for all folder counts and screen edge positions`() {
+    val screenW = 412f
+    val screenH = 892f
+    val origins = listOf(
+      Offset(206f, 446f), // Center
+      Offset(206f, 760f), // Lower center
+      Offset(206f, 848f), // Bottom edge
+      Offset(42f, 760f),  // Bottom-left edge
+      Offset(370f, 760f), // Bottom-right edge
+      Offset(42f, 446f),  // Mid-left edge
+      Offset(370f, 446f), // Mid-right edge
+      Offset(206f, 96f),  // Near top center
+      Offset(48f, 96f),   // Top-left corner
+      Offset(364f, 96f),  // Top-right corner
+    )
+
+    // Verify dead-zone predicate directly around the bottom 90° cone (45°, 135°).
+    assertTrue(isAngleInBottomDeadZone(90f))
+    assertTrue(isAngleInBottomDeadZone(46f))
+    assertTrue(isAngleInBottomDeadZone(134f))
+    assertTrue(isAngleInBottomDeadZone(-270f))
+    assertFalse(isAngleInBottomDeadZone(-90f))
+    assertFalse(isAngleInBottomDeadZone(0f))
+    assertFalse(isAngleInBottomDeadZone(180f))
+    assertFalse(isAngleInBottomDeadZone(-180f))
+    assertFalse(isAngleInBottomDeadZone(45f))
+    assertFalse(isAngleInBottomDeadZone(-225f))
+
+    for (folderCount in 1..9) {
+      val entries = buildList {
+        add(RADIAL_BUTTON_SETTINGS_ID)
+        for (i in 1..folderCount) add("folder_f$i")
+      }
+      origins.forEach { origin ->
+        val layout = computeRadialArcLayout(
+          originPx = origin,
+          screenWidthPx = screenW,
+          screenHeightPx = screenH,
+          density = 1f,
+          entryIds = entries,
+        )
+        assertEquals(entries.size, layout.slots.size)
+
+        layout.slots.forEach { slot ->
+          val actualAngleDeg = Math.toDegrees(
+            atan2(
+              (slot.centerPx.y - origin.y).toDouble(),
+              (slot.centerPx.x - origin.x).toDouble(),
+            ),
+          ).toFloat()
+          assertFalse(
+            "Slot ${slot.entryId} fell into bottom 90° dead zone ($actualAngleDeg°) for count=$folderCount origin=$origin",
+            isAngleInBottomDeadZone(actualAngleDeg),
+          )
+          assertTrue(
+            "Slot ${slot.entryId} clipped horizontally (${slot.centerPx.x}) for count=$folderCount origin=$origin",
+            slot.centerPx.x in 38f..(screenW - 38f),
+          )
+          assertTrue(
+            "Slot ${slot.entryId} clipped vertically (${slot.centerPx.y}) for count=$folderCount origin=$origin",
+            slot.centerPx.y in 40f..(screenH - 40f),
+          )
+        }
+
+        // Hit-testing straight down beneath the dome inside the bottom 90° cone must always return null.
+        assertNull(hitTestRadialSlot(layout, origin + Offset(0f, 110f)))
+        assertNull(hitTestRadialSlot(layout, origin + Offset(30f, 110f)))
+        assertNull(hitTestRadialSlot(layout, origin + Offset(-30f, 110f)))
+      }
+    }
+  }
+
+  @Test
+  fun `radial fan 270 persists up to 4 folder quick slots across DataStore and JSON backup`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = LauncherPreferencesRepository(context)
+
+    val app1 = makeTestApp("com.example.mail", "Mail")
+    val app2 = makeTestApp("com.example.chat", "Chat")
+    val app3 = makeTestApp("com.example.extra", "Extra")
+    val contact1 = DeviceContact(
+      contactId = 101L,
+      lookupKey = "lookup_alice",
+      displayName = "Alice Carter",
+      phoneNumbers = listOf("+15550101"),
+      photoBitmap = null,
+    )
+    val contact2 = DeviceContact(
+      contactId = 102L,
+      lookupKey = "lookup_bob",
+      displayName = "Bob Diaz",
+      phoneNumbers = listOf("+15550102"),
+      photoBitmap = null,
+    )
+
+    // Attempt to save 5 quick slots; repository must normalize and cap at max 4 while preserving order.
+    val folderWithQuickSlots = AppFolder(
+      id = "social_quick",
+      name = "Social",
+      iconKey = FolderIconKey.CHAT,
+      appKeys = listOf(app1.componentKey, app2.componentKey),
+      quickSlots = listOf(
+        FolderQuickSlot.forApp(app1),
+        FolderQuickSlot.forContact(contact1, "AC"),
+        FolderQuickSlot.forApp(app2),
+        FolderQuickSlot.forContact(contact2, "BD"),
+        FolderQuickSlot.forApp(app3), // 5th slot -> capped out
+      ),
+    )
+
+    repo.upsertFolder(folderWithQuickSlots)
+
+    val stored = repo.preferencesFlow.first()
+    val savedFolder = stored.folders.first { it.id == "social_quick" }
+    assertEquals(4, savedFolder.quickSlots.size)
+    assertTrue(savedFolder.quickSlots[0].isApp)
+    assertEquals(app1.componentKey, savedFolder.quickSlots[0].appComponentKey)
+    assertTrue(savedFolder.quickSlots[1].isContact)
+    assertEquals("lookup_alice", savedFolder.quickSlots[1].contactKey)
+    assertEquals("AC", savedFolder.quickSlots[1].contactInitials)
+    assertTrue(savedFolder.quickSlots[2].isApp)
+    assertEquals(app2.componentKey, savedFolder.quickSlots[2].appComponentKey)
+    assertTrue(savedFolder.quickSlots[3].isContact)
+    assertEquals("lookup_bob", savedFolder.quickSlots[3].contactKey)
+
+    // Export JSON backup, delete folder from DataStore, and restore from JSON backup.
+    val exportedJson = repo.exportBackupJson()
+    assertTrue(exportedJson.contains("lookup_alice"))
+    assertTrue(exportedJson.contains(app1.componentKey))
+
+    repo.deleteFolder("social_quick")
+    assertTrue(repo.preferencesFlow.first().folders.none { it.id == "social_quick" })
+
+    val importResult = repo.importBackupJson(exportedJson)
+    assertTrue("Expected backup import to succeed: $importResult", importResult.isSuccess)
+
+    val restoredFolder = repo.preferencesFlow.first().folders.first { it.id == "social_quick" }
+    assertEquals(4, restoredFolder.quickSlots.size)
+    assertEquals(savedFolder.quickSlots, restoredFolder.quickSlots)
+  }
+
+  @Test
+  fun `radial fan 270 adaptive 5th bubble groups 1 app 2 apps 3 plus apps and strictly deduplicates favorites`() {
+    val pinnedApp = makeTestApp("com.example.slack", "Slack")
+    val otherApp1 = makeTestApp("com.example.discord", "Discord")
+    val otherApp2 = makeTestApp("com.example.telegram", "Telegram")
+    val otherApp3 = makeTestApp("com.example.signal", "Signal")
+    val smsApp = makeTestApp("com.google.android.apps.messaging", "Messages")
+
+    val pinnedContact = DeviceContact(
+      contactId = 201L,
+      lookupKey = "lookup_maya",
+      displayName = "Maya Lin",
+      phoneNumbers = listOf("+15550201"),
+      photoBitmap = null,
+    )
+    val mayaThread = ContactBubbleThread(
+      threadId = "lookup_maya",
+      contactKey = "lookup_maya",
+      senderName = "Maya Lin",
+      initials = "ML",
+      photoBitmap = null,
+      messageText = "Coffee at 3?",
+      timestampMs = 5_000L,
+      unreadCount = 2,
+      latestSbnKey = "sbn_maya_1",
+      sbnKeys = listOf("sbn_maya_1"),
+      packageName = smsApp.packageName,
+      hasMarkAsReadAction = true,
+      conversationIds = setOf("conv_maya"),
+    )
+
+    val folderUi = HomeFolderUi(
+      folder = AppFolder(
+        id = "comm",
+        name = "Comm",
+        appKeys = listOf(
+          pinnedApp.componentKey,
+          otherApp1.componentKey,
+          otherApp2.componentKey,
+          otherApp3.componentKey,
+          smsApp.componentKey,
+        ),
+        quickSlots = listOf(
+          FolderQuickSlot.forApp(pinnedApp),
+          FolderQuickSlot.forContact(pinnedContact, "ML"),
+        ),
+      ),
+      apps = listOf(pinnedApp, otherApp1, otherApp2, otherApp3, smsApp),
+      isExpanded = false,
+    )
+
+    val pinnedAppAlert = makeRadialNotif(pinnedApp, "sbn_slack_1", "Design Sync", "Starting soon", 6_000L)
+    val pinnedContactAlert = makeRadialNotif(smsApp, "sbn_maya_1", "Maya Lin", "Coffee at 3?", 5_000L, conversationId = "conv_maya")
+    val other1Alert = makeRadialNotif(otherApp1, "sbn_disc_1", "Guild", "Raid tonight", 4_000L)
+    val other2Alert = makeRadialNotif(otherApp2, "sbn_tg_1", "Dev Chat", "Build is green", 7_000L)
+    val other3Alert = makeRadialNotif(otherApp3, "sbn_sig_1", "Sam", "Sent photos", 3_000L)
+
+    // Case 0: Only pinned app + pinned contact alerts -> 5th adaptive bubble MUST be hidden,
+    // while both pinned slots show their active alerts.
+    val onlyFavoritesModel = resolveFolderSubArcModel(
+      folderUi = folderUi,
+      folderNotifications = listOf(pinnedAppAlert, pinnedContactAlert),
+      deviceContactsByKey = mapOf(pinnedContact.lookupKey to pinnedContact),
+      pinnedContactThreadsByKey = mapOf(pinnedContact.lookupKey to mayaThread),
+    )
+    assertNull("5th bubble must not appear when only pinned favorites have alerts", onlyFavoritesModel.adaptiveNotificationSlot)
+    assertEquals(2, onlyFavoritesModel.pinnedSlots.size)
+    val slot0 = onlyFavoritesModel.pinnedSlots[0] as SubArcSlot.PinnedApp
+    val slot1 = onlyFavoritesModel.pinnedSlots[1] as SubArcSlot.PinnedContact
+    assertTrue(slot0.hasActiveAlert)
+    assertEquals(1, slot0.activeNotifications.size)
+    assertTrue(slot1.hasActiveAlert)
+    assertEquals("lookup_maya", slot1.activeThread?.contactKey)
+
+    // Case 1: 1 non-favorite app -> SingleApp display; pinned app & contact strictly excluded.
+    val singleNonFavModel = resolveFolderSubArcModel(
+      folderUi = folderUi,
+      folderNotifications = listOf(pinnedAppAlert, pinnedContactAlert, other1Alert),
+      deviceContactsByKey = mapOf(pinnedContact.lookupKey to pinnedContact),
+      pinnedContactThreadsByKey = mapOf(pinnedContact.lookupKey to mayaThread),
+    )
+    val singleBubble = singleNonFavModel.adaptiveNotificationSlot
+    assertTrue(singleBubble != null)
+    assertEquals(1, singleBubble!!.distinctAppCount)
+    assertEquals(listOf("sbn_disc_1"), singleBubble.notifications.map { it.sbnKey })
+    assertEquals(AdaptiveBubbleDisplay.SingleApp(otherApp1), singleBubble.display)
+
+    // Case 2: 2 non-favorite apps -> DualApps display ordered by recency (otherApp2 @ 7000 > otherApp1 @ 4000).
+    val dualNonFavModel = resolveFolderSubArcModel(
+      folderUi = folderUi,
+      folderNotifications = listOf(pinnedAppAlert, pinnedContactAlert, other1Alert, other2Alert),
+      deviceContactsByKey = mapOf(pinnedContact.lookupKey to pinnedContact),
+      pinnedContactThreadsByKey = mapOf(pinnedContact.lookupKey to mayaThread),
+    )
+    val dualBubble = dualNonFavModel.adaptiveNotificationSlot!!
+    assertEquals(2, dualBubble.distinctAppCount)
+    assertEquals(AdaptiveBubbleDisplay.DualApps(otherApp2, otherApp1), dualBubble.display)
+
+    // Case 3: 3+ non-favorite apps -> OverflowApps with most recent app + "+2" additional count.
+    val overflowNonFavModel = resolveFolderSubArcModel(
+      folderUi = folderUi,
+      folderNotifications = listOf(pinnedAppAlert, pinnedContactAlert, other1Alert, other2Alert, other3Alert),
+      deviceContactsByKey = mapOf(pinnedContact.lookupKey to pinnedContact),
+      pinnedContactThreadsByKey = mapOf(pinnedContact.lookupKey to mayaThread),
+    )
+    val overflowBubble = overflowNonFavModel.adaptiveNotificationSlot!!
+    assertEquals(3, overflowBubble.distinctAppCount)
+    assertEquals(
+      AdaptiveBubbleDisplay.OverflowApps(mostRecentApp = otherApp2, additionalAppCount = 2),
+      overflowBubble.display,
+    )
+    assertTrue(overflowBubble.notifications.none { it.packageName == pinnedApp.packageName })
+    assertTrue(overflowBubble.notifications.none { it.sbnKey == "sbn_maya_1" })
+  }
+
+  @Test
+  fun `radial fan 270 expanded notification box auto pre-selects latest for 1 app and Clear Notifications with grace for 2 plus apps`() {
+    val appA = makeTestApp("com.example.alpha", "Alpha")
+    val appB = makeTestApp("com.example.beta", "Beta")
+    val appC = makeTestApp("com.example.gamma", "Gamma")
+
+    val alphaOlder = makeRadialNotif(appA, "a_1", "Alpha", "First msg", 1_000L)
+    val alphaMid = makeRadialNotif(appA, "a_2", "Alpha", "Second msg", 2_000L)
+    val alphaNewest = makeRadialNotif(appA, "a_3", "Alpha", "Newest msg", 3_000L)
+    val betaNewest = makeRadialNotif(appB, "b_2", "Beta", "Beta newest", 2_500L)
+    val betaOlder = makeRadialNotif(appB, "b_1", "Beta", "Beta older", 1_500L)
+    val gammaOnly = makeRadialNotif(appC, "c_1", "Gamma", "Gamma alert", 1_800L)
+
+    // 1 app with 3 alerts -> shows all 3 latest-first & auto pre-selects latest notification (index 0).
+    val singleAppBox = buildExpandedNotificationBoxModel(
+      sourceSlotId = RADIAL_ADAPTIVE_NOTIF_SLOT_ID,
+      headerTitle = "Work",
+      notifications = listOf(alphaOlder, alphaNewest, alphaMid),
+    )
+    assertTrue(singleAppBox.isSingleAppMode)
+    assertFalse(singleAppBox.requiresClearGrace)
+    assertEquals(listOf("a_3", "a_2", "a_1"), singleAppBox.displayedNotifications.map { it.sbnKey })
+    assertEquals(NotificationBoxSelection.NotificationRow(0), singleAppBox.defaultSelection)
+
+    // 3 apps with 6 alerts -> shows ONLY latest per app (3 rows) & auto pre-selects Clear Notifications with grace.
+    val multiAppBox = buildExpandedNotificationBoxModel(
+      sourceSlotId = RADIAL_ADAPTIVE_NOTIF_SLOT_ID,
+      headerTitle = "Work",
+      notifications = listOf(alphaOlder, alphaNewest, betaOlder, betaNewest, gammaOnly),
+    )
+    assertFalse(multiAppBox.isSingleAppMode)
+    assertTrue(multiAppBox.requiresClearGrace)
+    assertEquals(listOf("a_3", "b_2", "c_1"), multiAppBox.displayedNotifications.map { it.sbnKey })
+    assertEquals(5, multiAppBox.allAlertsToClear.size)
+    assertEquals(NotificationBoxSelection.ClearAllButton, multiAppBox.defaultSelection)
+
+    // Verify full one-thumb gesture flow onto Slot 5 (2+ apps), lock-in grace period, and vertical scrubbing.
+    val screenW = 412f
+    val screenH = 892f
+    val folderUi = HomeFolderUi(
+      folder = AppFolder(
+        id = "work",
+        name = "Work",
+        appKeys = listOf(appA.componentKey, appB.componentKey, appC.componentKey),
+      ),
+      apps = listOf(appA, appB, appC),
+      isExpanded = false,
+    )
+    val primaryLayout = computeRadialArcLayout(
+      originPx = Offset(206f, 760f),
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+      entryIds = listOf(RADIAL_BUTTON_SETTINGS_ID, "folder_work"),
+    )
+    val workSlot = primaryLayout.slots.first { it.entryId == "folder_work" }
+    val subModel = resolveFolderSubArcModel(
+      folderUi = folderUi,
+      folderNotifications = listOf(alphaOlder, alphaNewest, betaOlder, betaNewest, gammaOnly),
+    )
+    val subLayout = computeRadialSubArcLayout(
+      primaryLayout = primaryLayout,
+      folderSlot = workSlot,
+      subArcModel = subModel,
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+    )
+    val adaptiveBubbleLayout = subLayout.slots.first { it.slotId == RADIAL_ADAPTIVE_NOTIF_SLOT_ID }
+
+    // Ensure expanded notification box stays onscreen and above the bubble.
+    val boxBounds = computeExpandedNotificationBoxBounds(
+      bubbleCenterPx = adaptiveBubbleLayout.centerPx,
+      rowCount = multiAppBox.displayedNotifications.size,
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+    )
+    assertTrue(boxBounds.left >= 12f && boxBounds.right <= screenW - 12f)
+    assertTrue(boxBounds.top >= 12f && boxBounds.bottom <= screenH - 12f)
+
+    val subLayoutsMap = mapOf("work" to subLayout)
+    val subModelsMap = mapOf("work" to subModel)
+
+    // Step 1: Hover primary folder "work"
+    var gesture = stepRadialFanGesture(
+      current = RadialFanGestureState(),
+      layout = primaryLayout,
+      pointerPx = workSlot.centerPx,
+      density = 1f,
+      folderNotificationCounts = mapOf("work" to 5),
+      subArcLayouts = subLayoutsMap,
+      subArcModels = subModelsMap,
+      nowMs = 1_000L,
+    )
+    assertEquals("folder_work", gesture.activeSlotId)
+    assertFalse(gesture.isNotificationBoxOpen)
+
+    // Step 2: Drag onto Slot 5 (adaptive bubble with 3 apps) at t=1100ms
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = adaptiveBubbleLayout.centerPx,
+      density = 1f,
+      folderNotificationCounts = mapOf("work" to 5),
+      subArcLayouts = subLayoutsMap,
+      subArcModels = subModelsMap,
+      nowMs = 1_100L,
+    )
+    assertTrue(gesture.isNotificationBoxOpen)
+    assertEquals(RADIAL_ADAPTIVE_NOTIF_SLOT_ID, gesture.activeSubSlotId)
+    assertEquals(NotificationBoxSelection.ClearAllButton, gesture.notificationBoxSelection)
+    assertTrue(gesture.isClearAutoPreSelected)
+
+    // Grace period check: immediate accidental release at +80ms must NOT wipe alerts; after >=220ms MUST commit.
+    assertFalse(canCommitClearNotifications(gesture, 1_100L + 80L))
+    assertTrue(canCommitClearNotifications(gesture, 1_100L + RADIAL_CLEAR_LOCKIN_GRACE_MS))
+
+    // Step 3: Scrub slightly upward from bubble anchor -> selects notification row 2, then row 1, then row 0 (latest).
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = adaptiveBubbleLayout.centerPx + Offset(0f, -35f),
+      density = 1f,
+      folderNotificationCounts = mapOf("work" to 5),
+      subArcLayouts = subLayoutsMap,
+      subArcModels = subModelsMap,
+      nowMs = 1_150L,
+    )
+    assertEquals(NotificationBoxSelection.NotificationRow(2), gesture.notificationBoxSelection)
+
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = adaptiveBubbleLayout.centerPx + Offset(0f, -95f),
+      density = 1f,
+      folderNotificationCounts = mapOf("work" to 5),
+      subArcLayouts = subLayoutsMap,
+      subArcModels = subModelsMap,
+      nowMs = 1_180L,
+    )
+    assertEquals(NotificationBoxSelection.NotificationRow(0), gesture.notificationBoxSelection)
+  }
 }
+

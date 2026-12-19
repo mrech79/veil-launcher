@@ -25,6 +25,7 @@ import com.example.model.FolderIconColorOverride
 import com.example.model.FolderIconKey
 import com.example.model.FolderPopupDefaults
 import com.example.model.FolderPopupLayout
+import com.example.model.normalizeQuickSlots
 import com.example.model.HomeItemPosition
 import com.example.model.LauncherBackupSnapshot
 import com.example.model.LauncherPreferences
@@ -61,7 +62,7 @@ class LauncherPreferencesRepository(
     private val context: Context,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 17
+        const val CURRENT_SCHEMA_VERSION = 18
         const val PAUSED_EXTERNAL_MEDIA_TIMEOUT_MS = 20L * 60L * 1000L
 
         @Volatile
@@ -242,7 +243,10 @@ class LauncherPreferencesRepository(
 
         val folders = prefs[Keys.FOLDERS_JSON]?.let { json ->
             runCatching { folderListAdapter.fromJson(json) }.getOrNull()
-        }.orEmpty()
+        }.orEmpty().map { folder ->
+            val normalizedQuick = folder.quickSlots.normalizeQuickSlots()
+            if (normalizedQuick == folder.quickSlots) folder else folder.copy(quickSlots = normalizedQuick)
+        }
 
         val headerWidgets = prefs[Keys.HEADER_WIDGETS_JSON]?.let { json ->
             runCatching { widgetListAdapter.fromJson(json) }.getOrNull()
@@ -842,7 +846,10 @@ class LauncherPreferencesRepository(
         val parsed = runCatching { backupAdapter.fromJson(rawJson) }.getOrNull() ?: return false
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.FAVORITES_JSON] = stringListAdapter.toJson(parsed.favoriteAppKeys.distinct())
-            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(parsed.folders)
+            val normalizedImportedFolders = parsed.folders.map { folder ->
+                folder.copy(quickSlots = folder.quickSlots.normalizeQuickSlots())
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(normalizedImportedFolders)
             val normalizedHeaderWidgets = parsed.headerWidgets.map { slot ->
                 slot.copy(
                     clockStyleId = ClockStyleId.normalizeOptionalStyleId(slot.clockStyleId),
@@ -1800,6 +1807,7 @@ class LauncherPreferencesRepository(
             val updatedFolder = folder.copy(
                 id = normalizedId,
                 appKeys = folder.appKeys.distinct(),
+                quickSlots = folder.quickSlots.normalizeQuickSlots(),
                 offsetXdp = folder.offsetXdp ?: existing?.offsetXdp,
                 offsetYdp = folder.offsetYdp ?: existing?.offsetYdp,
             )

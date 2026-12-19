@@ -292,6 +292,61 @@ object FolderPopupDefaults {
 
 @Immutable
 @JsonClass(generateAdapter = true)
+data class FolderQuickSlot(
+    val id: String,
+    val type: String, // TYPE_APP or TYPE_CONTACT
+    val appComponentKey: String? = null,
+    val appPackageName: String? = null,
+    val appLabel: String? = null,
+    val contactLookupKey: String? = null,
+    val contactId: Long? = null,
+    val contactDisplayName: String? = null,
+    val contactPhoneNumber: String? = null,
+    val contactInitials: String? = null,
+    val contactPhotoUri: String? = null,
+) {
+    companion object {
+        const val TYPE_APP = "app"
+        const val TYPE_CONTACT = "contact"
+        const val MAX_SLOTS = 4
+
+        fun forApp(app: AppItem): FolderQuickSlot = FolderQuickSlot(
+            id = "app_${app.componentKey}",
+            type = TYPE_APP,
+            appComponentKey = app.componentKey,
+            appPackageName = app.packageName,
+            appLabel = app.label,
+        )
+
+        fun forContact(contact: DeviceContact, initials: String): FolderQuickSlot = FolderQuickSlot(
+            id = "contact_${contact.lookupKey.ifBlank { contact.contactId.toString() }}",
+            type = TYPE_CONTACT,
+            contactLookupKey = contact.lookupKey,
+            contactId = contact.contactId,
+            contactDisplayName = contact.displayName,
+            contactPhoneNumber = contact.phoneNumbers.firstOrNull(),
+            contactInitials = initials,
+            contactPhotoUri = contact.photoUri,
+        )
+    }
+
+    val isApp: Boolean
+        get() = type == TYPE_APP && !appComponentKey.isNullOrBlank()
+
+    val isContact: Boolean
+        get() = type == TYPE_CONTACT && (!contactLookupKey.isNullOrBlank() || contactId != null)
+
+    val isValid: Boolean
+        get() = id.isNotBlank() && (isApp || isContact)
+}
+
+fun List<FolderQuickSlot>.normalizeQuickSlots(): List<FolderQuickSlot> =
+    filter { it.isValid }
+        .distinctBy { it.id }
+        .take(FolderQuickSlot.MAX_SLOTS)
+
+@Immutable
+@JsonClass(generateAdapter = true)
 data class AppFolder(
     val id: String,
     val name: String,
@@ -302,6 +357,7 @@ data class AppFolder(
     val iconPackDrawable: String? = null,
     val topWidget: WidgetSlotConfig? = null,
     val appKeys: List<String> = emptyList(),
+    val quickSlots: List<FolderQuickSlot> = emptyList(),
     val offsetXdp: Float? = null,
     val offsetYdp: Float? = null,
     val showOnDesktop: Boolean = true,
@@ -929,7 +985,7 @@ data class LauncherPreferences(
 
 @JsonClass(generateAdapter = true)
 data class LauncherBackupSnapshot(
-    val schemaVersion: Int = 17,
+    val schemaVersion: Int = 18,
     val favoriteAppKeys: List<String> = emptyList(),
     val folders: List<AppFolder> = emptyList(),
     val headerWidgets: List<WidgetSlotConfig> = emptyList(),
@@ -1209,6 +1265,7 @@ data class LauncherUiState(
     val hasContactsPermission: Boolean = false,
     val deviceContacts: List<DeviceContact> = emptyList(),
     val contactBubbles: List<ContactBubbleThread> = emptyList(),
+    val pinnedContactThreadsByKey: Map<String, ContactBubbleThread> = emptyMap(),
     val expandedContactBubbleId: String? = null,
     val bubbleReplyDrafts: Map<String, String> = emptyMap(),
     val healthMetrics: HealthMetricsSnapshot = HealthMetricsSnapshot(),

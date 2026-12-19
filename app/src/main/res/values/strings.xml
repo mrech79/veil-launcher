@@ -879,4 +879,30 @@
     <string name="theme_component_clock_widgets">Clock Widgets</string>
     <string name="theme_component_radial_fan">Radial Fan</string>
     <string name="theme_component_notifications">Notifications</string>
+
+    <string name="folder_quick_slots_title">Quick-Drag Slots (Max 4)</string>
+    <string name="folder_quick_slots_subtitle">Pinned apps &amp; contacts appear in fixed order on the outer arc</string>
+    <string name="folder_quick_slot_empty_label">Slot %1$d</string>
+    <string name="folder_quick_slot_choose_title">Add Quick-Drag Slot</string>
+    <string name="folder_quick_slot_pick_app">Pick App</string>
+    <string name="folder_quick_slot_pick_app_desc">Launch directly or expand alerts from this folder</string>
+    <string name="folder_quick_slot_pick_contact">Pick Contact</string>
+    <string name="folder_quick_slot_pick_contact_desc">Quick-message bubble on this folder\'s outer arc</string>
+    <string name="folder_quick_slot_app_picker_title">Choose Quick-Drag App</string>
+    <string name="folder_quick_slot_section_in_folder">In This Folder</string>
+    <string name="folder_quick_slot_section_all_apps">All Apps</string>
+    <string name="folder_quick_slot_contact_picker_title">Choose Quick-Drag Contact</string>
+    <string name="folder_quick_slot_move_left_cd">Move slot left</string>
+    <string name="folder_quick_slot_move_right_cd">Move slot right</string>
+    <string name="folder_quick_slot_replace_cd">Replace slot</string>
+    <string name="folder_quick_slot_remove_cd">Remove quick-drag slot</string>
+    <string name="folder_quick_slot_add_cd">Add quick-drag slot %1$d</string>
+    <string name="radial_notif_clear_one">Clear Notification</string>
+    <string name="radial_notif_clear_many">Clear Notifications</string>
+    <string name="radial_notif_clear_hold_hint">Hold briefly to arm…</string>
+    <string name="radial_notif_scrub_hint">Slide ↑↓ · Release</string>
+    <string name="radial_notif_bubble_cd">Folder notifications</string>
+    <string name="radial_sub_slot_app_cd">Quick app %1$s</string>
+    <string name="radial_sub_slot_contact_cd">Quick message %1$s</string>
+    <string name="quick_reply_start_message_hint">Start a message to %1$s</string>
 </resources>

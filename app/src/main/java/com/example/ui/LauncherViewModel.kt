@@ -48,6 +48,7 @@ import com.example.model.CustomAppIconOverride
 import com.example.model.DeviceContact
 import com.example.model.DrawerProfileFilter
 import com.example.model.FolderNotificationItem
+import com.example.model.FolderQuickSlot
 import com.example.model.HealthEdgePillDefaults
 import com.example.model.HealthMetricsSnapshot
 import com.example.model.HealthMetricType
@@ -154,6 +155,8 @@ private data class InteractionState(
     val dismissedMediaSignature: String? = null,
     val dismissedMediaGraceUntilElapsedMs: Long = 0L,
     val expandedContactBubbleId: String? = null,
+    val adHocContactBubble: ContactBubbleThread? = null,
+    val adHocContactPhoneNumber: String? = null,
     val bubbleReplyDrafts: Map<String, String> = emptyMap(),
     val isBedtimeSpotifyDismissedForSession: Boolean = false,
     val isBedtimeSpotifySettingsOpen: Boolean = false,
@@ -701,8 +704,76 @@ class LauncherViewModel(
         } else {
             emptyList()
         }
+        val pinnedContactKeys = prefs.folders
+            .asSequence()
+            .flatMap { it.quickSlots.asSequence() }
+            .filter { it.isContact }
+            .map { it.contactKey }
+            .toSet()
+
+        val pinnedContactThreadsByKey = if (
+            pinnedContactKeys.isNotEmpty() &&
+            quickReplyData.hasContactsPermission &&
+            quickReplyData.replyableMessages.isNotEmpty() &&
+            quickReplyData.deviceContacts.isNotEmpty()
+        ) {
+            val groupedPinned = linkedMapOf<String, MutableList<Pair<DeviceContact, ReplyableMessagingNotification>>>()
+            quickReplyData.replyableMessages.forEach { msg ->
+                val matched = ContactsRepository.matchAllowedContact(
+                    contacts = quickReplyData.deviceContacts,
+                    filterMode = ContactBubbleFilterMode.SELECTED,
+                    selectedKeys = pinnedContactKeys,
+                    senderName = msg.senderName,
+                    conversationTitle = msg.conversationTitle,
+                    senderPhoneHints = msg.senderPhoneHints,
+                    senderUriHints = msg.senderUriHints,
+                )
+                if (matched != null) {
+                    groupedPinned.getOrPut(matched.lookupKey) { mutableListOf() }.add(matched to msg)
+                }
+            }
+            groupedPinned.mapValues { (contactKey, pairs) ->
+                val ordered = pairs.sortedByDescending { it.second.timestampMs }
+                val latestPair = ordered.first()
+                val contact = latestPair.first
+                val latestMsg = latestPair.second
+                val displayName = contact.displayName.ifBlank { latestMsg.senderName }
+                val totalUnread = ordered.sumOf { it.second.messageCount }.coerceAtLeast(ordered.size)
+                ContactBubbleThread(
+                    threadId = contactKey,
+                    contactKey = contactKey,
+                    senderName = displayName,
+                    initials = ContactsRepository.computeInitials(displayName),
+                    photoBitmap = contact.photoBitmap ?: ordered.firstNotNullOfOrNull { it.second.avatarBitmap },
+                    messageText = latestMsg.messageText,
+                    timestampMs = latestMsg.timestampMs,
+                    unreadCount = totalUnread,
+                    latestSbnKey = latestMsg.sbnKey,
+                    sbnKeys = ordered.map { it.second.sbnKey }.distinct(),
+                    packageName = latestMsg.packageName,
+                    hasMarkAsReadAction = ordered.any { it.second.markAsReadAction != null },
+                    conversationIds = ordered.mapNotNull { (_, msg) ->
+                        msg.conversationId?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: msg.conversationTitle.trim().takeIf { it.isNotEmpty() }
+                    }.toSet(),
+                )
+            }
+        } else {
+            emptyMap()
+        }
+
+        val effectiveContactBubbles = if (ui.adHocContactBubble != null) {
+            val adHoc = pinnedContactThreadsByKey[ui.adHocContactBubble.contactKey] ?: ui.adHocContactBubble
+            if (contactBubbles.any { it.threadId == adHoc.threadId }) {
+                contactBubbles
+            } else {
+                listOf(adHoc) + contactBubbles
+            }
+        } else {
+            contactBubbles
+        }
         val activeExpandedBubbleId = ui.expandedContactBubbleId?.takeIf { expandedId ->
-            contactBubbles.any { it.threadId == expandedId }
+            effectiveContactBubbles.any { it.threadId == expandedId }
         }
 
         val filteredRadialEntries = if (prefs.showNotificationDots) {
@@ -779,7 +850,8 @@ class LauncherViewModel(
             shadeStage = ui.shadeStage,
             hasContactsPermission = quickReplyData.hasContactsPermission,
             deviceContacts = quickReplyData.deviceContacts,
-            contactBubbles = contactBubbles,
+            contactBubbles = effectiveContactBubbles,
+            pinnedContactThreadsByKey = pinnedContactThreadsByKey,
             expandedContactBubbleId = activeExpandedBubbleId,
             bubbleReplyDrafts = ui.bubbleReplyDrafts,
             healthMetrics = healthMetrics,
@@ -2992,6 +3064,34 @@ class LauncherViewModel(
         }
     }
 
+    /**
+     * Clears a targeted list of radial notification items (from the 5th adaptive bubble
+     * or a pinned favorite app's expanded notification box).
+     */
+    fun clearRadialFanAlertItems(items: List<RadialFanNotificationItem>) {
+        if (items.isEmpty()) return
+        val badgeKeys = items.map { it.badgeKey }.toSet()
+        if (badgeKeys.isNotEmpty()) {
+            VeilNotificationListener.dismissBatch(badgeKeys)
+        }
+        val distinctPackages = items.map { it.packageName }.distinct()
+        distinctPackages.forEach { pkg ->
+            val fallbackKey = items.firstOrNull { it.packageName == pkg }?.sbnKey.orEmpty()
+            VeilNotificationListener.cancelAllNotificationsForPackage(
+                packageName = pkg,
+                fallbackSbnKey = fallbackKey,
+            )
+        }
+        interactionStateFlow.update { current ->
+            val nextDismissed = current.dismissedRadialFanNotificationTimestamps.toMutableMap()
+            items.forEach { item ->
+                val prev = nextDismissed[item.sbnKey] ?: Long.MIN_VALUE
+                nextDismissed[item.sbnKey] = maxOf(prev, item.timestampMs)
+            }
+            current.copy(dismissedRadialFanNotificationTimestamps = nextDismissed)
+        }
+    }
+
     fun openRadialFanNotification(item: RadialFanNotificationItem) {
         val opened = VeilNotificationListener.openNotificationPendingIntent(
             context = appContext,
@@ -3529,11 +3629,47 @@ class LauncherViewModel(
 
     fun collapseContactBubble() {
         interactionStateFlow.update { current ->
-            if (current.expandedContactBubbleId != null) {
-                current.copy(expandedContactBubbleId = null)
+            if (current.expandedContactBubbleId != null || current.adHocContactBubble != null) {
+                current.copy(
+                    expandedContactBubbleId = null,
+                    adHocContactBubble = null,
+                    adHocContactPhoneNumber = null,
+                )
             } else {
                 current
             }
+        }
+    }
+
+    fun openPinnedContactQuickReply(slot: FolderQuickSlot) {
+        if (!slot.isContact) return
+        val currentState = uiState.value
+        val deviceContact = currentState.deviceContacts.firstOrNull { it.lookupKey == slot.contactKey }
+        val liveThread = currentState.pinnedContactThreadsByKey[slot.contactKey]
+            ?: currentState.contactBubbles.firstOrNull { it.contactKey == slot.contactKey }
+        val displayName = deviceContact?.displayName?.ifBlank { slot.contactDisplayName }
+            ?: slot.contactDisplayName
+        val initials = slot.contactInitials.ifBlank { ContactsRepository.computeInitials(displayName) }
+        val bubble = liveThread ?: ContactBubbleThread(
+            threadId = slot.contactKey,
+            contactKey = slot.contactKey,
+            senderName = displayName,
+            initials = initials,
+            photoBitmap = deviceContact?.photoBitmap,
+            messageText = appContext.getString(R.string.quick_reply_start_message_hint),
+            timestampMs = System.currentTimeMillis(),
+            unreadCount = 0,
+            latestSbnKey = "",
+            sbnKeys = emptyList(),
+            packageName = "",
+            hasMarkAsReadAction = false,
+        )
+        interactionStateFlow.update { current ->
+            current.copy(
+                adHocContactBubble = bubble,
+                adHocContactPhoneNumber = deviceContact?.phoneNumbers?.firstOrNull(),
+                expandedContactBubbleId = bubble.threadId,
+            )
         }
     }
 
@@ -3557,7 +3693,9 @@ class LauncherViewModel(
     }
 
     fun swipeRightContactBubble(bubble: ContactBubbleThread) {
-        VeilNotificationListener.markAsReadAndDismiss(appContext, bubble.sbnKeys)
+        if (bubble.sbnKeys.isNotEmpty()) {
+            VeilNotificationListener.markAsReadAndDismiss(appContext, bubble.sbnKeys)
+        }
         interactionStateFlow.update { current ->
             val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
             current.copy(
@@ -3566,13 +3704,20 @@ class LauncherViewModel(
                 } else {
                     current.expandedContactBubbleId
                 },
+                adHocContactBubble = if (current.adHocContactBubble?.threadId == bubble.threadId) {
+                    null
+                } else {
+                    current.adHocContactBubble
+                },
                 bubbleReplyDrafts = updatedDrafts,
             )
         }
     }
 
     fun swipeLeftContactBubble(bubble: ContactBubbleThread) {
-        VeilNotificationListener.dismissMessagingWithoutRead(bubble.sbnKeys)
+        if (bubble.sbnKeys.isNotEmpty()) {
+            VeilNotificationListener.dismissMessagingWithoutRead(bubble.sbnKeys)
+        }
         interactionStateFlow.update { current ->
             val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
             current.copy(
@@ -3580,6 +3725,11 @@ class LauncherViewModel(
                     null
                 } else {
                     current.expandedContactBubbleId
+                },
+                adHocContactBubble = if (current.adHocContactBubble?.threadId == bubble.threadId) {
+                    null
+                } else {
+                    current.adHocContactBubble
                 },
                 bubbleReplyDrafts = updatedDrafts,
             )
@@ -3589,6 +3739,36 @@ class LauncherViewModel(
     fun sendContactBubbleReply(bubble: ContactBubbleThread, rawMessage: String) {
         val trimmed = rawMessage.trim()
         if (trimmed.isEmpty()) return
+        if (bubble.latestSbnKey.isBlank()) {
+            val phone = interactionStateFlow.value.adHocContactPhoneNumber
+                ?: uiState.value.deviceContacts
+                    .firstOrNull { it.lookupKey == bubble.contactKey }
+                    ?.phoneNumbers
+                    ?.firstOrNull()
+            val smsUri = Uri.parse("smsto:${Uri.encode(phone.orEmpty())}")
+            val composeIntent = Intent(Intent.ACTION_SENDTO, smsUri).apply {
+                putExtra("sms_body", trimmed)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val launched = runCatching {
+                appContext.startActivity(composeIntent)
+                true
+            }.getOrDefault(false)
+            if (launched) {
+                interactionStateFlow.update { current ->
+                    val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
+                    current.copy(
+                        expandedContactBubbleId = null,
+                        adHocContactBubble = null,
+                        adHocContactPhoneNumber = null,
+                        bubbleReplyDrafts = updatedDrafts,
+                    )
+                }
+            } else {
+                showStatusMessage(appContext.getString(R.string.quick_reply_send_failed))
+            }
+            return
+        }
         val sent = VeilNotificationListener.sendDirectReply(
             context = appContext,
             primarySbnKey = bubble.latestSbnKey,
@@ -3600,6 +3780,8 @@ class LauncherViewModel(
                 val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
                 current.copy(
                     expandedContactBubbleId = null,
+                    adHocContactBubble = null,
+                    adHocContactPhoneNumber = null,
                     bubbleReplyDrafts = updatedDrafts,
                 )
             }
@@ -3609,11 +3791,24 @@ class LauncherViewModel(
     }
 
     fun openContactBubbleConversation(bubble: ContactBubbleThread) {
-        VeilNotificationListener.openConversationThread(
-            context = appContext,
-            primarySbnKey = bubble.latestSbnKey,
-            fallbackPackageName = bubble.packageName,
-        )
+        if (bubble.latestSbnKey.isNotBlank()) {
+            VeilNotificationListener.openConversationThread(
+                context = appContext,
+                primarySbnKey = bubble.latestSbnKey,
+                fallbackPackageName = bubble.packageName,
+            )
+        } else {
+            val phone = interactionStateFlow.value.adHocContactPhoneNumber
+                ?: uiState.value.deviceContacts
+                    .firstOrNull { it.lookupKey == bubble.contactKey }
+                    ?.phoneNumbers
+                    ?.firstOrNull()
+            val smsUri = Uri.parse("smsto:${Uri.encode(phone.orEmpty())}")
+            val intent = Intent(Intent.ACTION_SENDTO, smsUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { appContext.startActivity(intent) }
+        }
         collapseContactBubble()
     }
 
