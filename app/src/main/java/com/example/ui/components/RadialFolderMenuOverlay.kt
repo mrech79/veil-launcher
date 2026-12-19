@@ -119,6 +119,11 @@ const val RADIAL_BOTTOM_DEADZONE_HALF_ANGLE_DEG = 45f
 const val RADIAL_UPPER_ARC_MIN_DEG = -225f
 const val RADIAL_UPPER_ARC_MAX_DEG = 45f
 const val RADIAL_CLEAR_LOCKIN_GRACE_MS = 220L
+const val RADIAL_CANCEL_DOWN_THRESHOLD_DP = 36f
+const val RADIAL_ENTER_LEVEL2_UP_THRESHOLD_DP = 34f
+const val RADIAL_EXIT_LEVEL2_DOWN_THRESHOLD_DP = 30f
+const val RADIAL_ENTER_LEVEL3_UP_THRESHOLD_DP = 32f
+const val RADIAL_EXIT_LEVEL3_DOWN_THRESHOLD_DP = 30f
 
 /**
  * Returns true if [angleDeg] (in standard Android screen coordinates where 0° = right,
@@ -786,9 +791,9 @@ fun resolveFolderSubArcModel(
 }
 
 /**
- * Computes screen-safe positions for a spotlighted folder's secondary mini-arc (Slots 1–4 +
- * optional adaptive 5th notification bubble), anchored cleanly beside the folder and biased
- * inward away from screen edges and the bottom thumb-occlusion zone.
+ * Computes screen-safe positions for a spotlighted folder's Level 2 shortcuts (Slots 1–4 +
+ * optional adaptive 5th notification bubble) arranged in a flattened, shallow horizontal bow
+ * with +32dp outward/above clearance and guaranteed non-overlapping clearance from all Level 1 icons.
  */
 fun computeRadialSubArcLayout(
     primaryLayout: RadialArcLayout,
@@ -812,7 +817,7 @@ fun computeRadialSubArcLayout(
 
     val safeDensity = density.coerceAtLeast(0.5f)
     val clampedScale = iconScale.coerceIn(0.85f, 1.35f)
-    val bubbleClearancePx = 28f * safeDensity * clampedScale
+    val bubbleClearancePx = 30f * safeDensity * clampedScale
     val leftLimit = maxOf(bubbleClearancePx, safeInsets.leftPx + bubbleClearancePx)
     val rightLimit = minOf(screenWidthPx - bubbleClearancePx, screenWidthPx - safeInsets.rightPx - bubbleClearancePx)
         .coerceAtLeast(leftLimit)
@@ -822,144 +827,155 @@ fun computeRadialSubArcLayout(
         screenHeightPx - safeInsets.bottomPx - bubbleClearancePx,
     ).coerceAtLeast(topLimit)
 
-    val origin = primaryLayout.originPx
     val anchor = folderSlot.centerPx
-    val outwardDeg = Math.toDegrees(
-        atan2((anchor.y - origin.y).toDouble(), (anchor.x - origin.x).toDouble()),
-    ).toFloat()
+    val count = subSlots.size
 
-    // Bias preferred sub-arc orientation inward away from left, right, or top screen edges.
+    // Generous inter-bubble spacing across a flattened, shallow near-horizontal bow.
+    val desiredSpacingPx = 58f * safeDensity * clampedScale
+    val maxAvailWidthPx = (rightLimit - leftLimit).coerceAtLeast(0f)
+    val effectiveSpacingPx = if (count <= 1) {
+        0f
+    } else {
+        minOf(desiredSpacingPx, maxAvailWidthPx / (count - 1).toFloat())
+    }
+    val totalHalfWidthPx = effectiveSpacingPx * (count - 1) * 0.5f
+
+    // Very gentle shallow curvature so outer bubbles never dip into neighboring Level 1 folders.
+    val maxBowDropPx = when {
+        count <= 2 -> 0f
+        count == 3 -> 6f * safeDensity
+        count == 4 -> 10f * safeDensity
+        else -> 13f * safeDensity
+    }
+
+    // +32dp extra clearance above the selected Level 1 folder (66dp baseline + 32dp = 98dp).
+    val baseClearancePx = 98f * safeDensity * clampedScale
+    val minLevel1ClearancePx = 60f * safeDensity * clampedScale
+    val level1Centers = primaryLayout.slots.map { it.centerPx }
+    val arcTopY = level1Centers.minOfOrNull { it.y } ?: anchor.y
+    val arcBottomY = level1Centers.maxOfOrNull { it.y } ?: anchor.y
+
+    val minBowCenterX = (leftLimit + totalHalfWidthPx).coerceAtMost(rightLimit)
+    val maxBowCenterX = (rightLimit - totalHalfWidthPx).coerceAtLeast(minBowCenterX)
     val screenCenterX = (leftLimit + rightLimit) * 0.5f
-    val desiredCenterDeg = when {
-        anchor.y < topLimit + 64f * safeDensity -> {
-            if (anchor.x <= screenCenterX) 15f else 165f
+    val preferredBowCenterX = anchor.x.coerceIn(minBowCenterX, maxBowCenterX)
+
+    fun buildCenters(bowCenterX: Float, bowCenterY: Float): List<Offset> {
+        val midIdx = (count - 1) * 0.5f
+        return List(count) { idx ->
+            val offsetIndex = idx - midIdx
+            val normT = if (midIdx > 0f) offsetIndex / midIdx else 0f
+            val x = (bowCenterX + offsetIndex * effectiveSpacingPx).coerceIn(leftLimit, rightLimit)
+            val y = (bowCenterY + maxBowDropPx * normT * normT).coerceIn(topLimit, bottomLimit)
+            Offset(x, y)
         }
-        anchor.x < leftLimit + 56f * safeDensity -> -38f
-        anchor.x > rightLimit - 56f * safeDensity -> -142f
-        else -> outwardDeg
     }
 
-    val desiredSpanDeg = when (subSlots.size) {
-        1 -> 0f
-        2 -> 48f
-        3 -> 92f
-        4 -> 132f
-        else -> 162f
+    fun minClearanceToLevel1(centers: List<Offset>): Float {
+        if (level1Centers.isEmpty()) return Float.MAX_VALUE
+        var minDist = Float.MAX_VALUE
+        for (b in centers) {
+            for (f in level1Centers) {
+                val d = hypot(b.x - f.x, b.y - f.y)
+                if (d < minDist) minDist = d
+            }
+        }
+        return minDist
     }
-    val minOriginClearancePx = primaryLayout.innerDeadzonePx + 24f * safeDensity
-    val candidateRadii = listOf(66f, 58f, 74f, 52f).map { it * safeDensity * clampedScale }
 
-    var bestRadius = candidateRadii.first()
-    var bestStartDeg = desiredCenterDeg - desiredSpanDeg * 0.5f
-    var bestEndDeg = desiredCenterDeg + desiredSpanDeg * 0.5f
-    var foundValid = false
+    val maxBowCenterY = (bottomLimit - maxBowDropPx).coerceAtLeast(topLimit)
+    val startAboveY = (anchor.y - baseClearancePx).coerceIn(topLimit, maxBowCenterY)
+    val aboveArcY = (arcTopY - minLevel1ClearancePx - maxBowDropPx - 4f * safeDensity)
+        .coerceIn(topLimit, maxBowCenterY)
 
-    for (subRadius in candidateRadii) {
-        val valid = BooleanArray(360)
-        var validCount = 0
-        for (i in 0 until 360) {
-            val deg = i - 180
-            val rad = deg * PI.toFloat() / 180f
-            val x = anchor.x + subRadius * cos(rad)
-            val y = anchor.y + subRadius * sin(rad)
-            val inBounds = x in leftLimit..rightLimit && y in topLimit..bottomLimit
-            val distToOrigin = hypot(x - origin.x, y - origin.y)
-            val angleFromOrigin = Math.toDegrees(
-                atan2((y - origin.y).toDouble(), (x - origin.x).toDouble()),
-            ).toFloat()
-            val ok = inBounds &&
-                distToOrigin >= minOriginClearancePx &&
-                !isAngleInBottomDeadZone(angleFromOrigin)
-            valid[i] = ok
-            if (ok) validCount++
+    var bestCenters = buildCenters(preferredBowCenterX, startAboveY)
+    var bestClearance = minClearanceToLevel1(bestCenters)
+
+    val stepYPx = 8f * safeDensity
+    val upwardCandidatesY = buildList {
+        var y = startAboveY
+        while (y >= topLimit) {
+            add(y)
+            y -= stepYPx
         }
-        if (validCount == 0) continue
+        if (lastOrNull() != topLimit) add(topLimit)
+        if (aboveArcY in topLimit..maxBowCenterY) add(aboveArcY)
+    }.distinct()
 
-        val runs = mutableListOf<RadialAngleInterval>()
-        if (validCount == 360) {
-            runs.add(RadialAngleInterval(-180f, 180f, allValid = true))
-        } else {
-            var idx = 0
-            while (idx < 360) {
-                if (!valid[idx]) {
-                    idx++
-                    continue
-                }
-                val start = idx
-                while (idx + 1 < 360 && valid[idx + 1]) idx++
-                runs.add(RadialAngleInterval((start - 180).toFloat(), (idx - 180).toFloat()))
-                idx++
-            }
-            if (runs.size >= 2 && valid[0] && valid[359]) {
-                val first = runs.removeAt(0)
-                val last = runs.removeAt(runs.lastIndex)
-                runs.add(RadialAngleInterval(last.startDeg, first.endDeg + 360f))
-            }
-        }
-
-        fun angularDistance(a: Float, b: Float): Float {
-            var d = (a - b) % 360f
-            if (d > 180f) d -= 360f
-            if (d < -180f) d += 360f
-            return abs(d)
-        }
-
-        val chosenRun = runs.maxWithOrNull(
-            compareBy<RadialAngleInterval> { minOf(it.spanDeg, desiredSpanDeg.coerceAtLeast(36f)) }
-                .thenBy { -angularDistance((it.startDeg + it.endDeg) * 0.5f, desiredCenterDeg) },
-        ) ?: continue
-
-        if (subSlots.size == 1 || chosenRun.spanDeg >= minOf(desiredSpanDeg * 0.65f, 40f)) {
-            bestRadius = subRadius
-            if (subSlots.size == 1) {
-                var target = desiredCenterDeg
-                while (target < chosenRun.startDeg) target += 360f
-                while (target > chosenRun.endDeg) target -= 360f
-                val snapped = if (target in chosenRun.startDeg..chosenRun.endDeg) {
-                    target
-                } else {
-                    (chosenRun.startDeg + chosenRun.endDeg) * 0.5f
-                }
-                bestStartDeg = snapped
-                bestEndDeg = snapped
-            } else {
-                val span = minOf(chosenRun.spanDeg, desiredSpanDeg)
-                var target = desiredCenterDeg
-                while (target < chosenRun.startDeg) target += 360f
-                while (target > chosenRun.endDeg) target -= 360f
-                val center = target.coerceIn(
-                    chosenRun.startDeg + span * 0.5f,
-                    chosenRun.endDeg - span * 0.5f,
-                )
-                bestStartDeg = center - span * 0.5f
-                bestEndDeg = center + span * 0.5f
-            }
-            foundValid = true
+    var foundClearAbove = false
+    for (candY in upwardCandidatesY) {
+        val centers = buildCenters(preferredBowCenterX, candY)
+        val clearance = minClearanceToLevel1(centers)
+        if (clearance >= minLevel1ClearancePx) {
+            bestCenters = centers
+            bestClearance = clearance
+            foundClearAbove = true
             break
+        }
+        if (clearance > bestClearance) {
+            bestCenters = centers
+            bestClearance = clearance
+        }
+    }
+
+    // Fallback when dome sits near the very top edge and upward space is exhausted.
+    if (!foundClearAbove) {
+        val candidateXs = listOf(
+            preferredBowCenterX,
+            screenCenterX.coerceIn(minBowCenterX, maxBowCenterX),
+            minBowCenterX,
+            maxBowCenterX,
+        ).distinct()
+        val belowStartY = maxOf(
+            anchor.y + baseClearancePx * 0.85f,
+            arcBottomY + minLevel1ClearancePx + 4f * safeDensity,
+        ).coerceIn(topLimit, maxBowCenterY)
+        val fallbackYs = buildList {
+            add(topLimit)
+            var y = belowStartY
+            while (y <= maxBowCenterY) {
+                add(y)
+                y += stepYPx
+            }
+        }.distinct()
+        for (candY in fallbackYs) {
+            for (candX in candidateXs) {
+                val centers = buildCenters(candX, candY)
+                val clearance = minClearanceToLevel1(centers)
+                if (clearance > bestClearance) {
+                    bestCenters = centers
+                    bestClearance = clearance
+                }
+                if (bestClearance >= minLevel1ClearancePx) break
+            }
+            if (bestClearance >= minLevel1ClearancePx) break
         }
     }
 
     val hitRadiusPx = 28f * safeDensity * clampedScale
-    val stepDeg = if (subSlots.size <= 1) 0f else (bestEndDeg - bestStartDeg) / (subSlots.size - 1).toFloat()
     val layoutSlots = subSlots.mapIndexed { index, subSlot ->
-        val angleDeg = bestStartDeg + stepDeg * index
-        val rad = angleDeg * PI.toFloat() / 180f
-        val rawX = (anchor.x + bestRadius * cos(rad)).coerceIn(leftLimit, rightLimit)
-        val maxNonDeadY = origin.y + abs(rawX - origin.x) - 0.5f
-        val effectiveBottom = if (foundValid) bottomLimit else minOf(bottomLimit, maxNonDeadY).coerceAtLeast(topLimit)
-        val rawY = (anchor.y + bestRadius * sin(rad)).coerceIn(topLimit, effectiveBottom)
+        val center = bestCenters[index]
+        val angleDeg = Math.toDegrees(
+            atan2((center.y - anchor.y).toDouble(), (center.x - anchor.x).toDouble()),
+        ).toFloat()
         RadialSubArcSlotLayout(
             slotId = subSlot.slotId,
             angleDeg = angleDeg,
-            centerPx = Offset(rawX, rawY),
+            centerPx = center,
             hitRadiusPx = hitRadiusPx,
         )
     }
 
+    val avgRadius = layoutSlots
+        .map { hypot(it.centerPx.x - anchor.x, it.centerPx.y - anchor.y) }
+        .average()
+        .toFloat()
+        .coerceAtLeast(baseClearancePx)
+
     return RadialSubArcLayout(
         folderId = subArcModel.folderId,
         anchorCenterPx = anchor,
-        subRadiusPx = bestRadius,
+        subRadiusPx = avgRadius,
         slots = layoutSlots,
     )
 }
@@ -1063,10 +1079,24 @@ fun computeExpandedNotificationBoxBounds(
     )
 }
 
+enum class RadialFanTier {
+    CANCELLED,
+    LEVEL_1_FOLDERS,
+    LEVEL_2_SUB_ARC,
+    LEVEL_3_NOTIFICATION_BOX,
+}
+
 @Immutable
 data class RadialFanGestureState(
+    val tier: RadialFanTier = RadialFanTier.LEVEL_1_FOLDERS,
     val activeSlotId: String? = null,
     val slotEntryPointerPx: Offset = Offset.Zero,
+    val level1LiftAnchorPx: Offset = Offset.Zero,
+    val lastPointerPx: Offset = Offset.Zero,
+    val level2AnchorPx: Offset = Offset.Zero,
+    val level2EntrySlotIndex: Int = 0,
+    val cancelledAnchorPx: Offset = Offset.Zero,
+    val cancelledFromSlotId: String? = null,
     val isStackScrollLocked: Boolean = false,
     val stackLockAnchorYPx: Float = 0f,
     val highlightedNotificationIndex: Int? = null,
@@ -1078,7 +1108,9 @@ data class RadialFanGestureState(
     val notificationBoxAnchorYPx: Float = 0f,
     val isClearAutoPreSelected: Boolean = false,
     val clearPreSelectEnteredAtMs: Long = 0L,
-)
+) {
+    val isCancelled: Boolean get() = tier == RadialFanTier.CANCELLED
+}
 
 /**
  * Enforces the short lock-in grace period when "Clear Notifications" was auto pre-selected
@@ -1132,101 +1164,194 @@ fun stepRadialFanGesture(
     val safeDensity = density.coerceAtLeast(0.5f)
     val scrollStepPx = 36f * safeDensity
     val scrubStepPx = 30f * safeDensity
+    val level2ScrubStepXPx = 34f * safeDensity
+    val cancelDownThresholdPx = RADIAL_CANCEL_DOWN_THRESHOLD_DP * safeDensity
+    val enterLevel2UpThresholdPx = RADIAL_ENTER_LEVEL2_UP_THRESHOLD_DP * safeDensity
+    val exitLevel2DownThresholdPx = RADIAL_EXIT_LEVEL2_DOWN_THRESHOLD_DP * safeDensity
+    val enterLevel3UpThresholdPx = RADIAL_ENTER_LEVEL3_UP_THRESHOLD_DP * safeDensity
+    val exitLevel3DownThresholdPx = RADIAL_EXIT_LEVEL3_DOWN_THRESHOLD_DP * safeDensity
     val unlockDownThresholdPx = 42f * safeDensity
     val lockUpwardThresholdPx = 28f * safeDensity
 
-    // 0) Active expanded notification box (from Slot 5 or a Pinned App with active alerts):
-    //    One-thumb vertical scrubbing between notification rows and bottom Clear Notifications button.
-    val currentFolderIdForSub = current.activeSlotId?.takeIf { it.startsWith("folder_") }?.removePrefix("folder_")
-    val activeSubLayout = currentFolderIdForSub?.let { subArcLayouts[it] }
-    val activeSubModel = currentFolderIdForSub?.let { subArcModels[it] }
-    if (current.isNotificationBoxOpen && currentFolderIdForSub != null && activeSubLayout != null && activeSubModel != null) {
-        val boxModel = resolveSubSlotNotificationBoxModel(activeSubModel, current.activeSubSlotId)
-        val activeBubbleLayout = activeSubLayout.slots.firstOrNull { it.slotId == current.activeSubSlotId }
-        if (boxModel != null && activeBubbleLayout != null) {
-            val distFromOrigin = hypot(
-                pointerPx.x - layout.originPx.x,
-                pointerPx.y - layout.originPx.y,
-            )
-            val horizFromBubble = abs(pointerPx.x - activeBubbleLayout.centerPx.x)
-            val otherSubHit = hitTestRadialSubArcSlot(activeSubLayout, pointerPx)
-                ?.takeIf { it.slotId != current.activeSubSlotId }
-            val shouldStayInBox = distFromOrigin >= layout.innerDeadzonePx * 0.85f &&
-                otherSubHit == null &&
-                horizFromBubble <= 82f * safeDensity
-            if (shouldStayInBox) {
-                val rowCount = boxModel.displayedNotifications.size
-                val baseIdx = when (val def = boxModel.defaultSelection) {
-                    is NotificationBoxSelection.NotificationRow -> def.index.coerceIn(0, (rowCount - 1).coerceAtLeast(0))
-                    NotificationBoxSelection.ClearAllButton -> rowCount
-                }
-                val deltaY = pointerPx.y - current.notificationBoxAnchorYPx
-                val stepOffset = (deltaY / scrubStepPx).toInt()
-                val targetIdx = (baseIdx + stepOffset).coerceIn(0, rowCount)
-                val nextSelection = if (targetIdx >= rowCount) {
-                    NotificationBoxSelection.ClearAllButton
-                } else {
-                    NotificationBoxSelection.NotificationRow(targetIdx)
-                }
-                // Once the user actively scrubs onto a notification row, Clear is no longer an accidental auto-selection.
-                val stillAutoClear = current.isClearAutoPreSelected &&
-                    nextSelection == NotificationBoxSelection.ClearAllButton
-                return current.copy(
-                    notificationBoxSelection = nextSelection,
-                    isClearAutoPreSelected = stillAutoClear,
-                )
-            }
-        }
-    }
+    val dxOrigin = pointerPx.x - layout.originPx.x
+    val dyOrigin = pointerPx.y - layout.originPx.y
+    val distFromOrigin = hypot(dxOrigin, dyOrigin)
+    val rawAngleFromOriginDeg = Math.toDegrees(atan2(dyOrigin.toDouble(), dxOrigin.toDouble())).toFloat()
+    val inCenterDeadZone = distFromOrigin < layout.innerDeadzonePx
+    val inBottomCancelCone = distFromOrigin >= 16f * safeDensity && isAngleInBottomDeadZone(rawAngleFromOriginDeg)
 
-    // 0b) Sub-arc hit-testing for the currently spotlighted folder (Slots 1–4 + Slot 5).
-    if (currentFolderIdForSub != null && activeSubLayout != null && activeSubModel != null && activeSubLayout.slots.isNotEmpty()) {
-        val hitSub = hitTestRadialSubArcSlot(activeSubLayout, pointerPx)
-        if (hitSub != null) {
-            val boxModel = resolveSubSlotNotificationBoxModel(activeSubModel, hitSub.slotId)
-            return if (boxModel != null) {
-                val isSameSub = current.activeSubSlotId == hitSub.slotId && current.isNotificationBoxOpen
-                val autoClear = boxModel.requiresClearGrace &&
-                    boxModel.defaultSelection == NotificationBoxSelection.ClearAllButton
-                if (isSameSub) {
-                    current
-                } else {
-                    current.copy(
-                        isStackScrollLocked = false,
-                        highlightedNotificationIndex = null,
-                        isClearAllArmed = false,
-                        activeSubSlotId = hitSub.slotId,
-                        isNotificationBoxOpen = true,
-                        notificationBoxSelection = boxModel.defaultSelection,
-                        notificationBoxAnchorYPx = pointerPx.y,
-                        isClearAutoPreSelected = autoClear,
-                        clearPreSelectEnteredAtMs = if (autoClear) nowMs else 0L,
-                    )
-                }
-            } else {
-                current.copy(
-                    isStackScrollLocked = false,
-                    highlightedNotificationIndex = null,
-                    isClearAllArmed = false,
-                    activeSubSlotId = hitSub.slotId,
+    val currentFolderId = current.activeSlotId?.takeIf { it.startsWith("folder_") }?.removePrefix("folder_")
+    val activeSubLayout = currentFolderId?.let { subArcLayouts[it] }
+    val activeSubModel = currentFolderId?.let { subArcModels[it] }
+    val orderedSubSlots = activeSubLayout?.slots?.sortedBy { it.centerPx.x }.orEmpty()
+
+    fun makeCancelledState(fromSlotId: String?): RadialFanGestureState = RadialFanGestureState(
+        tier = RadialFanTier.CANCELLED,
+        activeSlotId = null,
+        lastPointerPx = pointerPx,
+        cancelledAnchorPx = pointerPx,
+        cancelledFromSlotId = fromSlotId,
+    )
+
+    // -------------------------------------------------------------------------
+    // TIER 3: Expanded Notification Box (relative vertical scrubbing + >=30dp down to Level 2)
+    // -------------------------------------------------------------------------
+    if (
+        (current.tier == RadialFanTier.LEVEL_3_NOTIFICATION_BOX || current.isNotificationBoxOpen) &&
+        currentFolderId != null &&
+        activeSubLayout != null &&
+        activeSubModel != null &&
+        orderedSubSlots.isNotEmpty()
+    ) {
+        val boxModel = resolveSubSlotNotificationBoxModel(activeSubModel, current.activeSubSlotId)
+        if (boxModel != null) {
+            val rowCount = boxModel.displayedNotifications.size
+            val baseIdx = when (val def = boxModel.defaultSelection) {
+                is NotificationBoxSelection.NotificationRow -> def.index.coerceIn(0, (rowCount - 1).coerceAtLeast(0))
+                NotificationBoxSelection.ClearAllButton -> rowCount
+            }
+            val deltaY = pointerPx.y - current.notificationBoxAnchorYPx
+            // Exit Level 3 when sliding >=30dp past the bottom of the box (for 2+ apps anchored at Clear,
+            // bottomItemOffsetPx is 0 so >=30dp below the Level 3 anchor immediately returns to Level 2).
+            val bottomItemOffsetPx = (rowCount - baseIdx) * scrubStepPx
+            val shouldDropToLevel2 = deltaY >= bottomItemOffsetPx + exitLevel3DownThresholdPx ||
+                distFromOrigin < layout.innerDeadzonePx * 0.85f
+            if (shouldDropToLevel2) {
+                val restoredIdx = orderedSubSlots
+                    .indexOfFirst { it.slotId == current.activeSubSlotId }
+                    .takeIf { it >= 0 }
+                    ?: ((orderedSubSlots.size - 1) / 2)
+                return current.copy(
+                    tier = RadialFanTier.LEVEL_2_SUB_ARC,
+                    activeSubSlotId = orderedSubSlots[restoredIdx].slotId,
+                    level2AnchorPx = pointerPx,
+                    level2EntrySlotIndex = restoredIdx,
+                    lastPointerPx = pointerPx,
                     isNotificationBoxOpen = false,
                     notificationBoxSelection = null,
+                    notificationBoxAnchorYPx = 0f,
                     isClearAutoPreSelected = false,
                     clearPreSelectEnteredAtMs = 0L,
                 )
             }
+
+            val stepOffset = (deltaY / scrubStepPx).toInt()
+            val targetIdx = (baseIdx + stepOffset).coerceIn(0, rowCount)
+            val nextSelection = if (targetIdx >= rowCount) {
+                NotificationBoxSelection.ClearAllButton
+            } else {
+                NotificationBoxSelection.NotificationRow(targetIdx)
+            }
+            val stillAutoClear = current.isClearAutoPreSelected &&
+                nextSelection == NotificationBoxSelection.ClearAllButton
+            // Gently track anchor on excessive upward overshoot past row 0 so pulling down responds promptly.
+            val minAllowedAnchorY = pointerPx.y + baseIdx * scrubStepPx + scrubStepPx * 0.65f
+            val adjustedAnchorY = minOf(current.notificationBoxAnchorYPx, minAllowedAnchorY)
+            return current.copy(
+                tier = RadialFanTier.LEVEL_3_NOTIFICATION_BOX,
+                isNotificationBoxOpen = true,
+                notificationBoxSelection = nextSelection,
+                notificationBoxAnchorYPx = adjustedAnchorY,
+                isClearAutoPreSelected = stillAutoClear,
+                lastPointerPx = pointerPx,
+            )
         }
     }
 
-    // 1) Locked stack-scroll mode (legacy fallback when a folder has no sub-arc slots):
+    // -------------------------------------------------------------------------
+    // TIER 2: Locked Sub-Arc (4 Pinned Slots + Adaptive 5th Notification Bubble)
+    // - Horizontal movement scrubs smoothly across active folder's Level 2 bubbles (never switches folders)
+    // - Slide down >=30dp from Level 2 vertical baseline -> returns to Level 1
+    // - Slide up >=32dp while highlighting 5th Notification Bubble or alert Pinned App -> locks into Level 3
+    // -------------------------------------------------------------------------
+    if (
+        current.tier == RadialFanTier.LEVEL_2_SUB_ARC &&
+        currentFolderId != null &&
+        activeSubLayout != null &&
+        activeSubModel != null &&
+        orderedSubSlots.isNotEmpty()
+    ) {
+        val downwardFromLevel2 = pointerPx.y - current.level2AnchorPx.y
+        if (downwardFromLevel2 >= exitLevel2DownThresholdPx || distFromOrigin < layout.innerDeadzonePx * 0.85f) {
+            return current.copy(
+                tier = RadialFanTier.LEVEL_1_FOLDERS,
+                slotEntryPointerPx = pointerPx,
+                level1LiftAnchorPx = pointerPx,
+                lastPointerPx = pointerPx,
+                level2AnchorPx = Offset.Zero,
+                level2EntrySlotIndex = 0,
+                activeSubSlotId = null,
+                isNotificationBoxOpen = false,
+                notificationBoxSelection = null,
+                notificationBoxAnchorYPx = 0f,
+                isClearAutoPreSelected = false,
+                clearPreSelectEnteredAtMs = 0L,
+            )
+        }
+
+        val entryIdx = current.level2EntrySlotIndex.coerceIn(0, orderedSubSlots.lastIndex)
+        val deltaX = pointerPx.x - current.level2AnchorPx.x
+        val stepOffset = (deltaX / level2ScrubStepXPx).roundToInt()
+        val targetIdx = (entryIdx + stepOffset).coerceIn(0, orderedSubSlots.lastIndex)
+        val nextSubSlot = orderedSubSlots[targetIdx]
+
+        // Gently clamp horizontal anchor at arc ends so reversing direction scrubs immediately.
+        val maxDeltaX = (orderedSubSlots.lastIndex - entryIdx) * level2ScrubStepXPx + level2ScrubStepXPx * 0.45f
+        val minDeltaX = (0 - entryIdx) * level2ScrubStepXPx - level2ScrubStepXPx * 0.45f
+        val clampedAnchorX = current.level2AnchorPx.x.coerceIn(
+            pointerPx.x - maxDeltaX,
+            pointerPx.x - minDeltaX,
+        )
+
+        val upwardFromLevel2 = current.level2AnchorPx.y - pointerPx.y
+        val stepDx = if (current.lastPointerPx != Offset.Zero) abs(pointerPx.x - current.lastPointerPx.x) else 0f
+        val stepDyUp = if (current.lastPointerPx != Offset.Zero) {
+            (current.lastPointerPx.y - pointerPx.y).coerceAtLeast(0f)
+        } else {
+            upwardFromLevel2.coerceAtLeast(0f)
+        }
+        val boxModel = resolveSubSlotNotificationBoxModel(activeSubModel, nextSubSlot.slotId)
+        val canEnterLevel3 = upwardFromLevel2 >= enterLevel3UpThresholdPx &&
+            stepDx <= maxOf(28f * safeDensity, stepDyUp * 1.25f)
+
+        if (boxModel != null && canEnterLevel3) {
+            val autoClear = boxModel.requiresClearGrace &&
+                boxModel.defaultSelection == NotificationBoxSelection.ClearAllButton
+            return current.copy(
+                tier = RadialFanTier.LEVEL_3_NOTIFICATION_BOX,
+                activeSubSlotId = nextSubSlot.slotId,
+                level2AnchorPx = Offset(clampedAnchorX, current.level2AnchorPx.y),
+                lastPointerPx = pointerPx,
+                isStackScrollLocked = false,
+                highlightedNotificationIndex = null,
+                isClearAllArmed = false,
+                isNotificationBoxOpen = true,
+                notificationBoxSelection = boxModel.defaultSelection,
+                notificationBoxAnchorYPx = pointerPx.y,
+                isClearAutoPreSelected = autoClear,
+                clearPreSelectEnteredAtMs = if (autoClear) nowMs else 0L,
+            )
+        }
+
+        return current.copy(
+            tier = RadialFanTier.LEVEL_2_SUB_ARC,
+            activeSubSlotId = nextSubSlot.slotId,
+            level2AnchorPx = Offset(clampedAnchorX, current.level2AnchorPx.y),
+            lastPointerPx = pointerPx,
+            isNotificationBoxOpen = false,
+            notificationBoxSelection = null,
+            isClearAutoPreSelected = false,
+            clearPreSelectEnteredAtMs = 0L,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Legacy locked stack-scroll mode (only when a folder has no sub-arc model/slots)
+    // -------------------------------------------------------------------------
     if (current.isStackScrollLocked) {
         val folderId = current.activeSlotId?.removePrefix("folder_")
         val count = folderId?.let { folderNotificationCounts[it] } ?: 0
         if (folderId != null && count > 0) {
-            val distFromOrigin = hypot(
-                pointerPx.x - layout.originPx.x,
-                pointerPx.y - layout.originPx.y,
-            )
             val upwardTravelPx = current.stackLockAnchorYPx - pointerPx.y
             val shouldUnlock = distFromOrigin < layout.innerDeadzonePx * 0.85f ||
                 upwardTravelPx < -unlockDownThresholdPx
@@ -1236,8 +1361,10 @@ fun stepRadialFanGesture(
                 val maxTrackedAnchorY = pointerPx.y + (count - 1) * scrollStepPx + scrollStepPx * 0.75f
                 val adjustedAnchorY = minOf(current.stackLockAnchorYPx, maxTrackedAnchorY)
                 return current.copy(
+                    tier = RadialFanTier.LEVEL_1_FOLDERS,
                     stackLockAnchorYPx = adjustedAnchorY,
                     highlightedNotificationIndex = clampedIndex,
+                    lastPointerPx = pointerPx,
                     isClearAllArmed = false,
                     activeSubSlotId = null,
                     isNotificationBoxOpen = false,
@@ -1247,8 +1374,10 @@ fun stepRadialFanGesture(
         }
     }
 
-    // 2) Settings gear Clear All pill arming/disarming.
-    if (current.activeSlotId == RADIAL_BUTTON_SETTINGS_ID) {
+    // -------------------------------------------------------------------------
+    // Settings gear Clear All pill arming/disarming
+    // -------------------------------------------------------------------------
+    if (current.tier == RadialFanTier.LEVEL_1_FOLDERS && current.activeSlotId == RADIAL_BUTTON_SETTINGS_ID) {
         val inflatedPill = clearAllPillBoundsPx?.inflate(12f * safeDensity)
         val insidePill = inflatedPill?.contains(pointerPx) == true
         val upwardFromGear = if (current.slotEntryPointerPx != Offset.Zero) {
@@ -1269,8 +1398,10 @@ fun stepRadialFanGesture(
                 )
             if (stillArmed) {
                 return current.copy(
+                    tier = RadialFanTier.LEVEL_1_FOLDERS,
                     activeSlotId = RADIAL_BUTTON_SETTINGS_ID,
                     isClearAllArmed = true,
+                    lastPointerPx = pointerPx,
                 )
             }
         } else if (
@@ -1278,11 +1409,13 @@ fun stepRadialFanGesture(
             (upwardFromGear >= lockUpwardThresholdPx && horizFromGear <= 64f * safeDensity)
         ) {
             return current.copy(
+                tier = RadialFanTier.LEVEL_1_FOLDERS,
                 activeSlotId = RADIAL_BUTTON_SETTINGS_ID,
                 isStackScrollLocked = false,
                 highlightedNotificationIndex = null,
                 isClearAllArmed = true,
                 clearAllAnchorYPx = pointerPx.y,
+                lastPointerPx = pointerPx,
                 activeSubSlotId = null,
                 isNotificationBoxOpen = false,
                 notificationBoxSelection = null,
@@ -1290,21 +1423,109 @@ fun stepRadialFanGesture(
         }
     }
 
-    // 3) Check transition from a spotlighted folder with active notifications into stack-scroll mode
-    //    (only when no sub-arc slots are configured/provided for that folder).
     val hitSlot = hitTestRadialSlot(layout, pointerPx)
-    val hasSubArcForCurrent = activeSubLayout != null && activeSubLayout.slots.isNotEmpty()
-    if (!hasSubArcForCurrent && current.activeSlotId != null && current.activeSlotId.startsWith("folder_")) {
-        val currentFolderId = current.activeSlotId.removePrefix("folder_")
+
+    // -------------------------------------------------------------------------
+    // CANCELLED state: stay cancelled until thumb returns cleanly to a valid Level 1 slot
+    // -------------------------------------------------------------------------
+    if (current.tier == RadialFanTier.CANCELLED) {
+        if (inCenterDeadZone || inBottomCancelCone || hitSlot == null) {
+            return current.copy(
+                tier = RadialFanTier.CANCELLED,
+                activeSlotId = null,
+                lastPointerPx = pointerPx,
+            )
+        }
+        val stillNearCancelledSlot = hitSlot.entryId == current.cancelledFromSlotId &&
+            pointerPx.y > current.cancelledAnchorPx.y - 24f * safeDensity
+        if (stillNearCancelledSlot) {
+            return current.copy(
+                tier = RadialFanTier.CANCELLED,
+                activeSlotId = null,
+                lastPointerPx = pointerPx,
+            )
+        }
+        return RadialFanGestureState(
+            tier = RadialFanTier.LEVEL_1_FOLDERS,
+            activeSlotId = hitSlot.entryId,
+            slotEntryPointerPx = pointerPx,
+            level1LiftAnchorPx = pointerPx,
+            lastPointerPx = pointerPx,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // TIER 1: Exit / Cancel Route (downward >=36dp from folder lock anchor, or center dead-zone / bottom 90° cone)
+    // -------------------------------------------------------------------------
+    if (current.activeSlotId != null && current.slotEntryPointerPx != Offset.Zero) {
+        val downwardFromAnchor = pointerPx.y - current.slotEntryPointerPx.y
+        val horizFromAnchor = abs(pointerPx.x - current.slotEntryPointerPx.x)
+        val predominantlyDown = downwardFromAnchor >= cancelDownThresholdPx &&
+            (hitSlot == null || hitSlot.entryId == current.activeSlotId || downwardFromAnchor >= horizFromAnchor * 0.9f)
+        if (predominantlyDown) {
+            return makeCancelledState(current.activeSlotId)
+        }
+    }
+    if (inBottomCancelCone || (inCenterDeadZone && (current.activeSlotId != null || current.lastPointerPx != Offset.Zero))) {
+        return makeCancelledState(current.activeSlotId)
+    }
+
+    // -------------------------------------------------------------------------
+    // TIER 1 -> TIER 2: Slide upward >=34dp (with horizontal-to-vertical ratio & slow-sweep guard)
+    // -------------------------------------------------------------------------
+    val hasSubArcForCurrent = activeSubLayout != null &&
+        activeSubModel != null &&
+        orderedSubSlots.isNotEmpty()
+    val effectiveLiftAnchor = if (current.level1LiftAnchorPx != Offset.Zero) {
+        current.level1LiftAnchorPx
+    } else {
+        current.slotEntryPointerPx
+    }
+    if (hasSubArcForCurrent && effectiveLiftAnchor != Offset.Zero) {
+        val upwardFromAnchor = effectiveLiftAnchor.y - pointerPx.y
+        val horizFromAnchor = abs(pointerPx.x - effectiveLiftAnchor.x)
+        val stepDx = if (current.lastPointerPx != Offset.Zero) abs(pointerPx.x - current.lastPointerPx.x) else 0f
+        val stepDyUp = if (current.lastPointerPx != Offset.Zero) {
+            (current.lastPointerPx.y - pointerPx.y).coerceAtLeast(0f)
+        } else {
+            upwardFromAnchor.coerceAtLeast(0f)
+        }
+        val ratioGuardOk = upwardFromAnchor >= enterLevel2UpThresholdPx &&
+            upwardFromAnchor >= horizFromAnchor * 1.20f
+        val horizontalSweepSlowed = stepDx <= maxOf(14f * safeDensity, stepDyUp * 0.85f)
+        val stillAlignedWithFolder = hitSlot == null || hitSlot.entryId == current.activeSlotId ||
+            upwardFromAnchor >= horizFromAnchor * 1.45f
+
+        if (ratioGuardOk && horizontalSweepSlowed && stillAlignedWithFolder) {
+            val centerIdx = (orderedSubSlots.size - 1) / 2
+            val entryIdx = orderedSubSlots.indices.minWithOrNull(
+                compareBy<Int> { abs(orderedSubSlots[it].centerPx.x - pointerPx.x) }
+                    .thenBy { abs(it - centerIdx) },
+            ) ?: centerIdx
+            return current.copy(
+                tier = RadialFanTier.LEVEL_2_SUB_ARC,
+                activeSubSlotId = orderedSubSlots[entryIdx].slotId,
+                level2AnchorPx = pointerPx,
+                level2EntrySlotIndex = entryIdx,
+                lastPointerPx = pointerPx,
+                isStackScrollLocked = false,
+                highlightedNotificationIndex = null,
+                isClearAllArmed = false,
+                isNotificationBoxOpen = false,
+                notificationBoxSelection = null,
+                isClearAutoPreSelected = false,
+                clearPreSelectEnteredAtMs = 0L,
+            )
+        }
+    }
+
+    // Legacy fallback: folder with active notifications but no sub-arc slots -> stack-scroll mode
+    if (!hasSubArcForCurrent && currentFolderId != null) {
         val activeCount = folderNotificationCounts[currentFolderId] ?: 0
         if (activeCount > 0 && current.slotEntryPointerPx != Offset.Zero) {
             val upwardFromEntry = current.slotEntryPointerPx.y - pointerPx.y
             val horizontalFromEntry = abs(pointerPx.x - current.slotEntryPointerPx.x)
             val currentSlot = layout.slots.firstOrNull { it.entryId == current.activeSlotId }
-            val distFromOrigin = hypot(
-                pointerPx.x - layout.originPx.x,
-                pointerPx.y - layout.originPx.y,
-            )
             val isTopSector = currentSlot != null && abs(currentSlot.angleDeg - (-90f)) <= 32f
             val minDistForTopLock = minOf(layout.radiusPx * 0.58f, 108f * safeDensity)
             val meetsDistance = !isTopSector || distFromOrigin >= minDistForTopLock
@@ -1316,58 +1537,58 @@ fun stepRadialFanGesture(
 
             if (meetsDistance && mostlyUpward && stillAlignedWithFolder) {
                 return current.copy(
+                    tier = RadialFanTier.LEVEL_1_FOLDERS,
                     isStackScrollLocked = true,
                     stackLockAnchorYPx = pointerPx.y,
                     highlightedNotificationIndex = 0,
                     isClearAllArmed = false,
+                    lastPointerPx = pointerPx,
                 )
             }
         }
     }
 
-    // 3b) While moving radially outward from a spotlighted folder toward its own sub-arc, keep the
-    //     folder latched if the pointer is within the corridor around the folder & its sub-slots.
-    if (hasSubArcForCurrent && current.activeSlotId != null && activeSubLayout != null) {
-        val folderCenter = activeSubLayout.anchorCenterPx
-        val distToFolder = (pointerPx - folderCenter).getDistance()
-        val nearSubCorridor = activeSubLayout.slots.any {
-            (pointerPx - it.centerPx).getDistance() <= it.hitRadiusPx * 1.65f
-        }
-        if ((hitSlot == null || hitSlot.entryId == current.activeSlotId) &&
-            (distToFolder <= activeSubLayout.subRadiusPx + 42f * safeDensity || nearSubCorridor)
-        ) {
-            val distFromOrigin = hypot(pointerPx.x - layout.originPx.x, pointerPx.y - layout.originPx.y)
-            if (distFromOrigin >= layout.innerDeadzonePx) {
-                return current.copy(
-                    activeSubSlotId = null,
-                    isNotificationBoxOpen = false,
-                    notificationBoxSelection = null,
-                    isClearAutoPreSelected = false,
-                    clearPreSelectEnteredAtMs = 0L,
-                )
-            }
-        }
-    }
-
-    // 4) Standard arc slot hit-testing.
+    // -------------------------------------------------------------------------
+    // TIER 1: Standard 270° arc folder highlighting
+    // -------------------------------------------------------------------------
     return if (hitSlot?.entryId != current.activeSlotId) {
-        RadialFanGestureState(
-            activeSlotId = hitSlot?.entryId,
-            slotEntryPointerPx = if (hitSlot != null) pointerPx else Offset.Zero,
-            isStackScrollLocked = false,
-            stackLockAnchorYPx = 0f,
-            highlightedNotificationIndex = null,
-            isClearAllArmed = false,
-            clearAllAnchorYPx = 0f,
-        )
+        if (hitSlot != null) {
+            RadialFanGestureState(
+                tier = RadialFanTier.LEVEL_1_FOLDERS,
+                activeSlotId = hitSlot.entryId,
+                slotEntryPointerPx = pointerPx,
+                level1LiftAnchorPx = pointerPx,
+                lastPointerPx = pointerPx,
+            )
+        } else {
+            makeCancelledState(current.activeSlotId)
+        }
     } else if (hitSlot != null) {
-        val nextEntryPointer = if (pointerPx.y > current.slotEntryPointerPx.y) {
+        // Re-anchor cancel baseline only on pure horizontal sweeps; re-anchor lift baseline on
+        // horizontal sweeps or downward settling so sliding up 34dp after settling always locks Level 2.
+        val stepDx = if (current.lastPointerPx != Offset.Zero) abs(pointerPx.x - current.lastPointerPx.x) else 0f
+        val stepDy = if (current.lastPointerPx != Offset.Zero) abs(pointerPx.y - current.lastPointerPx.y) else 0f
+        val isHorizontalSweep = stepDx >= 8f * safeDensity && stepDx > stepDy * 1.4f
+        val nextEntryPointer = if (current.slotEntryPointerPx == Offset.Zero || isHorizontalSweep) {
             pointerPx
         } else {
             current.slotEntryPointerPx
         }
+        val prevLiftAnchor = if (current.level1LiftAnchorPx != Offset.Zero) {
+            current.level1LiftAnchorPx
+        } else {
+            nextEntryPointer
+        }
+        val nextLiftAnchor = if (isHorizontalSweep || pointerPx.y > prevLiftAnchor.y) {
+            pointerPx
+        } else {
+            prevLiftAnchor
+        }
         current.copy(
+            tier = RadialFanTier.LEVEL_1_FOLDERS,
             slotEntryPointerPx = nextEntryPointer,
+            level1LiftAnchorPx = nextLiftAnchor,
+            lastPointerPx = pointerPx,
             isStackScrollLocked = false,
             highlightedNotificationIndex = null,
             isClearAllArmed = false,
@@ -1378,7 +1599,10 @@ fun stepRadialFanGesture(
             clearPreSelectEnteredAtMs = 0L,
         )
     } else {
-        RadialFanGestureState()
+        RadialFanGestureState(
+            tier = RadialFanTier.LEVEL_1_FOLDERS,
+            lastPointerPx = pointerPx,
+        )
     }
 }
 
@@ -1544,6 +1768,7 @@ fun RadialFolderMenuOverlay(
     notificationBoxSelection: NotificationBoxSelection? = null,
     isClearAutoPreSelected: Boolean = false,
     clearPreSelectEnteredAtMs: Long = 0L,
+    gestureTier: RadialFanTier = RadialFanTier.LEVEL_1_FOLDERS,
     onClearLockInReadyHaptic: () -> Unit = {},
     onClearAllPillBoundsChanged: (Rect?) -> Unit = {},
     onClearAllNotifications: () -> Unit = {},
@@ -1843,12 +2068,23 @@ fun RadialFolderMenuOverlay(
                 alpha = if (adaptiveContrast.isOverrideActive) 0.32f else 0.22f,
             )
 
+            val isLevel2Or3Locked = gestureTier == RadialFanTier.LEVEL_2_SUB_ARC ||
+                gestureTier == RadialFanTier.LEVEL_3_NOTIFICATION_BOX
             layout.slots.forEach { slot ->
-                val isTargeted = slot.entryId == activeSlotId
+                val isTargeted = slot.entryId == activeSlotId && gestureTier != RadialFanTier.CANCELLED
                 val itemScale by animateFloatAsState(
                     targetValue = if (isTargeted) 1.35f else 1.0f,
                     animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     label = "radial_item_scale_${slot.entryId}",
+                )
+                val itemAlpha by animateFloatAsState(
+                    targetValue = when {
+                        gestureTier == RadialFanTier.CANCELLED -> 0.50f
+                        isLevel2Or3Locked && !isTargeted -> 0.42f
+                        else -> 1.0f
+                    },
+                    animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+                    label = "radial_item_alpha_${slot.entryId}",
                 )
 
                 val slotX = (slot.centerPx.x - iconBoxPx / 2f).roundToInt()
@@ -1863,6 +2099,7 @@ fun RadialFolderMenuOverlay(
                             .graphicsLayer {
                                 scaleX = itemScale
                                 scaleY = itemScale
+                                alpha = itemAlpha
                             }
                             .testTag("radial_slot_button_settings"),
                     ) {
@@ -1948,6 +2185,7 @@ fun RadialFolderMenuOverlay(
                                 .graphicsLayer {
                                     scaleX = itemScale
                                     scaleY = itemScale
+                                    alpha = itemAlpha
                                 }
                                 .testTag("radial_slot_folder_${folderUi.folder.id}"),
                         ) {
@@ -2081,7 +2319,53 @@ fun RadialFolderMenuOverlay(
                 folderNotificationsByFolderId.values.sumOf { it.size }
             }
 
-            if (activeSlot != null && isSettingsActive) {
+            if (gestureTier == RadialFanTier.CANCELLED) {
+                val cancelPillWidthDp = 176.dp
+                val cancelPillWidthPx = with(density) { cancelPillWidthDp.toPx() }
+                val cancelPillHeightPx = with(density) { 40.dp.toPx() }
+                val safePadPx = with(density) { 12.dp.toPx() }
+                val leftSafeX = maxOf(safePadPx, safeInsets.leftPx + safePadPx)
+                val rightSafeX = (screenSizePx.first - cancelPillWidthPx - maxOf(safePadPx, safeInsets.rightPx + safePadPx))
+                    .coerceAtLeast(leftSafeX)
+                val topSafeY = maxOf(with(density) { 20.dp.toPx() }, safeInsets.topPx + safePadPx)
+                val bottomSafeY = (screenSizePx.second - safeInsets.bottomPx - cancelPillHeightPx - safePadPx)
+                    .coerceAtLeast(topSafeY)
+                val pillX = (layout.originPx.x - cancelPillWidthPx * 0.5f).coerceIn(leftSafeX, rightSafeX)
+                val pillY = (layout.originPx.y - with(density) { 88.dp.toPx() } - cancelPillHeightPx)
+                    .coerceIn(topSafeY, bottomSafeY)
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f)),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .offset { IntOffset(pillX.roundToInt(), pillY.roundToInt()) }
+                        .width(cancelPillWidthDp)
+                        .veilSurface(
+                            tier = VeilSurfaceTier.OVERLAY,
+                            componentKey = VeilComponentKeys.RADIAL_FAN,
+                            shape = RoundedCornerShape(50),
+                            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                        )
+                        .testTag("radial_cancel_banner"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.radial_menu_release_to_cancel),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.4.sp,
+                        ),
+                        color = radialVisuals.effectiveContentColor,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            } else if (activeSlot != null && isSettingsActive) {
                 val pillContainerBounds = remember(
                     activeSlot,
                     screenSizePx,
@@ -2145,6 +2429,7 @@ fun RadialFolderMenuOverlay(
                         subArcModel = activeSubArcModel,
                         subArcLayout = activeSubArcLayout,
                         activeSubSlotId = activeSubSlotId,
+                        isLevel2Locked = isLevel2Or3Locked,
                         accentColor = accentColor,
                         appPackIcons = appPackIcons,
                         useMonochromeIcons = useMonochromeIcons,
@@ -2222,13 +2507,25 @@ fun RadialFolderMenuOverlay(
                             },
                         )
                     } else {
-                        val targetTitle = activeFolderUi.folder.name.uppercase()
                         val hoveredSubSlot = activeSubArcModel.findSlot(activeSubSlotId)
-                        val targetCaption = when (hoveredSubSlot) {
-                            is SubArcSlot.PinnedApp -> hoveredSubSlot.app?.label ?: hoveredSubSlot.quickSlot.appLabel.orEmpty()
-                            is SubArcSlot.PinnedContact -> hoveredSubSlot.contact?.displayName ?: hoveredSubSlot.quickSlot.contactDisplayName.orEmpty()
-                            is SubArcSlot.AdaptiveNotificationBubble -> stringResource(R.string.radial_notif_scrub_hint)
-                            null -> stringResource(R.string.radial_menu_swipe_release_hint)
+                        val targetTitle = when {
+                            isLevel2Or3Locked && hoveredSubSlot is SubArcSlot.PinnedApp ->
+                                (hoveredSubSlot.app?.label ?: hoveredSubSlot.quickSlot.appLabel.orEmpty()).uppercase()
+                            isLevel2Or3Locked && hoveredSubSlot is SubArcSlot.PinnedContact ->
+                                (hoveredSubSlot.contact?.displayName ?: hoveredSubSlot.quickSlot.contactDisplayName.orEmpty()).uppercase()
+                            isLevel2Or3Locked && hoveredSubSlot is SubArcSlot.AdaptiveNotificationBubble ->
+                                activeFolderUi.folder.name.uppercase()
+                            else -> activeFolderUi.folder.name.uppercase()
+                        }
+                        val hoveredHasAlerts = hoveredSubSlot is SubArcSlot.AdaptiveNotificationBubble ||
+                            (hoveredSubSlot is SubArcSlot.PinnedApp && hoveredSubSlot.hasActiveAlert)
+                        val targetCaption = when {
+                            isLevel2Or3Locked && hoveredHasAlerts ->
+                                stringResource(R.string.radial_menu_level2_alerts_hint)
+                            isLevel2Or3Locked ->
+                                stringResource(R.string.radial_menu_level2_scrub_hint)
+                            else ->
+                                stringResource(R.string.radial_menu_slide_up_shortcuts)
                         }
                         val labelBoxWidthDp = 196.dp
                         val labelWidthPx = with(density) { labelBoxWidthDp.toPx() }
@@ -2899,6 +3196,7 @@ private fun RadialFolderSubArcLayer(
     subArcModel: FolderSubArcModel,
     subArcLayout: RadialSubArcLayout,
     activeSubSlotId: String?,
+    isLevel2Locked: Boolean = false,
     accentColor: Color,
     appPackIcons: Map<String, ImageBitmap>,
     useMonochromeIcons: Boolean,
@@ -2916,7 +3214,7 @@ private fun RadialFolderSubArcLayer(
     Canvas(modifier = Modifier.fillMaxSize()) {
         val anchor = subArcLayout.anchorCenterPx
         subArcLayout.slots.forEach { slotLayout ->
-            val isTargeted = slotLayout.slotId == activeSubSlotId
+            val isTargeted = isLevel2Locked && slotLayout.slotId == activeSubSlotId
             val isAdaptive = slotLayout.slotId == RADIAL_ADAPTIVE_NOTIF_SLOT_ID
             val dx = slotLayout.centerPx.x - anchor.x
             val dy = slotLayout.centerPx.y - anchor.y
@@ -2928,13 +3226,14 @@ private fun RadialFolderSubArcLayer(
             if (hypot(end.x - start.x, end.y - start.y) > 4f) {
                 drawLine(
                     color = when {
-                        isAdaptive -> UnreadFolderOrange.copy(alpha = if (isTargeted) 0.92f else 0.56f)
-                        isTargeted -> Color.White.copy(alpha = 0.88f)
-                        else -> Color.White.copy(alpha = 0.34f)
+                        isAdaptive -> UnreadFolderOrange.copy(alpha = if (isTargeted) 0.94f else if (isLevel2Locked) 0.56f else 0.40f)
+                        isTargeted -> Color.White.copy(alpha = 0.92f)
+                        isLevel2Locked -> Color.White.copy(alpha = 0.34f)
+                        else -> Color.White.copy(alpha = 0.24f)
                     },
                     start = start,
                     end = end,
-                    strokeWidth = if (isTargeted) 1.8.dp.toPx() else 1.1.dp.toPx(),
+                    strokeWidth = if (isTargeted) 1.9.dp.toPx() else 1.1.dp.toPx(),
                     pathEffect = if (isTargeted) null else dashEffect,
                     cap = StrokeCap.Round,
                 )

@@ -32,6 +32,7 @@ import com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID
 import com.example.ui.components.RADIAL_CLEAR_LOCKIN_GRACE_MS
 import com.example.ui.components.RadialArcTarget
 import com.example.ui.components.RadialFanGestureState
+import com.example.ui.components.RadialFanTier
 import com.example.ui.components.SubArcSlot
 import com.example.ui.components.buildExpandedNotificationBoxModel
 import com.example.ui.components.canCommitClearNotifications
@@ -54,6 +55,7 @@ import com.example.ui.screens.resolveNotificationPreviewSide
 import com.example.ui.theme.AdaptiveContrastState
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -1505,7 +1507,7 @@ class RadialFanAndNotificationsTest {
     val subLayoutsMap = mapOf("work" to subLayout)
     val subModelsMap = mapOf("work" to subModel)
 
-    // Step 1: Hover primary folder "work"
+    // Step 1: Hover primary folder "work" (Level 1)
     var gesture = stepRadialFanGesture(
       current = RadialFanGestureState(),
       layout = primaryLayout,
@@ -1516,20 +1518,39 @@ class RadialFanAndNotificationsTest {
       subArcModels = subModelsMap,
       nowMs = 1_000L,
     )
+    assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
     assertEquals("folder_work", gesture.activeSlotId)
     assertFalse(gesture.isNotificationBoxOpen)
 
-    // Step 2: Drag onto Slot 5 (adaptive bubble with 3 apps) at t=1100ms
+    // Step 2: Slide upward >= 34dp to lock into Level 2 (pre-selecting Slot 5 adaptive bubble)
+    val level2Point = workSlot.centerPx + Offset(0f, -35f)
     gesture = stepRadialFanGesture(
       current = gesture,
       layout = primaryLayout,
-      pointerPx = adaptiveBubbleLayout.centerPx,
+      pointerPx = level2Point,
+      density = 1f,
+      folderNotificationCounts = mapOf("work" to 5),
+      subArcLayouts = subLayoutsMap,
+      subArcModels = subModelsMap,
+      nowMs = 1_050L,
+    )
+    assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+    assertEquals(RADIAL_ADAPTIVE_NOTIF_SLOT_ID, gesture.activeSubSlotId)
+    assertFalse(gesture.isNotificationBoxOpen)
+
+    // Step 3: Slide upward >= 32dp from Level 2 anchor to lock into Level 3 notification box at t=1100ms
+    val level3Point = level2Point + Offset(0f, -33f)
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = level3Point,
       density = 1f,
       folderNotificationCounts = mapOf("work" to 5),
       subArcLayouts = subLayoutsMap,
       subArcModels = subModelsMap,
       nowMs = 1_100L,
     )
+    assertEquals(RadialFanTier.LEVEL_3_NOTIFICATION_BOX, gesture.tier)
     assertTrue(gesture.isNotificationBoxOpen)
     assertEquals(RADIAL_ADAPTIVE_NOTIF_SLOT_ID, gesture.activeSubSlotId)
     assertEquals(NotificationBoxSelection.ClearAllButton, gesture.notificationBoxSelection)
@@ -1539,11 +1560,11 @@ class RadialFanAndNotificationsTest {
     assertFalse(canCommitClearNotifications(gesture, 1_100L + 80L))
     assertTrue(canCommitClearNotifications(gesture, 1_100L + RADIAL_CLEAR_LOCKIN_GRACE_MS))
 
-    // Step 3: Scrub slightly upward from bubble anchor -> selects notification row 2, then row 1, then row 0 (latest).
+    // Step 4: Scrub slightly upward from Level 3 anchor -> selects notification row 2, then row 0 (latest).
     gesture = stepRadialFanGesture(
       current = gesture,
       layout = primaryLayout,
-      pointerPx = adaptiveBubbleLayout.centerPx + Offset(0f, -35f),
+      pointerPx = level3Point + Offset(0f, -35f),
       density = 1f,
       folderNotificationCounts = mapOf("work" to 5),
       subArcLayouts = subLayoutsMap,
@@ -1555,7 +1576,7 @@ class RadialFanAndNotificationsTest {
     gesture = stepRadialFanGesture(
       current = gesture,
       layout = primaryLayout,
-      pointerPx = adaptiveBubbleLayout.centerPx + Offset(0f, -95f),
+      pointerPx = level3Point + Offset(0f, -95f),
       density = 1f,
       folderNotificationCounts = mapOf("work" to 5),
       subArcLayouts = subLayoutsMap,
@@ -1563,6 +1584,586 @@ class RadialFanAndNotificationsTest {
       nowMs = 1_180L,
     )
     assertEquals(NotificationBoxSelection.NotificationRow(0), gesture.notificationBoxSelection)
+  }
+
+  @Test
+  fun `radial fan tier 1 to tier 2 locks on 34dp upward slide and ignores horizontal folder browsing`() {
+    val screenW = 412f
+    val screenH = 892f
+    val app1 = makeTestApp("com.example.one", "One")
+    val app2 = makeTestApp("com.example.two", "Two")
+    val app3 = makeTestApp("com.example.three", "Three")
+    val app4 = makeTestApp("com.example.four", "Four")
+
+    val folders = (1..5).map { idx ->
+      HomeFolderUi(
+        folder = AppFolder(
+          id = "f$idx",
+          name = "Folder $idx",
+          appKeys = listOf(app1.componentKey, app2.componentKey, app3.componentKey, app4.componentKey),
+          quickSlots = listOf(
+            FolderQuickSlot.forApp(app1),
+            FolderQuickSlot.forApp(app2),
+            FolderQuickSlot.forApp(app3),
+            FolderQuickSlot.forApp(app4),
+          ),
+        ),
+        apps = listOf(app1, app2, app3, app4),
+        isExpanded = false,
+      )
+    }
+    val entries = listOf(RADIAL_BUTTON_SETTINGS_ID) + folders.map { "folder_${it.folder.id}" }
+    val primaryLayout = computeRadialArcLayout(
+      originPx = Offset(206f, 760f),
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+      entryIds = entries,
+    )
+    val subModels = folders.associate { it.folder.id to resolveFolderSubArcModel(it, emptyList()) }
+    val subLayouts = folders.associate { folderUi ->
+      val slot = primaryLayout.slots.first { it.entryId == "folder_${folderUi.folder.id}" }
+      folderUi.folder.id to computeRadialSubArcLayout(
+        primaryLayout = primaryLayout,
+        folderSlot = slot,
+        subArcModel = subModels.getValue(folderUi.folder.id),
+        screenWidthPx = screenW,
+        screenHeightPx = screenH,
+        density = 1f,
+      )
+    }
+
+    val f2Slot = primaryLayout.slots.first { it.entryId == "folder_f2" }
+    val f3Slot = primaryLayout.slots.first { it.entryId == "folder_f3" }
+
+    // Enter folder_f2 in Level 1
+    var gesture = stepRadialFanGesture(
+      current = RadialFanGestureState(),
+      layout = primaryLayout,
+      pointerPx = f2Slot.centerPx,
+      density = 1f,
+      folderNotificationCounts = emptyMap(),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+    )
+    assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+    assertEquals("folder_f2", gesture.activeSlotId)
+    assertNull(gesture.activeSubSlotId)
+
+    // Diagonal / sideways browsing toward folder_f3 (even with >=34dp upward delta) must NOT trigger Level 2
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = f2Slot.centerPx + Offset(48f, -35f),
+      density = 1f,
+      folderNotificationCounts = emptyMap(),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+    )
+    assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+    assertNull(gesture.activeSubSlotId)
+
+    // Sweep cleanly onto folder_f3, then move up only 20dp (<34dp) -> stays in Level 1
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = f3Slot.centerPx,
+      density = 1f,
+      folderNotificationCounts = emptyMap(),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+    )
+    assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+    assertEquals("folder_f3", gesture.activeSlotId)
+
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = f3Slot.centerPx + Offset(0f, -20f),
+      density = 1f,
+      folderNotificationCounts = emptyMap(),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+    )
+    assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+    assertNull(gesture.activeSubSlotId)
+
+    // Slide upward >= 34dp -> locks cleanly into Level 2 on folder_f3 and pre-selects nearest/center bubble
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = f3Slot.centerPx + Offset(0f, -34f),
+      density = 1f,
+      folderNotificationCounts = emptyMap(),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+    )
+    assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+    assertEquals("folder_f3", gesture.activeSlotId)
+    assertTrue("Expected Level 2 bubble pre-selected on entry", gesture.activeSubSlotId != null)
+  }
+
+  @Test
+  fun `radial fan tier 2 horizontal scrubbing stays locked to folder and 30dp downward slide returns to tier 1`() {
+    val screenW = 412f
+    val screenH = 892f
+    val app1 = makeTestApp("com.example.a1", "App1")
+    val app2 = makeTestApp("com.example.a2", "App2")
+    val app3 = makeTestApp("com.example.a3", "App3")
+    val app4 = makeTestApp("com.example.a4", "App4")
+    val otherApp = makeTestApp("com.example.other", "Other")
+
+    val folders = (1..5).map { idx ->
+      HomeFolderUi(
+        folder = AppFolder(
+          id = "f$idx",
+          name = "Folder $idx",
+          appKeys = listOf(app1.componentKey, app2.componentKey, app3.componentKey, app4.componentKey, otherApp.componentKey),
+          quickSlots = listOf(
+            FolderQuickSlot.forApp(app1),
+            FolderQuickSlot.forApp(app2),
+            FolderQuickSlot.forApp(app3),
+            FolderQuickSlot.forApp(app4),
+          ),
+        ),
+        apps = listOf(app1, app2, app3, app4, otherApp),
+        isExpanded = false,
+      )
+    }
+    val entries = listOf(RADIAL_BUTTON_SETTINGS_ID) + folders.map { "folder_${it.folder.id}" }
+    val primaryLayout = computeRadialArcLayout(
+      originPx = Offset(206f, 760f),
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+      entryIds = entries,
+    )
+    val f3Notif = makeRadialNotif(otherApp, "sbn_other", "Other", "Alert", 5_000L)
+    val subModels = folders.associate { folderUi ->
+      val notifs = if (folderUi.folder.id == "f3") listOf(f3Notif) else emptyList()
+      folderUi.folder.id to resolveFolderSubArcModel(folderUi, notifs)
+    }
+    val subLayouts = folders.associate { folderUi ->
+      val slot = primaryLayout.slots.first { it.entryId == "folder_${folderUi.folder.id}" }
+      folderUi.folder.id to computeRadialSubArcLayout(
+        primaryLayout = primaryLayout,
+        folderSlot = slot,
+        subArcModel = subModels.getValue(folderUi.folder.id),
+        screenWidthPx = screenW,
+        screenHeightPx = screenH,
+        density = 1f,
+      )
+    }
+
+    val f3Slot = primaryLayout.slots.first { it.entryId == "folder_f3" }
+    val f3Ordered = subLayouts.getValue("f3").slots.sortedBy { it.centerPx.x }
+    assertEquals(5, f3Ordered.size)
+
+    // Enter Level 1 on f3 -> slide up 34dp into Level 2
+    var gesture = stepRadialFanGesture(
+      current = RadialFanGestureState(),
+      layout = primaryLayout,
+      pointerPx = f3Slot.centerPx,
+      density = 1f,
+      folderNotificationCounts = mapOf("f3" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+    )
+    val level2Entry = f3Slot.centerPx + Offset(0f, -35f)
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = level2Entry,
+      density = 1f,
+      folderNotificationCounts = mapOf("f3" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+    )
+    assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+    assertEquals("folder_f3", gesture.activeSlotId)
+
+    // Scrub far left across neighboring Level 1 folder_f1/f2 space -> stays locked to folder_f3, hits leftmost bubble
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = level2Entry + Offset(-140f, 0f),
+      density = 1f,
+      folderNotificationCounts = mapOf("f3" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+    )
+    assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+    assertEquals("folder_f3", gesture.activeSlotId)
+    assertEquals(f3Ordered.first().slotId, gesture.activeSubSlotId)
+
+    // Scrub far right across neighboring Level 1 folder_f4/f5 space -> stays locked to folder_f3, hits 5th bubble
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = level2Entry + Offset(160f, 0f),
+      density = 1f,
+      folderNotificationCounts = mapOf("f3" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+    )
+    assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+    assertEquals("folder_f3", gesture.activeSlotId)
+    assertEquals(RADIAL_ADAPTIVE_NOTIF_SLOT_ID, gesture.activeSubSlotId)
+
+    // Slide downward by 30dp from Level 2 vertical baseline -> returns cleanly to Level 1
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = Offset(level2Entry.x + 160f, level2Entry.y + 30f),
+      density = 1f,
+      folderNotificationCounts = mapOf("f3" to 1),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+    )
+    assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+    assertEquals("folder_f3", gesture.activeSlotId)
+    assertNull(gesture.activeSubSlotId)
+    assertFalse(gesture.isNotificationBoxOpen)
+  }
+
+  @Test
+  fun `radial fan tier 2 to tier 3 notification box locks on 32dp upward slide and 30dp downward slide returns to tier 2`() {
+    val screenW = 412f
+    val screenH = 892f
+    val pinnedApp = makeTestApp("com.example.pinned", "Pinned")
+    val appA = makeTestApp("com.example.alpha", "Alpha")
+    val appB = makeTestApp("com.example.beta", "Beta")
+
+    val folderUi = HomeFolderUi(
+      folder = AppFolder(
+        id = "comm",
+        name = "Comm",
+        appKeys = listOf(pinnedApp.componentKey, appA.componentKey, appB.componentKey),
+        quickSlots = listOf(FolderQuickSlot.forApp(pinnedApp)),
+      ),
+      apps = listOf(pinnedApp, appA, appB),
+      isExpanded = false,
+    )
+    val notifs = listOf(
+      makeRadialNotif(appA, "a1", "Alpha", "Ping 1", 2_000L),
+      makeRadialNotif(appB, "b1", "Beta", "Ping 2", 3_000L),
+    )
+    val primaryLayout = computeRadialArcLayout(
+      originPx = Offset(206f, 760f),
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+      entryIds = listOf(RADIAL_BUTTON_SETTINGS_ID, "folder_comm"),
+    )
+    val commSlot = primaryLayout.slots.first { it.entryId == "folder_comm" }
+    val subModel = resolveFolderSubArcModel(folderUi, notifs)
+    val subLayout = computeRadialSubArcLayout(
+      primaryLayout = primaryLayout,
+      folderSlot = commSlot,
+      subArcModel = subModel,
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+    )
+    val subModels = mapOf("comm" to subModel)
+    val subLayouts = mapOf("comm" to subLayout)
+
+    // Level 1 -> Level 2
+    var gesture = stepRadialFanGesture(
+      current = RadialFanGestureState(),
+      layout = primaryLayout,
+      pointerPx = commSlot.centerPx,
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 2),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 1_000L,
+    )
+    val level2Point = commSlot.centerPx + Offset(0f, -35f)
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = level2Point,
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 2),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 1_050L,
+    )
+    assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+
+    // Scrub horizontally right to highlight the 5th adaptive notification bubble
+    val onNotifBubblePoint = level2Point + Offset(40f, 0f)
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = onNotifBubblePoint,
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 2),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 1_080L,
+    )
+    assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+    assertEquals(RADIAL_ADAPTIVE_NOTIF_SLOT_ID, gesture.activeSubSlotId)
+    assertFalse(gesture.isNotificationBoxOpen)
+
+    // Small upward move (20dp < 32dp) must stay in Level 2
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = onNotifBubblePoint + Offset(0f, -20f),
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 2),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 1_100L,
+    )
+    assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+    assertFalse(gesture.isNotificationBoxOpen)
+
+    // Slide upward >= 32dp -> locks into Level 3 notification box with ClearAllButton auto pre-selected (2+ apps)
+    val level3Point = onNotifBubblePoint + Offset(0f, -32f)
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = level3Point,
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 2),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 1_150L,
+    )
+    assertEquals(RadialFanTier.LEVEL_3_NOTIFICATION_BOX, gesture.tier)
+    assertTrue(gesture.isNotificationBoxOpen)
+    assertEquals(NotificationBoxSelection.ClearAllButton, gesture.notificationBoxSelection)
+    assertTrue(gesture.isClearAutoPreSelected)
+
+    // Slide downward >= 30dp below Level 3 anchor -> closes box and drops cleanly back to Level 2
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = level3Point + Offset(0f, 30f),
+      density = 1f,
+      folderNotificationCounts = mapOf("comm" to 2),
+      subArcLayouts = subLayouts,
+      subArcModels = subModels,
+      nowMs = 1_200L,
+    )
+    assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+    assertFalse(gesture.isNotificationBoxOpen)
+    assertNull(gesture.notificationBoxSelection)
+    assertEquals(RADIAL_ADAPTIVE_NOTIF_SLOT_ID, gesture.activeSubSlotId)
+  }
+
+  @Test
+  fun `radial fan tier 1 downward slide 36dp and dead zones enter cancelled state so release opens nothing`() {
+    val screenW = 412f
+    val screenH = 892f
+    val folders = (1..5).map { idx ->
+      HomeFolderUi(
+        folder = AppFolder(id = "f$idx", name = "Folder $idx"),
+        apps = emptyList(),
+        isExpanded = false,
+      )
+    }
+    val entries = listOf(RADIAL_BUTTON_SETTINGS_ID) + folders.map { "folder_${it.folder.id}" }
+    val primaryLayout = computeRadialArcLayout(
+      originPx = Offset(206f, 760f),
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+      entryIds = entries,
+    )
+    val f2Slot = primaryLayout.slots.first { it.entryId == "folder_f2" }
+
+    // 1) Hover folder_f2 in Level 1
+    var gesture = stepRadialFanGesture(
+      current = RadialFanGestureState(),
+      layout = primaryLayout,
+      pointerPx = f2Slot.centerPx,
+      density = 1f,
+      folderNotificationCounts = emptyMap(),
+    )
+    assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+    assertEquals("folder_f2", gesture.activeSlotId)
+
+    // Small downward drift (22dp < 36dp) must NOT cancel yet
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = f2Slot.centerPx + Offset(0f, 22f),
+      density = 1f,
+      folderNotificationCounts = emptyMap(),
+    )
+    assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+    assertEquals("folder_f2", gesture.activeSlotId)
+
+    // Slide downward >= 36dp from folder lock anchor -> enters CANCELLED state with no active folder target
+    gesture = stepRadialFanGesture(
+      current = gesture,
+      layout = primaryLayout,
+      pointerPx = f2Slot.centerPx + Offset(0f, 36f),
+      density = 1f,
+      folderNotificationCounts = emptyMap(),
+    )
+    assertEquals(RadialFanTier.CANCELLED, gesture.tier)
+    assertTrue(gesture.isCancelled)
+    assertNull(gesture.activeSlotId)
+    assertNull(gesture.activeSubSlotId)
+    assertFalse(gesture.isNotificationBoxOpen)
+    val resolvedSlot = primaryLayout.slots.firstOrNull { it.entryId == gesture.activeSlotId }
+    assertNull(resolveRadialTarget(resolvedSlot, folders))
+
+    // 2) Pulling back into center dome dead-zone from an active folder enters CANCELLED
+    val onF3 = stepRadialFanGesture(
+      current = RadialFanGestureState(),
+      layout = primaryLayout,
+      pointerPx = primaryLayout.slots.first { it.entryId == "folder_f3" }.centerPx,
+      density = 1f,
+      folderNotificationCounts = emptyMap(),
+    )
+    assertEquals("folder_f3", onF3.activeSlotId)
+    val backInCenter = stepRadialFanGesture(
+      current = onF3,
+      layout = primaryLayout,
+      pointerPx = primaryLayout.originPx + Offset(0f, -10f),
+      density = 1f,
+      folderNotificationCounts = emptyMap(),
+    )
+    assertEquals(RadialFanTier.CANCELLED, backInCenter.tier)
+    assertNull(backInCenter.activeSlotId)
+
+    // 3) Pulling into bottom 90° cone enters CANCELLED
+    val inBottomCone = stepRadialFanGesture(
+      current = onF3,
+      layout = primaryLayout,
+      pointerPx = primaryLayout.originPx + Offset(0f, 95f),
+      density = 1f,
+      folderNotificationCounts = emptyMap(),
+    )
+    assertEquals(RadialFanTier.CANCELLED, inBottomCone.tier)
+    assertNull(inBottomCone.activeSlotId)
+  }
+
+  @Test
+  fun `radial fan tier flattened level 2 sub arc maintains non overlapping clearance from all level 1 folders`() {
+    val screenW = 412f
+    val screenH = 892f
+    val app1 = makeTestApp("com.example.p1", "P1")
+    val app2 = makeTestApp("com.example.p2", "P2")
+    val app3 = makeTestApp("com.example.p3", "P3")
+    val app4 = makeTestApp("com.example.p4", "P4")
+    val alertApp = makeTestApp("com.example.alert", "Alert")
+    val alertNotif = makeRadialNotif(alertApp, "sbn_alert", "Alert", "Body", 9_000L)
+
+    val folders = (1..6).map { idx ->
+      HomeFolderUi(
+        folder = AppFolder(
+          id = "f$idx",
+          name = "Folder $idx",
+          appKeys = listOf(
+            app1.componentKey,
+            app2.componentKey,
+            app3.componentKey,
+            app4.componentKey,
+            alertApp.componentKey,
+          ),
+          quickSlots = listOf(
+            FolderQuickSlot.forApp(app1),
+            FolderQuickSlot.forApp(app2),
+            FolderQuickSlot.forApp(app3),
+            FolderQuickSlot.forApp(app4),
+          ),
+        ),
+        apps = listOf(app1, app2, app3, app4, alertApp),
+        isExpanded = false,
+      )
+    }
+    val entries = listOf(RADIAL_BUTTON_SETTINGS_ID) + folders.map { "folder_${it.folder.id}" }
+
+    val origins = listOf(
+      Offset(206f, 760f), // Standard lower center
+      Offset(52f, 760f),  // Lower left edge
+      Offset(360f, 760f), // Lower right edge
+    )
+
+    origins.forEach { origin ->
+      val primaryLayout = computeRadialArcLayout(
+        originPx = origin,
+        screenWidthPx = screenW,
+        screenHeightPx = screenH,
+        density = 1f,
+        entryIds = entries,
+      )
+
+      folders.forEach { folderUi ->
+        val folderSlot = primaryLayout.slots.first { it.entryId == "folder_${folderUi.folder.id}" }
+        val subModel = resolveFolderSubArcModel(folderUi, listOf(alertNotif))
+        val subLayout = computeRadialSubArcLayout(
+          primaryLayout = primaryLayout,
+          folderSlot = folderSlot,
+          subArcModel = subModel,
+          screenWidthPx = screenW,
+          screenHeightPx = screenH,
+          density = 1f,
+        )
+        assertEquals(5, subLayout.slots.size)
+
+        // 1) All Level 2 bubbles stay cleanly inside horizontal and top/bottom screen margins
+        subLayout.slots.forEach { bubble ->
+          assertTrue(
+            "Bubble X out of margins (${bubble.centerPx.x}) for ${folderUi.folder.id} at $origin",
+            bubble.centerPx.x in 28f..(screenW - 28f),
+          )
+          assertTrue(
+            "Bubble Y out of margins (${bubble.centerPx.y}) for ${folderUi.folder.id} at $origin",
+            bubble.centerPx.y in 32f..(screenH - 28f),
+          )
+        }
+
+        // 2) Flattened curvature: max vertical drop across the entire 5-bubble bow is gentle (<= 16dp)
+        val minY = subLayout.slots.minOf { it.centerPx.y }
+        val maxY = subLayout.slots.maxOf { it.centerPx.y }
+        assertTrue(
+          "Expected flattened Level 2 bow (drop <= 16dp), got ${maxY - minY}dp for ${folderUi.folder.id} at $origin",
+          (maxY - minY) <= 16f,
+        )
+
+        // 3) Zero overlap: every Level 2 bubble center maintains >= 56dp clearance from EVERY Level 1 icon
+        subLayout.slots.forEach { bubble ->
+          primaryLayout.slots.forEach { level1Slot ->
+            val dist = hypot(bubble.centerPx.x - level1Slot.centerPx.x, bubble.centerPx.y - level1Slot.centerPx.y)
+            assertTrue(
+              "Level 2 bubble ${bubble.slotId} (${bubble.centerPx}) overlapped Level 1 ${level1Slot.entryId} (${level1Slot.centerPx}): dist=$dist < 56dp (origin=$origin, folder=${folderUi.folder.id})",
+              dist >= 56f,
+            )
+          }
+        }
+      }
+    }
+
+    // 4) Top folder center bubble has >= 94dp vertical clearance above selected Level 1 folder (+32dp vs old 66dp)
+    val centerLayout = computeRadialArcLayout(
+      originPx = Offset(206f, 760f),
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+      entryIds = entries,
+    )
+    val topFolder = folders[2]
+    val topFolderSlot = centerLayout.slots.first { it.entryId == "folder_${topFolder.folder.id}" }
+    val topSubLayout = computeRadialSubArcLayout(
+      primaryLayout = centerLayout,
+      folderSlot = topFolderSlot,
+      subArcModel = resolveFolderSubArcModel(topFolder, listOf(alertNotif)),
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+    )
+    val centerBubble = topSubLayout.slots[2]
+    val verticalLiftDp = topFolderSlot.centerPx.y - centerBubble.centerPx.y
+    assertTrue("Expected >= 94dp vertical clearance above top folder, got $verticalLiftDp", verticalLiftDp >= 94f)
   }
 }
 

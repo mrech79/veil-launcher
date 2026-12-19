@@ -733,5 +733,9 @@
     <string name="radial_notif_clear_hold_hint">Hold briefly to arm…</string>
     <string name="radial_notif_scrub_hint">Slide ↑↓ · Release</string>
     <string name="radial_notif_bubble_cd">Folder notifications</string>
+    <string name="radial_menu_release_to_cancel">Release to Cancel</string>
+    <string name="radial_menu_slide_up_shortcuts">Slide ↑ for Shortcuts</string>
+    <string name="radial_menu_level2_scrub_hint">Slide ←→ · ↓ Back</string>
+    <string name="radial_menu_level2_alerts_hint">Slide ↑ Alerts · ↓ Back</string>
     <string name="quick_reply_start_message_hint">Start a message to %1$s</string>
 </resources>

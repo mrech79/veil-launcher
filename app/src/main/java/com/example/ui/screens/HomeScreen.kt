@@ -174,6 +174,7 @@ import com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID
 import com.example.ui.components.RadialArcSafeInsets
 import com.example.ui.components.RadialArcTarget
 import com.example.ui.components.RadialFanGestureState
+import com.example.ui.components.RadialFanTier
 import com.example.ui.components.RadialFolderMenuOverlay
 import com.example.ui.components.SubArcSlot
 import com.example.ui.components.WidgetSlotView
@@ -1841,6 +1842,7 @@ fun HomeScreen(
                 notificationBoxSelection = radialGestureState.notificationBoxSelection,
                 isClearAutoPreSelected = radialGestureState.isClearAutoPreSelected,
                 clearPreSelectEnteredAtMs = radialGestureState.clearPreSelectEnteredAtMs,
+                gestureTier = radialGestureState.tier,
                 onClearLockInReadyHaptic = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
@@ -2162,7 +2164,8 @@ fun HomeScreen(
                             nowMs = SystemClock.uptimeMillis(),
                         )
                         radialGestureState = nextState
-                        val hapticChanged = (nextState.activeSlotId != prevState.activeSlotId && nextState.activeSlotId != null) ||
+                        val hapticChanged = (nextState.tier != prevState.tier) ||
+                            (nextState.activeSlotId != prevState.activeSlotId && nextState.activeSlotId != null) ||
                             (nextState.activeSubSlotId != prevState.activeSubSlotId && nextState.activeSubSlotId != null) ||
                             (nextState.notificationBoxSelection != prevState.notificationBoxSelection && nextState.notificationBoxSelection != null) ||
                             (nextState.isStackScrollLocked != prevState.isStackScrollLocked && nextState.isStackScrollLocked) ||
@@ -2178,7 +2181,7 @@ fun HomeScreen(
                         isRadialMenuOpen = false
                         radialGestureState = RadialFanGestureState()
                         radialClearAllPillBounds = null
-                        if (committed) {
+                        if (committed && finalGesture.tier != RadialFanTier.CANCELLED) {
                             val activeFolderId = finalGesture.activeSlotId
                                 ?.takeIf { it.startsWith("folder_") }
                                 ?.removePrefix("folder_")
