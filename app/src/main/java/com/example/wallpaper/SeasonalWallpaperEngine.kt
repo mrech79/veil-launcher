@@ -178,6 +178,24 @@ class SeasonalWallpaperEngine {
                 Color.rgb(0xBD, 0xC8, 0xD6),
                 Color.rgb(0x6C, 0x7B, 0x8F),
             )
+            SeasonalAtmospherePreset.OVERCAST_PRE_STORM -> intArrayOf(
+                Color.rgb(0x16, 0x1B, 0x24),
+                Color.rgb(0x27, 0x30, 0x3C),
+                Color.rgb(0x64, 0x72, 0x80),
+                Color.rgb(0x1E, 0x26, 0x30),
+            )
+            SeasonalAtmospherePreset.FOG -> intArrayOf(
+                Color.rgb(0x6B, 0x78, 0x88),
+                Color.rgb(0x9C, 0xA8, 0xB6),
+                Color.rgb(0xCD, 0xD6, 0xDF),
+                Color.rgb(0x8A, 0x97, 0xA6),
+            )
+            SeasonalAtmospherePreset.DUSK_DAWN -> intArrayOf(
+                Color.rgb(0x12, 0x1A, 0x38),
+                Color.rgb(0x45, 0x32, 0x54),
+                Color.rgb(0xEC, 0x7C, 0x28),
+                Color.rgb(0xFF, 0xB3, 0x47),
+            )
             SeasonalAtmospherePreset.RAIN -> intArrayOf(
                 Color.rgb(0x1A, 0x25, 0x35),
                 Color.rgb(0x2D, 0x3C, 0x51),
@@ -597,15 +615,89 @@ class SeasonalWallpaperEngine {
                     0f,
                     h,
                     intArrayOf(
-                        Color.argb(if (hasCustomPhoto) 116 else 56, 176, 190, 208),
-                        Color.argb(if (hasCustomPhoto) 78 else 36, 132, 148, 168),
-                        Color.argb(if (hasCustomPhoto) 96 else 44, 88, 104, 126),
+                        Color.argb(if (hasCustomPhoto) 104 else 48, 176, 190, 208),
+                        Color.argb(if (hasCustomPhoto) 68 else 32, 132, 148, 168),
+                        Color.argb(if (hasCustomPhoto) 82 else 38, 88, 104, 126),
                     ),
                     floatArrayOf(0f, 0.50f, 1f),
                     Shader.TileMode.CLAMP,
                 )
                 canvas.drawRect(0f, 0f, w, h, fillPaint)
                 fillPaint.shader = null
+            }
+
+            SeasonalAtmospherePreset.OVERCAST_PRE_STORM -> {
+                // Brooding dark grey cloud canopy across upper 60-70% with slightly lighter horizon break
+                fillPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    h,
+                    intArrayOf(
+                        Color.argb(if (hasCustomPhoto) 212 else 172, 18, 23, 31),
+                        Color.argb(if (hasCustomPhoto) 186 else 148, 30, 38, 48),
+                        Color.argb(if (hasCustomPhoto) 142 else 110, 44, 54, 66),
+                        Color.argb(if (hasCustomPhoto) 76 else 56, 118, 132, 146),
+                        Color.argb(if (hasCustomPhoto) 104 else 72, 28, 36, 46),
+                    ),
+                    floatArrayOf(0f, 0.34f, 0.64f, 0.82f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                fillPaint.shader = null
+            }
+
+            SeasonalAtmospherePreset.FOG -> {
+                // Soft low-visibility grey-white mist veil
+                fillPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    h,
+                    intArrayOf(
+                        Color.argb(if (hasCustomPhoto) 32 else 20, 205, 214, 224),
+                        Color.argb(if (hasCustomPhoto) 88 else 56, 212, 220, 228),
+                        Color.argb(if (hasCustomPhoto) 128 else 86, 200, 210, 220),
+                    ),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                fillPaint.shader = null
+            }
+
+            SeasonalAtmospherePreset.DUSK_DAWN -> {
+                // Deep slate/indigo upper sky transitioning to vivid warm amber/golden-orange horizon glow
+                fillPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    h,
+                    intArrayOf(
+                        Color.argb(if (hasCustomPhoto) 178 else 112, 14, 22, 48),
+                        Color.argb(if (hasCustomPhoto) 148 else 88, 34, 39, 75),
+                        Color.argb(if (hasCustomPhoto) 136 else 84, 126, 60, 74),
+                        Color.argb(if (hasCustomPhoto) 192 else 148, 236, 119, 34),
+                        Color.argb(if (hasCustomPhoto) 204 else 164, 255, 174, 66),
+                    ),
+                    floatArrayOf(0f, 0.28f, 0.56f, 0.80f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                fillPaint.shader = null
+
+                // Warm amber-lit cloud undersides beneath deep dusk clouds
+                val drift = sin(elapsedSec * 0.18f) * w * 0.05f
+                for (i in 0 until 4) {
+                    val cx = w * (0.15f + i * 0.25f) + drift * (if (i % 2 == 0) 1f else -0.7f)
+                    val cy = h * (0.24f + (i % 2) * 0.14f)
+                    val rx = w * 0.34f
+                    val ry = h * 0.075f
+                    fillPaint.color = Color.argb(if (hasCustomPhoto) 136 else 118, 252, 152, 62)
+                    canvas.drawOval(cx - rx, cy - ry * 0.4f, cx + rx, cy + ry * 1.15f, fillPaint)
+                    fillPaint.color = Color.argb(if (hasCustomPhoto) 142 else 118, 34, 40, 68)
+                    canvas.drawOval(cx - rx, cy - ry, cx + rx, cy + ry * 0.6f, fillPaint)
+                }
             }
 
             SeasonalAtmospherePreset.RAIN -> {

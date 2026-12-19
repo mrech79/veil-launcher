@@ -24,6 +24,7 @@ import com.example.data.wakeSpotifyInBackground
 import com.example.model.BuiltInLandscapeCatalog
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockStyleId
+import com.example.model.DailyWeatherForecast
 import com.example.model.DualWallpaperConfig
 import com.example.model.DynamicPreviewWeatherMode
 import com.example.model.LauncherPreferences
@@ -43,13 +44,16 @@ import com.example.model.WeatherState
 import com.example.model.WidgetAppearanceMode
 import com.example.service.VeilWallpaperService
 import com.example.ui.LauncherViewModel
+import com.example.ui.components.WeatherVisualProfile
 import com.example.ui.components.extractFlipClockTimeParts
 import com.example.ui.components.formatCityLabels
 import com.example.ui.components.formatCompactDegree
 import com.example.ui.components.formatWindCardinal
 import com.example.ui.components.formatWindSummary
+import com.example.ui.components.mapWeatherToProfile
 import com.example.ui.components.resolveClockPalette
 import com.example.ui.components.resolveNextFourForecastDays
+import com.example.ui.components.resolveWeatherVisualProfile
 import com.example.ui.components.shortWeatherConditionLabel
 import com.example.ui.resolveBedtimeSpotifyDismissedFlag
 import com.example.ui.screens.HOME_ALIGNED_SCALE
@@ -774,13 +778,18 @@ class WallpaperClockAndMediaTest {
       val cfg = SeasonalDynamicWeatherMapper.applyDynamicWeather(
         config = SeasonalWallpaperConfig(dynamicWeatherEnabled = true),
         weatherCode = when (preset) {
-          SeasonalAtmospherePreset.CLOUDY_OVERCAST -> 3
+          SeasonalAtmospherePreset.CLOUDY_OVERCAST,
+          SeasonalAtmospherePreset.OVERCAST_PRE_STORM,
+          -> 3
+          SeasonalAtmospherePreset.FOG -> 45
           SeasonalAtmospherePreset.RAIN -> 63
           SeasonalAtmospherePreset.THUNDERSTORM -> 95
           SeasonalAtmospherePreset.SNOW -> 73
           else -> 0
         },
         isDay = preset != SeasonalAtmospherePreset.CLEAR_NIGHT,
+        precipitationProbability = if (preset == SeasonalAtmospherePreset.OVERCAST_PRE_STORM) 75 else null,
+        isTwilight = preset == SeasonalAtmospherePreset.DUSK_DAWN,
       )
       engine.configure(cfg, 160, 320)
       engine.renderFrame(canvas, backgroundBitmap = bg, dtSec = 0.016f, elapsedSec = 1.2f)
@@ -796,9 +805,12 @@ class WallpaperClockAndMediaTest {
     val allPresets = listOf(
       SeasonalAtmospherePreset.CLEAR_DAY,
       SeasonalAtmospherePreset.CLOUDY_OVERCAST,
+      SeasonalAtmospherePreset.OVERCAST_PRE_STORM,
+      SeasonalAtmospherePreset.FOG,
       SeasonalAtmospherePreset.RAIN,
       SeasonalAtmospherePreset.THUNDERSTORM,
       SeasonalAtmospherePreset.SNOW,
+      SeasonalAtmospherePreset.DUSK_DAWN,
       SeasonalAtmospherePreset.CLEAR_NIGHT,
     )
     allPresets.forEach { preset ->
@@ -908,8 +920,11 @@ class WallpaperClockAndMediaTest {
         DynamicPreviewWeatherMode.AUTO,
         DynamicPreviewWeatherMode.SUNNY,
         DynamicPreviewWeatherMode.CLOUDY,
+        DynamicPreviewWeatherMode.OVERCAST_PRE_STORM,
+        DynamicPreviewWeatherMode.FOG,
         DynamicPreviewWeatherMode.RAIN,
         DynamicPreviewWeatherMode.STORM,
+        DynamicPreviewWeatherMode.DUSK_DAWN,
         DynamicPreviewWeatherMode.NIGHT,
         DynamicPreviewWeatherMode.AUTO,
       ),
@@ -918,6 +933,9 @@ class WallpaperClockAndMediaTest {
 
     val noonCal = Calendar.getInstance().apply {
       set(2026, Calendar.JUNE, 15, 13, 0, 0)
+    }
+    val duskCal = Calendar.getInstance().apply {
+      set(2026, Calendar.JUNE, 15, 20, 15, 0)
     }
     val nightCal = Calendar.getInstance().apply {
       set(2026, Calendar.JUNE, 15, 22, 30, 0)
@@ -932,6 +950,71 @@ class WallpaperClockAndMediaTest {
     )
     assertTrue(SeasonalDynamicWeatherMapper.isDayFromWeatherOrClock(weatherWithSun, noonCal.timeInMillis))
     assertFalse(SeasonalDynamicWeatherMapper.isDayFromWeatherOrClock(weatherWithSun, nightCal.timeInMillis))
+    assertTrue(SeasonalDynamicWeatherMapper.isTwilightFromWeatherOrClock(weatherWithSun, duskCal.timeInMillis))
+
+    val duskLive = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
+      config = SeasonalWallpaperConfig(),
+      weatherState = weatherWithSun,
+      previewOverrideMode = DynamicPreviewWeatherMode.AUTO,
+      nowMs = duskCal.timeInMillis,
+    )
+    assertEquals(SeasonalAtmospherePreset.DUSK_DAWN, duskLive.atmospherePreset)
+    assertEquals(
+      WeatherVisualProfile.DUSK_DAWN,
+      mapWeatherToProfile(
+        wmoCode = 0,
+        isDay = true,
+        sunriseTimeIso = "2026-06-15T06:00",
+        sunsetTimeIso = "2026-06-15T20:15",
+        nowMs = duskCal.timeInMillis,
+      ),
+    )
+
+    val preStormWeather = weatherWithSun.copy(
+      weatherCode = 3,
+      precipitationProbabilityPercent = 75,
+      dailyForecasts = listOf(
+        DailyWeatherForecast(
+          weatherCode = 3,
+          temperatureMaxC = 22.0,
+          precipitationProbabilityPercent = 75,
+        ),
+      ),
+    )
+    val preStormLive = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
+      config = SeasonalWallpaperConfig(),
+      weatherState = preStormWeather,
+      previewOverrideMode = DynamicPreviewWeatherMode.AUTO,
+      nowMs = noonCal.timeInMillis,
+    )
+    assertEquals(SeasonalAtmospherePreset.OVERCAST_PRE_STORM, preStormLive.atmospherePreset)
+    assertEquals(
+      WeatherVisualProfile.PRE_STORM_OVERCAST,
+      mapWeatherToProfile(
+        wmoCode = 3,
+        precipitationProbability = 75,
+        isDay = true,
+        sunriseTimeIso = "2026-06-15T06:00",
+        sunsetTimeIso = "2026-06-15T20:15",
+        nowMs = noonCal.timeInMillis,
+      ),
+    )
+    assertEquals(
+      WeatherVisualProfile.DUSK_DAWN,
+      resolveWeatherVisualProfile(
+        previewOverrideMode = DynamicPreviewWeatherMode.DUSK_DAWN,
+        wmoCode = 0,
+        nowMs = noonCal.timeInMillis,
+      ),
+    )
+    assertEquals(
+      WeatherVisualProfile.PRE_STORM_OVERCAST,
+      resolveWeatherVisualProfile(
+        previewOverrideMode = DynamicPreviewWeatherMode.OVERCAST_PRE_STORM,
+        wmoCode = 0,
+        nowMs = noonCal.timeInMillis,
+      ),
+    )
 
     val stormPreview = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
       config = SeasonalWallpaperConfig(),
@@ -952,10 +1035,26 @@ class WallpaperClockAndMediaTest {
 
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
-    val customHub = WallpaperHubState(
+    val uploadedPhotoHub = WallpaperHubState(
+      sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+      photoPoolPaths = listOf("/saved/photo_1.jpg", "/saved/photo_2.jpg"),
+      photoPoolNames = listOf("Sunset Ridge", "Misty Pines"),
+      activePhotoIndex = 1,
+      previewWeatherMode = DynamicPreviewWeatherMode.DUSK_DAWN,
+    )
+    repo.setWallpaperHubState(uploadedPhotoHub)
+    // Switching source mode to VIDEO or BUILT_IN_LANDSCAPES must preserve uploaded photo pool.
+    val switchedToVideo = uploadedPhotoHub.copy(sourceKind = WallpaperSourceKind.VIDEO)
+    repo.setWallpaperHubState(switchedToVideo)
+    val persistedAfterVideo = repo.preferencesFlow.first().wallpaperHubState
+    assertEquals(WallpaperSourceKind.VIDEO, persistedAfterVideo.sourceKind)
+    assertEquals(uploadedPhotoHub.photoPoolPaths, persistedAfterVideo.photoPoolPaths)
+    assertEquals(uploadedPhotoHub.photoPoolNames, persistedAfterVideo.photoPoolNames)
+    assertEquals(1, persistedAfterVideo.activePhotoIndex)
+
+    val customHub = persistedAfterVideo.copy(
       sourceKind = WallpaperSourceKind.BUILT_IN_LANDSCAPES,
       activeLandscapeIndex = 2,
-      makeDynamicEnabled = true,
       previewWeatherMode = DynamicPreviewWeatherMode.CLOUDY,
     )
     repo.setWallpaperHubState(customHub)

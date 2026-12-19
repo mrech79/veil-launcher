@@ -234,8 +234,8 @@
     <string name="settings_summary_home_folders">%1$d folders · %2$d widgets</string>
     <string name="settings_summary_action_button">%1$d/5 actions assigned</string>
 
-    <string name="settings_dynamic_weather_effects_title">Dynamic Weather Effects</string>
-    <string name="settings_dynamic_weather_effects_desc">Render subtle procedural sun, cloud, fog, rain, or storm ambiance behind widgets</string>
+    <string name="settings_dynamic_weather_effects_title">Dynamic Weather &amp; Time Effects</string>
+    <string name="settings_dynamic_weather_effects_desc">Apply procedural weather and time-of-day effects over your active wallpaper</string>
 
     <string name="settings_notification_privacy_title">Notification preview privacy</string>
     <string name="settings_notification_privacy_desc">Choose how much alert detail is visible on Home and Shade</string>
@@ -341,16 +341,18 @@
     <string name="wallpaper_kind_seasonal">Seasonal Video</string>
     <string name="wallpaper_upload_photo">Upload Photo</string>
     <string name="wallpaper_upload_photo_shuffling">%1$d photos • Shuffling</string>
+    <string name="wallpaper_upload_photo_saved_single">1 photo saved</string>
+    <string name="wallpaper_upload_photo_saved_multi">%1$d photos saved</string>
+    <string name="wallpaper_change_photos">Change Photos</string>
+    <string name="wallpaper_delete_saved_photos_cd">Delete saved uploaded photos</string>
+    <string name="wallpaper_status_photos_cleared">Saved uploaded photos deleted</string>
     <string name="wallpaper_upload_video">Upload Video</string>
     <string name="wallpaper_builtin_landscapes">Built-In Landscapes</string>
     <string name="wallpaper_shuffle_next">Next</string>
-    <string name="wallpaper_make_dynamic">Make Dynamic</string>
     <string name="wallpaper_preview_weather_prefix">Preview Weather: %1$s</string>
-    <string name="wallpaper_set_dynamic_cta">Set Dynamic Wallpaper</string>
     <string name="wallpaper_apply_landscape_cta">Apply</string>
     <string name="wallpaper_create_seasonal_title">Seasonal Video Wallpaper Studio</string>
     <string name="wallpaper_create_seasonal_desc">Layer manual weather effects onto your selected photo and save as video wallpaper</string>
-    <string name="wallpaper_create_seasonal_locked_desc">Disabled while Make Dynamic is active — toggle off to customize manual effects</string>
     <string name="wallpaper_activate_live_title">Enable System Live Wallpaper</string>
     <string name="wallpaper_activate_live_desc">Tap Enable and select \"Home screen and lock screen\" (or \"Home screen\") so your video wallpaper plays across Lock &amp; Home.</string>
     <string name="wallpaper_activate_live_btn">Enable</string>

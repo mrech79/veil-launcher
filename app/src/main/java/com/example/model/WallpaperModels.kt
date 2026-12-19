@@ -86,11 +86,24 @@ object DynamicPreviewWeatherMode {
     const val AUTO = "auto"
     const val SUNNY = "sunny"
     const val CLOUDY = "cloudy"
+    const val OVERCAST_PRE_STORM = "overcast_pre_storm"
+    const val FOG = "fog"
     const val RAIN = "rain"
     const val STORM = "storm"
+    const val DUSK_DAWN = "dusk_dawn"
     const val NIGHT = "night"
 
-    val cycleOrder = listOf(AUTO, SUNNY, CLOUDY, RAIN, STORM, NIGHT)
+    val cycleOrder = listOf(
+        AUTO,
+        SUNNY,
+        CLOUDY,
+        OVERCAST_PRE_STORM,
+        FOG,
+        RAIN,
+        STORM,
+        DUSK_DAWN,
+        NIGHT,
+    )
 
     fun next(current: String): String {
         val idx = cycleOrder.indexOf(current)
@@ -100,17 +113,23 @@ object DynamicPreviewWeatherMode {
     fun label(mode: String): String = when (mode) {
         SUNNY -> "Sunny"
         CLOUDY -> "Cloudy"
+        OVERCAST_PRE_STORM -> "Overcast (Pre-Storm)"
+        FOG -> "Fog"
         RAIN -> "Rain"
         STORM -> "Storm"
-        NIGHT -> "Night"
+        DUSK_DAWN -> "Dusk/Dawn"
+        NIGHT -> "Clear Night"
         else -> "Auto"
     }
 
     fun toAtmospherePreset(mode: String): String? = when (mode) {
         SUNNY -> SeasonalAtmospherePreset.CLEAR_DAY
         CLOUDY -> SeasonalAtmospherePreset.CLOUDY_OVERCAST
+        OVERCAST_PRE_STORM -> SeasonalAtmospherePreset.OVERCAST_PRE_STORM
+        FOG -> SeasonalAtmospherePreset.FOG
         RAIN -> SeasonalAtmospherePreset.RAIN
         STORM -> SeasonalAtmospherePreset.THUNDERSTORM
+        DUSK_DAWN -> SeasonalAtmospherePreset.DUSK_DAWN
         NIGHT -> SeasonalAtmospherePreset.CLEAR_NIGHT
         else -> null
     }
@@ -400,17 +419,23 @@ object SeasonalAtmospherePreset {
     const val NONE = "none"
     const val CLEAR_DAY = "clear_day"
     const val CLOUDY_OVERCAST = "cloudy_overcast"
+    const val OVERCAST_PRE_STORM = "overcast_pre_storm"
+    const val FOG = "fog"
     const val RAIN = "rain"
     const val THUNDERSTORM = "thunderstorm"
     const val SNOW = "snow"
+    const val DUSK_DAWN = "dusk_dawn"
     const val CLEAR_NIGHT = "clear_night"
 
     fun displayName(preset: String): String = when (preset) {
-        CLEAR_DAY -> "Clear / Sunny"
-        CLOUDY_OVERCAST -> "Cloudy / Overcast"
+        CLEAR_DAY -> "Sunny"
+        CLOUDY_OVERCAST -> "Cloudy"
+        OVERCAST_PRE_STORM -> "Overcast (Pre-Storm)"
+        FOG -> "Fog"
         RAIN -> "Rain"
-        THUNDERSTORM -> "Thunderstorm"
+        THUNDERSTORM -> "Storm"
         SNOW -> "Snow"
+        DUSK_DAWN -> "Dusk/Dawn"
         CLEAR_NIGHT -> "Clear Night"
         else -> "Standard"
     }
@@ -430,18 +455,39 @@ data class SeasonalWallpaperConfig(
 )
 
 object SeasonalDynamicWeatherMapper {
-    fun resolveAtmospherePreset(weatherCode: Int, isDay: Boolean): String = when (weatherCode) {
+    fun resolveAtmospherePreset(
+        weatherCode: Int,
+        isDay: Boolean,
+        precipitationProbability: Int? = null,
+        isTwilight: Boolean = false,
+    ): String = when (weatherCode) {
         95, 96, 99 -> SeasonalAtmospherePreset.THUNDERSTORM
         71, 73, 75, 77, 85, 86 -> SeasonalAtmospherePreset.SNOW
         51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> SeasonalAtmospherePreset.RAIN
-        2, 3, 45, 48 -> SeasonalAtmospherePreset.CLOUDY_OVERCAST
-        else -> if (isDay) SeasonalAtmospherePreset.CLEAR_DAY else SeasonalAtmospherePreset.CLEAR_NIGHT
+        45, 48 -> SeasonalAtmospherePreset.FOG
+        2, 3 -> when {
+            precipitationProbability != null && precipitationProbability >= 60 ->
+                SeasonalAtmospherePreset.OVERCAST_PRE_STORM
+            isTwilight && weatherCode == 2 -> SeasonalAtmospherePreset.DUSK_DAWN
+            else -> SeasonalAtmospherePreset.CLOUDY_OVERCAST
+        }
+        else -> when {
+            isTwilight -> SeasonalAtmospherePreset.DUSK_DAWN
+            isDay -> SeasonalAtmospherePreset.CLEAR_DAY
+            else -> SeasonalAtmospherePreset.CLEAR_NIGHT
+        }
     }
 
     fun isDaytimeByClock(nowMs: Long = System.currentTimeMillis()): Boolean {
         val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
         val hour = cal.get(Calendar.HOUR_OF_DAY)
         return hour in 6..18
+    }
+
+    fun isTwilightByClock(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val mins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return mins in (5 * 60 + 20)..(6 * 60 + 50) || mins in (17 * 60 + 20)..(19 * 60 + 10)
     }
 
     fun isDayFromWeatherOrClock(
@@ -457,6 +503,24 @@ object SeasonalDynamicWeatherMapper {
             return currentMins in sunriseMins until sunsetMins
         }
         return weatherState.isDay
+    }
+
+    fun isTwilightFromWeatherOrClock(
+        weatherState: WeatherState,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val currentMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        if (weatherState is WeatherState.Loaded) {
+            val sunriseMins = parseClockMinutesFromIso(weatherState.sunriseTimeIso)
+            val sunsetMins = parseClockMinutesFromIso(weatherState.sunsetTimeIso)
+            if (sunriseMins != null && sunsetMins != null && sunsetMins > sunriseMins) {
+                val window = 50
+                return kotlin.math.abs(currentMins - sunriseMins) <= window ||
+                    kotlin.math.abs(currentMins - sunsetMins) <= window
+            }
+        }
+        return isTwilightByClock(nowMs)
     }
 
     private fun parseClockMinutesFromIso(iso: String?): Int? {
@@ -482,15 +546,49 @@ object SeasonalDynamicWeatherMapper {
                 SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
             )
 
+            SeasonalAtmospherePreset.DUSK_DAWN -> Triple(
+                SeasonalAtmospherePreset.DUSK_DAWN,
+                SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
+                SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
+            )
+
             SeasonalAtmospherePreset.CLOUDY_OVERCAST -> Triple(
                 SeasonalAtmospherePreset.CLOUDY_OVERCAST,
                 SeasonalSlotConfig(
                     type = SeasonalWeatherType.FOG,
                     params = mapOf(
-                        "density" to 0.58f,
+                        "density" to 0.42f,
                         "speed" to 0.65f,
-                        "height" to 0.85f,
-                        "turbulence" to 1.0f,
+                        "height" to 0.72f,
+                        "turbulence" to 0.9f,
+                    ),
+                ),
+                SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
+            )
+
+            SeasonalAtmospherePreset.OVERCAST_PRE_STORM -> Triple(
+                SeasonalAtmospherePreset.OVERCAST_PRE_STORM,
+                SeasonalSlotConfig(
+                    type = SeasonalWeatherType.FOG,
+                    params = mapOf(
+                        "density" to 0.68f,
+                        "speed" to 0.95f,
+                        "height" to 0.92f,
+                        "turbulence" to 1.25f,
+                    ),
+                ),
+                SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
+            )
+
+            SeasonalAtmospherePreset.FOG -> Triple(
+                SeasonalAtmospherePreset.FOG,
+                SeasonalSlotConfig(
+                    type = SeasonalWeatherType.FOG,
+                    params = mapOf(
+                        "density" to 0.78f,
+                        "speed" to 0.55f,
+                        "height" to 0.95f,
+                        "turbulence" to 0.85f,
                     ),
                 ),
                 SeasonalWeatherCatalog.defaultSlot(SeasonalWeatherType.NONE),
@@ -573,8 +671,15 @@ object SeasonalDynamicWeatherMapper {
     fun mapWeatherToEffects(
         weatherCode: Int,
         isDay: Boolean,
+        precipitationProbability: Int? = null,
+        isTwilight: Boolean = false,
     ): Triple<String, SeasonalSlotConfig, SeasonalSlotConfig> {
-        val preset = resolveAtmospherePreset(weatherCode, isDay)
+        val preset = resolveAtmospherePreset(
+            weatherCode = weatherCode,
+            isDay = isDay,
+            precipitationProbability = precipitationProbability,
+            isTwilight = isTwilight,
+        )
         val isDrizzle = preset == SeasonalAtmospherePreset.RAIN && weatherCode in 51..57
         return effectsForPreset(preset, isDrizzle = isDrizzle)
     }
@@ -597,8 +702,15 @@ object SeasonalDynamicWeatherMapper {
         config: SeasonalWallpaperConfig,
         weatherCode: Int,
         isDay: Boolean,
+        precipitationProbability: Int? = null,
+        isTwilight: Boolean = false,
     ): SeasonalWallpaperConfig {
-        val (preset, slot1, slot2) = mapWeatherToEffects(weatherCode, isDay)
+        val (preset, slot1, slot2) = mapWeatherToEffects(
+            weatherCode = weatherCode,
+            isDay = isDay,
+            precipitationProbability = precipitationProbability,
+            isTwilight = isTwilight,
+        )
         return config.copy(
             dynamicWeatherEnabled = true,
             atmospherePreset = preset,
@@ -617,17 +729,20 @@ object SeasonalDynamicWeatherMapper {
         if (overridePreset != null) {
             return applyAtmospherePreset(config, overridePreset, dynamicWeatherEnabled = true)
         }
+        val isTwilight = isTwilightFromWeatherOrClock(weatherState, nowMs)
         return if (weatherState is WeatherState.Loaded) {
             applyDynamicWeather(
                 config = config,
                 weatherCode = weatherState.weatherCode,
                 isDay = isDayFromWeatherOrClock(weatherState, nowMs),
+                precipitationProbability = weatherState.dailyForecasts.firstOrNull()?.precipitationProbabilityPercent,
+                isTwilight = isTwilight,
             )
         } else {
-            val fallbackPreset = if (isDaytimeByClock(nowMs)) {
-                SeasonalAtmospherePreset.CLEAR_DAY
-            } else {
-                SeasonalAtmospherePreset.CLEAR_NIGHT
+            val fallbackPreset = when {
+                isTwilight -> SeasonalAtmospherePreset.DUSK_DAWN
+                isDaytimeByClock(nowMs) -> SeasonalAtmospherePreset.CLEAR_DAY
+                else -> SeasonalAtmospherePreset.CLEAR_NIGHT
             }
             applyAtmospherePreset(config, fallbackPreset, dynamicWeatherEnabled = true)
         }
@@ -643,7 +758,6 @@ data class WallpaperHubState(
     val activePhotoIndex: Int = 0,
     val activeLandscapeIndex: Int = 0,
     val lastShuffleEpochDay: Long = 0L,
-    val makeDynamicEnabled: Boolean = false,
     val previewWeatherMode: String = DynamicPreviewWeatherMode.AUTO,
     val activeVideoPath: String? = null,
     val activeVideoName: String? = null,

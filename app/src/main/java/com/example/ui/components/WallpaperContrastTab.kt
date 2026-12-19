@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Landscape
 import androidx.compose.material.icons.outlined.Lock
@@ -41,7 +42,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -103,7 +106,7 @@ import kotlin.math.roundToInt
 
 /**
  * Tab 3: Wallpaper & Contrast — Dual Home/Lock previews, wallpaper picker/shuffle controls,
- * Make Dynamic weather panel, dynamic weather overlay toggle, Adaptive Night Contrast controls,
+ * unified Dynamic Weather & Time Effects card, Adaptive Night Contrast controls,
  * and Seasonal Studio entry.
  */
 @Composable
@@ -123,15 +126,16 @@ internal fun WallpaperOverviewBody(
     onSetAdaptiveNightContrastEnabled: (Boolean) -> Unit,
     onSetAdaptiveContrastBrightnessThresholdPercent: (Int) -> Unit,
     onUploadPhoto: () -> Unit,
+    onSelectSavedPhotos: () -> Unit,
+    onApplySavedPhotoStatic: () -> Unit,
+    onClearSavedPhotos: () -> Unit,
     onUploadVideo: () -> Unit,
     onSelectBuiltInLandscapes: () -> Unit,
     onApplyBuiltInLandscapeStatic: () -> Unit,
     onAdvanceShuffleNext: () -> Unit,
-    onToggleMakeDynamic: (Boolean) -> Unit,
     dynamicWeatherEffectsEnabled: Boolean,
     onToggleDynamicWeatherEffects: (Boolean) -> Unit,
     onCyclePreviewWeather: () -> Unit,
-    onSetDynamicWallpaper: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
     onOpenSeasonalStudio: (SeasonalWallpaperConfig?) -> Unit,
     onClearSlot: (WallpaperTarget) -> Unit,
@@ -147,7 +151,20 @@ internal fun WallpaperOverviewBody(
         ) && !isVeilLiveWallpaperActive
 
     val activeLandscape = hubState.activeLandscape()
-    var resolvedDynamicImagePath by remember(
+    val loadedWeather = weatherState as? WeatherState.Loaded
+    val isPreviewOverride = hubState.previewWeatherMode != DynamicPreviewWeatherMode.AUTO
+    val activeWeatherProfile = remember(hubState.previewWeatherMode, loadedWeather) {
+        resolveWeatherVisualProfile(
+            previewOverrideMode = hubState.previewWeatherMode,
+            wmoCode = loadedWeather?.weatherCode,
+            precipitationProbability = loadedWeather?.dailyForecasts?.firstOrNull()?.precipitationProbabilityPercent,
+            isDay = loadedWeather?.isDay,
+            sunriseTimeIso = loadedWeather?.sunriseTimeIso,
+            sunsetTimeIso = loadedWeather?.sunsetTimeIso,
+        )
+    }
+
+    var resolvedHubImagePath by remember(
         hubState.sourceKind,
         hubState.activePhotoIndex,
         hubState.activeLandscapeIndex,
@@ -161,36 +178,40 @@ internal fun WallpaperOverviewBody(
         hubState.activeLandscapeIndex,
         hubState.photoPoolPaths,
     ) {
-        resolvedDynamicImagePath = withContext(Dispatchers.IO) {
+        resolvedHubImagePath = withContext(Dispatchers.IO) {
             hubState.activeImagePath { item ->
                 WallpaperMediaManager.ensureLandscapeAssetFile(context, item)?.absolutePath
             }
         }
     }
 
-    val dynamicPreviewSpec = remember(
-        hubState,
-        weatherState,
-        resolvedDynamicImagePath,
-    ) {
-        val base = SeasonalWallpaperConfig(
-            backgroundPhotoPath = resolvedDynamicImagePath,
-            backgroundPhotoName = hubState.activeSourceSummary(),
-            fitMode = WallpaperFitMode.COVER,
-            dynamicWeatherEnabled = true,
-        )
-        val resolved = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
-            config = base,
-            weatherState = weatherState,
-            previewOverrideMode = hubState.previewWeatherMode,
-        )
-        WallpaperSlotSpec(
-            kind = WallpaperKind.SEASONAL_VIDEO,
-            displayName = hubState.activeSourceSummary(),
-            fitMode = WallpaperFitMode.COVER,
-            seasonalConfig = resolved,
-            updatedAtMs = 1L,
-        )
+    val previewBackdropSpec = remember(homeSpec, resolvedHubImagePath, hubState.sourceKind) {
+        when {
+            homeSpec.kind != WallpaperKind.SYSTEM -> homeSpec
+            !resolvedHubImagePath.isNullOrBlank() -> WallpaperSlotSpec(
+                kind = WallpaperKind.PHOTO,
+                mediaPath = resolvedHubImagePath,
+                displayName = hubState.activeSourceSummary(),
+                fitMode = WallpaperFitMode.COVER,
+                updatedAtMs = 1L,
+            )
+            else -> WallpaperSlotSpec(
+                kind = WallpaperKind.SEASONAL_VIDEO,
+                displayName = hubState.activeSourceSummary(),
+                fitMode = WallpaperFitMode.COVER,
+                seasonalConfig = SeasonalWallpaperConfig(
+                    fitMode = WallpaperFitMode.COVER,
+                    slot1 = com.example.model.SeasonalWeatherCatalog.defaultSlot(
+                        com.example.model.SeasonalWeatherType.NONE,
+                    ),
+                    slot2 = com.example.model.SeasonalWeatherCatalog.defaultSlot(
+                        com.example.model.SeasonalWeatherType.NONE,
+                    ),
+                    dynamicWeatherEnabled = false,
+                ),
+                updatedAtMs = 1L,
+            )
+        }
     }
 
     Column(
@@ -250,7 +271,10 @@ internal fun WallpaperOverviewBody(
                 icon = Icons.Outlined.Home,
                 spec = homeSpec,
                 accentColor = accentColor,
-                onClick = if (homeSpec.kind == WallpaperKind.SEASONAL_VIDEO && !hubState.makeDynamicEnabled) {
+                weatherOverlayProfile = if (dynamicWeatherEffectsEnabled) activeWeatherProfile else null,
+                weatherOverlayIsPreviewOverride = isPreviewOverride,
+                loadedWeather = loadedWeather,
+                onClick = if (homeSpec.kind == WallpaperKind.SEASONAL_VIDEO) {
                     { onOpenSeasonalStudio(homeSpec.seasonalConfig ?: SeasonalWallpaperConfig()) }
                 } else {
                     null
@@ -266,7 +290,7 @@ internal fun WallpaperOverviewBody(
                 icon = Icons.Outlined.Lock,
                 spec = lockSpec,
                 accentColor = accentColor,
-                onClick = if (lockSpec.kind == WallpaperKind.SEASONAL_VIDEO && !hubState.makeDynamicEnabled) {
+                onClick = if (lockSpec.kind == WallpaperKind.SEASONAL_VIDEO) {
                     { onOpenSeasonalStudio(lockSpec.seasonalConfig ?: SeasonalWallpaperConfig()) }
                 } else {
                     null
@@ -279,27 +303,31 @@ internal fun WallpaperOverviewBody(
         }
 
         // 3-Block Source Selector: Upload Photo (single/multi) | Upload Video | Built-In Landscapes
+        val isPhotosSelected = hubState.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS
+        val isVideoSelected = hubState.sourceKind == WallpaperSourceKind.VIDEO
+        val isLandscapesSelected = hubState.sourceKind == WallpaperSourceKind.BUILT_IN_LANDSCAPES
+        val hasSavedPhotos = hubState.photoPoolPaths.isNotEmpty()
+
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min),
         ) {
-            val isPhotosSelected = hubState.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS
-            val isVideoSelected = hubState.sourceKind == WallpaperSourceKind.VIDEO
-            val isLandscapesSelected = hubState.sourceKind == WallpaperSourceKind.BUILT_IN_LANDSCAPES
-
             SourceTileCard(
                 title = stringResource(R.string.wallpaper_upload_photo),
-                subtitle = if (hubState.isMultiPhotoShuffling) {
-                    stringResource(
+                subtitle = when {
+                    hubState.isMultiPhotoShuffling -> stringResource(
                         R.string.wallpaper_upload_photo_shuffling,
                         hubState.photoPoolPaths.size,
                     )
-                } else if (isPhotosSelected && hubState.activePhotoName() != null) {
-                    hubState.activePhotoName()
-                } else {
-                    null
+                    isPhotosSelected && hubState.activePhotoName() != null -> hubState.activePhotoName()
+                    hasSavedPhotos && hubState.photoPoolPaths.size > 1 -> stringResource(
+                        R.string.wallpaper_upload_photo_saved_multi,
+                        hubState.photoPoolPaths.size,
+                    )
+                    hasSavedPhotos -> stringResource(R.string.wallpaper_upload_photo_saved_single)
+                    else -> null
                 },
                 icon = Icons.Outlined.PhotoLibrary,
                 selected = isPhotosSelected,
@@ -311,7 +339,13 @@ internal fun WallpaperOverviewBody(
                     null
                 },
                 showNextButton = hubState.isMultiPhotoShuffling,
-                onClick = onUploadPhoto,
+                onClick = {
+                    if (!isPhotosSelected && hasSavedPhotos) {
+                        onSelectSavedPhotos()
+                    } else {
+                        onUploadPhoto()
+                    }
+                },
                 onNextClick = onAdvanceShuffleNext,
                 nextButtonTestTag = "wallpaper_photo_next_btn",
                 modifier = Modifier
@@ -322,7 +356,7 @@ internal fun WallpaperOverviewBody(
 
             SourceTileCard(
                 title = stringResource(R.string.wallpaper_upload_video),
-                subtitle = null,
+                subtitle = if (isVideoSelected) hubState.activeVideoName else null,
                 icon = Icons.Outlined.VideoLibrary,
                 selected = isVideoSelected,
                 accentColor = accentColor,
@@ -343,7 +377,7 @@ internal fun WallpaperOverviewBody(
                 accentColor = accentColor,
                 enabled = !isBusy,
                 showNextButton = true,
-                secondaryActionLabel = if (isLandscapesSelected && !hubState.makeDynamicEnabled) {
+                secondaryActionLabel = if (isLandscapesSelected) {
                     stringResource(R.string.wallpaper_apply_landscape_cta)
                 } else {
                     null
@@ -371,242 +405,302 @@ internal fun WallpaperOverviewBody(
             )
         }
 
-        // Centered Make Dynamic Toggle Button directly beneath the 3 source tiles
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            val isDynamic = hubState.makeDynamicEnabled
-            VeilPillButton(
-                onClick = {
-                    val nextEnabled = !isDynamic
-                    if (nextEnabled && weatherState is WeatherState.NeedsPermission) {
-                        onRequestWeatherPermission()
-                    }
-                    onToggleMakeDynamic(nextEnabled)
-                },
-                enabled = !isBusy,
-                selected = isDynamic,
-                tier = VeilSurfaceTier.ELEVATED,
-                wallpaperLuminance = wallpaperLuminance,
-                isAdaptiveNightActive = isAdaptiveNightActive,
-                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
-                modifier = Modifier.testTag("wallpaper_make_dynamic_btn"),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = if (isDynamic) accentColor else LocalContentColor.current,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.wallpaper_make_dynamic),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = if (isDynamic) FontWeight.Bold else FontWeight.SemiBold,
-                    ),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isDynamic) accentColor else LocalContentColor.current.copy(alpha = 0.35f),
-                        ),
-                )
-            }
-        }
-
-        // Expanded Make Dynamic Live Weather, Preview Pill & Apply Card
+        // Saved Uploaded Photos bar (shown when Upload Photo is active and saved photos exist)
         AnimatedVisibility(
-            visible = hubState.makeDynamicEnabled,
+            visible = isPhotosSelected && hasSavedPhotos,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
-            val activePresetLabel = SeasonalAtmospherePreset.displayName(
-                dynamicPreviewSpec.seasonalConfig?.atmospherePreset ?: SeasonalAtmospherePreset.CLEAR_DAY,
-            )
-            val liveStatusText = when {
-                hubState.previewWeatherMode != DynamicPreviewWeatherMode.AUTO ->
-                    "Previewing $activePresetLabel • ${hubState.activeSourceSummary()}"
-                weatherState is WeatherState.Loaded -> {
-                    val tempText = formatCompactDegree(
-                        tempC = weatherState.temperatureC,
-                        useFahrenheit = useFahrenheit,
-                        includeUnit = true,
-                    )
-                    stringResource(
-                        R.string.wallpaper_studio_dynamic_synced,
-                        tempText,
-                        weatherState.summary,
-                        hubState.activeSourceSummary(),
-                    )
-                }
-                weatherState is WeatherState.NeedsPermission ->
-                    stringResource(
-                        R.string.wallpaper_studio_dynamic_location_needed,
-                        hubState.activeSourceSummary(),
-                    )
-                weatherState is WeatherState.Loading ->
-                    stringResource(
-                        R.string.wallpaper_studio_dynamic_loading,
-                        hubState.activeSourceSummary(),
-                    )
-                else ->
-                    stringResource(
-                        R.string.wallpaper_studio_dynamic_unavailable,
-                        hubState.activeSourceSummary(),
-                    )
-            }
-
             VeilCard(
-                tier = VeilSurfaceTier.ELEVATED,
+                tier = VeilSurfaceTier.SUBTLE,
                 wallpaperLuminance = wallpaperLuminance,
                 isAdaptiveNightActive = isAdaptiveNightActive,
-                contentPadding = PaddingValues(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("wallpaper_dynamic_panel"),
+                    .testTag("wallpaper_saved_photos_bar"),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    // Live mini dynamic preview reflecting active image + atmosphere preset
-                    Box(
-                        modifier = Modifier
-                            .width(74.dp)
-                            .aspectRatio(9f / 16f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF05070C))
-                            .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                            .testTag("wallpaper_dynamic_live_preview"),
-                    ) {
-                        WallpaperSpecCanvas(
-                            spec = dynamicPreviewSpec,
-                            isPlaying = true,
-                            modifier = Modifier.fillMaxSize(),
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = hubState.activeSourceSummary(),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (hubState.photoPoolPaths.size > 1) {
+                                stringResource(
+                                    R.string.wallpaper_upload_photo_saved_multi,
+                                    hubState.photoPoolPaths.size,
+                                )
+                            } else {
+                                stringResource(R.string.wallpaper_upload_photo_saved_single)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LocalContentColor.current.copy(alpha = 0.7f),
+                            maxLines = 1,
                         )
                     }
 
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f),
+                    VeilPillButton(
+                        onClick = onApplySavedPhotoStatic,
+                        enabled = !isBusy,
+                        selected = true,
+                        tier = VeilSurfaceTier.ELEVATED,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isAdaptiveNightActive,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("wallpaper_saved_photo_apply_btn"),
                     ) {
                         Text(
-                            text = liveStatusText,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = LocalContentColor.current,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = weatherState is WeatherState.NeedsPermission) {
-                                    onRequestWeatherPermission()
-                                }
-                                .testTag("wallpaper_dynamic_status_line"),
+                            text = stringResource(R.string.wallpaper_apply_landscape_cta),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         )
+                    }
 
-                        // Preview Weather Cycle Pill (Auto, Sunny, Cloudy, Rain, Storm, Night)
-                        VeilPillButton(
-                            onClick = onCyclePreviewWeather,
-                            enabled = !isBusy,
-                            tier = VeilSurfaceTier.SUBTLE,
-                            wallpaperLuminance = wallpaperLuminance,
-                            isAdaptiveNightActive = isAdaptiveNightActive,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier.testTag("wallpaper_preview_weather_btn"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.wallpaper_preview_weather_prefix,
-                                    DynamicPreviewWeatherMode.label(hubState.previewWeatherMode),
-                                ),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    VeilPillButton(
+                        onClick = onUploadPhoto,
+                        enabled = !isBusy,
+                        tier = VeilSurfaceTier.SUBTLE,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isAdaptiveNightActive,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("wallpaper_saved_photo_change_btn"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.wallpaper_change_photos),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                    }
 
-                        VeilPillButton(
-                            onClick = onSetDynamicWallpaper,
-                            enabled = !isBusy,
-                            selected = true,
-                            tier = VeilSurfaceTier.ELEVATED,
-                            wallpaperLuminance = wallpaperLuminance,
-                            isAdaptiveNightActive = isAdaptiveNightActive,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("wallpaper_set_dynamic_btn"),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.wallpaper_set_dynamic_cta),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    IconButton(
+                        onClick = onClearSavedPhotos,
+                        enabled = !isBusy,
+                        modifier = Modifier.testTag("wallpaper_clear_saved_photos_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = stringResource(R.string.wallpaper_delete_saved_photos_cd),
+                            tint = LocalContentColor.current.copy(alpha = 0.78f),
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }
         }
 
-        // Dynamic Weather Effects procedural home overlay toggle (VeilCard + VeilSwitch)
+        // Single Unified "Dynamic Weather & Time Effects" Card
         VeilCard(
             tier = VeilSurfaceTier.ELEVATED,
             wallpaperLuminance = wallpaperLuminance,
             isAdaptiveNightActive = isAdaptiveNightActive,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            onClick = if (!isBusy) {
-                {
-                    val next = !dynamicWeatherEffectsEnabled
-                    if (next && weatherState is WeatherState.NeedsPermission) {
-                        onRequestWeatherPermission()
-                    }
-                    onToggleDynamicWeatherEffects(next)
-                }
-            } else {
-                null
-            },
+            contentPadding = PaddingValues(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("wallpaper_dynamic_weather_effects_card"),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_dynamic_weather_effects_title),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.settings_dynamic_weather_effects_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LocalContentColor.current.copy(alpha = 0.72f),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isBusy) {
+                            val next = !dynamicWeatherEffectsEnabled
+                            if (next && weatherState is WeatherState.NeedsPermission) {
+                                onRequestWeatherPermission()
+                            }
+                            onToggleDynamicWeatherEffects(next)
+                        },
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                accentColor.copy(alpha = if (dynamicWeatherEffectsEnabled) 0.22f else 0.10f),
+                            ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (dynamicWeatherEffectsEnabled) {
+                                accentColor
+                            } else {
+                                LocalContentColor.current.copy(alpha = 0.72f)
+                            },
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_dynamic_weather_effects_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.settings_dynamic_weather_effects_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LocalContentColor.current.copy(alpha = 0.72f),
+                        )
+                    }
+
+                    VeilSwitch(
+                        checked = dynamicWeatherEffectsEnabled,
+                        onCheckedChange = { next ->
+                            if (next && weatherState is WeatherState.NeedsPermission) {
+                                onRequestWeatherPermission()
+                            }
+                            onToggleDynamicWeatherEffects(next)
+                        },
+                        enabled = !isBusy,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isAdaptiveNightActive,
+                        modifier = Modifier.testTag("wallpaper_dynamic_weather_effects_switch"),
                     )
                 }
-                VeilSwitch(
-                    checked = dynamicWeatherEffectsEnabled,
-                    onCheckedChange = { next ->
-                        if (next && weatherState is WeatherState.NeedsPermission) {
-                            onRequestWeatherPermission()
+
+                AnimatedVisibility(
+                    visible = dynamicWeatherEffectsEnabled,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    val activePreviewLabel = DynamicPreviewWeatherMode.label(hubState.previewWeatherMode)
+                    val liveStatusText = when {
+                        isPreviewOverride ->
+                            "Previewing $activePreviewLabel • ${hubState.activeSourceSummary()}"
+                        weatherState is WeatherState.Loaded -> {
+                            val tempText = formatCompactDegree(
+                                tempC = weatherState.temperatureC,
+                                useFahrenheit = useFahrenheit,
+                                includeUnit = true,
+                            )
+                            stringResource(
+                                R.string.wallpaper_studio_dynamic_synced,
+                                tempText,
+                                weatherState.summary,
+                                hubState.activeSourceSummary(),
+                            )
                         }
-                        onToggleDynamicWeatherEffects(next)
-                    },
-                    enabled = !isBusy,
-                    wallpaperLuminance = wallpaperLuminance,
-                    isAdaptiveNightActive = isAdaptiveNightActive,
-                    modifier = Modifier.testTag("wallpaper_dynamic_weather_effects_switch"),
-                )
+                        weatherState is WeatherState.NeedsPermission ->
+                            stringResource(
+                                R.string.wallpaper_studio_dynamic_location_needed,
+                                hubState.activeSourceSummary(),
+                            )
+                        weatherState is WeatherState.Loading ->
+                            stringResource(
+                                R.string.wallpaper_studio_dynamic_loading,
+                                hubState.activeSourceSummary(),
+                            )
+                        else ->
+                            stringResource(
+                                R.string.wallpaper_studio_dynamic_unavailable,
+                                hubState.activeSourceSummary(),
+                            )
+                    }
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("wallpaper_dynamic_panel"),
+                    ) {
+                        HorizontalDivider(color = VeilHairline)
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            // Live procedural weather & time preview on active wallpaper
+                            Box(
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .aspectRatio(9f / 16f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF05070C))
+                                    .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                    .testTag("wallpaper_dynamic_live_preview"),
+                            ) {
+                                WallpaperSpecCanvas(
+                                    spec = previewBackdropSpec,
+                                    isPlaying = true,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                DynamicWeatherOverlay(
+                                    profile = activeWeatherProfile,
+                                    enabled = true,
+                                    alpha = 1f,
+                                    isDay = loadedWeather?.isDay,
+                                    sunriseTimeIso = loadedWeather?.sunriseTimeIso,
+                                    sunsetTimeIso = loadedWeather?.sunsetTimeIso,
+                                    isPreviewOverride = isPreviewOverride,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = liveStatusText,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = LocalContentColor.current,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = weatherState is WeatherState.NeedsPermission) {
+                                            onRequestWeatherPermission()
+                                        }
+                                        .testTag("wallpaper_dynamic_status_line"),
+                                )
+
+                                // Preview Weather Cycler Button (Auto + Sunny, Cloudy, Overcast (Pre-Storm), Fog, Rain, Storm, Dusk/Dawn, Clear Night)
+                                VeilPillButton(
+                                    onClick = onCyclePreviewWeather,
+                                    enabled = !isBusy,
+                                    selected = isPreviewOverride,
+                                    tier = VeilSurfaceTier.SUBTLE,
+                                    wallpaperLuminance = wallpaperLuminance,
+                                    isAdaptiveNightActive = isAdaptiveNightActive,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("wallpaper_preview_weather_btn"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.wallpaper_preview_weather_prefix,
+                                            activePreviewLabel,
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -618,21 +712,19 @@ internal fun WallpaperOverviewBody(
             onSetAdaptiveContrastBrightnessThresholdPercent = onSetAdaptiveContrastBrightnessThresholdPercent,
         )
 
-        // Seasonal Video Wallpaper Studio Entry (Enabled in Manual Mode, Locked when Make Dynamic is ON)
-        val studioLocked = hubState.makeDynamicEnabled
+        // Seasonal Video Wallpaper Studio Entry
         VeilCard(
             tier = VeilSurfaceTier.ELEVATED,
             wallpaperLuminance = wallpaperLuminance,
             isAdaptiveNightActive = isAdaptiveNightActive,
             contentPadding = PaddingValues(12.dp),
-            onClick = if (!isBusy && !studioLocked) {
+            onClick = if (!isBusy) {
                 { onOpenSeasonalStudio(null) }
             } else {
                 null
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .alpha(if (studioLocked) 0.56f else 1f)
                 .testTag("wallpaper_open_seasonal_studio_btn"),
         ) {
             Row(
@@ -646,16 +738,12 @@ internal fun WallpaperOverviewBody(
                         .clip(RoundedCornerShape(13.dp))
                         .background(
                             Brush.linearGradient(
-                                colors = if (studioLocked) {
-                                    listOf(Color(0xFF334155), Color(0xFF475569))
-                                } else {
-                                    listOf(Color(0xFF38BDF8), Color(0xFF6366F1))
-                                },
+                                colors = listOf(Color(0xFF38BDF8), Color(0xFF6366F1)),
                             ),
                         ),
                 ) {
                     Icon(
-                        imageVector = if (studioLocked) Icons.Outlined.Lock else Icons.Outlined.AutoAwesome,
+                        imageVector = Icons.Outlined.AutoAwesome,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(22.dp),
@@ -669,11 +757,7 @@ internal fun WallpaperOverviewBody(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (studioLocked) {
-                            stringResource(R.string.wallpaper_create_seasonal_locked_desc)
-                        } else {
-                            stringResource(R.string.wallpaper_create_seasonal_desc)
-                        },
+                        text = stringResource(R.string.wallpaper_create_seasonal_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalContentColor.current.copy(alpha = 0.78f),
                     )
@@ -692,6 +776,9 @@ private fun WallpaperSlotPreviewCard(
     onClick: (() -> Unit)?,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    weatherOverlayProfile: WeatherVisualProfile? = null,
+    weatherOverlayIsPreviewOverride: Boolean = false,
+    loadedWeather: WeatherState.Loaded? = null,
 ) {
     val kindLabel = when (spec.kind) {
         WallpaperKind.PHOTO -> stringResource(R.string.wallpaper_kind_photo)
@@ -778,6 +865,19 @@ private fun WallpaperSlotPreviewCard(
                     WallpaperSpecCanvas(
                         spec = spec,
                         isPlaying = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                if (weatherOverlayProfile != null) {
+                    DynamicWeatherOverlay(
+                        profile = weatherOverlayProfile,
+                        enabled = true,
+                        alpha = 1f,
+                        isDay = loadedWeather?.isDay,
+                        sunriseTimeIso = loadedWeather?.sunriseTimeIso,
+                        sunsetTimeIso = loadedWeather?.sunsetTimeIso,
+                        isPreviewOverride = weatherOverlayIsPreviewOverride,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

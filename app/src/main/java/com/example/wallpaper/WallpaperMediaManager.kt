@@ -39,6 +39,7 @@ import com.example.model.WeatherState
 import com.example.service.VeilWallpaperService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -761,7 +762,7 @@ object WallpaperMediaManager {
             }
         }
 
-        val storedHub = WallpaperConfigStore.read(context).hubState
+        val storedHub = prefsRepository.preferencesFlow.first().wallpaperHubState
         prefsRepository.setWallpaperSpecs(homeSpec = nextHome, lockSpec = nextLock, hubState = storedHub)
         cleanupOrphanedFiles(
             context = context,
@@ -813,7 +814,7 @@ object WallpaperMediaManager {
                         backgroundPhotoPath = resolvedImagePath,
                         backgroundPhotoName = resolvedName,
                     )
-                    val updatedSeasonal = if (existingSeasonal.dynamicWeatherEnabled || hubState.makeDynamicEnabled) {
+                    val updatedSeasonal = if (existingSeasonal.dynamicWeatherEnabled) {
                         SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
                             config = withBg,
                             weatherState = weatherState,
@@ -876,11 +877,23 @@ object WallpaperMediaManager {
         val cleared = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM, updatedAtMs = System.currentTimeMillis())
         val nextHome = if (target == WallpaperTarget.HOME || target == WallpaperTarget.BOTH) cleared else currentHome
         val nextLock = if (target == WallpaperTarget.LOCK || target == WallpaperTarget.BOTH) cleared else currentLock
-        val storedHub = WallpaperConfigStore.read(context).hubState
+        val storedHub = prefsRepository.preferencesFlow.first().wallpaperHubState
         prefsRepository.setWallpaperSpecs(homeSpec = nextHome, lockSpec = nextLock, hubState = storedHub)
         cleanupOrphanedFiles(
             context = context,
             keepPaths = collectReferencedPaths(nextHome, nextLock, storedHub),
+        )
+    }
+
+    fun cleanupOrphanedFilesForState(
+        context: Context,
+        home: WallpaperSlotSpec,
+        lock: WallpaperSlotSpec,
+        hubState: WallpaperHubState,
+    ) {
+        cleanupOrphanedFiles(
+            context = context,
+            keepPaths = collectReferencedPaths(home, lock, hubState),
         )
     }
 

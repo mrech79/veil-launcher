@@ -787,7 +787,7 @@ class VeilComposeUiTest {
   }
 
   @Test
-  fun `phase 4 obsolete 5-way button icon setting is removed from settings while legacy backups remain compatible`() = runBlocking {
+  fun `phase 4 obsolete 5-way button icon setting is removed from settings while legacy backups remain compatible`() = runBlocking<Unit> {
     val uiState = LauncherUiState(
       isSettingsOpen = true,
       settingsTargetGroupId = SettingsGroupId.ACTION_BUTTON,
@@ -835,7 +835,7 @@ class VeilComposeUiTest {
   }
 
   @Test
-  fun `phase 4 fan folder drag handle reordering replaces arrows and persists updated order`() = runBlocking {
+  fun `phase 4 fan folder drag handle reordering replaces arrows and persists updated order`() = runBlocking<Unit> {
     assertEquals(
       2,
       computeDragReorderTargetIndex(
@@ -919,7 +919,7 @@ class VeilComposeUiTest {
   }
 
   @Test
-  fun `phase 4 in-folder app icon drag-and-drop commits and persists updated app order`() = runBlocking {
+  fun `phase 4 in-folder app icon drag-and-drop commits and persists updated app order`() = runBlocking<Unit> {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val widgetHost = LauncherWidgetHost(context)
     val myHandle = Process.myUserHandle()
@@ -1104,11 +1104,9 @@ class VeilComposeUiTest {
             onSelectBuiltInLandscapes = {},
             onApplyBuiltInLandscapeStatic = {},
             onAdvanceShuffleNext = {},
-            onToggleMakeDynamic = {},
             dynamicWeatherEffectsEnabled = true,
             onToggleDynamicWeatherEffects = {},
             onCyclePreviewWeather = {},
-            onSetDynamicWallpaper = {},
             onRequestWeatherPermission = {},
             onOpenSeasonalStudio = {},
             onToggleDraftFitMode = {},
@@ -1143,18 +1141,27 @@ class VeilComposeUiTest {
     composeTestRule.onNodeWithTag("theme_component_overrides_header", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("theme_override_row_folders", useUnmergedTree = true).assertDoesNotExist()
 
-    composeTestRule.onNodeWithTag("theme_hub_tab_wallpaper_contrast").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("theme_hub_wallpaper_contrast_tab_content", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallpaper_preview_card_home", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallpaper_make_dynamic_btn", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallpaper_dynamic_weather_effects_switch", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_card", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_switch", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+    composeTestRule.mainClock.autoAdvance = false
+    try {
+      composeTestRule.onNodeWithTag("theme_hub_tab_wallpaper_contrast").performClick()
+      composeTestRule.mainClock.advanceTimeBy(400L)
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("theme_hub_wallpaper_contrast_tab_content", useUnmergedTree = true).assertIsDisplayed()
+      composeTestRule.onNodeWithTag("wallpaper_preview_card_home", useUnmergedTree = true).assertIsDisplayed()
+      composeTestRule.onNodeWithTag("wallpaper_make_dynamic_btn", useUnmergedTree = true).assertDoesNotExist()
+      composeTestRule.onNodeWithTag("wallpaper_set_dynamic_btn", useUnmergedTree = true).assertDoesNotExist()
+      composeTestRule.onNodeWithTag("wallpaper_dynamic_weather_effects_card", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("wallpaper_dynamic_weather_effects_switch", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("wallpaper_preview_weather_btn", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_card", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_switch", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+    } finally {
+      composeTestRule.mainClock.autoAdvance = true
+    }
   }
 
   @Test
-  fun `phase 5 saving applying and deleting a custom theme updates state and persists properly`() = runBlocking {
+  fun `phase 5 saving applying and deleting a custom theme updates state and persists properly`() = runBlocking<Unit> {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
     repo.restoreDefaultTheme()
@@ -1182,9 +1189,7 @@ class VeilComposeUiTest {
               onSelectBuiltInLandscapes = {},
               onApplyBuiltInLandscapeStatic = {},
               onAdvanceShuffleNext = {},
-              onToggleMakeDynamic = {},
               onCyclePreviewWeather = {},
-              onSetDynamicWallpaper = {},
               onRequestWeatherPermission = {},
               onOpenSeasonalStudio = {},
               onToggleDraftFitMode = {},
@@ -1263,7 +1268,7 @@ class VeilComposeUiTest {
   }
 
   @Test
-  fun `phase 5 restoring default theme resets activeThemeId to frosted and clears overrides`() = runBlocking {
+  fun `phase 5 restoring default theme resets activeThemeId to frosted and clears overrides`() = runBlocking<Unit> {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
 
@@ -1304,9 +1309,7 @@ class VeilComposeUiTest {
               onSelectBuiltInLandscapes = {},
               onApplyBuiltInLandscapeStatic = {},
               onAdvanceShuffleNext = {},
-              onToggleMakeDynamic = {},
               onCyclePreviewWeather = {},
-              onSetDynamicWallpaper = {},
               onRequestWeatherPermission = {},
               onOpenSeasonalStudio = {},
               onToggleDraftFitMode = {},
@@ -1349,7 +1352,7 @@ class VeilComposeUiTest {
   }
 
   @Test
-  fun `phase 5 toggling inherit master theme off exposes and applies component override`() = runBlocking {
+  fun `phase 5 toggling inherit master theme off exposes and applies component override`() = runBlocking<Unit> {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = LauncherPreferencesRepository(context)
     repo.restoreDefaultTheme()
@@ -1377,9 +1380,7 @@ class VeilComposeUiTest {
               onSelectBuiltInLandscapes = {},
               onApplyBuiltInLandscapeStatic = {},
               onAdvanceShuffleNext = {},
-              onToggleMakeDynamic = {},
               onCyclePreviewWeather = {},
-              onSetDynamicWallpaper = {},
               onRequestWeatherPermission = {},
               onOpenSeasonalStudio = {},
               onToggleDraftFitMode = {},

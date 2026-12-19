@@ -1274,15 +1274,16 @@ class MainActivity : ComponentActivity() {
             isVeilLiveWallpaperActive = state.isVeilLiveWallpaperActive,
             isBusy = state.isWallpaperBusy,
             onPickPhotoUris = viewModel::pickPhotosForWallpaper,
+            onSelectSavedPhotos = viewModel::selectSavedPhotos,
+            onApplySavedPhotoStatic = viewModel::applyActiveSavedPhotoAsStaticDraft,
+            onClearSavedPhotos = viewModel::clearSavedUploadedPhotos,
             onPickVideoUri = viewModel::pickVideoForWallpaper,
             onSelectBuiltInLandscapes = viewModel::selectBuiltInLandscapes,
             onApplyBuiltInLandscapeStatic = viewModel::applyActiveLandscapeAsStaticDraft,
             onAdvanceShuffleNext = viewModel::advanceWallpaperShuffleNext,
-            onToggleMakeDynamic = viewModel::toggleMakeDynamic,
             dynamicWeatherEffectsEnabled = state.preferences.dynamicWeatherWallpaperEnabled,
             onToggleDynamicWeatherEffects = viewModel::setDynamicWeatherWallpaperEnabled,
             onCyclePreviewWeather = viewModel::cyclePreviewWeatherMode,
-            onSetDynamicWallpaper = viewModel::openSetDynamicWallpaperDraft,
             onRequestWeatherPermission = onRequestWeatherPermission,
             onOpenSeasonalStudio = { initialConfig ->
                 viewModel.openSeasonalStudio(initialConfig)

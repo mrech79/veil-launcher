@@ -158,8 +158,9 @@ import com.example.ui.components.BedtimeSpotifyRadialOverlay
 import com.example.ui.components.BedtimeSpotifyRadialTarget
 import com.example.ui.components.BuiltInHeaderCard
 import com.example.ui.components.DualActionButton
+import com.example.model.DynamicPreviewWeatherMode
 import com.example.ui.components.DynamicWeatherOverlay
-import com.example.ui.components.mapWeatherToProfile
+import com.example.ui.components.resolveWeatherVisualProfile
 import com.example.ui.components.EdgePanelOverlay
 import com.example.ui.components.EdgePanelTriggerHandle
 import com.example.ui.components.FloatingGlassActionMenuPopup
@@ -936,9 +937,14 @@ fun HomeScreen(
         )
         if (weatherOverlayAlpha > 0.001f) {
             val loadedWeather = state.weatherState as? WeatherState.Loaded
-            val weatherProfile = mapWeatherToProfile(
+            val previewMode = state.preferences.wallpaperHubState.previewWeatherMode
+            val weatherProfile = resolveWeatherVisualProfile(
+                previewOverrideMode = previewMode,
                 wmoCode = loadedWeather?.weatherCode,
                 precipitationProbability = loadedWeather?.dailyForecasts?.firstOrNull()?.precipitationProbabilityPercent,
+                isDay = loadedWeather?.isDay,
+                sunriseTimeIso = loadedWeather?.sunriseTimeIso,
+                sunsetTimeIso = loadedWeather?.sunsetTimeIso,
             )
             DynamicWeatherOverlay(
                 profile = weatherProfile,
@@ -950,6 +956,7 @@ fun HomeScreen(
                 isDay = loadedWeather?.isDay,
                 sunriseTimeIso = loadedWeather?.sunriseTimeIso,
                 sunsetTimeIso = loadedWeather?.sunsetTimeIso,
+                isPreviewOverride = previewMode != DynamicPreviewWeatherMode.AUTO,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(

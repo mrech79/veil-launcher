@@ -1903,29 +1903,12 @@ class LauncherViewModel(
                         activePhotoIndex = 0,
                         lastShuffleEpochDay = today,
                     )
-                    if (updatedHub.makeDynamicEnabled) {
-                        WallpaperMediaManager.syncTrackingSlotsWithHub(
-                            context = appContext,
-                            hubState = updatedHub,
-                            weatherState = weatherStateFlow.value,
-                            currentHome = prefs.homeWallpaperSpec,
-                            currentLock = prefs.lockWallpaperSpec,
-                            prefsRepository = prefsRepository,
+                    prefsRepository.setWallpaperHubState(updatedHub)
+                    interactionStateFlow.update {
+                        it.copy(
+                            isWallpaperBusy = false,
+                            pendingWallpaperDraft = draft,
                         )
-                        interactionStateFlow.update {
-                            it.copy(
-                                isWallpaperBusy = false,
-                                statusMessage = appContext.getString(R.string.wallpaper_status_applied),
-                            )
-                        }
-                    } else {
-                        prefsRepository.setWallpaperHubState(updatedHub)
-                        interactionStateFlow.update {
-                            it.copy(
-                                isWallpaperBusy = false,
-                                pendingWallpaperDraft = draft,
-                            )
-                        }
                     }
                 } else {
                     interactionStateFlow.update {
@@ -1953,36 +1936,93 @@ class LauncherViewModel(
                     activePhotoIndex = 0,
                     lastShuffleEpochDay = today,
                 )
-                if (updatedHub.makeDynamicEnabled) {
-                    WallpaperMediaManager.syncTrackingSlotsWithHub(
-                        context = appContext,
-                        hubState = updatedHub,
-                        weatherState = weatherStateFlow.value,
-                        currentHome = prefs.homeWallpaperSpec,
-                        currentLock = prefs.lockWallpaperSpec,
-                        prefsRepository = prefsRepository,
+                prefsRepository.setWallpaperHubState(updatedHub)
+                val firstDraft = WallpaperMediaManager.buildStaticPhotoDraftFromPath(
+                    context = appContext,
+                    mediaPath = paths.first(),
+                    displayName = updatedHub.activeSourceSummary(),
+                    tracksHubSource = true,
+                )
+                interactionStateFlow.update {
+                    it.copy(
+                        isWallpaperBusy = false,
+                        pendingWallpaperDraft = firstDraft,
                     )
-                    interactionStateFlow.update {
-                        it.copy(
-                            isWallpaperBusy = false,
-                            statusMessage = appContext.getString(R.string.wallpaper_upload_photo_shuffling, paths.size),
-                        )
-                    }
-                } else {
-                    prefsRepository.setWallpaperHubState(updatedHub)
-                    val firstDraft = WallpaperMediaManager.buildStaticPhotoDraftFromPath(
-                        context = appContext,
-                        mediaPath = paths.first(),
-                        displayName = updatedHub.activeSourceSummary(),
-                        tracksHubSource = true,
-                    )
-                    interactionStateFlow.update {
-                        it.copy(
-                            isWallpaperBusy = false,
-                            pendingWallpaperDraft = firstDraft,
-                        )
-                    }
                 }
+            }
+        }
+    }
+
+    fun selectSavedPhotos() {
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            if (currentHub.photoPoolPaths.isEmpty()) return@launch
+            val today = WallpaperShuffleResolver.localEpochDay()
+            val safeIdx = currentHub.activePhotoIndex.coerceIn(0, currentHub.photoPoolPaths.lastIndex)
+            val updatedHub = currentHub.copy(
+                sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                activePhotoIndex = safeIdx,
+                lastShuffleEpochDay = currentHub.lastShuffleEpochDay.takeIf { it > 0L } ?: today,
+            )
+            WallpaperMediaManager.syncTrackingSlotsWithHub(
+                context = appContext,
+                hubState = updatedHub,
+                weatherState = weatherStateFlow.value,
+                currentHome = prefs.homeWallpaperSpec,
+                currentLock = prefs.lockWallpaperSpec,
+                prefsRepository = prefsRepository,
+            )
+        }
+    }
+
+    fun applyActiveSavedPhotoAsStaticDraft() {
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            val activePath = currentHub.activePhotoPath() ?: return@launch
+            val today = WallpaperShuffleResolver.localEpochDay()
+            val updatedHub = currentHub.copy(
+                sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                lastShuffleEpochDay = currentHub.lastShuffleEpochDay.takeIf { it > 0L } ?: today,
+            )
+            prefsRepository.setWallpaperHubState(updatedHub)
+            val draft = WallpaperMediaManager.buildStaticPhotoDraftFromPath(
+                context = appContext,
+                mediaPath = activePath,
+                displayName = updatedHub.activeSourceSummary(),
+                tracksHubSource = true,
+            )
+            interactionStateFlow.update { it.copy(pendingWallpaperDraft = draft) }
+        }
+    }
+
+    fun clearSavedUploadedPhotos() {
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            val nextSource = if (currentHub.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS) {
+                WallpaperSourceKind.SYSTEM
+            } else {
+                currentHub.sourceKind
+            }
+            val updatedHub = currentHub.copy(
+                sourceKind = nextSource,
+                photoPoolPaths = emptyList(),
+                photoPoolNames = emptyList(),
+                activePhotoIndex = 0,
+            )
+            prefsRepository.setWallpaperHubState(updatedHub)
+            withContext(Dispatchers.IO) {
+                WallpaperMediaManager.cleanupOrphanedFilesForState(
+                    context = appContext,
+                    home = prefs.homeWallpaperSpec,
+                    lock = prefs.lockWallpaperSpec,
+                    hubState = updatedHub,
+                )
+            }
+            interactionStateFlow.update {
+                it.copy(statusMessage = appContext.getString(R.string.wallpaper_status_photos_cleared))
             }
         }
     }
@@ -1993,10 +2033,10 @@ class LauncherViewModel(
             val draft = WallpaperMediaManager.importVideoDraft(appContext, uri)
             if (draft != null) {
                 val prefs = prefsRepository.preferencesFlow.first()
+                // Only update the active source mode and video metadata; preserve saved uploaded photos.
                 prefsRepository.setWallpaperHubState(
                     prefs.wallpaperHubState.copy(
                         sourceKind = WallpaperSourceKind.VIDEO,
-                        makeDynamicEnabled = false,
                         activeVideoPath = draft.mediaPath,
                         activeVideoName = draft.displayName,
                     ),
@@ -2023,6 +2063,7 @@ class LauncherViewModel(
             val prefs = prefsRepository.preferencesFlow.first()
             val today = WallpaperShuffleResolver.localEpochDay()
             val currentHub = prefs.wallpaperHubState
+            // Only update the active source mode; preserve saved uploaded photos.
             val updatedHub = currentHub.copy(
                 sourceKind = WallpaperSourceKind.BUILT_IN_LANDSCAPES,
                 lastShuffleEpochDay = currentHub.lastShuffleEpochDay.takeIf { it > 0L } ?: today,
@@ -2083,63 +2124,21 @@ class LauncherViewModel(
         }
     }
 
-    fun toggleMakeDynamic(enabled: Boolean) {
-        viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
-            val currentHub = prefs.wallpaperHubState
-            val resolvedSource = when {
-                !enabled -> currentHub.sourceKind
-                currentHub.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS &&
-                    currentHub.photoPoolPaths.isNotEmpty() -> WallpaperSourceKind.UPLOADED_PHOTOS
-                currentHub.sourceKind == WallpaperSourceKind.BUILT_IN_LANDSCAPES -> WallpaperSourceKind.BUILT_IN_LANDSCAPES
-                currentHub.photoPoolPaths.isNotEmpty() -> WallpaperSourceKind.UPLOADED_PHOTOS
-                else -> WallpaperSourceKind.BUILT_IN_LANDSCAPES
-            }
-            val today = WallpaperShuffleResolver.localEpochDay()
-            val updatedHub = currentHub.copy(
-                sourceKind = resolvedSource,
-                makeDynamicEnabled = enabled,
-                lastShuffleEpochDay = currentHub.lastShuffleEpochDay.takeIf { it > 0L } ?: today,
-            )
-            if (enabled && resolvedSource == WallpaperSourceKind.BUILT_IN_LANDSCAPES) {
-                withContext(Dispatchers.IO) {
-                    WallpaperMediaManager.ensureLandscapeAssetFile(appContext, updatedHub.activeLandscape())
-                }
-            }
-            prefsRepository.setWallpaperHubState(updatedHub)
-        }
-        if (enabled && weatherRepository.hasLocationPermission() && weatherStateFlow.value !is WeatherState.Loaded) {
-            refreshWeather(silentIfLoaded = true)
-        }
-    }
-
     fun cyclePreviewWeatherMode() {
         viewModelScope.launch {
             val prefs = prefsRepository.preferencesFlow.first()
             val nextMode = com.example.model.DynamicPreviewWeatherMode.next(
                 prefs.wallpaperHubState.previewWeatherMode,
             )
-            prefsRepository.setWallpaperHubState(
-                prefs.wallpaperHubState.copy(previewWeatherMode = nextMode),
-            )
-        }
-    }
-
-    fun openSetDynamicWallpaperDraft() {
-        viewModelScope.launch {
-            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
-            val prefs = prefsRepository.preferencesFlow.first()
-            val draft = WallpaperMediaManager.buildDynamicWallpaperDraft(
+            val updatedHub = prefs.wallpaperHubState.copy(previewWeatherMode = nextMode)
+            WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
-                hubState = prefs.wallpaperHubState,
+                hubState = updatedHub,
                 weatherState = weatherStateFlow.value,
+                currentHome = prefs.homeWallpaperSpec,
+                currentLock = prefs.lockWallpaperSpec,
+                prefsRepository = prefsRepository,
             )
-            interactionStateFlow.update {
-                it.copy(
-                    isWallpaperBusy = false,
-                    pendingWallpaperDraft = draft,
-                )
-            }
         }
     }
 
@@ -2810,7 +2809,12 @@ class LauncherViewModel(
     }
 
     fun setDynamicWeatherWallpaperEnabled(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setDynamicWeatherWallpaperEnabled(enabled) }
+        viewModelScope.launch {
+            prefsRepository.setDynamicWeatherWallpaperEnabled(enabled)
+            if (enabled && weatherRepository.hasLocationPermission() && weatherStateFlow.value !is WeatherState.Loaded) {
+                refreshWeather(silentIfLoaded = true)
+            }
+        }
     }
 
     fun setAdaptiveNightContrastEnabled(enabled: Boolean) {
