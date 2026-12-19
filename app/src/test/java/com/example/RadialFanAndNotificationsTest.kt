@@ -2380,5 +2380,363 @@ class RadialFanAndNotificationsTest {
     )
     assertEquals(RadialFanTier.CANCELLED, down52Long.tier)
   }
+
+  private fun build270ArcFixture(): Triple<
+    com.example.ui.components.RadialArcLayout,
+    Map<String, com.example.ui.components.RadialSubArcLayout>,
+    Map<String, com.example.ui.components.FolderSubArcModel>,
+    > {
+    val screenW = 412f
+    val screenH = 892f
+    val app1 = makeTestApp("com.example.eq1", "Eq1")
+    val app2 = makeTestApp("com.example.eq2", "Eq2")
+    val app3 = makeTestApp("com.example.eq3", "Eq3")
+    val app4 = makeTestApp("com.example.eq4", "Eq4")
+    val alertApp = makeTestApp("com.example.eqalert", "EqAlert")
+    val alertNotif = makeRadialNotif(alertApp, "sbn_eq_1", "EqAlert", "Ping", 10_000L)
+
+    val folders = (1..8).map { idx ->
+      HomeFolderUi(
+        folder = AppFolder(
+          id = "f$idx",
+          name = "Folder $idx",
+          appKeys = listOf(
+            app1.componentKey,
+            app2.componentKey,
+            app3.componentKey,
+            app4.componentKey,
+            alertApp.componentKey,
+          ),
+          quickSlots = listOf(
+            FolderQuickSlot.forApp(app1),
+            FolderQuickSlot.forApp(app2),
+            FolderQuickSlot.forApp(app3),
+            FolderQuickSlot.forApp(app4),
+          ),
+        ),
+        apps = listOf(app1, app2, app3, app4, alertApp),
+        isExpanded = false,
+      )
+    }
+    val entries = listOf(RADIAL_BUTTON_SETTINGS_ID) + folders.map { "folder_${it.folder.id}" }
+    val primaryLayout = computeRadialArcLayout(
+      originPx = Offset(206f, 520f),
+      screenWidthPx = screenW,
+      screenHeightPx = screenH,
+      density = 1f,
+      entryIds = entries,
+    )
+    val subModels = folders.associate { folderUi ->
+      folderUi.folder.id to resolveFolderSubArcModel(folderUi, listOf(alertNotif))
+    }
+    val subLayouts = folders.associate { folderUi ->
+      val slot = primaryLayout.slots.first { it.entryId == "folder_${folderUi.folder.id}" }
+      folderUi.folder.id to computeRadialSubArcLayout(
+        primaryLayout = primaryLayout,
+        folderSlot = slot,
+        subArcModel = subModels.getValue(folderUi.folder.id),
+        screenWidthPx = screenW,
+        screenHeightPx = screenH,
+        density = 1f,
+      )
+    }
+    return Triple(primaryLayout, subLayouts, subModels)
+  }
+
+  @Test
+  fun `radial fan equal effort far-left north and far-right enter level 2 with exact slide distance after dwell without switching upward`() {
+    val (primaryLayout, subLayouts, subModels) = build270ArcFixture()
+    val slideDistanceDp = 34f
+    val thresholds = resolveRadialTierThresholdsDp(slideDistanceDp)
+    val notifCounts = (1..8).associate { "f$it" to 1 }
+
+    // Test far-left (folder_f1), center-north (folder_f4), and far-right (folder_f8)
+    listOf("folder_f1", "folder_f4", "folder_f8").forEach { entryId ->
+      val slot = primaryLayout.slots.first { it.entryId == entryId }
+      val vec = slot.centerPx - primaryLayout.originPx
+      val dist = hypot(vec.x, vec.y)
+      val unitDir = Offset(vec.x / dist, vec.y / dist)
+
+      // Place thumb at r = 90dp along the folder ray so lifting straight up 34dp on far-left/far-right
+      // crosses squarely into the adjacent upper folder's angular sector unless slot-locked.
+      val thumbStart = primaryLayout.originPx + Offset(unitDir.x * 90f, unitDir.y * 90f)
+      assertEquals(entryId, hitTestRadialSlot(primaryLayout, thumbStart)?.entryId)
+      if (entryId == "folder_f1" || entryId == "folder_f8") {
+        val rawHitAtLift = hitTestRadialSlot(primaryLayout, thumbStart + Offset(0f, -slideDistanceDp))
+        assertTrue(
+          "Expected raw hit-test 34dp above $entryId to cross into adjacent upper folder, got ${rawHitAtLift?.entryId}",
+          rawHitAtLift != null && rawHitAtLift.entryId != entryId,
+        )
+      }
+
+      // 1) Land on folder at t = 1000ms
+      var gesture = stepRadialFanGesture(
+        current = RadialFanGestureState(),
+        layout = primaryLayout,
+        pointerPx = thumbStart,
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 1_000L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+      assertEquals(entryId, gesture.activeSlotId)
+      assertEquals(thumbStart, gesture.tierAnchorPx)
+      assertEquals(1_000L, gesture.slotEnteredAtMs)
+
+      // 2) Brief dwell >= 110ms with low tangential jitter
+      gesture = stepRadialFanGesture(
+        current = gesture,
+        layout = primaryLayout,
+        pointerPx = thumbStart + Offset(1f, -1f),
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 1_120L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+      assertEquals(entryId, gesture.activeSlotId)
+
+      // 3) Begin straight-up lift (>= 8dp) -> locks activeSlotId against angular folder-switching
+      for (dy in listOf(10f, 20f, slideDistanceDp - 1f)) {
+        gesture = stepRadialFanGesture(
+          current = gesture,
+          layout = primaryLayout,
+          pointerPx = thumbStart + Offset(0f, -dy),
+          density = 1f,
+          folderNotificationCounts = notifCounts,
+          subArcLayouts = subLayouts,
+          subArcModels = subModels,
+          nowMs = 1_140L + dy.toLong(),
+          radialTierSlideDistanceDp = slideDistanceDp,
+        )
+        assertEquals("Should remain in Level 1 at ${dy}dp on $entryId", RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+        assertEquals("Must not switch away from $entryId during settled upward lift at ${dy}dp", entryId, gesture.activeSlotId)
+        assertTrue("Expected upward lift slot lock active on $entryId", gesture.isLevel1UpwardLiftLocked)
+      }
+
+      // 4) Reaching exact radialTierSlideDistanceDp (34dp) locks into Level 2 on the exact same folder
+      val level2EntryPx = thumbStart + Offset(0f, -slideDistanceDp)
+      gesture = stepRadialFanGesture(
+        current = gesture,
+        layout = primaryLayout,
+        pointerPx = level2EntryPx,
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 1_190L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals("Expected Level 2 at exact ${slideDistanceDp}dp lift on $entryId", RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+      assertEquals(entryId, gesture.activeSlotId)
+      assertEquals(level2EntryPx, gesture.tierAnchorPx)
+
+      // 5) Scrub to 5th adaptive notification bubble, then lift exact enterLevel3UpDp (32dp) -> Level 3
+      val scrubbedToAlert = level2EntryPx + Offset(160f, 0f)
+      gesture = stepRadialFanGesture(
+        current = gesture,
+        layout = primaryLayout,
+        pointerPx = scrubbedToAlert,
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 1_220L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+      assertEquals(RADIAL_ADAPTIVE_NOTIF_SLOT_ID, gesture.activeSubSlotId)
+
+      val level3Short = stepRadialFanGesture(
+        current = gesture,
+        layout = primaryLayout,
+        pointerPx = scrubbedToAlert + Offset(0f, -(thresholds.enterLevel3UpDp - 1f)),
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 1_240L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals(RadialFanTier.LEVEL_2_SUB_ARC, level3Short.tier)
+
+      val level3Entered = stepRadialFanGesture(
+        current = level3Short,
+        layout = primaryLayout,
+        pointerPx = scrubbedToAlert + Offset(0f, -thresholds.enterLevel3UpDp),
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 1_260L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals("Expected Level 3 at exact ${thresholds.enterLevel3UpDp}dp on $entryId", RadialFanTier.LEVEL_3_NOTIFICATION_BOX, level3Entered.tier)
+
+      // 6) Step down exact stepBackDownDp (30dp) from Level 2 returns cleanly to Level 1
+      val steppedDownToL1 = stepRadialFanGesture(
+        current = gesture,
+        layout = primaryLayout,
+        pointerPx = scrubbedToAlert + Offset(0f, thresholds.stepBackDownDp),
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 1_280L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals("Expected Level 1 step-down at exact ${thresholds.stepBackDownDp}dp on $entryId", RadialFanTier.LEVEL_1_FOLDERS, steppedDownToL1.tier)
+      assertEquals(entryId, steppedDownToL1.activeSlotId)
+    }
+  }
+
+  @Test
+  fun `radial fan equal effort far-left and far-right folders enter level 2 via equal-distance outward radial push`() {
+    val (primaryLayout, subLayouts, subModels) = build270ArcFixture()
+    val slideDistanceDp = 34f
+    val thresholds = resolveRadialTierThresholdsDp(slideDistanceDp)
+    val notifCounts = (1..8).associate { "f$it" to 1 }
+
+    listOf("folder_f1", "folder_f8").forEach { entryId ->
+      val slot = primaryLayout.slots.first { it.entryId == entryId }
+      val vec = slot.centerPx - primaryLayout.originPx
+      val dist = hypot(vec.x, vec.y)
+      val unitDir = Offset(vec.x / dist, vec.y / dist)
+
+      // Start at an arbitrary radius along the slot ray (not at slot.centerPx) to verify relative tierAnchorPx
+      val thumbStart = primaryLayout.originPx + Offset(unitDir.x * 110f, unitDir.y * 110f)
+      var gesture = stepRadialFanGesture(
+        current = RadialFanGestureState(),
+        layout = primaryLayout,
+        pointerPx = thumbStart,
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 2_000L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+      assertEquals(entryId, gesture.activeSlotId)
+
+      // Push outward radially in two quick steps without dwelling (< 110ms): 18dp then 33dp -> still Level 1
+      gesture = stepRadialFanGesture(
+        current = gesture,
+        layout = primaryLayout,
+        pointerPx = thumbStart + Offset(unitDir.x * 18f, unitDir.y * 18f),
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 2_020L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+      assertEquals(entryId, gesture.activeSlotId)
+
+      gesture = stepRadialFanGesture(
+        current = gesture,
+        layout = primaryLayout,
+        pointerPx = thumbStart + Offset(unitDir.x * (slideDistanceDp - 1f), unitDir.y * (slideDistanceDp - 1f)),
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 2_035L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals(RadialFanTier.LEVEL_1_FOLDERS, gesture.tier)
+
+      // Reach exact radialTierSlideDistanceDp (34dp) outward push -> immediately locks into Level 2
+      val pushTarget = thumbStart + Offset(unitDir.x * slideDistanceDp, unitDir.y * slideDistanceDp)
+      gesture = stepRadialFanGesture(
+        current = gesture,
+        layout = primaryLayout,
+        pointerPx = pushTarget,
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 2_050L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals("Expected Level 2 via outward radial push on $entryId", RadialFanTier.LEVEL_2_SUB_ARC, gesture.tier)
+      assertEquals(entryId, gesture.activeSlotId)
+      assertEquals(pushTarget, gesture.tierAnchorPx)
+
+      // Verify cancel still works cleanly from tierAnchorPx on far-left / far-right folders
+      val freshStart = stepRadialFanGesture(
+        current = RadialFanGestureState(),
+        layout = primaryLayout,
+        pointerPx = thumbStart,
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 3_000L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      val cancelled = stepRadialFanGesture(
+        current = freshStart,
+        layout = primaryLayout,
+        pointerPx = thumbStart + Offset(0f, thresholds.cancelDownDp),
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 3_040L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals("Expected clean downward cancel on $entryId", RadialFanTier.CANCELLED, cancelled.tier)
+      assertNull(cancelled.activeSlotId)
+    }
+  }
+
+  @Test
+  fun `radial fan equal effort continuous fast browsing from far-left to upper-left without dwelling switches folders without triggering level 2`() {
+    val (primaryLayout, subLayouts, subModels) = build270ArcFixture()
+    val slideDistanceDp = 34f
+    val notifCounts = (1..8).associate { "f$it" to 1 }
+
+    val farLeftSlot = primaryLayout.slots.first { it.entryId == "folder_f1" }
+    val upperLeftSlot = primaryLayout.slots.first { it.entryId == "folder_f2" }
+
+    // Sweep continuously from far-left (f1) to upper-left (f2) over 60ms (< 110ms dwell)
+    val steps = 6
+    var gesture = RadialFanGestureState()
+    for (i in 0..steps) {
+      val t = i.toFloat() / steps.toFloat()
+      val px = Offset(
+        x = farLeftSlot.centerPx.x + (upperLeftSlot.centerPx.x - farLeftSlot.centerPx.x) * t,
+        y = farLeftSlot.centerPx.y + (upperLeftSlot.centerPx.y - farLeftSlot.centerPx.y) * t,
+      )
+      gesture = stepRadialFanGesture(
+        current = gesture,
+        layout = primaryLayout,
+        pointerPx = px,
+        density = 1f,
+        folderNotificationCounts = notifCounts,
+        subArcLayouts = subLayouts,
+        subArcModels = subModels,
+        nowMs = 4_000L + i * 10L,
+        radialTierSlideDistanceDp = slideDistanceDp,
+      )
+      assertEquals(
+        "Fast browsing step $i must remain in Level 1 without triggering Level 2",
+        RadialFanTier.LEVEL_1_FOLDERS,
+        gesture.tier,
+      )
+      assertNull(gesture.activeSubSlotId)
+    }
+
+    assertEquals("folder_f2", gesture.activeSlotId)
+    assertTrue("Expected slotEnteredAtMs reset when switching to folder_f2", gesture.slotEnteredAtMs > 4_000L)
+  }
 }
+
 

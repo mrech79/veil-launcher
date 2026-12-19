@@ -120,6 +120,9 @@ const val RADIAL_BOTTOM_DEADZONE_HALF_ANGLE_DEG = 45f
 const val RADIAL_UPPER_ARC_MIN_DEG = -225f
 const val RADIAL_UPPER_ARC_MAX_DEG = 45f
 const val RADIAL_CLEAR_LOCKIN_GRACE_MS = 220L
+const val RADIAL_SLOT_DWELL_SETTLE_MS = 110L
+const val RADIAL_UPWARD_LIFT_LOCK_START_DP = 8f
+const val RADIAL_UPWARD_LIFT_DIRECTION_RATIO = 1.35f
 
 @Immutable
 data class RadialTierThresholdsDp(
@@ -1109,6 +1112,10 @@ enum class RadialFanTier {
 data class RadialFanGestureState(
     val tier: RadialFanTier = RadialFanTier.LEVEL_1_FOLDERS,
     val activeSlotId: String? = null,
+    val tierAnchorPx: Offset = Offset.Zero,
+    val slotEnteredAtMs: Long = 0L,
+    val isLevel1UpwardLiftLocked: Boolean = false,
+    val maxTangentialDriftPx: Float = 0f,
     val slotEntryPointerPx: Offset = Offset.Zero,
     val level1LiftAnchorPx: Offset = Offset.Zero,
     val lastPointerPx: Offset = Offset.Zero,
@@ -1169,6 +1176,36 @@ fun resolveSubSlotNotificationBoxModel(
     }
 }
 
+private fun computeSlotOutwardUnitDir(
+    layout: RadialArcLayout,
+    slot: RadialArcSlot,
+): Offset {
+    val dx = slot.centerPx.x - layout.originPx.x
+    val dy = slot.centerPx.y - layout.originPx.y
+    val len = hypot(dx, dy)
+    return if (len > 0.001f) {
+        Offset(dx / len, dy / len)
+    } else {
+        val rad = slot.angleDeg * PI.toFloat() / 180f
+        Offset(cos(rad), sin(rad))
+    }
+}
+
+private fun hasAdjacentUpperSlot(
+    layout: RadialArcLayout,
+    slot: RadialArcSlot,
+): Boolean {
+    return layout.slots.any { other ->
+        if (other.entryId == slot.entryId) return@any false
+        val dyToOther = slot.centerPx.y - other.centerPx.y
+        if (dyToOther <= 12f) return@any false
+        val dxToOther = abs(other.centerPx.x - slot.centerPx.x)
+        val rawDiff = abs(other.angleDeg - slot.angleDeg)
+        val angularDist = minOf(rawDiff, 360f - rawDiff)
+        angularDist <= 75f && dyToOther >= dxToOther * 0.65f
+    }
+}
+
 fun stepRadialFanGesture(
     current: RadialFanGestureState,
     layout: RadialArcLayout,
@@ -1193,6 +1230,8 @@ fun stepRadialFanGesture(
     val exitLevel3DownThresholdPx = tierThresholdsDp.stepBackDownDp * safeDensity
     val unlockDownThresholdPx = 42f * safeDensity
     val lockUpwardThresholdPx = 28f * safeDensity
+    val upwardLiftLockStartPx = RADIAL_UPWARD_LIFT_LOCK_START_DP * safeDensity
+    val settleTangentialLimitPx = 10f * safeDensity
 
     val dxOrigin = pointerPx.x - layout.originPx.x
     val dyOrigin = pointerPx.y - layout.originPx.y
@@ -1206,6 +1245,12 @@ fun stepRadialFanGesture(
     val activeSubModel = currentFolderId?.let { subArcModels[it] }
     val orderedSubSlots = activeSubLayout?.slots?.sortedBy { it.centerPx.x }.orEmpty()
 
+    val effectiveTierAnchorPx = when {
+        current.tierAnchorPx != Offset.Zero -> current.tierAnchorPx
+        current.level1LiftAnchorPx != Offset.Zero -> current.level1LiftAnchorPx
+        else -> current.slotEntryPointerPx
+    }
+
     fun makeCancelledState(fromSlotId: String?): RadialFanGestureState = RadialFanGestureState(
         tier = RadialFanTier.CANCELLED,
         activeSlotId = null,
@@ -1215,7 +1260,7 @@ fun stepRadialFanGesture(
     )
 
     // -------------------------------------------------------------------------
-    // TIER 3: Expanded Notification Box (relative vertical scrubbing + >=30dp down to Level 2)
+    // TIER 3: Expanded Notification Box (relative vertical scrubbing + step-down to Level 2)
     // -------------------------------------------------------------------------
     if (
         (current.tier == RadialFanTier.LEVEL_3_NOTIFICATION_BOX || current.isNotificationBoxOpen) &&
@@ -1231,12 +1276,16 @@ fun stepRadialFanGesture(
                 is NotificationBoxSelection.NotificationRow -> def.index.coerceIn(0, (rowCount - 1).coerceAtLeast(0))
                 NotificationBoxSelection.ClearAllButton -> rowCount
             }
-            val deltaY = pointerPx.y - current.notificationBoxAnchorYPx
-            // Exit Level 3 when sliding >=30dp past the bottom of the box (for 2+ apps anchored at Clear,
-            // bottomItemOffsetPx is 0 so >=30dp below the Level 3 anchor immediately returns to Level 2).
+            val level3AnchorY = if (current.tierAnchorPx != Offset.Zero) {
+                current.tierAnchorPx.y
+            } else {
+                current.notificationBoxAnchorYPx
+            }
+            val deltaY = pointerPx.y - level3AnchorY
+            // Exit Level 3 when sliding >= stepBackDownDp past the bottom of the box (relative to tierAnchorPx).
             val bottomItemOffsetPx = (rowCount - baseIdx) * scrubStepPx
             val shouldDropToLevel2 = deltaY >= bottomItemOffsetPx + exitLevel3DownThresholdPx ||
-                distFromOrigin < layout.innerDeadzonePx * 0.85f
+                (distFromOrigin < layout.innerDeadzonePx * 0.70f && deltaY > upwardLiftLockStartPx)
             if (shouldDropToLevel2) {
                 val restoredIdx = orderedSubSlots
                     .indexOfFirst { it.slotId == current.activeSubSlotId }
@@ -1245,8 +1294,11 @@ fun stepRadialFanGesture(
                 return current.copy(
                     tier = RadialFanTier.LEVEL_2_SUB_ARC,
                     activeSubSlotId = orderedSubSlots[restoredIdx].slotId,
+                    tierAnchorPx = pointerPx,
                     level2AnchorPx = pointerPx,
                     level2EntrySlotIndex = restoredIdx,
+                    isLevel1UpwardLiftLocked = false,
+                    maxTangentialDriftPx = 0f,
                     lastPointerPx = pointerPx,
                     isNotificationBoxOpen = false,
                     notificationBoxSelection = null,
@@ -1267,11 +1319,12 @@ fun stepRadialFanGesture(
                 nextSelection == NotificationBoxSelection.ClearAllButton
             // Gently track anchor on excessive upward overshoot past row 0 so pulling down responds promptly.
             val minAllowedAnchorY = pointerPx.y + baseIdx * scrubStepPx + scrubStepPx * 0.65f
-            val adjustedAnchorY = minOf(current.notificationBoxAnchorYPx, minAllowedAnchorY)
+            val adjustedAnchorY = minOf(level3AnchorY, minAllowedAnchorY)
             return current.copy(
                 tier = RadialFanTier.LEVEL_3_NOTIFICATION_BOX,
                 isNotificationBoxOpen = true,
                 notificationBoxSelection = nextSelection,
+                tierAnchorPx = Offset(current.tierAnchorPx.x, adjustedAnchorY),
                 notificationBoxAnchorYPx = adjustedAnchorY,
                 isClearAutoPreSelected = stillAutoClear,
                 lastPointerPx = pointerPx,
@@ -1282,8 +1335,8 @@ fun stepRadialFanGesture(
     // -------------------------------------------------------------------------
     // TIER 2: Locked Sub-Arc (4 Pinned Slots + Adaptive 5th Notification Bubble)
     // - Horizontal movement scrubs smoothly across active folder's Level 2 bubbles (never switches folders)
-    // - Slide down >=30dp from Level 2 vertical baseline -> returns to Level 1
-    // - Slide up >=32dp while highlighting 5th Notification Bubble or alert Pinned App -> locks into Level 3
+    // - Slide down >= stepBackDownDp from tierAnchorPx -> returns to Level 1
+    // - Slide up >= enterLevel3UpDp from tierAnchorPx on alert bubble -> locks into Level 3
     // -------------------------------------------------------------------------
     if (
         current.tier == RadialFanTier.LEVEL_2_SUB_ARC &&
@@ -1292,10 +1345,26 @@ fun stepRadialFanGesture(
         activeSubModel != null &&
         orderedSubSlots.isNotEmpty()
     ) {
-        val downwardFromLevel2 = pointerPx.y - current.level2AnchorPx.y
-        if (downwardFromLevel2 >= exitLevel2DownThresholdPx || distFromOrigin < layout.innerDeadzonePx * 0.85f) {
+        val level2Anchor = if (current.tierAnchorPx != Offset.Zero) {
+            current.tierAnchorPx
+        } else {
+            current.level2AnchorPx
+        }
+        val level2ScrubAnchorX = if (current.level2AnchorPx != Offset.Zero) {
+            current.level2AnchorPx.x
+        } else {
+            level2Anchor.x
+        }
+        val downwardFromLevel2 = pointerPx.y - level2Anchor.y
+        val pulledDownIntoCenter = distFromOrigin < layout.innerDeadzonePx * 0.70f &&
+            downwardFromLevel2 > upwardLiftLockStartPx
+        if (downwardFromLevel2 >= exitLevel2DownThresholdPx || pulledDownIntoCenter) {
             return current.copy(
                 tier = RadialFanTier.LEVEL_1_FOLDERS,
+                tierAnchorPx = pointerPx,
+                slotEnteredAtMs = nowMs,
+                isLevel1UpwardLiftLocked = false,
+                maxTangentialDriftPx = 0f,
                 slotEntryPointerPx = pointerPx,
                 level1LiftAnchorPx = pointerPx,
                 lastPointerPx = pointerPx,
@@ -1311,7 +1380,7 @@ fun stepRadialFanGesture(
         }
 
         val entryIdx = current.level2EntrySlotIndex.coerceIn(0, orderedSubSlots.lastIndex)
-        val deltaX = pointerPx.x - current.level2AnchorPx.x
+        val deltaX = pointerPx.x - level2ScrubAnchorX
         val stepOffset = (deltaX / level2ScrubStepXPx).roundToInt()
         val targetIdx = (entryIdx + stepOffset).coerceIn(0, orderedSubSlots.lastIndex)
         val nextSubSlot = orderedSubSlots[targetIdx]
@@ -1319,12 +1388,12 @@ fun stepRadialFanGesture(
         // Gently clamp horizontal anchor at arc ends so reversing direction scrubs immediately.
         val maxDeltaX = (orderedSubSlots.lastIndex - entryIdx) * level2ScrubStepXPx + level2ScrubStepXPx * 0.45f
         val minDeltaX = (0 - entryIdx) * level2ScrubStepXPx - level2ScrubStepXPx * 0.45f
-        val clampedAnchorX = current.level2AnchorPx.x.coerceIn(
+        val clampedAnchorX = level2ScrubAnchorX.coerceIn(
             pointerPx.x - maxDeltaX,
             pointerPx.x - minDeltaX,
         )
 
-        val upwardFromLevel2 = current.level2AnchorPx.y - pointerPx.y
+        val upwardFromLevel2 = level2Anchor.y - pointerPx.y
         val stepDx = if (current.lastPointerPx != Offset.Zero) abs(pointerPx.x - current.lastPointerPx.x) else 0f
         val stepDyUp = if (current.lastPointerPx != Offset.Zero) {
             (current.lastPointerPx.y - pointerPx.y).coerceAtLeast(0f)
@@ -1341,7 +1410,10 @@ fun stepRadialFanGesture(
             return current.copy(
                 tier = RadialFanTier.LEVEL_3_NOTIFICATION_BOX,
                 activeSubSlotId = nextSubSlot.slotId,
-                level2AnchorPx = Offset(clampedAnchorX, current.level2AnchorPx.y),
+                tierAnchorPx = pointerPx,
+                level2AnchorPx = Offset(clampedAnchorX, level2Anchor.y),
+                isLevel1UpwardLiftLocked = false,
+                maxTangentialDriftPx = 0f,
                 lastPointerPx = pointerPx,
                 isStackScrollLocked = false,
                 highlightedNotificationIndex = null,
@@ -1357,7 +1429,8 @@ fun stepRadialFanGesture(
         return current.copy(
             tier = RadialFanTier.LEVEL_2_SUB_ARC,
             activeSubSlotId = nextSubSlot.slotId,
-            level2AnchorPx = Offset(clampedAnchorX, current.level2AnchorPx.y),
+            tierAnchorPx = Offset(level2Anchor.x, level2Anchor.y),
+            level2AnchorPx = Offset(clampedAnchorX, level2Anchor.y),
             lastPointerPx = pointerPx,
             isNotificationBoxOpen = false,
             notificationBoxSelection = null,
@@ -1401,13 +1474,13 @@ fun stepRadialFanGesture(
     if (current.tier == RadialFanTier.LEVEL_1_FOLDERS && current.activeSlotId == RADIAL_BUTTON_SETTINGS_ID) {
         val inflatedPill = clearAllPillBoundsPx?.inflate(12f * safeDensity)
         val insidePill = inflatedPill?.contains(pointerPx) == true
-        val upwardFromGear = if (current.slotEntryPointerPx != Offset.Zero) {
-            current.slotEntryPointerPx.y - pointerPx.y
+        val upwardFromGear = if (effectiveTierAnchorPx != Offset.Zero) {
+            effectiveTierAnchorPx.y - pointerPx.y
         } else {
             0f
         }
-        val horizFromGear = if (current.slotEntryPointerPx != Offset.Zero) {
-            abs(pointerPx.x - current.slotEntryPointerPx.x)
+        val horizFromGear = if (effectiveTierAnchorPx != Offset.Zero) {
+            abs(pointerPx.x - effectiveTierAnchorPx.x)
         } else {
             Float.MAX_VALUE
         }
@@ -1469,6 +1542,10 @@ fun stepRadialFanGesture(
         return RadialFanGestureState(
             tier = RadialFanTier.LEVEL_1_FOLDERS,
             activeSlotId = hitSlot.entryId,
+            tierAnchorPx = pointerPx,
+            slotEnteredAtMs = nowMs,
+            isLevel1UpwardLiftLocked = false,
+            maxTangentialDriftPx = 0f,
             slotEntryPointerPx = pointerPx,
             level1LiftAnchorPx = pointerPx,
             lastPointerPx = pointerPx,
@@ -1476,13 +1553,18 @@ fun stepRadialFanGesture(
     }
 
     // -------------------------------------------------------------------------
-    // TIER 1: Exit / Cancel Route (downward >=36dp from folder lock anchor, or center dead-zone / bottom 90° cone)
+    // TIER 1: Exit / Cancel Route (downward >= cancelDownDp from tierAnchorPx, or center dead-zone / bottom 90° cone)
     // -------------------------------------------------------------------------
-    if (current.activeSlotId != null && current.slotEntryPointerPx != Offset.Zero) {
-        val downwardFromAnchor = pointerPx.y - current.slotEntryPointerPx.y
-        val horizFromAnchor = abs(pointerPx.x - current.slotEntryPointerPx.x)
+    val cancelAnchorPx = if (current.slotEntryPointerPx != Offset.Zero) {
+        current.slotEntryPointerPx
+    } else {
+        effectiveTierAnchorPx
+    }
+    if (current.activeSlotId != null && cancelAnchorPx != Offset.Zero) {
+        val downwardFromAnchor = pointerPx.y - cancelAnchorPx.y
+        val horizFromAnchor = abs(pointerPx.x - cancelAnchorPx.x)
         val predominantlyDown = downwardFromAnchor >= cancelDownThresholdPx &&
-            (hitSlot == null || hitSlot.entryId == current.activeSlotId || downwardFromAnchor >= horizFromAnchor * 0.9f)
+            downwardFromAnchor >= horizFromAnchor * 0.9f
         if (predominantlyDown) {
             return makeCancelledState(current.activeSlotId)
         }
@@ -1492,61 +1574,117 @@ fun stepRadialFanGesture(
     }
 
     // -------------------------------------------------------------------------
-    // TIER 1 -> TIER 2: Slide upward >=34dp (with horizontal-to-vertical ratio & slow-sweep guard)
+    // TIER 1 -> TIER 2: Angle-independent equal-effort entry (Path A outward push + Path B dwell & straight-up lift)
     // -------------------------------------------------------------------------
-    val hasSubArcForCurrent = activeSubLayout != null &&
+    val currentSlot = current.activeSlotId?.let { id -> layout.slots.firstOrNull { it.entryId == id } }
+    val hasSubArcForCurrent = currentSlot != null &&
+        activeSubLayout != null &&
         activeSubModel != null &&
         orderedSubSlots.isNotEmpty()
-    val effectiveLiftAnchor = if (current.level1LiftAnchorPx != Offset.Zero) {
-        current.level1LiftAnchorPx
-    } else {
-        current.slotEntryPointerPx
-    }
-    if (hasSubArcForCurrent && effectiveLiftAnchor != Offset.Zero) {
-        val upwardFromAnchor = effectiveLiftAnchor.y - pointerPx.y
-        val horizFromAnchor = abs(pointerPx.x - effectiveLiftAnchor.x)
-        val stepDx = if (current.lastPointerPx != Offset.Zero) abs(pointerPx.x - current.lastPointerPx.x) else 0f
-        val stepDyUp = if (current.lastPointerPx != Offset.Zero) {
-            (current.lastPointerPx.y - pointerPx.y).coerceAtLeast(0f)
-        } else {
-            upwardFromAnchor.coerceAtLeast(0f)
-        }
-        val ratioGuardOk = upwardFromAnchor >= enterLevel2UpThresholdPx &&
-            upwardFromAnchor >= horizFromAnchor * 1.20f
-        val horizontalSweepSlowed = stepDx <= maxOf(14f * safeDensity, stepDyUp * 0.85f)
-        val stillAlignedWithFolder = hitSlot == null || hitSlot.entryId == current.activeSlotId ||
-            upwardFromAnchor >= horizFromAnchor * 1.45f
 
-        if (ratioGuardOk && horizontalSweepSlowed && stillAlignedWithFolder) {
-            val centerIdx = (orderedSubSlots.size - 1) / 2
-            val entryIdx = orderedSubSlots.indices.minWithOrNull(
-                compareBy<Int> { abs(orderedSubSlots[it].centerPx.x - pointerPx.x) }
-                    .thenBy { abs(it - centerIdx) },
-            ) ?: centerIdx
-            return current.copy(
-                tier = RadialFanTier.LEVEL_2_SUB_ARC,
-                activeSubSlotId = orderedSubSlots[entryIdx].slotId,
-                level2AnchorPx = pointerPx,
-                level2EntrySlotIndex = entryIdx,
-                lastPointerPx = pointerPx,
-                isStackScrollLocked = false,
-                highlightedNotificationIndex = null,
-                isClearAllArmed = false,
-                isNotificationBoxOpen = false,
-                notificationBoxSelection = null,
-                isClearAutoPreSelected = false,
-                clearPreSelectEnteredAtMs = 0L,
-            )
+    fun enterLevel2State(): RadialFanGestureState {
+        val centerIdx = (orderedSubSlots.size - 1) / 2
+        val entryIdx = orderedSubSlots.indices.minWithOrNull(
+            compareBy<Int> { abs(orderedSubSlots[it].centerPx.x - pointerPx.x) }
+                .thenBy { abs(it - centerIdx) },
+        ) ?: centerIdx
+        return current.copy(
+            tier = RadialFanTier.LEVEL_2_SUB_ARC,
+            activeSubSlotId = orderedSubSlots[entryIdx].slotId,
+            tierAnchorPx = pointerPx,
+            level2AnchorPx = pointerPx,
+            level2EntrySlotIndex = entryIdx,
+            isLevel1UpwardLiftLocked = false,
+            maxTangentialDriftPx = 0f,
+            lastPointerPx = pointerPx,
+            isStackScrollLocked = false,
+            highlightedNotificationIndex = null,
+            isClearAllArmed = false,
+            isNotificationBoxOpen = false,
+            notificationBoxSelection = null,
+            isClearAutoPreSelected = false,
+            clearPreSelectEnteredAtMs = 0L,
+        )
+    }
+
+    var upwardLiftSlotLocked = current.isLevel1UpwardLiftLocked
+    var currentTangentialDriftPx = 0f
+    var currentOutwardDeltaPx = 0f
+    var hasUpperNeighbor = false
+
+    if (currentSlot != null && effectiveTierAnchorPx != Offset.Zero) {
+        val slotUnitDir = computeSlotOutwardUnitDir(layout, currentSlot)
+        val slotTangentDir = Offset(-slotUnitDir.y, slotUnitDir.x)
+        val deltaFromAnchor = pointerPx - effectiveTierAnchorPx
+        val outwardDeltaPx = deltaFromAnchor.x * slotUnitDir.x + deltaFromAnchor.y * slotUnitDir.y
+        val lateralDriftPx = abs(deltaFromAnchor.x * slotTangentDir.x + deltaFromAnchor.y * slotTangentDir.y)
+        currentOutwardDeltaPx = outwardDeltaPx
+        currentTangentialDriftPx = lateralDriftPx
+        hasUpperNeighbor = hasAdjacentUpperSlot(layout, currentSlot)
+
+        val upwardFromAnchor = effectiveTierAnchorPx.y - pointerPx.y
+        val horizFromAnchor = abs(pointerPx.x - effectiveTierAnchorPx.x)
+        val isPredominantlyUpward = upwardFromAnchor >= upwardLiftLockStartPx &&
+            upwardFromAnchor >= horizFromAnchor * RADIAL_UPWARD_LIFT_DIRECTION_RATIO
+
+        val dwellElapsedMs = nowMs - current.slotEnteredAtMs
+        val isSettledOnSlot = dwellElapsedMs >= RADIAL_SLOT_DWELL_SETTLE_MS &&
+            current.maxTangentialDriftPx <= settleTangentialLimitPx
+
+        if (upwardLiftSlotLocked) {
+            val stillLiftingUpward = upwardFromAnchor >= upwardLiftLockStartPx * 0.5f &&
+                upwardFromAnchor >= horizFromAnchor * 1.15f
+            if (!stillLiftingUpward) {
+                upwardLiftSlotLocked = false
+            }
+        } else if (isSettledOnSlot && isPredominantlyUpward) {
+            upwardLiftSlotLocked = true
+        }
+
+        if (hasSubArcForCurrent) {
+            // Path A — Outward Radial Push (any angle across the 270° arc)
+            val pathAOutwardPush = outwardDeltaPx >= enterLevel2UpThresholdPx &&
+                lateralDriftPx < outwardDeltaPx
+            if (pathAOutwardPush) {
+                return enterLevel2State()
+            }
+
+            // Path B — Brief Dwell + Straight-Up Lift (protects far-left/far-right folders from switching upward)
+            val pathBDwellUpwardLift = upwardLiftSlotLocked &&
+                upwardFromAnchor >= enterLevel2UpThresholdPx &&
+                upwardFromAnchor >= horizFromAnchor * RADIAL_UPWARD_LIFT_DIRECTION_RATIO
+            if (pathBDwellUpwardLift) {
+                return enterLevel2State()
+            }
+
+            // Direct straight-up lift on folders without an adjacent upper neighbor (e.g., North or sparse arcs)
+            if (!hasUpperNeighbor) {
+                val stillAlignedWithFolder = hitSlot == null || hitSlot.entryId == current.activeSlotId
+                val stepDx = if (current.lastPointerPx != Offset.Zero) abs(pointerPx.x - current.lastPointerPx.x) else 0f
+                val stepDyUp = if (current.lastPointerPx != Offset.Zero) {
+                    (current.lastPointerPx.y - pointerPx.y).coerceAtLeast(0f)
+                } else {
+                    upwardFromAnchor.coerceAtLeast(0f)
+                }
+                val horizontalSweepSlowed = stepDx <= maxOf(14f * safeDensity, stepDyUp * 0.85f)
+                if (
+                    stillAlignedWithFolder &&
+                    horizontalSweepSlowed &&
+                    upwardFromAnchor >= enterLevel2UpThresholdPx &&
+                    upwardFromAnchor >= horizFromAnchor * RADIAL_UPWARD_LIFT_DIRECTION_RATIO
+                ) {
+                    return enterLevel2State()
+                }
+            }
         }
     }
 
     // Legacy fallback: folder with active notifications but no sub-arc slots -> stack-scroll mode
     if (!hasSubArcForCurrent && currentFolderId != null) {
         val activeCount = folderNotificationCounts[currentFolderId] ?: 0
-        if (activeCount > 0 && current.slotEntryPointerPx != Offset.Zero) {
-            val upwardFromEntry = current.slotEntryPointerPx.y - pointerPx.y
-            val horizontalFromEntry = abs(pointerPx.x - current.slotEntryPointerPx.x)
-            val currentSlot = layout.slots.firstOrNull { it.entryId == current.activeSlotId }
+        if (activeCount > 0 && effectiveTierAnchorPx != Offset.Zero) {
+            val upwardFromEntry = effectiveTierAnchorPx.y - pointerPx.y
+            val horizontalFromEntry = abs(pointerPx.x - effectiveTierAnchorPx.x)
             val isTopSector = currentSlot != null && abs(currentSlot.angleDeg - (-90f)) <= 32f
             val minDistForTopLock = minOf(layout.radiusPx * 0.58f, 108f * safeDensity)
             val meetsDistance = !isTopSector || distFromOrigin >= minDistForTopLock
@@ -1554,6 +1692,7 @@ fun stepRadialFanGesture(
                 upwardFromEntry >= horizontalFromEntry * 0.88f
             val stillAlignedWithFolder = hitSlot == null ||
                 hitSlot.entryId == current.activeSlotId ||
+                upwardLiftSlotLocked ||
                 (currentSlot != null && pointerPx.y < currentSlot.centerPx.y && horizontalFromEntry < 56f * safeDensity)
 
             if (meetsDistance && mostlyUpward && stillAlignedWithFolder) {
@@ -1569,6 +1708,26 @@ fun stepRadialFanGesture(
         }
     }
 
+    // Hold activeSlotId locked while a settled upward lift is underway so far-left/far-right folders never hop upward.
+    if (upwardLiftSlotLocked && current.activeSlotId != null) {
+        return current.copy(
+            tier = RadialFanTier.LEVEL_1_FOLDERS,
+            tierAnchorPx = effectiveTierAnchorPx,
+            slotEntryPointerPx = effectiveTierAnchorPx,
+            level1LiftAnchorPx = effectiveTierAnchorPx,
+            isLevel1UpwardLiftLocked = true,
+            lastPointerPx = pointerPx,
+            isStackScrollLocked = false,
+            highlightedNotificationIndex = null,
+            isClearAllArmed = false,
+            activeSubSlotId = null,
+            isNotificationBoxOpen = false,
+            notificationBoxSelection = null,
+            isClearAutoPreSelected = false,
+            clearPreSelectEnteredAtMs = 0L,
+        )
+    }
+
     // -------------------------------------------------------------------------
     // TIER 1: Standard 270° arc folder highlighting
     // -------------------------------------------------------------------------
@@ -1577,6 +1736,10 @@ fun stepRadialFanGesture(
             RadialFanGestureState(
                 tier = RadialFanTier.LEVEL_1_FOLDERS,
                 activeSlotId = hitSlot.entryId,
+                tierAnchorPx = pointerPx,
+                slotEnteredAtMs = nowMs,
+                isLevel1UpwardLiftLocked = false,
+                maxTangentialDriftPx = 0f,
                 slotEntryPointerPx = pointerPx,
                 level1LiftAnchorPx = pointerPx,
                 lastPointerPx = pointerPx,
@@ -1585,30 +1748,60 @@ fun stepRadialFanGesture(
             makeCancelledState(current.activeSlotId)
         }
     } else if (hitSlot != null) {
-        // Re-anchor cancel baseline only on pure horizontal sweeps; re-anchor lift baseline on
-        // horizontal sweeps or downward settling so sliding up 34dp after settling always locks Level 2.
-        val stepDx = if (current.lastPointerPx != Offset.Zero) abs(pointerPx.x - current.lastPointerPx.x) else 0f
-        val stepDy = if (current.lastPointerPx != Offset.Zero) abs(pointerPx.y - current.lastPointerPx.y) else 0f
-        val isHorizontalSweep = stepDx >= 8f * safeDensity && stepDx > stepDy * 1.4f
-        val nextEntryPointer = if (current.slotEntryPointerPx == Offset.Zero || isHorizontalSweep) {
+        val downwardFromAnchor = if (effectiveTierAnchorPx != Offset.Zero) {
+            pointerPx.y - effectiveTierAnchorPx.y
+        } else {
+            0f
+        }
+        val upwardFromAnchor = -downwardFromAnchor
+        val horizFromAnchor = if (effectiveTierAnchorPx != Offset.Zero) {
+            abs(pointerPx.x - effectiveTierAnchorPx.x)
+        } else {
+            0f
+        }
+        val isPredominantlyDownward = downwardFromAnchor >= upwardLiftLockStartPx &&
+            downwardFromAnchor >= horizFromAnchor * 0.9f
+        val isPredominantlyUpward = upwardFromAnchor >= upwardLiftLockStartPx &&
+            upwardFromAnchor >= horizFromAnchor * RADIAL_UPWARD_LIFT_DIRECTION_RATIO
+
+        // Re-anchor settle/lift baseline during active tangential browsing or non-outward downward
+        // settling within the same slot, while keeping cancelAnchorPx intact on downward slides.
+        val isOutwardPushInProgress = currentOutwardDeltaPx > 0f &&
+            currentTangentialDriftPx < currentOutwardDeltaPx
+        val isTangentialBrowse = !isPredominantlyDownward &&
+            currentTangentialDriftPx > settleTangentialLimitPx &&
+            (hasUpperNeighbor || !isPredominantlyUpward)
+        val isDownwardSettle = effectiveTierAnchorPx != Offset.Zero &&
+            pointerPx.y > effectiveTierAnchorPx.y &&
+            !isOutwardPushInProgress
+        val nextAnchorPx = if (effectiveTierAnchorPx == Offset.Zero || isTangentialBrowse || isDownwardSettle) {
             pointerPx
         } else {
-            current.slotEntryPointerPx
+            effectiveTierAnchorPx
         }
-        val prevLiftAnchor = if (current.level1LiftAnchorPx != Offset.Zero) {
-            current.level1LiftAnchorPx
-        } else {
-            nextEntryPointer
-        }
-        val nextLiftAnchor = if (isHorizontalSweep || pointerPx.y > prevLiftAnchor.y) {
+        val nextCancelAnchorPx = if (cancelAnchorPx == Offset.Zero || isTangentialBrowse) {
             pointerPx
         } else {
-            prevLiftAnchor
+            cancelAnchorPx
+        }
+        val nextSlotEnteredAtMs = if (effectiveTierAnchorPx == Offset.Zero || isTangentialBrowse) {
+            nowMs
+        } else {
+            current.slotEnteredAtMs
+        }
+        val nextMaxTangentialDriftPx = if (effectiveTierAnchorPx == Offset.Zero || isTangentialBrowse || isDownwardSettle) {
+            0f
+        } else {
+            maxOf(current.maxTangentialDriftPx, currentTangentialDriftPx)
         }
         current.copy(
             tier = RadialFanTier.LEVEL_1_FOLDERS,
-            slotEntryPointerPx = nextEntryPointer,
-            level1LiftAnchorPx = nextLiftAnchor,
+            tierAnchorPx = nextAnchorPx,
+            slotEnteredAtMs = nextSlotEnteredAtMs,
+            isLevel1UpwardLiftLocked = false,
+            maxTangentialDriftPx = nextMaxTangentialDriftPx,
+            slotEntryPointerPx = nextCancelAnchorPx,
+            level1LiftAnchorPx = nextAnchorPx,
             lastPointerPx = pointerPx,
             isStackScrollLocked = false,
             highlightedNotificationIndex = null,
