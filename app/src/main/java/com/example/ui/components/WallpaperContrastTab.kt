@@ -1,0 +1,1153 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Landscape
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.model.AdaptiveNightContrastStatus
+import com.example.model.DynamicPreviewWeatherMode
+import com.example.model.SeasonalAtmospherePreset
+import com.example.model.SeasonalDynamicWeatherMapper
+import com.example.model.SeasonalWallpaperConfig
+import com.example.model.WallpaperFitMode
+import com.example.model.WallpaperHubState
+import com.example.model.WallpaperKind
+import com.example.model.WallpaperSlotSpec
+import com.example.model.WallpaperSourceKind
+import com.example.model.WallpaperTarget
+import com.example.model.WeatherState
+import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilCard
+import com.example.ui.theme.VeilHairline
+import com.example.ui.theme.VeilHairlineStrong
+import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
+import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSlider
+import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.VeilSwitch
+import com.example.ui.theme.veilSurface
+import com.example.wallpaper.WallpaperMediaManager
+import com.example.wallpaper.WallpaperSpecCanvas
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/**
+ * Tab 3: Wallpaper & Contrast — Dual Home/Lock previews, wallpaper picker/shuffle controls,
+ * Make Dynamic weather panel, dynamic weather overlay toggle, Adaptive Night Contrast controls,
+ * and Seasonal Studio entry.
+ */
+@Composable
+internal fun WallpaperOverviewBody(
+    homeSpec: WallpaperSlotSpec,
+    lockSpec: WallpaperSlotSpec,
+    hubState: WallpaperHubState,
+    weatherState: WeatherState,
+    useFahrenheit: Boolean,
+    isVeilLiveWallpaperActive: Boolean,
+    isBusy: Boolean,
+    accentColor: Color,
+    wallpaperLuminance: Float,
+    isAdaptiveNightActive: Boolean,
+    adaptiveNightContrastEnabled: Boolean,
+    adaptiveContrastStatus: AdaptiveNightContrastStatus,
+    onSetAdaptiveNightContrastEnabled: (Boolean) -> Unit,
+    onSetAdaptiveContrastBrightnessThresholdPercent: (Int) -> Unit,
+    onUploadPhoto: () -> Unit,
+    onUploadVideo: () -> Unit,
+    onSelectBuiltInLandscapes: () -> Unit,
+    onApplyBuiltInLandscapeStatic: () -> Unit,
+    onAdvanceShuffleNext: () -> Unit,
+    onToggleMakeDynamic: (Boolean) -> Unit,
+    dynamicWeatherEffectsEnabled: Boolean,
+    onToggleDynamicWeatherEffects: (Boolean) -> Unit,
+    onCyclePreviewWeather: () -> Unit,
+    onSetDynamicWallpaper: () -> Unit,
+    onRequestWeatherPermission: () -> Unit,
+    onOpenSeasonalStudio: (SeasonalWallpaperConfig?) -> Unit,
+    onClearSlot: (WallpaperTarget) -> Unit,
+    onActivateSystemLiveWallpaper: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val needsLiveActivation = (
+        homeSpec.kind == WallpaperKind.VIDEO ||
+            homeSpec.kind == WallpaperKind.SEASONAL_VIDEO ||
+            lockSpec.kind == WallpaperKind.VIDEO ||
+            lockSpec.kind == WallpaperKind.SEASONAL_VIDEO
+        ) && !isVeilLiveWallpaperActive
+
+    val activeLandscape = hubState.activeLandscape()
+    var resolvedDynamicImagePath by remember(
+        hubState.sourceKind,
+        hubState.activePhotoIndex,
+        hubState.activeLandscapeIndex,
+        hubState.photoPoolPaths,
+    ) {
+        mutableStateOf<String?>(hubState.activePhotoPath())
+    }
+    LaunchedEffect(
+        hubState.sourceKind,
+        hubState.activePhotoIndex,
+        hubState.activeLandscapeIndex,
+        hubState.photoPoolPaths,
+    ) {
+        resolvedDynamicImagePath = withContext(Dispatchers.IO) {
+            hubState.activeImagePath { item ->
+                WallpaperMediaManager.ensureLandscapeAssetFile(context, item)?.absolutePath
+            }
+        }
+    }
+
+    val dynamicPreviewSpec = remember(
+        hubState,
+        weatherState,
+        resolvedDynamicImagePath,
+    ) {
+        val base = SeasonalWallpaperConfig(
+            backgroundPhotoPath = resolvedDynamicImagePath,
+            backgroundPhotoName = hubState.activeSourceSummary(),
+            fitMode = WallpaperFitMode.COVER,
+            dynamicWeatherEnabled = true,
+        )
+        val resolved = SeasonalDynamicWeatherMapper.applyDynamicWeatherFromState(
+            config = base,
+            weatherState = weatherState,
+            previewOverrideMode = hubState.previewWeatherMode,
+        )
+        WallpaperSlotSpec(
+            kind = WallpaperKind.SEASONAL_VIDEO,
+            displayName = hubState.activeSourceSummary(),
+            fitMode = WallpaperFitMode.COVER,
+            seasonalConfig = resolved,
+            updatedAtMs = 1L,
+        )
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 12.dp)
+            .testTag("theme_hub_wallpaper_contrast_tab_content"),
+    ) {
+        if (needsLiveActivation) {
+            VeilCard(
+                tier = VeilSurfaceTier.ELEVATED,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isAdaptiveNightActive,
+                contentPadding = PaddingValues(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.wallpaper_activate_live_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.wallpaper_activate_live_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LocalContentColor.current.copy(alpha = 0.72f),
+                        )
+                    }
+                    VeilPillButton(
+                        onClick = onActivateSystemLiveWallpaper,
+                        selected = true,
+                        tier = VeilSurfaceTier.SUBTLE,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isAdaptiveNightActive,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.testTag("wallpaper_activate_live_btn"),
+                    ) {
+                        Text(stringResource(R.string.wallpaper_activate_live_btn))
+                    }
+                }
+            }
+        }
+
+        // Dual Home Screen & Lock Screen Previews
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            WallpaperSlotPreviewCard(
+                title = stringResource(R.string.wallpaper_home_screen_label),
+                icon = Icons.Outlined.Home,
+                spec = homeSpec,
+                accentColor = accentColor,
+                onClick = if (homeSpec.kind == WallpaperKind.SEASONAL_VIDEO && !hubState.makeDynamicEnabled) {
+                    { onOpenSeasonalStudio(homeSpec.seasonalConfig ?: SeasonalWallpaperConfig()) }
+                } else {
+                    null
+                },
+                onClear = { onClearSlot(WallpaperTarget.HOME) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("wallpaper_preview_card_home"),
+            )
+
+            WallpaperSlotPreviewCard(
+                title = stringResource(R.string.wallpaper_lock_screen_label),
+                icon = Icons.Outlined.Lock,
+                spec = lockSpec,
+                accentColor = accentColor,
+                onClick = if (lockSpec.kind == WallpaperKind.SEASONAL_VIDEO && !hubState.makeDynamicEnabled) {
+                    { onOpenSeasonalStudio(lockSpec.seasonalConfig ?: SeasonalWallpaperConfig()) }
+                } else {
+                    null
+                },
+                onClear = { onClearSlot(WallpaperTarget.LOCK) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("wallpaper_preview_card_lock"),
+            )
+        }
+
+        // 3-Block Source Selector: Upload Photo (single/multi) | Upload Video | Built-In Landscapes
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+        ) {
+            val isPhotosSelected = hubState.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS
+            val isVideoSelected = hubState.sourceKind == WallpaperSourceKind.VIDEO
+            val isLandscapesSelected = hubState.sourceKind == WallpaperSourceKind.BUILT_IN_LANDSCAPES
+
+            SourceTileCard(
+                title = stringResource(R.string.wallpaper_upload_photo),
+                subtitle = if (hubState.isMultiPhotoShuffling) {
+                    stringResource(
+                        R.string.wallpaper_upload_photo_shuffling,
+                        hubState.photoPoolPaths.size,
+                    )
+                } else if (isPhotosSelected && hubState.activePhotoName() != null) {
+                    hubState.activePhotoName()
+                } else {
+                    null
+                },
+                icon = Icons.Outlined.PhotoLibrary,
+                selected = isPhotosSelected,
+                accentColor = accentColor,
+                enabled = !isBusy,
+                badgeText = if (hubState.isMultiPhotoShuffling) {
+                    stringResource(R.string.wallpaper_upload_photo_shuffling, hubState.photoPoolPaths.size)
+                } else {
+                    null
+                },
+                showNextButton = hubState.isMultiPhotoShuffling,
+                onClick = onUploadPhoto,
+                onNextClick = onAdvanceShuffleNext,
+                nextButtonTestTag = "wallpaper_photo_next_btn",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .testTag("wallpaper_upload_photo_btn"),
+            )
+
+            SourceTileCard(
+                title = stringResource(R.string.wallpaper_upload_video),
+                subtitle = null,
+                icon = Icons.Outlined.VideoLibrary,
+                selected = isVideoSelected,
+                accentColor = accentColor,
+                enabled = !isBusy,
+                onClick = onUploadVideo,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .testTag("wallpaper_upload_video_btn"),
+            )
+
+            SourceTileCard(
+                title = stringResource(R.string.wallpaper_builtin_landscapes),
+                subtitle = null,
+                icon = Icons.Outlined.Landscape,
+                previewDrawableResId = activeLandscape.drawableResId,
+                selected = isLandscapesSelected,
+                accentColor = accentColor,
+                enabled = !isBusy,
+                showNextButton = true,
+                secondaryActionLabel = if (isLandscapesSelected && !hubState.makeDynamicEnabled) {
+                    stringResource(R.string.wallpaper_apply_landscape_cta)
+                } else {
+                    null
+                },
+                onSecondaryActionClick = onApplyBuiltInLandscapeStatic,
+                onClick = {
+                    if (isLandscapesSelected) {
+                        onAdvanceShuffleNext()
+                    } else {
+                        onSelectBuiltInLandscapes()
+                    }
+                },
+                onNextClick = {
+                    if (isLandscapesSelected) {
+                        onAdvanceShuffleNext()
+                    } else {
+                        onSelectBuiltInLandscapes()
+                    }
+                },
+                nextButtonTestTag = "wallpaper_landscape_next_btn",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .testTag("wallpaper_builtin_landscapes_btn"),
+            )
+        }
+
+        // Centered Make Dynamic Toggle Button directly beneath the 3 source tiles
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            val isDynamic = hubState.makeDynamicEnabled
+            VeilPillButton(
+                onClick = {
+                    val nextEnabled = !isDynamic
+                    if (nextEnabled && weatherState is WeatherState.NeedsPermission) {
+                        onRequestWeatherPermission()
+                    }
+                    onToggleMakeDynamic(nextEnabled)
+                },
+                enabled = !isBusy,
+                selected = isDynamic,
+                tier = VeilSurfaceTier.ELEVATED,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isAdaptiveNightActive,
+                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+                modifier = Modifier.testTag("wallpaper_make_dynamic_btn"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = if (isDynamic) accentColor else LocalContentColor.current,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.wallpaper_make_dynamic),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = if (isDynamic) FontWeight.Bold else FontWeight.SemiBold,
+                    ),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isDynamic) accentColor else LocalContentColor.current.copy(alpha = 0.35f),
+                        ),
+                )
+            }
+        }
+
+        // Expanded Make Dynamic Live Weather, Preview Pill & Apply Card
+        AnimatedVisibility(
+            visible = hubState.makeDynamicEnabled,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            val activePresetLabel = SeasonalAtmospherePreset.displayName(
+                dynamicPreviewSpec.seasonalConfig?.atmospherePreset ?: SeasonalAtmospherePreset.CLEAR_DAY,
+            )
+            val liveStatusText = when {
+                hubState.previewWeatherMode != DynamicPreviewWeatherMode.AUTO ->
+                    "Previewing $activePresetLabel • ${hubState.activeSourceSummary()}"
+                weatherState is WeatherState.Loaded -> {
+                    val tempText = formatCompactDegree(
+                        tempC = weatherState.temperatureC,
+                        useFahrenheit = useFahrenheit,
+                        includeUnit = true,
+                    )
+                    stringResource(
+                        R.string.wallpaper_studio_dynamic_synced,
+                        tempText,
+                        weatherState.summary,
+                        hubState.activeSourceSummary(),
+                    )
+                }
+                weatherState is WeatherState.NeedsPermission ->
+                    stringResource(
+                        R.string.wallpaper_studio_dynamic_location_needed,
+                        hubState.activeSourceSummary(),
+                    )
+                weatherState is WeatherState.Loading ->
+                    stringResource(
+                        R.string.wallpaper_studio_dynamic_loading,
+                        hubState.activeSourceSummary(),
+                    )
+                else ->
+                    stringResource(
+                        R.string.wallpaper_studio_dynamic_unavailable,
+                        hubState.activeSourceSummary(),
+                    )
+            }
+
+            VeilCard(
+                tier = VeilSurfaceTier.ELEVATED,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isAdaptiveNightActive,
+                contentPadding = PaddingValues(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("wallpaper_dynamic_panel"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // Live mini dynamic preview reflecting active image + atmosphere preset
+                    Box(
+                        modifier = Modifier
+                            .width(74.dp)
+                            .aspectRatio(9f / 16f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF05070C))
+                            .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .testTag("wallpaper_dynamic_live_preview"),
+                    ) {
+                        WallpaperSpecCanvas(
+                            spec = dynamicPreviewSpec,
+                            isPlaying = true,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = liveStatusText,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = LocalContentColor.current,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = weatherState is WeatherState.NeedsPermission) {
+                                    onRequestWeatherPermission()
+                                }
+                                .testTag("wallpaper_dynamic_status_line"),
+                        )
+
+                        // Preview Weather Cycle Pill (Auto, Sunny, Cloudy, Rain, Storm, Night)
+                        VeilPillButton(
+                            onClick = onCyclePreviewWeather,
+                            enabled = !isBusy,
+                            tier = VeilSurfaceTier.SUBTLE,
+                            wallpaperLuminance = wallpaperLuminance,
+                            isAdaptiveNightActive = isAdaptiveNightActive,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.testTag("wallpaper_preview_weather_btn"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.wallpaper_preview_weather_prefix,
+                                    DynamicPreviewWeatherMode.label(hubState.previewWeatherMode),
+                                ),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        VeilPillButton(
+                            onClick = onSetDynamicWallpaper,
+                            enabled = !isBusy,
+                            selected = true,
+                            tier = VeilSurfaceTier.ELEVATED,
+                            wallpaperLuminance = wallpaperLuminance,
+                            isAdaptiveNightActive = isAdaptiveNightActive,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wallpaper_set_dynamic_btn"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.wallpaper_set_dynamic_cta),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Dynamic Weather Effects procedural home overlay toggle (VeilCard + VeilSwitch)
+        VeilCard(
+            tier = VeilSurfaceTier.ELEVATED,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            onClick = if (!isBusy) {
+                {
+                    val next = !dynamicWeatherEffectsEnabled
+                    if (next && weatherState is WeatherState.NeedsPermission) {
+                        onRequestWeatherPermission()
+                    }
+                    onToggleDynamicWeatherEffects(next)
+                }
+            } else {
+                null
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("wallpaper_dynamic_weather_effects_card"),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_dynamic_weather_effects_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.settings_dynamic_weather_effects_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalContentColor.current.copy(alpha = 0.72f),
+                    )
+                }
+                VeilSwitch(
+                    checked = dynamicWeatherEffectsEnabled,
+                    onCheckedChange = { next ->
+                        if (next && weatherState is WeatherState.NeedsPermission) {
+                            onRequestWeatherPermission()
+                        }
+                        onToggleDynamicWeatherEffects(next)
+                    },
+                    enabled = !isBusy,
+                    wallpaperLuminance = wallpaperLuminance,
+                    isAdaptiveNightActive = isAdaptiveNightActive,
+                    modifier = Modifier.testTag("wallpaper_dynamic_weather_effects_switch"),
+                )
+            }
+        }
+
+        // Adaptive Night Contrast controls consolidated onto Tab 3 (VeilCard + VeilSwitch + VeilSlider)
+        AdaptiveNightContrastVeilCard(
+            adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
+            adaptiveContrastStatus = adaptiveContrastStatus,
+            onSetAdaptiveNightContrastEnabled = onSetAdaptiveNightContrastEnabled,
+            onSetAdaptiveContrastBrightnessThresholdPercent = onSetAdaptiveContrastBrightnessThresholdPercent,
+        )
+
+        // Seasonal Video Wallpaper Studio Entry (Enabled in Manual Mode, Locked when Make Dynamic is ON)
+        val studioLocked = hubState.makeDynamicEnabled
+        VeilCard(
+            tier = VeilSurfaceTier.ELEVATED,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            contentPadding = PaddingValues(12.dp),
+            onClick = if (!isBusy && !studioLocked) {
+                { onOpenSeasonalStudio(null) }
+            } else {
+                null
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (studioLocked) 0.56f else 1f)
+                .testTag("wallpaper_open_seasonal_studio_btn"),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = if (studioLocked) {
+                                    listOf(Color(0xFF334155), Color(0xFF475569))
+                                } else {
+                                    listOf(Color(0xFF38BDF8), Color(0xFF6366F1))
+                                },
+                            ),
+                        ),
+                ) {
+                    Icon(
+                        imageVector = if (studioLocked) Icons.Outlined.Lock else Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.wallpaper_create_seasonal_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (studioLocked) {
+                            stringResource(R.string.wallpaper_create_seasonal_locked_desc)
+                        } else {
+                            stringResource(R.string.wallpaper_create_seasonal_desc)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalContentColor.current.copy(alpha = 0.78f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WallpaperSlotPreviewCard(
+    title: String,
+    icon: ImageVector,
+    spec: WallpaperSlotSpec,
+    accentColor: Color,
+    onClick: (() -> Unit)?,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val kindLabel = when (spec.kind) {
+        WallpaperKind.PHOTO -> stringResource(R.string.wallpaper_kind_photo)
+        WallpaperKind.VIDEO -> stringResource(R.string.wallpaper_kind_video)
+        WallpaperKind.SEASONAL_VIDEO -> stringResource(R.string.wallpaper_kind_seasonal)
+        else -> stringResource(R.string.wallpaper_kind_system)
+    }
+
+    VeilCard(
+        tier = VeilSurfaceTier.ELEVATED,
+        contentPadding = PaddingValues(8.dp),
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (spec.kind != WallpaperKind.SYSTEM) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable(onClick = onClear)
+                            .padding(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.wallpaper_reset_default),
+                            tint = VeilMutedSilver,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(168.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF0A0F1B))
+                    .border(1.dp, VeilHairline, RoundedCornerShape(14.dp)),
+            ) {
+                if (spec.kind == WallpaperKind.SYSTEM) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Smartphone,
+                            contentDescription = null,
+                            tint = VeilMutedSilver,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.wallpaper_kind_system),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VeilMutedSilver,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                } else {
+                    WallpaperSpecCanvas(
+                        spec = spec,
+                        isPlaying = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                // Bottom type badge inside phone frame
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = kindLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = spec.displayName?.takeIf { it.isNotBlank() } ?: kindLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = VeilMutedSilver,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceTileCard(
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector,
+    selected: Boolean,
+    accentColor: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    previewDrawableResId: Int? = null,
+    badgeText: String? = null,
+    showNextButton: Boolean = false,
+    onNextClick: (() -> Unit)? = null,
+    nextButtonTestTag: String? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryActionClick: (() -> Unit)? = null,
+) {
+    val cardShape = RoundedCornerShape(18.dp)
+    VeilCard(
+        tier = VeilSurfaceTier.ELEVATED,
+        shape = cardShape,
+        contentPadding = PaddingValues(9.dp),
+        onClick = if (enabled) onClick else null,
+        modifier = modifier.then(
+            if (selected) {
+                Modifier.border(1.5.dp, accentColor, cardShape)
+            } else {
+                Modifier
+            },
+        ),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Column {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = if (selected) 0.24f else 0.14f)),
+                    ) {
+                        if (previewDrawableResId != null) {
+                            Image(
+                                painter = painterResource(id = previewDrawableResId),
+                                contentDescription = title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                    ),
+                    color = VeilSilver,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (badgeText != null) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = accentColor.copy(alpha = 0.18f),
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = accentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                } else if (!subtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                        ),
+                        color = VeilMutedSilver,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (showNextButton && onNextClick != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.White.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, VeilHairlineStrong),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(enabled = enabled, onClick = onNextClick)
+                            .then(
+                                if (nextButtonTestTag != null) Modifier.testTag(nextButtonTestTag) else Modifier,
+                            ),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.wallpaper_shuffle_next),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = VeilSilver,
+                                maxLines = 1,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = stringResource(R.string.wallpaper_shuffle_next),
+                                tint = accentColor,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+
+                    if (secondaryActionLabel != null && onSecondaryActionClick != null) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = accentColor.copy(alpha = 0.2f),
+                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(enabled = enabled, onClick = onSecondaryActionClick)
+                                .testTag("wallpaper_landscape_apply_btn"),
+                        ) {
+                            Text(
+                                text = secondaryActionLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = accentColor,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Adaptive Night Contrast card built with VeilCard / VeilSwitch / VeilSlider primitives
+ * for Tab 3 (Wallpaper & Contrast).
+ */
+@Composable
+fun AdaptiveNightContrastVeilCard(
+    adaptiveNightContrastEnabled: Boolean,
+    adaptiveContrastStatus: AdaptiveNightContrastStatus,
+    onSetAdaptiveNightContrastEnabled: (Boolean) -> Unit,
+    onSetAdaptiveContrastBrightnessThresholdPercent: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val theme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val primaryAccent = Color(theme.primaryAccentArgb.toInt()).copy(alpha = 1f)
+    val wallpaperLuma = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
+
+    VeilCard(
+        tier = VeilSurfaceTier.ELEVATED,
+        wallpaperLuminance = wallpaperLuma,
+        isAdaptiveNightActive = isNightActive,
+        contentPadding = PaddingValues(14.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("wallpaper_hub_adaptive_night_card"),
+    ) {
+        val contentColor = LocalContentColor.current
+        val mutedColor = contentColor.copy(alpha = 0.72f)
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.settings_adaptive_night_contrast_title),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = contentColor,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.settings_adaptive_night_contrast_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor,
+                )
+            }
+            VeilSwitch(
+                checked = adaptiveNightContrastEnabled,
+                onCheckedChange = onSetAdaptiveNightContrastEnabled,
+                wallpaperLuminance = wallpaperLuma,
+                isAdaptiveNightActive = isNightActive,
+                modifier = Modifier.testTag("wallpaper_hub_adaptive_night_switch"),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = adaptiveNightContrastEnabled,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_adaptive_brightness_threshold_title),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = contentColor,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.settings_adaptive_brightness_threshold_desc,
+                                adaptiveContrastStatus.thresholdPercent,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedColor,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${adaptiveContrastStatus.thresholdPercent}%",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = primaryAccent,
+                    )
+                }
+
+                VeilSlider(
+                    value = adaptiveContrastStatus.thresholdPercent.toFloat().coerceIn(5f, 50f),
+                    onValueChange = { onSetAdaptiveContrastBrightnessThresholdPercent(it.roundToInt()) },
+                    valueRange = 5f..50f,
+                    wallpaperLuminance = wallpaperLuma,
+                    isAdaptiveNightActive = isNightActive,
+                    modifier = Modifier.testTag("wallpaper_hub_adaptive_threshold_slider"),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        val wallpaperLumaPercent = (adaptiveContrastStatus.wallpaperLuminance * 100f).roundToInt().coerceIn(0, 100)
+        val brightnessLabel = stringResource(
+            R.string.settings_adaptive_status_brightness,
+            adaptiveContrastStatus.brightnessPercent,
+        )
+        val bedtimeLabel = stringResource(
+            if (adaptiveContrastStatus.isBedtimeOrNightActive) {
+                R.string.settings_adaptive_status_bedtime_active
+            } else {
+                R.string.settings_adaptive_status_bedtime_off
+            },
+        )
+        val wallpaperLabel = stringResource(
+            if (adaptiveContrastStatus.isLightWallpaperRegion) {
+                R.string.settings_adaptive_status_wallpaper_light
+            } else {
+                R.string.settings_adaptive_status_wallpaper_dark
+            },
+            wallpaperLumaPercent,
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .veilSurface(
+                    tier = VeilSurfaceTier.SUBTLE,
+                    shape = RoundedCornerShape(12.dp),
+                    wallpaperLuminance = wallpaperLuma,
+                    isAdaptiveNightActive = isNightActive,
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("wallpaper_hub_adaptive_status"),
+        ) {
+            Text(
+                text = "$brightnessLabel  ·  $bedtimeLabel  ·  $wallpaperLabel",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (adaptiveContrastStatus.isNightOverrideActive) primaryAccent else mutedColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}

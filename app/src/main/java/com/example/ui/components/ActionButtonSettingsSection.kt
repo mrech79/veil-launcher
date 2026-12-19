@@ -1,0 +1,902 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.example.R
+import com.example.model.AppFolder
+import com.example.model.AppItem
+import com.example.model.HomeFolderUi
+import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilCard
+import com.example.ui.theme.VeilHairline
+import com.example.ui.theme.VeilHairlineStrong
+import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
+import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.veilSurface
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
+
+@Composable
+fun ActionButtonSettingsContent(
+    primaryButtonApp: AppItem?,
+    secondaryButtonApp: AppItem?,
+    swipeLeftButtonApp: AppItem?,
+    swipeDownButtonApp: AppItem?,
+    swipeRightButtonApp: AppItem?,
+    appPackIcons: Map<String, ImageBitmap>,
+    useMonochromeIcons: Boolean,
+    useFilledColorIcons: Boolean,
+    actionButtonHorizontalBias: Float,
+    actionButtonVerticalBias: Float,
+    homeFolders: List<HomeFolderUi>,
+    folderPackIcons: Map<String, ImageBitmap>,
+    fanFoldersTitle: String,
+    accentColor: Color,
+    wallpaperLuminance: Float,
+    isAdaptiveNightActive: Boolean,
+    onPickPrimaryButton: () -> Unit,
+    onPickSecondaryButton: () -> Unit,
+    onPickSwipeLeftButton: () -> Unit,
+    onPickSwipeDownButton: () -> Unit,
+    onPickSwipeRightButton: () -> Unit,
+    onResetActionButtonPosition: () -> Unit,
+    onMoveActionButtonOnHome: () -> Unit,
+    onCreateFanFolder: () -> Unit,
+    onEditFanFolder: (AppFolder) -> Unit,
+    onMoveFolderToDesktop: (String) -> Unit,
+    onReorderFanFolders: (List<String>) -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.settings_cross_pad_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = VeilMutedSilver,
+        modifier = Modifier.padding(bottom = 10.dp),
+    )
+
+    // Interactive 5-node cross-pad layout
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        // Top: Swipe Up
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            CrossPadActionNode(
+                directionLabel = stringResource(R.string.settings_cross_pad_up),
+                app = secondaryButtonApp,
+                packBitmap = secondaryButtonApp?.let { appPackIcons[it.componentKey] },
+                useMonochromeIcons = useMonochromeIcons,
+                accentColor = accentColor,
+                isCenter = false,
+                onClick = onPickSecondaryButton,
+                modifier = Modifier
+                    .fillMaxWidth(0.36f)
+                    .testTag("setting_secondary_button_app"),
+            )
+        }
+
+        // Middle Row: Swipe Left | Center Tap | Swipe Right
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            CrossPadActionNode(
+                directionLabel = stringResource(R.string.settings_cross_pad_left),
+                app = swipeLeftButtonApp,
+                packBitmap = swipeLeftButtonApp?.let { appPackIcons[it.componentKey] },
+                useMonochromeIcons = useMonochromeIcons,
+                accentColor = accentColor,
+                isCenter = false,
+                onClick = onPickSwipeLeftButton,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("setting_swipe_left_button_app"),
+            )
+
+            CrossPadActionNode(
+                directionLabel = stringResource(R.string.settings_cross_pad_tap),
+                app = primaryButtonApp,
+                packBitmap = primaryButtonApp?.let { appPackIcons[it.componentKey] },
+                useMonochromeIcons = useMonochromeIcons,
+                accentColor = accentColor,
+                isCenter = true,
+                onClick = onPickPrimaryButton,
+                modifier = Modifier
+                    .weight(1.06f)
+                    .testTag("setting_primary_button_app"),
+            )
+
+            CrossPadActionNode(
+                directionLabel = stringResource(R.string.settings_cross_pad_right),
+                app = swipeRightButtonApp,
+                packBitmap = swipeRightButtonApp?.let { appPackIcons[it.componentKey] },
+                useMonochromeIcons = useMonochromeIcons,
+                accentColor = accentColor,
+                isCenter = false,
+                onClick = onPickSwipeRightButton,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("setting_swipe_right_button_app"),
+            )
+        }
+
+        // Bottom: Swipe Down
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            CrossPadActionNode(
+                directionLabel = stringResource(R.string.settings_cross_pad_down),
+                app = swipeDownButtonApp,
+                packBitmap = swipeDownButtonApp?.let { appPackIcons[it.componentKey] },
+                useMonochromeIcons = useMonochromeIcons,
+                accentColor = accentColor,
+                isCenter = false,
+                onClick = onPickSwipeDownButton,
+                modifier = Modifier
+                    .fillMaxWidth(0.36f)
+                    .testTag("setting_swipe_down_button_app"),
+            )
+        }
+    }
+
+    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+    val isButtonAtDefaultCorner =
+        actionButtonHorizontalBias >= 0.995f &&
+            actionButtonVerticalBias >= 0.995f
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.settings_action_button_position_title),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = VeilSilver,
+            )
+            Text(
+                text = stringResource(R.string.settings_action_button_position_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = VeilMutedSilver,
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        if (!isButtonAtDefaultCorner) {
+            TextButton(
+                onClick = onResetActionButtonPosition,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("setting_action_button_reset_position"),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_action_button_reset_pos_btn),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = VeilMutedSilver,
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+        VeilPillButton(
+            onClick = onMoveActionButtonOnHome,
+            selected = true,
+            tier = VeilSurfaceTier.SUBTLE,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.testTag("setting_action_button_move_position"),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.OpenWith,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = stringResource(R.string.settings_action_button_move_btn),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = accentColor,
+                maxLines = 1,
+            )
+        }
+    }
+
+    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+    val fanFolders = remember(homeFolders) {
+        homeFolders.filter { it.folder.showInRadialFan }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = fanFoldersTitle,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = VeilSilver,
+            )
+            Text(
+                text = if (fanFolders.size > 1) {
+                    stringResource(R.string.settings_fan_folder_reorder_hint)
+                } else {
+                    stringResource(R.string.settings_fan_folders_desc)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = VeilMutedSilver,
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        VeilPillButton(
+            onClick = onCreateFanFolder,
+            selected = true,
+            tier = VeilSurfaceTier.SUBTLE,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.testTag("setting_fan_folders_new_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.CreateNewFolder,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = stringResource(R.string.settings_fan_folders_new),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = accentColor,
+                maxLines = 1,
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    if (fanFolders.isEmpty()) {
+        VeilCard(
+            tier = VeilSurfaceTier.SUBTLE,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("setting_fan_folders_empty"),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_fan_folders_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = VeilMutedSilver,
+            )
+        }
+    } else {
+        ReorderableFanFoldersList(
+            fanFolders = fanFolders,
+            folderPackIcons = folderPackIcons,
+            useFilledColorIcons = useFilledColorIcons,
+            accentColor = accentColor,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            onEditFanFolder = onEditFanFolder,
+            onMoveFolderToDesktop = onMoveFolderToDesktop,
+            onReorderFanFolders = onReorderFanFolders,
+        )
+    }
+}
+
+internal fun computeDragReorderTargetIndex(
+    fromIndex: Int,
+    dragOffsetY: Float,
+    itemHeightsPx: List<Float>,
+    spacingPx: Float,
+): Int {
+    if (itemHeightsPx.size <= 1 || fromIndex !in itemHeightsPx.indices) return fromIndex
+    val centers = FloatArray(itemHeightsPx.size)
+    var cursor = 0f
+    for (i in itemHeightsPx.indices) {
+        val h = itemHeightsPx[i].coerceAtLeast(48f)
+        centers[i] = cursor + h * 0.5f
+        cursor += h + spacingPx
+    }
+    val draggedCenter = centers[fromIndex] + dragOffsetY
+    var target = fromIndex
+    while (target < itemHeightsPx.lastIndex) {
+        val nextMid = (centers[target] + centers[target + 1]) * 0.5f
+        if (draggedCenter >= nextMid) {
+            target++
+        } else {
+            break
+        }
+    }
+    while (target > 0) {
+        val prevMid = (centers[target] + centers[target - 1]) * 0.5f
+        if (draggedCenter <= prevMid) {
+            target--
+        } else {
+            break
+        }
+    }
+    return target
+}
+
+internal fun reorderListMovingIndex(
+    ids: List<String>,
+    fromIndex: Int,
+    toIndex: Int,
+): List<String> {
+    if (fromIndex !in ids.indices || toIndex !in ids.indices || fromIndex == toIndex) {
+        return ids
+    }
+    val mutable = ids.toMutableList()
+    val moved = mutable.removeAt(fromIndex)
+    mutable.add(toIndex, moved)
+    return mutable
+}
+
+@Composable
+private fun ReorderableFanFoldersList(
+    fanFolders: List<HomeFolderUi>,
+    folderPackIcons: Map<String, ImageBitmap>,
+    useFilledColorIcons: Boolean,
+    accentColor: Color,
+    wallpaperLuminance: Float,
+    isAdaptiveNightActive: Boolean,
+    onEditFanFolder: (AppFolder) -> Unit,
+    onMoveFolderToDesktop: (String) -> Unit,
+    onReorderFanFolders: (List<String>) -> Unit,
+) {
+    val veilTheme = LocalVeilTheme.current
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val spacingPx = with(density) { 8.dp.toPx() }
+    val liftedShadowPx = with(density) { 14.dp.toPx() }
+
+    val latestFolders by rememberUpdatedState(fanFolders)
+    val latestOnReorder by rememberUpdatedState(onReorderFanFolders)
+    val latestHapticsEnabled by rememberUpdatedState(veilTheme.motion.hapticsEnabled)
+
+    val rowHeightsPx = remember { mutableStateMapOf<String, Float>() }
+    var activeDragId by remember { mutableStateOf<String?>(null) }
+    var activeFromIndex by remember { mutableIntStateOf(-1) }
+    var targetDropIndex by remember { mutableIntStateOf(-1) }
+    val dragTranslationY = remember { mutableFloatStateOf(0f) }
+    val settlingOffsetY = remember { Animatable(0f) }
+    var settlingId by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("setting_fan_folders_list"),
+    ) {
+        fanFolders.forEachIndexed { index, folderUi ->
+            val folder = folderUi.folder
+            val packBitmap = folderPackIcons[folder.id]
+            val appCountLabel = if (folderUi.apps.size == 1) {
+                stringResource(R.string.settings_fan_folders_app_count_one, 1)
+            } else {
+                stringResource(R.string.settings_fan_folders_app_count_many, folderUi.apps.size)
+            }
+            val editCd = stringResource(R.string.settings_fan_folder_edit_cd, folder.name)
+            val removeCd = stringResource(R.string.settings_fan_folder_remove_cd, folder.name)
+            val dragHandleCd = stringResource(R.string.settings_fan_folder_drag_handle_cd, folder.name)
+
+            val isDraggingAny = activeDragId != null
+            val isDragged = activeDragId == folder.id
+            val isSettling = settlingId == folder.id
+            val showDropAbove = isDraggingAny &&
+                targetDropIndex == index &&
+                targetDropIndex < activeFromIndex
+            val showDropBelow = isDraggingAny &&
+                targetDropIndex == index &&
+                targetDropIndex >= activeFromIndex
+
+            if (showDropAbove) {
+                FanFolderDropTargetDivider(accentColor = accentColor)
+            }
+
+            val cardScale by animateFloatAsState(
+                targetValue = if (isDragged) 1.03f else 1f,
+                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                label = "fan_folder_drag_scale_${folder.id}",
+            )
+            val cardTilt by animateFloatAsState(
+                targetValue = if (isDragged) 1.15f else 0f,
+                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                label = "fan_folder_drag_tilt_${folder.id}",
+            )
+            val cardShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
+            var handleCoords by remember(folder.id) { mutableStateOf<LayoutCoordinates?>(null) }
+
+            VeilCard(
+                tier = VeilSurfaceTier.ELEVATED,
+                shape = cardShape,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isAdaptiveNightActive,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(if (isDragged) 10f else if (isSettling) 5f else 0f)
+                    .onSizeChanged { size ->
+                        if (size.height > 0) {
+                            rowHeightsPx[folder.id] = size.height.toFloat()
+                        }
+                    }
+                    .graphicsLayer {
+                        translationY = when {
+                            isDragged -> dragTranslationY.floatValue
+                            isSettling -> settlingOffsetY.value
+                            else -> 0f
+                        }
+                        scaleX = cardScale
+                        scaleY = cardScale
+                        rotationZ = cardTilt
+                        shadowElevation = if (isDragged) liftedShadowPx else 0f
+                    }
+                    .then(
+                        if (isDragged) {
+                            Modifier.border(
+                                width = 1.5.dp,
+                                color = accentColor.copy(alpha = 0.78f),
+                                shape = cardShape,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .testTag("setting_fan_folder_row_${folder.id}"),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onEditFanFolder(folder) }
+                                .semantics { contentDescription = editCd }
+                                .padding(horizontal = 2.dp, vertical = 2.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(accentColor.copy(alpha = 0.14f))
+                                    .border(1.dp, accentColor.copy(alpha = 0.32f), CircleShape),
+                            ) {
+                                if (packBitmap != null) {
+                                    Image(
+                                        bitmap = packBitmap,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                } else {
+                                    FolderVectorGlyph(
+                                        iconKey = folder.iconKey,
+                                        useFilledColor = useFilledColorIcons,
+                                        tint = accentColor,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = folder.name,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    color = VeilSilver,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = appCountLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VeilMutedSilver,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        if (fanFolders.size > 1) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .onGloballyPositioned { coords -> handleCoords = coords }
+                                    .semantics { contentDescription = dragHandleCd }
+                                    .pointerInput(folder.id) {
+                                        val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+                                        val grabSlopPx = 6f
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            var currentLocalPos = down.position
+                                            var dragStarted = false
+                                            var pointerReleased = false
+
+                                            while (!pointerReleased && !dragStarted) {
+                                                val event = withTimeoutOrNull(longPressTimeoutMs) {
+                                                    awaitPointerEvent(PointerEventPass.Main)
+                                                }
+                                                if (event == null) {
+                                                    dragStarted = true
+                                                    break
+                                                }
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                if (change == null || !change.pressed) {
+                                                    pointerReleased = true
+                                                    break
+                                                }
+                                                val deltaY = change.position.y - down.position.y
+                                                currentLocalPos = change.position
+                                                if (abs(deltaY) >= grabSlopPx) {
+                                                    change.consume()
+                                                    dragStarted = true
+                                                    break
+                                                }
+                                            }
+
+                                            if (pointerReleased && !dragStarted) return@awaitEachGesture
+
+                                            val currentList = latestFolders
+                                            val startIdx = currentList.indexOfFirst { it.folder.id == folder.id }
+                                            if (startIdx !in currentList.indices) return@awaitEachGesture
+
+                                            val capturedHeights = currentList.map { item ->
+                                                rowHeightsPx[item.folder.id] ?: with(density) { 104.dp.toPx() }
+                                            }
+                                            if (latestHapticsEnabled) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                            activeDragId = folder.id
+                                            activeFromIndex = startIdx
+                                            targetDropIndex = startIdx
+                                            dragTranslationY.floatValue = 0f
+
+                                            var lastRootY = handleCoords?.localToRoot(currentLocalPos)?.y
+                                                ?: currentLocalPos.y
+                                            if (currentLocalPos.y != down.position.y) {
+                                                val initialDy = currentLocalPos.y - down.position.y
+                                                dragTranslationY.floatValue = initialDy
+                                                targetDropIndex = computeDragReorderTargetIndex(
+                                                    fromIndex = startIdx,
+                                                    dragOffsetY = initialDy,
+                                                    itemHeightsPx = capturedHeights,
+                                                    spacingPx = spacingPx,
+                                                )
+                                            }
+
+                                            while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                if (change == null || !change.pressed) break
+                                                val rootY = handleCoords?.localToRoot(change.position)?.y
+                                                val dy = if (rootY != null) {
+                                                    val d = rootY - lastRootY
+                                                    lastRootY = rootY
+                                                    d
+                                                } else {
+                                                    change.positionChange().y
+                                                }
+                                                change.consume()
+                                                dragTranslationY.floatValue += dy
+                                                val nextTarget = computeDragReorderTargetIndex(
+                                                    fromIndex = startIdx,
+                                                    dragOffsetY = dragTranslationY.floatValue,
+                                                    itemHeightsPx = capturedHeights,
+                                                    spacingPx = spacingPx,
+                                                )
+                                                if (nextTarget != targetDropIndex) {
+                                                    targetDropIndex = nextTarget
+                                                    if (latestHapticsEnabled) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            }
+
+                                            val finalFrom = activeFromIndex
+                                            val finalTo = targetDropIndex
+                                            val releaseOffset = dragTranslationY.floatValue
+                                            activeDragId = null
+                                            activeFromIndex = -1
+                                            targetDropIndex = -1
+                                            dragTranslationY.floatValue = 0f
+
+                                            if (finalFrom != finalTo && finalTo in currentList.indices) {
+                                                val reorderedIds = reorderListMovingIndex(
+                                                    ids = currentList.map { it.folder.id },
+                                                    fromIndex = finalFrom,
+                                                    toIndex = finalTo,
+                                                )
+                                                latestOnReorder(reorderedIds)
+                                                if (latestHapticsEnabled) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                            } else if (abs(releaseOffset) > 1f) {
+                                                settlingId = folder.id
+                                                scope.launch {
+                                                    settlingOffsetY.snapTo(releaseOffset)
+                                                    settlingOffsetY.animateTo(
+                                                        targetValue = 0f,
+                                                        animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                                                    )
+                                                    if (settlingId == folder.id) {
+                                                        settlingId = null
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .testTag("setting_fan_folder_drag_handle_${folder.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DragIndicator,
+                                    contentDescription = null,
+                                    tint = if (isDragged) accentColor else VeilMutedSilver,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(
+                        color = VeilHairline.copy(alpha = 0.55f),
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp),
+                    ) {
+                        TextButton(
+                            onClick = { onMoveFolderToDesktop(folder.id) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics { contentDescription = removeCd }
+                                .testTag("setting_fan_folder_move_desktop_${folder.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Home,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.settings_fan_folder_move_to_desktop),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = accentColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showDropBelow) {
+                FanFolderDropTargetDivider(accentColor = accentColor)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FanFolderDropTargetDivider(
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .testTag("setting_fan_folder_drop_indicator"),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(2.dp)
+                .clip(CircleShape)
+                .background(accentColor.copy(alpha = 0.72f)),
+        )
+        Text(
+            text = stringResource(R.string.settings_fan_folder_drop_here),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = accentColor,
+            maxLines = 1,
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(2.dp)
+                .clip(CircleShape)
+                .background(accentColor.copy(alpha = 0.72f)),
+        )
+    }
+}
+
+@Composable
+private fun CrossPadActionNode(
+    directionLabel: String,
+    app: AppItem?,
+    packBitmap: ImageBitmap?,
+    useMonochromeIcons: Boolean,
+    accentColor: Color,
+    isCenter: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val veilTheme = LocalVeilTheme.current
+    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
+    val isAssigned = app != null
+    val nodeShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
+    val accentBorderColor = when {
+        isAssigned -> accentColor.copy(alpha = 0.62f)
+        isCenter -> VeilHairlineStrong
+        else -> Color.Transparent
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .heightIn(min = 74.dp)
+            .veilSurface(
+                tier = if (isCenter || isAssigned) VeilSurfaceTier.ELEVATED else VeilSurfaceTier.SUBTLE,
+                shape = nodeShape,
+                isAdaptiveNightActive = isNightActive,
+            )
+            .then(
+                if (isAssigned || isCenter) {
+                    Modifier.border(
+                        width = if (isCenter) 1.25.dp else 1.dp,
+                        color = accentBorderColor,
+                        shape = nodeShape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (isCenter && isAssigned) {
+                    Modifier.background(accentColor.copy(alpha = 0.14f), nodeShape)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = directionLabel.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = if (isAssigned || isCenter) accentColor else VeilMutedSilver,
+            maxLines = 1,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        if (app != null) {
+            MonochromeAppIcon(
+                app = app,
+                size = 24.dp,
+                packBitmap = packBitmap,
+                monochrome = useMonochromeIcons,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = app.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = VeilSilver,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            Icon(
+                imageVector = if (isCenter) Icons.Outlined.TouchApp else Icons.Outlined.Add,
+                contentDescription = null,
+                tint = VeilMutedSilver,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_button_not_assigned),
+                style = MaterialTheme.typography.labelSmall,
+                color = VeilMutedSilver,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
