@@ -5,7 +5,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.example.model.ClockWidgetDefaults
-import com.example.model.EdgePanelDefaults
 import com.example.model.FolderPopupDefaults
 import com.example.model.LauncherPreferences
 import kotlin.math.abs
@@ -118,13 +117,6 @@ fun mapLegacyTransparencyToComponentOverrides(
             inheritMasterTheme = false,
         )
     }
-    if (abs(preferences.edgePanelHandleOpacity - EdgePanelDefaults.DEFAULT_HANDLE_OPACITY) > 0.005f) {
-        merged[VeilComponentKeys.EDGE_DRAWER] = VeilComponentOverride(
-            opacity = preferences.edgePanelHandleOpacity.coerceIn(0f, 1f),
-            inheritMasterTheme = false,
-        )
-    }
-
     preferences.activeThemeOverrides.forEach { (key, override) ->
         merged[key] = override
     }

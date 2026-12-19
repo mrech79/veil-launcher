@@ -18,6 +18,7 @@ import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilComponentOverride
 import com.example.ui.theme.VeilGlassMode
+import com.example.ui.theme.VeilMasterThemeEdits
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilThemePolarity
@@ -633,5 +634,153 @@ class VeilThemeTest {
       wallpaperLuminance = 0.28f,
     )
     assertTrue(edgeClear.opacity < edgeFrosted.opacity)
+  }
+
+  @Test
+  fun `edge bar and edge bar pop out inherit global theme tokens master edits adaptive night contrast and overrides`() {
+    val runtimeDefaultPrefs = LauncherPreferences(
+      activeThemeId = VeilThemePresetIds.FROSTED,
+      edgePanelHandleOpacity = FolderPopupDefaults.DEFAULT_OPACITY,
+    )
+    val legacyMapped = mapLegacyTransparencyToComponentOverrides(runtimeDefaultPrefs)
+    assertNull(
+      "Runtime default edgePanelHandleOpacity (0.75f) must not inject an isolated EDGE_DRAWER override",
+      legacyMapped[VeilComponentKeys.EDGE_DRAWER],
+    )
+
+    val frostedTheme = resolveActiveVeilTheme(
+      preferences = runtimeDefaultPrefs.copy(activeThemeId = VeilThemePresetIds.FROSTED),
+      wallpaperLuminance = 0.28f,
+    )
+    val clearTheme = resolveActiveVeilTheme(
+      preferences = runtimeDefaultPrefs.copy(activeThemeId = VeilThemePresetIds.CLEAR),
+      wallpaperLuminance = 0.28f,
+    )
+    val smokedTheme = resolveActiveVeilTheme(
+      preferences = runtimeDefaultPrefs.copy(activeThemeId = VeilThemePresetIds.SMOKED),
+      wallpaperLuminance = 0.28f,
+    )
+
+    val handleFrosted = resolveVeilSurfaceVisuals(
+      theme = frostedTheme,
+      tier = VeilSurfaceTier.SUBTLE,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    val handleClear = resolveVeilSurfaceVisuals(
+      theme = clearTheme,
+      tier = VeilSurfaceTier.SUBTLE,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    val handleSmoked = resolveVeilSurfaceVisuals(
+      theme = smokedTheme,
+      tier = VeilSurfaceTier.SUBTLE,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    assertTrue(handleClear.spec.opacity < handleFrosted.spec.opacity)
+    assertTrue(handleSmoked.spec.opacity > handleFrosted.spec.opacity)
+
+    val popOutFrosted = resolveVeilSurfaceVisuals(
+      theme = frostedTheme,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    val popOutClear = resolveVeilSurfaceVisuals(
+      theme = clearTheme,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    val popOutSmoked = resolveVeilSurfaceVisuals(
+      theme = smokedTheme,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    assertTrue(popOutClear.spec.opacity < popOutFrosted.spec.opacity)
+    assertTrue(popOutSmoked.spec.opacity > popOutFrosted.spec.opacity)
+    assertTrue(popOutClear.safeBlurRadiusDp < popOutFrosted.safeBlurRadiusDp)
+
+    val masterEditedTheme = resolveActiveVeilTheme(
+      preferences = runtimeDefaultPrefs.copy(
+        activeThemeId = VeilThemePresetIds.FROSTED,
+        masterThemeEdits = VeilMasterThemeEdits(
+          primaryAccentArgb = 0xFF00E5FFL,
+          polarity = VeilThemePolarity.LIGHT,
+          surfaceOpacity = 0.62f,
+          blurIntensityDp = 20f,
+          cornerRoundingDp = 30f,
+        ),
+      ),
+      wallpaperLuminance = 0.28f,
+    )
+    assertEquals(0xFF00E5FFL, masterEditedTheme.primaryAccentArgb)
+    assertEquals(30f, masterEditedTheme.shape.largeCornerDp, 0.01f)
+    val editedPopOut = resolveVeilSurfaceVisuals(
+      theme = masterEditedTheme,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    val editedHandle = resolveVeilSurfaceVisuals(
+      theme = masterEditedTheme,
+      tier = VeilSurfaceTier.SUBTLE,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    assertTrue(editedPopOut.spec.opacity > popOutFrosted.spec.opacity)
+    assertEquals(20f, editedPopOut.spec.blurRadiusDp, 0.01f)
+    assertTrue(editedHandle.spec.opacity > handleFrosted.spec.opacity)
+
+    val nightHandle = resolveVeilSurfaceVisuals(
+      theme = clearTheme,
+      tier = VeilSurfaceTier.SUBTLE,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.85f,
+      isAdaptiveNightActive = true,
+    )
+    val nightPopOut = resolveVeilSurfaceVisuals(
+      theme = clearTheme,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.85f,
+      isAdaptiveNightActive = true,
+    )
+    assertTrue(nightHandle.spec.opacity > handleClear.spec.opacity)
+    assertTrue(nightPopOut.spec.opacity > popOutClear.spec.opacity)
+    assertTrue(nightPopOut.spec.borderHighlightAlpha > popOutClear.spec.borderHighlightAlpha)
+    assertTrue(nightPopOut.effectiveContentColor.luminance() > 0.7f)
+
+    val explicitOverrideTheme = resolveActiveVeilTheme(
+      preferences = runtimeDefaultPrefs.copy(
+        activeThemeId = VeilThemePresetIds.CLEAR,
+        activeThemeOverrides = mapOf(
+          VeilComponentKeys.EDGE_DRAWER to VeilComponentOverride(
+            opacity = 0.82f,
+            blurRadiusDp = 18f,
+            inheritMasterTheme = false,
+          ),
+        ),
+      ),
+      wallpaperLuminance = 0.28f,
+    )
+    val overriddenHandle = resolveVeilSurfaceVisuals(
+      theme = explicitOverrideTheme,
+      tier = VeilSurfaceTier.SUBTLE,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    val overriddenPopOut = resolveVeilSurfaceVisuals(
+      theme = explicitOverrideTheme,
+      tier = VeilSurfaceTier.ELEVATED,
+      componentKey = VeilComponentKeys.EDGE_DRAWER,
+      wallpaperLuminance = 0.28f,
+    )
+    assertEquals(0.82f, overriddenHandle.spec.opacity, 0.005f)
+    assertEquals(0.82f, overriddenPopOut.spec.opacity, 0.005f)
+    assertEquals(18f, overriddenPopOut.spec.blurRadiusDp, 0.01f)
   }
 }

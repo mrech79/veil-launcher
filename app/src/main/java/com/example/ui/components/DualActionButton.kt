@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,14 +48,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -167,6 +167,7 @@ fun DualActionButton(
     surfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     isMoveMode: Boolean = false,
     isDropTargetHovering: Boolean = false,
+    hapticFeedbackEnabled: Boolean = true,
     rimNotificationDots: List<RadialRimNotificationDot> = emptyList(),
     onTapLaunch: () -> Unit,
     onSwipeUpLaunch: () -> Unit,
@@ -191,12 +192,18 @@ fun DualActionButton(
     val screenBoundsSize = LocalScreenBoundsSize.current
     val samplerRevision = wallpaperSampler?.revision ?: 0
 
-    val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val hapticController = remember(context) { ActionButtonHapticController(context) }
+    DisposableEffect(hapticController) {
+        onDispose { hapticController.release() }
+    }
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
     val swipeThresholdPx = with(density) { 26.dp.toPx() }
     val maxVisualPullPx = with(density) { 20.dp.toPx() }
+    val swipeFullChargePx = with(density) { 72.dp.toPx() }
+    val radialFullChargePx = with(density) { 88.dp.toPx() }
 
     val visualOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     var armedDirection by remember { mutableStateOf(ActionButtonDirection.NONE) }
@@ -286,6 +293,7 @@ fun DualActionButton(
     val latestRepositionDeltaOffsetPx by rememberUpdatedState(onRepositionDeltaOffsetPx)
     val latestRepositionDragEnd by rememberUpdatedState(onRepositionDragEnd)
     val latestConfirmMoveMode by rememberUpdatedState(onConfirmMoveMode)
+    val latestHapticEnabled by rememberUpdatedState(hapticFeedbackEnabled)
 
     val buttonDescription = stringResource(R.string.cd_dual_action_button)
     val isSwipeArmed = armedDirection != ActionButtonDirection.NONE
@@ -439,7 +447,10 @@ fun DualActionButton(
                         if (moved) {
                             latestRepositionDragEnd()
                         } else {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            hapticController.triggerReleaseSnap(
+                                enabled = latestHapticEnabled,
+                                forceCharged = false,
+                            )
                             latestConfirmMoveMode()
                         }
                     }
@@ -477,7 +488,10 @@ fun DualActionButton(
                     }
 
                     if (releasedEarly) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        hapticController.triggerReleaseSnap(
+                            enabled = latestHapticEnabled,
+                            forceCharged = false,
+                        )
                         latestTap()
                         return@awaitEachGesture
                     }
@@ -487,13 +501,15 @@ fun DualActionButton(
                         isRadialActive = true
                         armedDirection = ActionButtonDirection.NONE
                         scope.launch { visualOffset.snapTo(Offset.Zero) }
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        hapticController.resetDrag()
+                        hapticController.triggerArmDetent(enabled = latestHapticEnabled)
                         val originRoot = buttonCoords?.let { coords ->
                             if (coords.isAttached) coords.boundsInRoot().center else null
                         } ?: Offset.Zero
                         latestRadialStart(originRoot)
 
                         var committed = false
+                        var lastRadialPos = originRoot
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -506,11 +522,38 @@ fun DualActionButton(
                                 val rootPos = buttonCoords?.let { coords ->
                                     if (coords.isAttached) coords.localToRoot(change.position) else null
                                 } ?: change.position
+                                val stepDelta = hypot(
+                                    rootPos.x - lastRadialPos.x,
+                                    rootPos.y - lastRadialPos.y,
+                                )
+                                if (stepDelta > 0f) {
+                                    val verticalDist = abs(rootPos.y - originRoot.y)
+                                    val radialDist = hypot(
+                                        rootPos.x - originRoot.x,
+                                        rootPos.y - originRoot.y,
+                                    )
+                                    hapticController.onDragMove(
+                                        enabled = latestHapticEnabled,
+                                        displacementPx = maxOf(verticalDist, radialDist * 0.85f),
+                                        stepDeltaPx = stepDelta,
+                                        fullChargeDistancePx = radialFullChargePx,
+                                        density = density.density,
+                                    )
+                                    lastRadialPos = rootPos
+                                }
                                 latestRadialMove(rootPos)
                                 change.consume()
                             }
                         } finally {
                             isRadialActive = false
+                            if (committed) {
+                                hapticController.triggerReleaseSnap(
+                                    enabled = latestHapticEnabled,
+                                    forceCharged = true,
+                                )
+                            } else {
+                                hapticController.resetDrag()
+                            }
                             latestRadialEnd(committed)
                         }
                         return@awaitEachGesture
@@ -518,7 +561,8 @@ fun DualActionButton(
 
                     // Finger moved beyond touchSlop before long-press -> 4-way swipe gesture
                     isSwiping = true
-                    fun updateSwipeFeedback(currentDrag: Offset) {
+                    hapticController.resetDrag()
+                    fun updateSwipeFeedback(currentDrag: Offset, stepDeltaPx: Float) {
                         val clampedX = currentDrag.x.coerceIn(-maxVisualPullPx, maxVisualPullPx)
                         val clampedY = currentDrag.y.coerceIn(-maxVisualPullPx, maxVisualPullPx)
                         scope.launch {
@@ -526,6 +570,13 @@ fun DualActionButton(
                         }
 
                         val dist = hypot(currentDrag.x, currentDrag.y)
+                        hapticController.onDragMove(
+                            enabled = latestHapticEnabled,
+                            displacementPx = dist,
+                            stepDeltaPx = stepDeltaPx,
+                            fullChargeDistancePx = swipeFullChargePx,
+                            density = density.density,
+                        )
                         val nextDirection = if (dist >= swipeThresholdPx) {
                             if (abs(currentDrag.y) >= abs(currentDrag.x)) {
                                 if (currentDrag.y < 0f) ActionButtonDirection.UP else ActionButtonDirection.DOWN
@@ -539,27 +590,32 @@ fun DualActionButton(
                         if (nextDirection != armedDirection) {
                             armedDirection = nextDirection
                             if (nextDirection != ActionButtonDirection.NONE) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                hapticController.triggerArmDetent(enabled = latestHapticEnabled)
                             }
                         }
                     }
 
-                    updateSwipeFeedback(totalDrag)
+                    updateSwipeFeedback(totalDrag, stepDeltaPx = hypot(totalDrag.x, totalDrag.y))
 
+                    var releasedByUser = false
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
                                 change.consume()
+                                releasedByUser = true
                                 break
                             }
                             val delta = change.positionChange()
                             if (delta != Offset.Zero) {
                                 totalDrag += delta
                                 change.consume()
+                                updateSwipeFeedback(
+                                    currentDrag = totalDrag,
+                                    stepDeltaPx = hypot(delta.x, delta.y),
+                                )
                             }
-                            updateSwipeFeedback(totalDrag)
                         }
                     } finally {
                         isSwiping = false
@@ -571,26 +627,22 @@ fun DualActionButton(
                         visualOffset.animateTo(Offset.Zero, spring())
                     }
 
+                    if (releasedByUser) {
+                        hapticController.triggerReleaseSnap(
+                            enabled = latestHapticEnabled,
+                            forceCharged = firedDirection != ActionButtonDirection.NONE,
+                        )
+                    } else {
+                        hapticController.resetDrag()
+                    }
+
                     when (firedDirection) {
-                        ActionButtonDirection.UP -> {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            latestSwipeUp()
-                        }
-                        ActionButtonDirection.LEFT -> {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            latestSwipeLeft()
-                        }
-                        ActionButtonDirection.DOWN -> {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            latestSwipeDown()
-                        }
-                        ActionButtonDirection.RIGHT -> {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            latestSwipeRight()
-                        }
+                        ActionButtonDirection.UP -> latestSwipeUp()
+                        ActionButtonDirection.LEFT -> latestSwipeLeft()
+                        ActionButtonDirection.DOWN -> latestSwipeDown()
+                        ActionButtonDirection.RIGHT -> latestSwipeRight()
                         ActionButtonDirection.NONE -> {
-                            if (hypot(totalDrag.x, totalDrag.y) < swipeThresholdPx) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (releasedByUser && hypot(totalDrag.x, totalDrag.y) < swipeThresholdPx) {
                                 latestTap()
                             }
                         }

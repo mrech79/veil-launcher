@@ -144,6 +144,7 @@ class LauncherPreferencesRepository(
         val DUAL_BUTTON_ICON_KEY = stringPreferencesKey("dual_button_icon_key")
         val ACTION_BUTTON_HORIZONTAL_BIAS = floatPreferencesKey("action_button_horizontal_bias")
         val ACTION_BUTTON_VERTICAL_BIAS = floatPreferencesKey("action_button_vertical_bias")
+        val ACTION_BUTTON_HAPTIC_ENABLED = booleanPreferencesKey("action_button_haptic_enabled")
         val RADIAL_TIER_SLIDE_DISTANCE_DP = floatPreferencesKey("radial_tier_slide_distance_dp")
         val ACTION_BUTTON_DYNAMIC_COLOR = booleanPreferencesKey("action_button_dynamic_color")
         val ACTION_BUTTON_COLOR_ARGB = longPreferencesKey("action_button_color_argb")
@@ -357,6 +358,7 @@ class LauncherPreferencesRepository(
             dualButtonIconKey = prefs[Keys.DUAL_BUTTON_ICON_KEY] ?: DualButtonIconKey.AUTO,
             actionButtonHorizontalBias = (prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] ?: 1.0f).coerceIn(0f, 1f),
             actionButtonVerticalBias = (prefs[Keys.ACTION_BUTTON_VERTICAL_BIAS] ?: 1.0f).coerceIn(0f, 1f),
+            actionButtonHapticEnabled = prefs[Keys.ACTION_BUTTON_HAPTIC_ENABLED] ?: true,
             radialTierSlideDistanceDp = (
                 prefs[Keys.RADIAL_TIER_SLIDE_DISTANCE_DP] ?: RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP
                 ).coerceIn(
@@ -674,6 +676,7 @@ class LauncherPreferencesRepository(
             dualButtonIconKey = current.dualButtonIconKey,
             actionButtonHorizontalBias = current.actionButtonHorizontalBias,
             actionButtonVerticalBias = current.actionButtonVerticalBias,
+            actionButtonHapticEnabled = current.actionButtonHapticEnabled,
             radialTierSlideDistanceDp = current.radialTierSlideDistanceDp,
             actionButtonDynamicColor = current.actionButtonDynamicColor,
             actionButtonColorArgb = current.actionButtonColorArgb,
@@ -818,6 +821,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.DUAL_BUTTON_ICON_KEY] = parsed.dualButtonIconKey
             prefs[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] = parsed.actionButtonHorizontalBias.coerceIn(0f, 1f)
             prefs[Keys.ACTION_BUTTON_VERTICAL_BIAS] = parsed.actionButtonVerticalBias.coerceIn(0f, 1f)
+            prefs[Keys.ACTION_BUTTON_HAPTIC_ENABLED] = parsed.actionButtonHapticEnabled
             prefs[Keys.RADIAL_TIER_SLIDE_DISTANCE_DP] = parsed.radialTierSlideDistanceDp.coerceIn(
                 RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
                 RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
@@ -1736,6 +1740,12 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit {
             it[Keys.ACTION_BUTTON_HORIZONTAL_BIAS] = horizontalBias.coerceIn(0f, 1f)
             it[Keys.ACTION_BUTTON_VERTICAL_BIAS] = verticalBias.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun setActionButtonHapticEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit {
+            it[Keys.ACTION_BUTTON_HAPTIC_ENABLED] = enabled
         }
     }
 

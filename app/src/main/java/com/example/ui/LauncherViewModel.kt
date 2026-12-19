@@ -3067,6 +3067,12 @@ class LauncherViewModel(
         }
     }
 
+    fun setActionButtonHapticEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setActionButtonHapticEnabled(enabled)
+        }
+    }
+
     fun setRadialTierSlideDistanceDp(distanceDp: Float) {
         viewModelScope.launch {
             prefsRepository.setRadialTierSlideDistanceDp(distanceDp)

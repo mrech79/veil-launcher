@@ -260,7 +260,9 @@ fun Modifier.veilSurface(
     isAdaptiveNightActive: Boolean = false,
 ): Modifier {
     val theme = LocalVeilTheme.current
-    val resolvedShape = shape ?: theme.shape.shapeForTier(tier)
+    val resolvedShape = remember(shape, theme.shape, tier) {
+        shape ?: theme.shape.shapeForTier(tier)
+    }
     val visuals = remember(theme, tier, componentKey, wallpaperLuminance, isAdaptiveNightActive) {
         resolveVeilSurfaceVisuals(
             theme = theme,

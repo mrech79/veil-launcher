@@ -341,6 +341,20 @@ fun WallpaperStyleDialog(
                             }
 
                             WallpaperThemeHubTab.WALLPAPER_CONTRAST -> {
+                                val handleUploadPhoto = remember(multiPhotoPickerLauncher) {
+                                    {
+                                        multiPhotoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    }
+                                }
+                                val handleUploadVideo = remember(videoPickerLauncher) {
+                                    {
+                                        videoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+                                        )
+                                    }
+                                }
                                 WallpaperOverviewBody(
                                     homeSpec = homeSpec,
                                     lockSpec = lockSpec,
@@ -356,19 +370,11 @@ fun WallpaperStyleDialog(
                                     adaptiveContrastStatus = adaptiveContrastStatus,
                                     onSetAdaptiveNightContrastEnabled = onSetAdaptiveNightContrastEnabled,
                                     onSetAdaptiveContrastBrightnessThresholdPercent = onSetAdaptiveContrastBrightnessThresholdPercent,
-                                    onUploadPhoto = {
-                                        multiPhotoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                        )
-                                    },
+                                    onUploadPhoto = handleUploadPhoto,
                                     onSelectSavedPhotos = onSelectSavedPhotos,
                                     onApplySavedPhotoStatic = onApplySavedPhotoStatic,
                                     onClearSavedPhotos = onClearSavedPhotos,
-                                    onUploadVideo = {
-                                        videoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
-                                        )
-                                    },
+                                    onUploadVideo = handleUploadVideo,
                                     onSelectBuiltInLandscapes = onSelectBuiltInLandscapes,
                                     onApplyBuiltInLandscapeStatic = onApplyBuiltInLandscapeStatic,
                                     onAdvanceShuffleNext = onAdvanceShuffleNext,

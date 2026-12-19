@@ -1852,42 +1852,54 @@ fun HomeScreen(
                 gestureTier = radialGestureState.tier,
                 radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                 onClearLockInReadyHaptic = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (state.preferences.actionButtonHapticEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                 },
                 onClearAllPillBoundsChanged = { radialClearAllPillBounds = it },
                 onClearAllNotifications = {
                     isRadialMenuOpen = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (state.preferences.actionButtonHapticEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
                     onClearRadialFanNotifications()
                 },
                 onOpenNotification = { item ->
                     isRadialMenuOpen = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (state.preferences.actionButtonHapticEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
                     onOpenRadialFanNotification(item)
                 },
                 onLaunchPinnedApp = { app ->
                     isRadialMenuOpen = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (state.preferences.actionButtonHapticEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
                     onLaunchApp(app)
                 },
                 onOpenPinnedContactQuickReply = { quickSlot ->
                     isRadialMenuOpen = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (state.preferences.actionButtonHapticEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
                     onOpenPinnedContactQuickReply(quickSlot)
                 },
                 onClearRadialAlertItems = { items ->
                     isRadialMenuOpen = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (state.preferences.actionButtonHapticEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
                     onClearRadialFanAlertItems(items)
                 },
                 safeInsets = radialSafeInsets,
@@ -2115,6 +2127,7 @@ fun HomeScreen(
                     surfaceOpacity = state.preferences.folderPopupOpacity,
                     isMoveMode = isButtonMoveMode,
                     isDropTargetHovering = isFolderDropHoveringButton,
+                    hapticFeedbackEnabled = state.preferences.actionButtonHapticEnabled,
                     rimNotificationDots = rimNotificationDots,
                     onTapLaunch = onTapDualButton,
                     onSwipeUpLaunch = onSwipeUpButton,
@@ -2180,7 +2193,7 @@ fun HomeScreen(
                             (nextState.isStackScrollLocked != prevState.isStackScrollLocked && nextState.isStackScrollLocked) ||
                             (nextState.highlightedNotificationIndex != prevState.highlightedNotificationIndex && nextState.highlightedNotificationIndex != null) ||
                             (nextState.isClearAllArmed != prevState.isClearAllArmed && nextState.isClearAllArmed)
-                        if (hapticChanged) {
+                        if (hapticChanged && state.preferences.actionButtonHapticEnabled) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     },
@@ -2212,13 +2225,11 @@ fun HomeScreen(
                                             is NotificationBoxSelection.NotificationRow -> {
                                                 val item = boxModel.displayedNotifications.getOrNull(selection.index)
                                                 if (item != null) {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                     onOpenRadialFanNotification(item)
                                                 }
                                             }
                                             NotificationBoxSelection.ClearAllButton -> {
                                                 if (canCommitClearNotifications(finalGesture, commitNowMs)) {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                     onClearRadialFanAlertItems(boxModel.allAlertsToClear)
                                                 }
                                             }
@@ -2229,17 +2240,14 @@ fun HomeScreen(
                                     when (val subSlot = activeSubModel.findSlot(finalGesture.activeSubSlotId)) {
                                         is SubArcSlot.PinnedApp -> {
                                             subSlot.app?.let { pinnedApp ->
-                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 onLaunchApp(pinnedApp)
                                             }
                                         }
                                         is SubArcSlot.PinnedContact -> {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             onOpenPinnedContactQuickReply(subSlot.quickSlot)
                                         }
                                         is SubArcSlot.AdaptiveNotificationBubble -> {
                                             subSlot.notifications.firstOrNull()?.let { latest ->
-                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 onOpenRadialFanNotification(latest)
                                             }
                                         }
@@ -2247,7 +2255,6 @@ fun HomeScreen(
                                     }
                                 }
                                 finalGesture.isClearAllArmed && finalGesture.activeSlotId == RADIAL_BUTTON_SETTINGS_ID -> {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onClearRadialFanNotifications()
                                 }
                                 finalGesture.isStackScrollLocked && finalGesture.highlightedNotificationIndex != null -> {
@@ -2255,10 +2262,8 @@ fun HomeScreen(
                                     val notifications = folderId?.let { state.radialFanNotificationsByFolderId[it] }.orEmpty()
                                     val selectedItem = notifications.getOrNull(finalGesture.highlightedNotificationIndex)
                                     if (selectedItem != null) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         onOpenRadialFanNotification(selectedItem)
                                     } else if (folderId != null) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         onToggleFolder(folderId)
                                     }
                                 }
@@ -2275,11 +2280,9 @@ fun HomeScreen(
                                     val slot = layout.slots.firstOrNull { it.entryId == finalGesture.activeSlotId }
                                     when (val selectedTarget = resolveRadialTarget(slot, radialFanFolders)) {
                                         RadialArcTarget.ButtonSettings -> {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             isButtonSettingsMenuExpanded = true
                                         }
                                         is RadialArcTarget.Folder -> {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             onToggleFolder(selectedTarget.folderId)
                                         }
                                         null -> Unit

@@ -355,9 +355,10 @@ fun MyApplicationTheme(
     var brightnessTick by remember { mutableIntStateOf(0) }
     var preferredBrightnessSource by remember { mutableStateOf(BrightnessSettingSource.AUTO) }
 
-    LaunchedEffect(externalRefreshSignal) {
+    LaunchedEffect(externalRefreshSignal, wallpaperSampler) {
         if (externalRefreshSignal > 0) {
             preferredBrightnessSource = BrightnessSettingSource.AUTO
+            wallpaperSampler.refreshAsync()
         }
     }
 

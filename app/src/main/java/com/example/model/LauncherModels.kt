@@ -904,6 +904,7 @@ data class LauncherPreferences(
     val dualButtonIconKey: String = DualButtonIconKey.AUTO,
     val actionButtonHorizontalBias: Float = 1.0f,
     val actionButtonVerticalBias: Float = 1.0f,
+    val actionButtonHapticEnabled: Boolean = true,
     val radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     val actionButtonDynamicColor: Boolean = false,
     val actionButtonColorArgb: Long? = null,
@@ -1021,6 +1022,7 @@ data class LauncherBackupSnapshot(
     val dualButtonIconKey: String = DualButtonIconKey.AUTO,
     val actionButtonHorizontalBias: Float = 1.0f,
     val actionButtonVerticalBias: Float = 1.0f,
+    val actionButtonHapticEnabled: Boolean = true,
     val radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     val actionButtonDynamicColor: Boolean = false,
     val actionButtonColorArgb: Long? = null,
@@ -1096,9 +1098,11 @@ data class DailyWeatherForecast(
     val uvIndexMax: Double? = null,
 )
 
+@Immutable
 sealed interface WeatherState {
     data object NeedsPermission : WeatherState
     data object Loading : WeatherState
+    @Immutable
     data class Loaded(
         val temperatureC: Double,
         val weatherCode: Int,

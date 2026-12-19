@@ -87,6 +87,7 @@ import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -105,6 +106,7 @@ fun ActionButtonSettingsContent(
     useFilledColorIcons: Boolean,
     actionButtonHorizontalBias: Float,
     actionButtonVerticalBias: Float,
+    actionButtonHapticEnabled: Boolean = true,
     radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     homeFolders: List<HomeFolderUi>,
     folderPackIcons: Map<String, ImageBitmap>,
@@ -119,6 +121,7 @@ fun ActionButtonSettingsContent(
     onPickSwipeRightButton: () -> Unit,
     onResetActionButtonPosition: () -> Unit,
     onMoveActionButtonOnHome: () -> Unit,
+    onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onCreateFanFolder: () -> Unit,
     onEditFanFolder: (AppFolder) -> Unit,
@@ -284,6 +287,41 @@ fun ActionButtonSettingsContent(
                 maxLines = 1,
             )
         }
+    }
+
+    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onSetActionButtonHapticEnabled(!actionButtonHapticEnabled) }
+            .padding(vertical = 4.dp)
+            .testTag("setting_action_button_haptic"),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.settings_action_button_haptic_title),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = VeilSilver,
+            )
+            Text(
+                text = stringResource(R.string.settings_action_button_haptic_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = VeilMutedSilver,
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        VeilSwitch(
+            checked = actionButtonHapticEnabled,
+            onCheckedChange = onSetActionButtonHapticEnabled,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            modifier = Modifier.testTag("setting_action_button_haptic_switch"),
+        )
     }
 
     HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))

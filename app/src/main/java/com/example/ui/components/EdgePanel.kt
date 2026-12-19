@@ -51,6 +51,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -97,20 +98,12 @@ import com.example.model.FolderPopupDefaults
 import com.example.model.UnifiedVeilColorScale
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalMasterAccentColor
-import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilComponentKeys
-import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilDialog
-import com.example.ui.theme.VeilErrorSoft
-import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
-import com.example.ui.theme.resolveUnifiedSurfaceOpacity
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
@@ -137,10 +130,19 @@ fun EdgePanelTriggerHandle(
         return
     }
 
-    val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val accentColor = LocalVeilAccent.current
+    val veilTheme = LocalVeilTheme.current
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val accentColor = Color(veilTheme.primaryAccentArgb.toInt()).copy(alpha = 1f)
+    val handleVisuals = remember(veilTheme, adaptiveContrast) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.SUBTLE,
+            componentKey = VeilComponentKeys.EDGE_DRAWER,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
+    }
     val swipeLeftThresholdPx = with(density) { 16.dp.toPx() }
     val clampedWidthDp = handleWidthDp.coerceIn(
         EdgePanelDefaults.MIN_HANDLE_WIDTH_DP,
@@ -154,7 +156,7 @@ fun EdgePanelTriggerHandle(
         EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION,
         EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION,
     )
-    val clampedOpacity = resolveUnifiedSurfaceOpacity(handleOpacity, adaptiveContrast)
+    val baseHandleOpacity = handleVisuals.spec.opacity.coerceAtLeast(0.05f)
 
     var localTouchTick by remember { mutableIntStateOf(0) }
     var isIdleFaded by remember { mutableStateOf(false) }
@@ -167,10 +169,9 @@ fun EdgePanelTriggerHandle(
         }
     }
 
-    val veilTheme = LocalVeilTheme.current
     val idleFadeAlpha by animateFloatAsState(
         targetValue = if (autoHideIdle && isIdleFaded) {
-            (0.05f / clampedOpacity.coerceAtLeast(0.05f)).coerceIn(0.06f, 1f)
+            (0.05f / baseHandleOpacity).coerceIn(0.06f, 1f)
         } else {
             1f
         },
@@ -225,9 +226,13 @@ fun EdgePanelTriggerPillBox(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
     val latestOnOpen by rememberUpdatedState(onOpenEdgePanel)
     val latestOnTouchDown by rememberUpdatedState(onTouchDown)
-    val pillShape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)
+    val latestHapticsEnabled by rememberUpdatedState(veilTheme.motion.hapticsEnabled)
+    val handleCornerDp = veilTheme.shape.smallCornerDp.coerceIn(4f, 22f).dp
+    val pillShape = RoundedCornerShape(topStart = handleCornerDp, bottomStart = handleCornerDp)
 
     Box(
         contentAlignment = Alignment.CenterEnd,
@@ -258,7 +263,9 @@ fun EdgePanelTriggerPillBox(
                         ) {
                             triggered = true
                             change.consume()
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (latestHapticsEnabled) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                             latestOnOpen()
                             break
                         } else if (abs(totalDx) > 8f && abs(totalDx) > abs(totalDy)) {
@@ -269,7 +276,6 @@ fun EdgePanelTriggerPillBox(
             }
             .testTag("edge_panel_trigger_handle"),
     ) {
-        val adaptiveContrast = LocalAdaptiveContrast.current
         Box(
             modifier = Modifier
                 .width(handleWidthDp.dp)
@@ -321,6 +327,30 @@ fun EdgePanelOverlay(
     }
 
     val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val overlayVisuals = remember(veilTheme, adaptiveContrast) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.ELEVATED,
+            componentKey = VeilComponentKeys.EDGE_DRAWER,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
+    }
+    val overlayScrimColor = remember(veilTheme, overlayVisuals, adaptiveContrast) {
+        val scrimBase = Color(veilTheme.surfaceBaseArgb.toInt()).copy(alpha = 1f)
+        val scrimAlpha = if (adaptiveContrast.isOverrideActive) {
+            0.40f
+        } else {
+            (overlayVisuals.spec.shadowAlpha * 0.92f).coerceIn(0.14f, 0.36f)
+        }
+        if (adaptiveContrast.isOverrideActive || scrimBase.luminance() < 0.45f) {
+            Color.Black.copy(alpha = scrimAlpha)
+        } else {
+            scrimBase.copy(alpha = (scrimAlpha * 0.65f).coerceIn(0.10f, 0.24f))
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = isOpen,
@@ -331,7 +361,7 @@ fun EdgePanelOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.28f))
+                    .background(overlayScrimColor)
                     .clickable(
                         interactionSource = scrimInteraction,
                         indication = null,
@@ -381,18 +411,23 @@ fun EdgePanelOverlay(
     if (showClearConfirm) {
         VeilDialog(
             onDismissRequest = { showClearConfirm = false },
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
             modifier = Modifier.testTag("edge_panel_clear_confirm_dialog"),
         ) {
+            val dialogContentColor = LocalContentColor.current
+            val dialogMutedColor = dialogContentColor.copy(alpha = 0.74f)
+            val destructiveColor = MaterialTheme.colorScheme.error
             Text(
                 text = stringResource(R.string.edge_panel_clear_confirm_title),
                 style = MaterialTheme.typography.titleLarge,
-                color = VeilSilver,
+                color = dialogContentColor,
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = stringResource(R.string.edge_panel_clear_confirm_message),
                 style = MaterialTheme.typography.bodyMedium,
-                color = VeilMutedSilver,
+                color = dialogMutedColor,
             )
             Spacer(modifier = Modifier.height(18.dp))
             Row(
@@ -400,7 +435,7 @@ fun EdgePanelOverlay(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 TextButton(onClick = { showClearConfirm = false }) {
-                    Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
+                    Text(stringResource(R.string.picker_cancel), color = dialogMutedColor)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 VeilPillButton(
@@ -410,11 +445,13 @@ fun EdgePanelOverlay(
                     },
                     selected = true,
                     tier = VeilSurfaceTier.ELEVATED,
+                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                    isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
                     modifier = Modifier.testTag("edge_panel_clear_confirm_yes"),
                 ) {
                     Text(
                         text = stringResource(R.string.edge_panel_clear_all),
-                        color = VeilErrorSoft,
+                        color = destructiveColor,
                     )
                 }
             }
@@ -445,13 +482,12 @@ fun EdgePanelCard(
     val veilTheme = LocalVeilTheme.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val masterAccent = LocalMasterAccentColor.current
     val edgeVisuals = remember(veilTheme, adaptiveContrast) {
         resolveVeilSurfaceVisuals(
             theme = veilTheme,
-            tier = VeilSurfaceTier.SUBTLE,
+            tier = VeilSurfaceTier.ELEVATED,
             componentKey = VeilComponentKeys.EDGE_DRAWER,
             wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
             isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
@@ -468,24 +504,47 @@ fun EdgePanelCard(
     }
     val isLightSurface = !adaptiveContrast.isOverrideActive &&
         edgeVisuals.effectiveContentColor.luminance() < 0.45f
-    val primaryInk = remember(surfaceLuma, isLightSurface, adaptiveContrast) {
+    val rawThemeAccent = Color(veilTheme.primaryAccentArgb.toInt()).copy(alpha = 1f)
+    val accentColor = remember(rawThemeAccent, surfaceLuma, isLightSurface, adaptiveContrast) {
+        resolveAdaptiveColor(
+            baseColor = rawThemeAccent,
+            backgroundLuminance = surfaceLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = isLightSurface,
+        )
+    }
+    val notificationBeadColor = Color(veilTheme.notificationBeadArgb.toInt()).copy(alpha = 1f)
+    val themeSurfaceBase = Color(veilTheme.surfaceBaseArgb.toInt()).copy(alpha = 1f)
+    val badgeRingColor = if (adaptiveContrast.isOverrideActive) {
+        Color(0xFF080B12)
+    } else {
+        themeSurfaceBase.copy(alpha = 0.92f)
+    }
+    val draggedTileBgColor = if (adaptiveContrast.isOverrideActive) {
+        Color(0xFF080B12).copy(alpha = 0.90f)
+    } else {
+        themeSurfaceBase.copy(alpha = 0.90f)
+    }
+    val themeOnSurface = edgeVisuals.effectiveContentColor
+    val themeOnSurfaceMuted = Color(veilTheme.onSurfaceMutedArgb.toInt()).copy(alpha = 1f)
+    val primaryInk = remember(themeOnSurface, surfaceLuma, isLightSurface, adaptiveContrast) {
         if (adaptiveContrast.isOverrideActive) {
-            Color.White
+            themeOnSurface
         } else {
             resolveAdaptiveColor(
-                baseColor = if (isLightSurface) Color(0xFF0F172A) else VeilSilver,
+                baseColor = themeOnSurface,
                 backgroundLuminance = surfaceLuma,
                 adaptive = adaptiveContrast,
                 allowLightSurfaceDeepening = isLightSurface,
             )
         }
     }
-    val mutedInk = remember(surfaceLuma, isLightSurface, adaptiveContrast) {
+    val mutedInk = remember(themeOnSurface, themeOnSurfaceMuted, surfaceLuma, isLightSurface, adaptiveContrast) {
         if (adaptiveContrast.isOverrideActive) {
-            Color(0xFFF8FAFC).copy(alpha = 0.85f)
+            themeOnSurface.copy(alpha = 0.82f)
         } else {
             resolveAdaptiveColor(
-                baseColor = if (isLightSurface) Color(0xFF475569) else VeilMutedSilver,
+                baseColor = themeOnSurfaceMuted,
                 backgroundLuminance = surfaceLuma,
                 adaptive = adaptiveContrast,
                 allowLightSurfaceDeepening = isLightSurface,
@@ -495,6 +554,11 @@ fun EdgePanelCard(
     val edgeDividerBorderColor = edgeVisuals.borderHighlightColor.copy(
         alpha = maxOf(edgeVisuals.borderHighlightColor.alpha, 0.18f),
     )
+    val editTileBorderColor = edgeVisuals.borderHighlightColor.copy(
+        alpha = maxOf(edgeVisuals.borderHighlightColor.alpha, 0.35f),
+    )
+    val destructiveColor = MaterialTheme.colorScheme.error
+    val onDestructiveColor = MaterialTheme.colorScheme.onError
     val swipeRightDismissPx = with(density) { 28.dp.toPx() }
 
     var isEditMode by remember { mutableStateOf(false) }
@@ -549,7 +613,7 @@ fun EdgePanelCard(
             .width(panelWidth)
             .heightIn(min = 124.dp, max = 580.dp)
             .veilSurface(
-                tier = VeilSurfaceTier.SUBTLE,
+                tier = VeilSurfaceTier.ELEVATED,
                 componentKey = VeilComponentKeys.EDGE_DRAWER,
                 shape = panelShape,
                 wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
@@ -617,8 +681,8 @@ fun EdgePanelCard(
                         onClearAllApps()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = VeilErrorSoft,
-                        contentColor = Color(0xFF2B0705),
+                        containerColor = destructiveColor,
+                        contentColor = onDestructiveColor,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -696,13 +760,22 @@ fun EdgePanelCard(
                                         dragOffsetX = if (isDragged) dragOffsetX else 0f,
                                         dragOffsetY = if (isDragged) dragOffsetY else 0f,
                                         accentColor = accentColor,
+                                        notificationBeadColor = notificationBeadColor,
+                                        badgeRingColor = badgeRingColor,
+                                        draggedBgColor = draggedTileBgColor,
+                                        editBorderColor = editTileBorderColor,
+                                        destructiveColor = destructiveColor,
+                                        onDestructiveColor = onDestructiveColor,
+                                        tileCornerDp = veilTheme.shape.smallCornerDp.coerceIn(6f, 20f),
                                         onMeasured = { wPx, hPx ->
                                             if (wPx > 0f) cellWidthPx = wPx
                                             if (hPx > 0f) cellHeightPx = hPx
                                         },
                                         onClick = {
                                             if (isEditMode) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (veilTheme.motion.hapticsEnabled) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
                                                 onRemoveApp(app.componentKey)
                                             } else {
                                                 onDismiss()
@@ -710,11 +783,15 @@ fun EdgePanelCard(
                                             }
                                         },
                                         onRemoveClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            if (veilTheme.motion.hapticsEnabled) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
                                             onRemoveApp(app.componentKey)
                                         },
                                         onStartDrag = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            if (veilTheme.motion.hapticsEnabled) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
                                             val idx = draggableApps.indexOfFirst { it.componentKey == app.componentKey }
                                             draggedIndex = idx
                                             dragOffsetX = 0f
@@ -735,27 +812,35 @@ fun EdgePanelCard(
                                                 draggableApps.add(from + 1, moved)
                                                 draggedIndex = from + 1
                                                 dragOffsetX -= stepX
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (veilTheme.motion.hapticsEnabled) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
                                             } else if (isTwoColumns && dragOffsetX < -stepX * 0.55f && col == 1) {
                                                 val moved = draggableApps.removeAt(from)
                                                 draggableApps.add(from - 1, moved)
                                                 draggedIndex = from - 1
                                                 dragOffsetX += stepX
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (veilTheme.motion.hapticsEnabled) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
                                             } else if (dragOffsetY > stepY * 0.55f && from + colCount < draggableApps.size) {
                                                 val target = from + colCount
                                                 val moved = draggableApps.removeAt(from)
                                                 draggableApps.add(target, moved)
                                                 draggedIndex = target
                                                 dragOffsetY -= stepY
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (veilTheme.motion.hapticsEnabled) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
                                             } else if (dragOffsetY < -stepY * 0.55f && from - colCount >= 0) {
                                                 val target = from - colCount
                                                 val moved = draggableApps.removeAt(from)
                                                 draggableApps.add(target, moved)
                                                 draggedIndex = target
                                                 dragOffsetY += stepY
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (veilTheme.motion.hapticsEnabled) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
                                             }
                                         },
                                         onFinishDrag = {
@@ -781,12 +866,12 @@ fun EdgePanelCard(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = VeilErrorSoft.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, VeilErrorSoft.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(veilTheme.shape.smallCornerDp.coerceIn(6f, 20f).dp),
+                            color = destructiveColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, destructiveColor.copy(alpha = 0.45f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(veilTheme.shape.smallCornerDp.coerceIn(6f, 20f).dp))
                                 .clickable {
                                     if (useInlineClearConfirm) {
                                         inlineClearConfirm = true
@@ -804,7 +889,7 @@ fun EdgePanelCard(
                                 Icon(
                                     imageVector = Icons.Outlined.DeleteOutline,
                                     contentDescription = stringResource(R.string.edge_panel_clear_all),
-                                    tint = VeilErrorSoft,
+                                    tint = destructiveColor,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 if (isTwoColumns) {
@@ -812,7 +897,7 @@ fun EdgePanelCard(
                                     Text(
                                         text = stringResource(R.string.edge_panel_clear_all),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = VeilErrorSoft,
+                                        color = destructiveColor,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -908,6 +993,13 @@ private fun EdgePanelAppTile(
     dragOffsetX: Float,
     dragOffsetY: Float,
     accentColor: Color,
+    notificationBeadColor: Color,
+    badgeRingColor: Color,
+    draggedBgColor: Color,
+    editBorderColor: Color,
+    destructiveColor: Color,
+    onDestructiveColor: Color,
+    tileCornerDp: Float,
     onMeasured: (widthPx: Float, heightPx: Float) -> Unit,
     onClick: () -> Unit,
     onRemoveClick: () -> Unit,
@@ -915,7 +1007,7 @@ private fun EdgePanelAppTile(
     onDragDelta: (dx: Float, dy: Float) -> Unit,
     onFinishDrag: () -> Unit,
 ) {
-    val tileShape = RoundedCornerShape(14.dp)
+    val tileShape = RoundedCornerShape(tileCornerDp.dp)
     val adaptiveContrast = LocalAdaptiveContrast.current
     Box(
         contentAlignment = Alignment.Center,
@@ -937,14 +1029,14 @@ private fun EdgePanelAppTile(
             .then(
                 if (isDragged) {
                     Modifier
-                        .background(Color(0xFF1A2232))
+                        .background(draggedBgColor)
                         .border(1.5.dp, accentColor, tileShape)
                 } else if (isEditMode) {
                     Modifier
-                        .background(Color.White.copy(alpha = 0.05f))
-                        .border(0.75.dp, VeilHairlineStrong, tileShape)
+                        .background(defaultInkTint.copy(alpha = 0.08f))
+                        .border(0.75.dp, editBorderColor, tileShape)
                 } else {
-                    Modifier.background(Color.White.copy(alpha = 0.03f))
+                    Modifier.background(defaultInkTint.copy(alpha = 0.04f))
                 },
             )
             .clickable(onClick = onClick)
@@ -987,8 +1079,8 @@ private fun EdgePanelAppTile(
                     .padding(top = 5.dp, end = 5.dp)
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(accentColor)
-                    .border(1.5.dp, VeilDarkGlassDeep, CircleShape)
+                    .background(notificationBeadColor)
+                    .border(1.5.dp, badgeRingColor, CircleShape)
                     .testTag("edge_panel_unread_dot_${app.packageName}"),
             )
         }
@@ -1002,8 +1094,8 @@ private fun EdgePanelAppTile(
                     .padding(2.dp)
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(VeilErrorSoft)
-                    .border(1.dp, VeilDarkGlassDeep, CircleShape)
+                    .background(destructiveColor)
+                    .border(1.dp, badgeRingColor, CircleShape)
                     .clickable(onClick = onRemoveClick)
                     .semantics { contentDescription = removeCd }
                     .testTag("edge_panel_remove_${app.packageName}"),
@@ -1011,7 +1103,7 @@ private fun EdgePanelAppTile(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = null,
-                    tint = Color(0xFF2B0705),
+                    tint = onDestructiveColor,
                     modifier = Modifier.size(12.dp),
                 )
             }
@@ -1026,8 +1118,8 @@ private fun EdgePanelFooterButton(
     enabled: Boolean,
     highlighted: Boolean,
     accentColor: Color,
-    defaultIconTint: Color = VeilSilver,
-    borderColor: Color = VeilHairline,
+    defaultIconTint: Color,
+    borderColor: Color,
     onClick: () -> Unit,
     testTag: String,
 ) {
@@ -1040,8 +1132,8 @@ private fun EdgePanelFooterButton(
             .background(
                 when {
                     highlighted -> accentColor.copy(alpha = 0.22f)
-                    enabled -> Color.White.copy(alpha = 0.06f)
-                    else -> Color.White.copy(alpha = 0.02f)
+                    enabled -> defaultIconTint.copy(alpha = 0.08f)
+                    else -> defaultIconTint.copy(alpha = 0.03f)
                 },
             )
             .border(

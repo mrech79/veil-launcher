@@ -104,6 +104,7 @@ import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
@@ -111,6 +112,7 @@ import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveActiveVeilTheme
+import com.example.ui.theme.resolveVeilSurfaceVisuals
 import java.util.UUID
 import kotlinx.coroutines.delay
 
@@ -685,13 +687,6 @@ class MainActivity : ComponentActivity() {
             val density = LocalDensity.current
             val folderWindowBlurPx = remember(density) { with(density) { 22.dp.toPx().roundToInt() } }
             val allowFolderWindowBlur = hasExpandedFolder && state.preferences.folderPopupOpacity > 0.02f
-            LaunchedEffect(allowFolderWindowBlur, folderWindowBlurPx) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    runCatching {
-                        window.setBackgroundBlurRadius(if (allowFolderWindowBlur) folderWindowBlurPx else 0)
-                    }
-                }
-            }
 
             LaunchedEffect(state.preferences.homeWallpaperSpec.updatedAtMs) {
                 adaptiveContrastRefreshTick++
@@ -756,7 +751,6 @@ class MainActivity : ComponentActivity() {
                     state.preferences.activeThemeMasterEdits,
                     state.preferences.folderPopupOpacity,
                     state.preferences.clockGlassOpacity,
-                    state.preferences.edgePanelHandleOpacity,
                     state.preferences.dynamicWallpaperAccent,
                     state.preferences.masterAccentColorArgb,
                     adaptiveContrast.wallpaperLuminance,
@@ -767,6 +761,37 @@ class MainActivity : ComponentActivity() {
                         wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
                         wallpaperAccentArgb = wallpaperTint.toArgb().toLong() and 0xFFFFFFFFL,
                     )
+                }
+                val edgePanelWindowBlurPx = remember(
+                    state.isEdgePanelOpen,
+                    resolvedVeilTheme,
+                    adaptiveContrast,
+                    density,
+                ) {
+                    if (!state.isEdgePanelOpen) {
+                        0
+                    } else {
+                        val safeBlurDp = resolveVeilSurfaceVisuals(
+                            theme = resolvedVeilTheme,
+                            tier = VeilSurfaceTier.ELEVATED,
+                            componentKey = VeilComponentKeys.EDGE_DRAWER,
+                            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                        ).safeBlurRadiusDp
+                        if (safeBlurDp > 0.5f) with(density) { safeBlurDp.dp.toPx().roundToInt() } else 0
+                    }
+                }
+                val targetWindowBlurPx = when {
+                    allowFolderWindowBlur -> folderWindowBlurPx
+                    edgePanelWindowBlurPx > 0 -> edgePanelWindowBlurPx
+                    else -> 0
+                }
+                LaunchedEffect(targetWindowBlurPx) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        runCatching {
+                            window.setBackgroundBlurRadius(targetWindowBlurPx)
+                        }
+                    }
                 }
                 val hasDarkSurfaceAtBottom = state.isDrawerOpen ||
                     state.isSettingsOpen ||
@@ -1154,6 +1179,7 @@ class MainActivity : ComponentActivity() {
                             onResetActionButtonPosition = {
                                 viewModel.setActionButtonPosition(1.0f, 1.0f)
                             },
+                            onSetActionButtonHapticEnabled = viewModel::setActionButtonHapticEnabled,
                             onSetRadialTierSlideDistanceDp = viewModel::setRadialTierSlideDistanceDp,
                             onSetEdgePanelEnabled = { enabled ->
                                 viewModel.setEdgePanelEnabled(enabled)

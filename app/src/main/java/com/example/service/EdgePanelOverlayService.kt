@@ -24,10 +24,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -35,6 +32,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,7 +42,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -74,9 +74,13 @@ import com.example.model.LauncherPreferences
 import com.example.ui.components.EdgePanelCard
 import com.example.ui.components.EdgePanelTriggerPillBox
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.MyApplicationTheme
-import com.example.ui.theme.resolveUnifiedSurfaceOpacity
+import com.example.ui.theme.VeilComponentKeys
+import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.resolveActiveVeilTheme
+import com.example.ui.theme.resolveVeilSurfaceVisuals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -97,6 +101,7 @@ private data class OverlayRenderState(
     val edgePanelApps: List<AppItem> = emptyList(),
     val appPackIcons: Map<String, ImageBitmap> = emptyMap(),
     val unreadBadgeKeys: Set<String> = emptySet(),
+    val isBedtimeNotificationActive: Boolean = false,
 )
 
 class EdgePanelOverlayService :
@@ -135,6 +140,7 @@ class EdgePanelOverlayService :
     private var currentLayoutParams: WindowManager.LayoutParams? = null
     private val isExpandedFlow = MutableStateFlow(false)
     private val configChangeTickFlow = MutableStateFlow(0)
+    private val expandedBlurDpFlow = MutableStateFlow(0f)
     private val latestPreferencesFlow = MutableStateFlow(LauncherPreferences())
 
     private lateinit var renderStateFlow: StateFlow<OverlayRenderState>
@@ -209,6 +215,7 @@ class EdgePanelOverlayService :
                 edgePanelApps = edgeApps,
                 appPackIcons = packIcons,
                 unreadBadgeKeys = unreadKeys,
+                isBedtimeNotificationActive = notifSnapshot.isBedtimeNotificationActive,
             )
         }.stateIn(serviceScope, SharingStarted.Eagerly, OverlayRenderState())
 
@@ -227,15 +234,16 @@ class EdgePanelOverlayService :
                 prefsRepository.preferencesFlow,
                 isExpandedFlow,
                 configChangeTickFlow,
-            ) { prefs, expanded, _ ->
-                prefs to expanded
-            }.collect { (prefs, expanded) ->
+                expandedBlurDpFlow,
+            ) { prefs, expanded, _, blurDp ->
+                Triple(prefs, expanded, blurDp)
+            }.collect { (prefs, expanded, blurDp) ->
                 latestPreferencesFlow.value = prefs
                 if (!prefs.edgePanelEnabled || !Settings.canDrawOverlays(this@EdgePanelOverlayService)) {
                     stopSelf()
                     return@collect
                 }
-                updateOverlayWindowLayout(prefs, expanded)
+                updateOverlayWindowLayout(prefs, expanded, blurDp)
             }
         }
     }
@@ -348,6 +356,13 @@ class EdgePanelOverlayService :
                 val renderState by renderStateFlow.collectAsState()
                 val expanded by isExpandedFlow.collectAsState()
                 val prefs = renderState.preferences
+                var wallpaperRefreshTick by remember { mutableIntStateOf(0) }
+
+                LaunchedEffect(prefs.homeWallpaperSpec.updatedAtMs) {
+                    if (prefs.homeWallpaperSpec.updatedAtMs > 0L) {
+                        wallpaperRefreshTick++
+                    }
+                }
 
                 MyApplicationTheme(
                     dynamicWallpaperAccent = prefs.dynamicWallpaperAccent,
@@ -355,113 +370,168 @@ class EdgePanelOverlayService :
                     masterAccentColorArgb = prefs.masterAccentColorArgb,
                     adaptiveNightContrastEnabled = prefs.adaptiveNightContrastEnabled,
                     adaptiveContrastBrightnessThresholdPercent = prefs.adaptiveContrastBrightnessThresholdPercent,
+                    externalRefreshSignal = wallpaperRefreshTick,
                 ) {
-                    val accentColor = LocalVeilAccent.current
-                    val adaptiveContrast = LocalAdaptiveContrast.current
-                    val density = LocalDensity.current
-                    val swipeLeftThresholdPx = with(density) { 16.dp.toPx() }
-                    val handleCd = stringResource(R.string.edge_panel_handle_cd)
-
-                    if (!expanded) {
-                        var localTouchTick by remember { mutableIntStateOf(0) }
-                        var isIdleFaded by remember { mutableStateOf(false) }
-
-                        LaunchedEffect(prefs.edgePanelAutoHideIdle, expanded, localTouchTick) {
-                            isIdleFaded = false
-                            if (prefs.edgePanelAutoHideIdle && !expanded) {
-                                delay(3_000L)
-                                isIdleFaded = true
-                            }
-                        }
-
-                        val clampedOpacity = resolveUnifiedSurfaceOpacity(
-                            prefs.folderPopupOpacity,
-                            adaptiveContrast,
-                        )
-                        val targetAlpha = if (prefs.edgePanelAutoHideIdle && isIdleFaded) {
-                            val idleFloor = 0.05f
-                            idleFloor.coerceAtMost(clampedOpacity.coerceAtLeast(idleFloor))
+                    val baseAdaptive = LocalAdaptiveContrast.current
+                    val effectiveAdaptive = remember(
+                        baseAdaptive,
+                        renderState.isBedtimeNotificationActive,
+                        prefs.adaptiveNightContrastEnabled,
+                    ) {
+                        if (renderState.isBedtimeNotificationActive && !baseAdaptive.isDimOrBedtime) {
+                            baseAdaptive.copy(
+                                isDimOrBedtime = true,
+                                dimLiftFactor = if (prefs.adaptiveNightContrastEnabled) 1.0f else 0f,
+                                adaptiveNightContrastEnabled = prefs.adaptiveNightContrastEnabled,
+                            )
                         } else {
-                            clampedOpacity
+                            baseAdaptive
                         }
-                        val animatedAlpha by animateFloatAsState(
-                            targetValue = targetAlpha,
-                            animationSpec = tween(durationMillis = 320),
-                            label = "overlay_edge_handle_alpha",
+                    }
+                    val wallpaperTint = LocalWallpaperTint.current
+                    val resolvedVeilTheme = remember(
+                        prefs.activeThemeId,
+                        prefs.customThemes,
+                        prefs.activeThemeOverrides,
+                        prefs.activeThemeMasterEdits,
+                        prefs.folderPopupOpacity,
+                        prefs.clockGlassOpacity,
+                        prefs.dynamicWallpaperAccent,
+                        prefs.masterAccentColorArgb,
+                        effectiveAdaptive.wallpaperLuminance,
+                        wallpaperTint,
+                    ) {
+                        resolveActiveVeilTheme(
+                            preferences = prefs,
+                            wallpaperLuminance = effectiveAdaptive.wallpaperLuminance,
+                            wallpaperAccentArgb = wallpaperTint.toArgb().toLong() and 0xFFFFFFFFL,
                         )
-                        val clampedWidthDp = prefs.edgePanelHandleWidthDp.coerceIn(
-                            EdgePanelDefaults.MIN_HANDLE_WIDTH_DP,
-                            EdgePanelDefaults.MAX_HANDLE_WIDTH_DP,
+                    }
+                    val handleVisuals = remember(resolvedVeilTheme, effectiveAdaptive) {
+                        resolveVeilSurfaceVisuals(
+                            theme = resolvedVeilTheme,
+                            tier = VeilSurfaceTier.SUBTLE,
+                            componentKey = VeilComponentKeys.EDGE_DRAWER,
+                            wallpaperLuminance = effectiveAdaptive.wallpaperLuminance,
+                            isAdaptiveNightActive = effectiveAdaptive.isOverrideActive,
                         )
+                    }
+                    val expandedPopOutVisuals = remember(resolvedVeilTheme, effectiveAdaptive) {
+                        resolveVeilSurfaceVisuals(
+                            theme = resolvedVeilTheme,
+                            tier = VeilSurfaceTier.ELEVATED,
+                            componentKey = VeilComponentKeys.EDGE_DRAWER,
+                            wallpaperLuminance = effectiveAdaptive.wallpaperLuminance,
+                            isAdaptiveNightActive = effectiveAdaptive.isOverrideActive,
+                        )
+                    }
 
-                        EdgePanelTriggerPillBox(
-                            handleWidthDp = clampedWidthDp,
-                            animatedAlpha = animatedAlpha,
-                            accentColor = accentColor,
-                            handleContentDescription = handleCd,
-                            swipeLeftThresholdPx = swipeLeftThresholdPx,
-                            onTouchDown = { localTouchTick++ },
-                            onOpenEdgePanel = { expandToPanel() },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        var panelVisible by remember { mutableStateOf(false) }
-                        LaunchedEffect(Unit) {
-                            panelVisible = true
-                        }
-                        Box(
-                            contentAlignment = Alignment.CenterEnd,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-                        ) {
-                            AnimatedVisibility(
-                                visible = panelVisible,
-                                enter = slideInHorizontally(
-                                    initialOffsetX = { it },
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    ),
-                                ) + fadeIn(animationSpec = tween(160)),
-                                exit = slideOutHorizontally(
-                                    targetOffsetX = { it },
-                                    animationSpec = tween(160),
-                                ) + fadeOut(animationSpec = tween(140)),
+                    LaunchedEffect(expandedPopOutVisuals.safeBlurRadiusDp) {
+                        expandedBlurDpFlow.value = expandedPopOutVisuals.safeBlurRadiusDp
+                    }
+
+                    CompositionLocalProvider(
+                        LocalAdaptiveContrast provides effectiveAdaptive,
+                        LocalVeilTheme provides resolvedVeilTheme,
+                    ) {
+                        val accentColor = Color(resolvedVeilTheme.primaryAccentArgb.toInt()).copy(alpha = 1f)
+                        val density = LocalDensity.current
+                        val swipeLeftThresholdPx = with(density) { 16.dp.toPx() }
+                        val handleCd = stringResource(R.string.edge_panel_handle_cd)
+
+                        if (!expanded) {
+                            var localTouchTick by remember { mutableIntStateOf(0) }
+                            var isIdleFaded by remember { mutableStateOf(false) }
+
+                            LaunchedEffect(prefs.edgePanelAutoHideIdle, expanded, localTouchTick) {
+                                isIdleFaded = false
+                                if (prefs.edgePanelAutoHideIdle && !expanded) {
+                                    delay(3_000L)
+                                    isIdleFaded = true
+                                }
+                            }
+
+                            val baseHandleOpacity = handleVisuals.spec.opacity.coerceAtLeast(0.05f)
+                            val targetAlpha = if (prefs.edgePanelAutoHideIdle && isIdleFaded) {
+                                (0.05f / baseHandleOpacity).coerceIn(0.06f, 1f)
+                            } else {
+                                1f
+                            }
+                            val animatedAlpha by animateFloatAsState(
+                                targetValue = targetAlpha,
+                                animationSpec = resolvedVeilTheme.motion.settle.toAnimationSpec(),
+                                label = "overlay_edge_handle_alpha",
+                            )
+                            val clampedWidthDp = prefs.edgePanelHandleWidthDp.coerceIn(
+                                EdgePanelDefaults.MIN_HANDLE_WIDTH_DP,
+                                EdgePanelDefaults.MAX_HANDLE_WIDTH_DP,
+                            )
+
+                            EdgePanelTriggerPillBox(
+                                handleWidthDp = clampedWidthDp,
+                                animatedAlpha = animatedAlpha,
+                                accentColor = accentColor,
+                                handleContentDescription = handleCd,
+                                swipeLeftThresholdPx = swipeLeftThresholdPx,
+                                onTouchDown = { localTouchTick++ },
+                                onOpenEdgePanel = { expandToPanel() },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            var panelVisible by remember { mutableStateOf(false) }
+                            LaunchedEffect(Unit) {
+                                panelVisible = true
+                            }
+                            Box(
+                                contentAlignment = Alignment.CenterEnd,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
                             ) {
-                                EdgePanelCard(
-                                    isActive = true,
-                                    apps = renderState.edgePanelApps,
-                                    useMonochromeIcons = prefs.useMonochromeIcons,
-                                    appIconColorArgb = prefs.appIconColorArgb,
-                                    panelOpacity = prefs.folderPopupOpacity,
-                                    appPackIcons = renderState.appPackIcons,
-                                    showNotificationDots = prefs.showNotificationDots,
-                                    unreadBadgeKeys = renderState.unreadBadgeKeys,
-                                    useInlineClearConfirm = true,
-                                    onDismiss = { collapseToHandle() },
-                                    onLaunchApp = { app ->
-                                        collapseToHandle()
-                                        appsRepository.launchApp(app)
-                                    },
-                                    onRequestAddApps = {
-                                        collapseToHandle()
-                                        openAppPickerInMainActivity()
-                                    },
-                                    onRemoveApp = { componentKey ->
-                                        serviceScope.launch {
-                                            prefsRepository.removeEdgePanelAppKey(componentKey)
-                                        }
-                                    },
-                                    onReorderApps = { orderedKeys ->
-                                        serviceScope.launch {
-                                            prefsRepository.reorderEdgePanelAppKeys(orderedKeys)
-                                        }
-                                    },
-                                    onClearAllApps = {
-                                        serviceScope.launch {
-                                            prefsRepository.clearEdgePanelAppKeys()
-                                        }
-                                    },
-                                )
+                                AnimatedVisibility(
+                                    visible = panelVisible,
+                                    enter = slideInHorizontally(
+                                        initialOffsetX = { it },
+                                        animationSpec = resolvedVeilTheme.motion.fluid.toAnimationSpec(),
+                                    ) + fadeIn(animationSpec = resolvedVeilTheme.motion.snappy.toAnimationSpec()),
+                                    exit = slideOutHorizontally(
+                                        targetOffsetX = { it },
+                                        animationSpec = resolvedVeilTheme.motion.snappy.toAnimationSpec(),
+                                    ) + fadeOut(animationSpec = resolvedVeilTheme.motion.snappy.toAnimationSpec()),
+                                ) {
+                                    EdgePanelCard(
+                                        isActive = true,
+                                        apps = renderState.edgePanelApps,
+                                        useMonochromeIcons = prefs.useMonochromeIcons,
+                                        appIconColorArgb = prefs.appIconColorArgb,
+                                        appPackIcons = renderState.appPackIcons,
+                                        showNotificationDots = prefs.showNotificationDots,
+                                        unreadBadgeKeys = renderState.unreadBadgeKeys,
+                                        useInlineClearConfirm = true,
+                                        onDismiss = { collapseToHandle() },
+                                        onLaunchApp = { app ->
+                                            collapseToHandle()
+                                            appsRepository.launchApp(app)
+                                        },
+                                        onRequestAddApps = {
+                                            collapseToHandle()
+                                            openAppPickerInMainActivity()
+                                        },
+                                        onRemoveApp = { componentKey ->
+                                            serviceScope.launch {
+                                                prefsRepository.removeEdgePanelAppKey(componentKey)
+                                            }
+                                        },
+                                        onReorderApps = { orderedKeys ->
+                                            serviceScope.launch {
+                                                prefsRepository.reorderEdgePanelAppKeys(orderedKeys)
+                                            }
+                                        },
+                                        onClearAllApps = {
+                                            serviceScope.launch {
+                                                prefsRepository.clearEdgePanelAppKeys()
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -538,10 +608,14 @@ class EdgePanelOverlayService :
         runCatching { startActivity(pickerIntent) }
     }
 
-    private fun updateOverlayWindowLayout(prefs: LauncherPreferences, expanded: Boolean) {
+    private fun updateOverlayWindowLayout(
+        prefs: LauncherPreferences,
+        expanded: Boolean,
+        blurRadiusDp: Float = expandedBlurDpFlow.value,
+    ) {
         val container = rootContainer ?: return
         val nextParams = if (expanded) {
-            buildExpandedLayoutParams()
+            buildExpandedLayoutParams(blurRadiusDp)
         } else {
             buildCollapsedLayoutParams(prefs)
         }
@@ -608,19 +682,27 @@ class EdgePanelOverlayService :
         }
     }
 
-    private fun buildExpandedLayoutParams(): WindowManager.LayoutParams {
+    private fun buildExpandedLayoutParams(blurRadiusDp: Float): WindowManager.LayoutParams {
+        val enableBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            blurRadiusDp > 0.5f &&
+            runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
+        val flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            if (enableBlur) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0
         return WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             x = 0
             y = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                blurBehindRadius = if (enableBlur) dpToPx(blurRadiusDp) else 0
+            }
         }
     }
 

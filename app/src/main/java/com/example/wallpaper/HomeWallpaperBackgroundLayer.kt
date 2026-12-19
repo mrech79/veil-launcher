@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ fun WallpaperSpecCanvas(
     spec: WallpaperSlotSpec,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = true,
+    maxDecodeDimensionPx: Int? = null,
 ) {
     val context = LocalContext.current
     val contentScale = if (spec.fitMode == WallpaperFitMode.CONTAIN) {
@@ -57,13 +59,14 @@ fun WallpaperSpecCanvas(
 
     when (spec.kind) {
         WallpaperKind.PHOTO -> {
-            var photoBitmap by remember(spec.mediaPath, spec.updatedAtMs) {
+            var photoBitmap by remember(spec.mediaPath, spec.updatedAtMs, maxDecodeDimensionPx) {
                 mutableStateOf<Bitmap?>(null)
             }
-            LaunchedEffect(spec.mediaPath, spec.updatedAtMs) {
+            LaunchedEffect(spec.mediaPath, spec.updatedAtMs, maxDecodeDimensionPx) {
                 photoBitmap = withContext(Dispatchers.IO) {
                     val path = spec.mediaPath ?: return@withContext null
-                    val maxDim = context.resources.displayMetrics.heightPixels.coerceIn(720, 2200)
+                    val maxDim = (maxDecodeDimensionPx ?: context.resources.displayMetrics.heightPixels)
+                        .coerceIn(128, 2200)
                     WallpaperMediaManager.decodeScaledBitmapFromFile(path, maxDim)
                 }
             }
@@ -91,6 +94,7 @@ fun WallpaperSpecCanvas(
                 SeasonalLiveCanvas(
                     config = seasonalCfg.copy(fitMode = spec.fitMode),
                     isPlaying = isPlaying,
+                    maxDecodeDimensionPx = maxDecodeDimensionPx,
                     modifier = modifier.fillMaxSize(),
                 )
             } else {
@@ -114,6 +118,7 @@ fun WallpaperSpecCanvas(
                     SeasonalLiveCanvas(
                         config = seasonal,
                         isPlaying = isPlaying,
+                        maxDecodeDimensionPx = maxDecodeDimensionPx,
                         modifier = modifier.fillMaxSize(),
                     )
                 }
@@ -130,14 +135,16 @@ fun WallpaperSpecCanvas(
 fun SeasonalLiveCanvas(
     config: SeasonalWallpaperConfig,
     isPlaying: Boolean = true,
+    maxDecodeDimensionPx: Int? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var bgBitmap by remember(config.backgroundPhotoPath) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(config.backgroundPhotoPath) {
+    var bgBitmap by remember(config.backgroundPhotoPath, maxDecodeDimensionPx) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(config.backgroundPhotoPath, maxDecodeDimensionPx) {
         bgBitmap = withContext(Dispatchers.IO) {
             val path = config.backgroundPhotoPath ?: return@withContext null
-            val maxDim = context.resources.displayMetrics.heightPixels.coerceIn(720, 2200)
+            val maxDim = (maxDecodeDimensionPx ?: context.resources.displayMetrics.heightPixels)
+                .coerceIn(128, 2200)
             WallpaperMediaManager.decodeScaledBitmapFromFile(path, maxDim)
         }
     }
@@ -203,6 +210,7 @@ fun LoopingVideoSurface(
     var videoWidth by remember(videoPath) { mutableStateOf(0) }
     var videoHeight by remember(videoPath) { mutableStateOf(0) }
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
+    val latestIsPlaying by rememberUpdatedState(isPlaying)
 
     fun applyTransform(tv: TextureView) {
         val vw = videoWidth
@@ -296,8 +304,10 @@ fun LoopingVideoSurface(
                                 videoWidth = prepared.videoWidth
                                 videoHeight = prepared.videoHeight
                                 applyTransform(this@apply)
-                                if (isPlaying) {
+                                if (latestIsPlaying) {
                                     runCatching { prepared.start() }
+                                } else {
+                                    runCatching { prepared.seekTo(1) }
                                 }
                             }
                             mediaPlayer = mp

@@ -271,6 +271,7 @@ fun SettingsBottomSheet(
     onReorderFanFolders: (List<String>) -> Unit = {},
     onMoveActionButtonOnHome: () -> Unit = {},
     onResetActionButtonPosition: () -> Unit = {},
+    onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
     onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
@@ -560,11 +561,13 @@ fun SettingsBottomSheet(
     // Group 3 labels: 5-Way Action Button
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
     val fanFoldersTitle = stringResource(R.string.settings_fan_folders_title)
+    val actionButtonHapticTitle = stringResource(R.string.settings_action_button_haptic_title)
     val radialTierSlideDistanceTitle = stringResource(R.string.settings_radial_tier_slide_distance_title)
     val actionHeaderMatch = matchesFilter(
         trimmedQuery,
         actionGroupTitle,
         fanFoldersTitle,
+        actionButtonHapticTitle,
         radialTierSlideDistanceTitle,
         "action",
         "button",
@@ -584,6 +587,12 @@ fun SettingsBottomSheet(
         "distance",
         "sensitivity",
         "threshold",
+        "haptic",
+        "haptics",
+        "vibration",
+        "vibrate",
+        "tactile",
+        "feedback",
         "folder",
         "folders",
         "new folder",
@@ -1335,6 +1344,7 @@ fun SettingsBottomSheet(
                                 useFilledColorIcons = state.preferences.useFilledColorIcons,
                                 actionButtonHorizontalBias = state.preferences.actionButtonHorizontalBias,
                                 actionButtonVerticalBias = state.preferences.actionButtonVerticalBias,
+                                actionButtonHapticEnabled = state.preferences.actionButtonHapticEnabled,
                                 radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                                 homeFolders = state.homeFolders,
                                 folderPackIcons = state.folderPackIcons,
@@ -1349,6 +1359,7 @@ fun SettingsBottomSheet(
                                 onPickSwipeRightButton = { subDialog = SettingsSubDialog.PickSwipeRightButton },
                                 onResetActionButtonPosition = onResetActionButtonPosition,
                                 onMoveActionButtonOnHome = onMoveActionButtonOnHome,
+                                onSetActionButtonHapticEnabled = onSetActionButtonHapticEnabled,
                                 onSetRadialTierSlideDistanceDp = onSetRadialTierSlideDistanceDp,
                                 onCreateFanFolder = onCreateFanFolder,
                                 onEditFanFolder = onEditFanFolder,
