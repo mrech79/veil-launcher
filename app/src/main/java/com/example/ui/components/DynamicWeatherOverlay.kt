@@ -345,19 +345,21 @@ private fun DrawScope.drawClearSun(
 
         // 3. Daytime & Golden-Hour Sun Bloom + Volumetric Light Shafts (fades out cleanly at night).
         if (warmSunFactor > 0.001f) {
-            val bloomDriftX = sin((2.0 * PI * t / 15.0)).toFloat() * w * 0.025f
-            val bloomBreath = 0.072f + 0.028f * sin((2.0 * PI * t / 10.5)).toFloat()
+            val bloomDriftX = sin((2.0 * PI * t / 9.5)).toFloat() * w * 0.036f
+            val bloomDriftY = cos((2.0 * PI * t / 11.2)).toFloat() * h * 0.012f
+            val bloomPulse = 0.5f + 0.5f * sin((2.0 * PI * t / 6.2)).toFloat()
+            val bloomBreath = 0.095f + 0.045f * bloomPulse
             val bloomAlpha = bloomBreath * warmSunFactor * masterAlpha
 
             if (dayFactor > 0.001f) {
                 drawRadialEllipse(
                     nativeCanvas = native,
                     cx = w * 0.16f + bloomDriftX,
-                    cy = h * 0.06f,
-                    rx = max(w, h) * 0.48f,
-                    ry = max(w, h) * 0.38f,
+                    cy = h * 0.05f + bloomDriftY,
+                    rx = max(w, h) * (0.46f + 0.04f * bloomPulse),
+                    ry = max(w, h) * (0.38f + 0.03f * bloomPulse),
                     angleDeg = 0f,
-                    shader = res.sunShader,
+                    shader = res.sunRayShader,
                     paint = res.shaderPaint,
                     matrix = res.matrix,
                     alpha = bloomAlpha * (dayFactor / warmSunFactor),
@@ -367,32 +369,42 @@ private fun DrawScope.drawClearSun(
                 drawRadialEllipse(
                     nativeCanvas = native,
                     cx = w * (if (sunriseFactor >= sunsetFactor) 0.16f else 0.84f) + bloomDriftX,
-                    cy = h * 0.16f,
-                    rx = max(w, h) * 0.50f,
-                    ry = max(w, h) * 0.40f,
+                    cy = h * 0.14f + bloomDriftY,
+                    rx = max(w, h) * (0.48f + 0.04f * bloomPulse),
+                    ry = max(w, h) * (0.40f + 0.03f * bloomPulse),
                     angleDeg = 0f,
-                    shader = res.amberSunShader,
+                    shader = res.amberSunRayShader,
                     paint = res.shaderPaint,
                     matrix = res.matrix,
                     alpha = bloomAlpha * (goldenHourFactor * 0.85f / warmSunFactor),
                 )
             }
 
-            // 5 soft diagonal volumetric light shafts (~12%-22% peak alpha, 6-12s out-of-phase cycles, sway & angle breathing).
+            // 7 volumetric sun rays with lively bidirectional swaying/shimmering drift, pulsing intensity,
+            // and extended multi-stop alpha fade-out that feathers to 0% well before the ray boundary.
             for (i in res.sunShafts.indices) {
                 val shaft = res.sunShafts[i]
                 val primary = 0.5f + 0.5f * sin((2.0 * PI * t / shaft.cycleSec) + shaft.phaseRad).toFloat()
-                val shimmer = 0.5f + 0.5f * sin((2.0 * PI * t / (shaft.cycleSec * 0.63)) + shaft.phaseRad * 1.7).toFloat()
-                val wave = primary * 0.78f + shimmer * 0.22f
+                val shimmer = 0.5f + 0.5f * sin((2.0 * PI * t / (shaft.cycleSec * 0.53)) + shaft.phaseRad * 1.9).toFloat()
+                val microShimmer = 0.5f + 0.5f * cos((2.0 * PI * t / (shaft.cycleSec * 0.34)) - shaft.phaseRad * 1.3).toFloat()
+                val wave = primary * 0.62f + shimmer * 0.26f + microShimmer * 0.12f
                 val baseShaftAlpha = shaft.minAlpha + wave * (shaft.maxAlpha - shaft.minAlpha)
 
-                val swayX = sin((2.0 * PI * t / shaft.swayCycleSec) + shaft.phaseRad * 0.85).toFloat() * w * shaft.swayAmpNorm
-                val angleOffset = sin((2.0 * PI * t / shaft.angleCycleSec) + shaft.anglePhaseRad).toFloat() * shaft.angleBreathDeg
-                val widthScale = 0.90f + 0.20f * wave
+                // Bidirectional lateral drift + harmonic counter-sway + breathing angle & reach.
+                val swayPrimary = sin((2.0 * PI * t / shaft.swayCycleSec) + shaft.phaseRad * 0.85).toFloat()
+                val swaySecondary = cos((2.0 * PI * t / (shaft.swayCycleSec * 0.61)) - shaft.anglePhaseRad).toFloat()
+                val swayX = (swayPrimary * 0.72f + swaySecondary * 0.28f) * w * shaft.swayAmpNorm
+                val swayY = cos((2.0 * PI * t / (shaft.swayCycleSec * 0.82)) + shaft.phaseRad).toFloat() * h * 0.018f
+                val angleOffset = (
+                    sin((2.0 * PI * t / shaft.angleCycleSec) + shaft.anglePhaseRad).toFloat() * 0.74f +
+                        cos((2.0 * PI * t / (shaft.angleCycleSec * 0.58)) + shaft.phaseRad).toFloat() * 0.26f
+                    ) * shaft.angleBreathDeg
+                val widthScale = 0.84f + 0.32f * wave
+                val lengthScale = 0.94f + 0.12f * primary
                 val cx = w * shaft.centerXNorm + swayX
-                val cy = h * shaft.centerYNorm
+                val cy = h * shaft.centerYNorm + swayY
                 val rx = w * shaft.halfWidthNorm * widthScale
-                val ry = h * shaft.halfLengthNorm
+                val ry = h * shaft.halfLengthNorm * lengthScale
                 val angle = shaft.angleDeg + angleOffset
 
                 if (dayFactor > 0.001f) {
@@ -403,7 +415,7 @@ private fun DrawScope.drawClearSun(
                         rx = rx,
                         ry = ry,
                         angleDeg = angle,
-                        shader = res.sunShader,
+                        shader = res.sunRayShader,
                         paint = res.shaderPaint,
                         matrix = res.matrix,
                         alpha = baseShaftAlpha * dayFactor * masterAlpha,
@@ -417,7 +429,7 @@ private fun DrawScope.drawClearSun(
                         rx = rx,
                         ry = ry,
                         angleDeg = angle,
-                        shader = res.amberSunShader,
+                        shader = res.amberSunRayShader,
                         paint = res.shaderPaint,
                         matrix = res.matrix,
                         alpha = baseShaftAlpha * goldenHourFactor * 0.85f * masterAlpha,
@@ -557,7 +569,7 @@ private fun DrawScope.drawOvercast(
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // Faint cool-slate atmospheric veil.
+        // Light upper-sky slate tint only (keeps the lower half clear instead of a flat full-screen haze).
         drawFullVerticalGradient(
             nativeCanvas = native,
             width = w,
@@ -568,16 +580,16 @@ private fun DrawScope.drawOvercast(
             alpha = masterAlpha,
         )
 
-        // Very faint muted low-sun glow behind the cloud bands (fades down at night).
-        val sunVisibility = 1f - timeWeights.night * 0.75f
-        val sunBreath = (0.085f + 0.020f * sin((2.0 * PI * t / 13.0)).toFloat()) * sunVisibility
-        val sunRadius = min(w, h) * 0.48f
+        // Faint muted sun glow peeking behind the upper cloud deck (fades down at night).
+        val sunVisibility = 1f - timeWeights.night * 0.78f
+        val sunBreath = (0.095f + 0.025f * sin((2.0 * PI * t / 11.5)).toFloat()) * sunVisibility
+        val sunRadius = min(w, h) * 0.42f
         drawRadialEllipse(
             nativeCanvas = native,
-            cx = w * 0.64f,
-            cy = h * 0.25f,
+            cx = w * 0.68f,
+            cy = h * 0.19f,
             rx = sunRadius * 1.15f,
-            ry = sunRadius * 0.95f,
+            ry = sunRadius * 0.92f,
             angleDeg = 0f,
             shader = res.mutedSunShader,
             paint = res.shaderPaint,
@@ -585,14 +597,16 @@ private fun DrawScope.drawOvercast(
             alpha = sunBreath * masterAlpha,
         )
 
-        // 3 translucent layered soft cloud bands in cool gray / slate-blue drifting at parallax speeds.
-        drawCloudLayers(
+        // 3 distinct parallax layers of sculpted cumulus/stratus cloud formations in the upper half of the screen.
+        drawCloudFormations(
             nativeCanvas = native,
             width = w,
             height = h,
             t = t,
-            layers = res.overcastClouds,
-            shaders = res.overcastCloudShaders,
+            formations = res.overcastCloudFormations,
+            bodyShaders = res.overcastCloudBodyShaders,
+            highlightShaders = res.overcastCloudHighlightShaders,
+            shadowShaders = res.overcastCloudShadowShaders,
             paint = res.shaderPaint,
             matrix = res.matrix,
             masterAlpha = masterAlpha,
@@ -611,7 +625,7 @@ private fun DrawScope.drawFog(
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // Low-visibility atmospheric gradient concentrated mid-to-low screen.
+        // Ground-hugging atmospheric mist veil concentrated in the lower-to-mid screen (upper sky stays clearer).
         drawFullVerticalGradient(
             nativeCanvas = native,
             width = w,
@@ -622,20 +636,25 @@ private fun DrawScope.drawFog(
             alpha = masterAlpha,
         )
 
-        // Slow-rolling, thick soft gray-white mist banks (~30%–55% alpha) layered low and mid-screen.
+        // Slow-rolling, ground-hugging mist banks in lower-to-mid screen with horizontal drift and soft opacity waves.
         for (i in res.fogBanks.indices) {
             val bank = res.fogBanks[i]
             val rx = w * bank.rxNorm
             val ry = h * bank.ryNorm
-            val spanX = w + rx * 2.2f
+            val spanX = w + rx * 2.4f
             val uX = wrap01(bank.phaseX + bank.speedX * t)
-            val cx = -rx * 1.1f + uX * spanX
-            val bobY = sin((2.0 * PI * t / bank.bobPeriodSec) + bank.breathPhase).toFloat() * h * 0.018f
+            val cx = -rx * 1.2f + uX * spanX
+            val bobY = sin((2.0 * PI * t / bank.bobPeriodSec) + bank.breathPhase).toFloat() * h * 0.014f
             val cy = h * bank.yNorm + bobY
 
-            val breath = 0.5f + 0.5f * sin((2.0 * PI * t / bank.breathPeriodSec) + bank.breathPhase).toFloat()
-            val bankAlpha = (bank.minAlpha + (bank.maxAlpha - bank.minAlpha) * breath) * masterAlpha
+            // Soft dual-harmonic opacity wave so mist banks thicken and thin organically as they drift.
+            val primaryWave = 0.5f + 0.5f * sin((2.0 * PI * t / bank.breathPeriodSec) + bank.breathPhase).toFloat()
+            val rippleWave = 0.5f + 0.5f * cos((2.0 * PI * t / (bank.breathPeriodSec * 0.57)) + uX * 4.2).toFloat()
+            val opacityWave = primaryWave * 0.72f + rippleWave * 0.28f
+            val bankAlpha = (bank.minAlpha + (bank.maxAlpha - bank.minAlpha) * opacityWave) * masterAlpha
+            val shader = res.fogBankShaders[bank.shaderIndex]
 
+            // Main low-lying rolling mist belly
             drawRadialEllipse(
                 nativeCanvas = native,
                 cx = cx,
@@ -643,10 +662,37 @@ private fun DrawScope.drawFog(
                 rx = rx,
                 ry = ry,
                 angleDeg = 0f,
-                shader = res.fogBankShaders[bank.shaderIndex],
+                shader = shader,
                 paint = res.shaderPaint,
                 matrix = res.matrix,
                 alpha = bankAlpha,
+            )
+
+            // Trailing & leading wispy mist shoulders for layered rolling bank silhouette
+            val wispShift = sin((2.0 * PI * t / (bank.bobPeriodSec * 1.15)) + bank.breathPhase * 1.4).toFloat() * rx * 0.08f
+            drawRadialEllipse(
+                nativeCanvas = native,
+                cx = cx - rx * 0.44f + wispShift,
+                cy = cy - ry * 0.20f,
+                rx = rx * 0.72f,
+                ry = ry * 0.76f,
+                angleDeg = 0f,
+                shader = shader,
+                paint = res.shaderPaint,
+                matrix = res.matrix,
+                alpha = bankAlpha * 0.68f,
+            )
+            drawRadialEllipse(
+                nativeCanvas = native,
+                cx = cx + rx * 0.42f - wispShift,
+                cy = cy + ry * 0.14f,
+                rx = rx * 0.68f,
+                ry = ry * 0.72f,
+                angleDeg = 0f,
+                shader = shader,
+                paint = res.shaderPaint,
+                matrix = res.matrix,
+                alpha = bankAlpha * 0.62f,
             )
         }
     }
@@ -673,16 +719,23 @@ private fun DrawScope.drawLightRain(
         )
     }
 
-    // Sparse, fine diagonal rain streaks falling at a gentle angle (~12°).
+    // Natural, steady rainfall: shorter raindrop streaks falling at a calm, realistic pace.
+    drawRainStreaks(
+        t = t,
+        streaks = res.lightRainBgStreaks,
+        slopeXPerY = 0.135f,
+        baseColor = COLOR_LIGHT_RAIN,
+        masterAlpha = masterAlpha,
+    )
     drawRainStreaks(
         t = t,
         streaks = res.lightRainStreaks,
-        slopeXPerY = 0.215f,
+        slopeXPerY = 0.155f,
         baseColor = COLOR_LIGHT_RAIN,
         masterAlpha = masterAlpha,
     )
 
-    // Occasional small soft-edged condensation droplets that bead and slide slightly.
+    // Realistic glass water droplets: small static beads that grow/merge and occasionally drip downward.
     drawIntoCanvas { canvas ->
         drawScreenDroplets(
             nativeCanvas = canvas.nativeCanvas,
@@ -690,8 +743,8 @@ private fun DrawScope.drawLightRain(
             height = h,
             t = t,
             droplets = res.lightDroplets,
-            windSlant = 0.06f,
-            drawTrails = false,
+            windSlant = 0.045f,
+            drawTrails = true,
             res = res,
             masterAlpha = masterAlpha,
         )
@@ -968,8 +1021,9 @@ private fun DrawScope.drawHeavyStorm(
 ) {
     val w = size.width
     val h = size.height
+    val lightning = res.lightningScheduler.sampleAt(t)
 
-    // 1. Storm dimming backdrop + distant radial sheet-lightning glow + dark upper clouds.
+    // 1. Storm dimming backdrop + occasional subtle sheet-lightning glow + dark brooding cloud canopy at top.
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
@@ -983,16 +1037,15 @@ private fun DrawScope.drawHeavyStorm(
             alpha = masterAlpha,
         )
 
-        // Rare distant radial sheet-lightning glow (every 15–40s, 80–120ms ramp, ~600ms fade, max 30% alpha).
-        val lightning = res.lightningScheduler.sampleAt(t)
+        // Occasional subtle radial sheet-lightning glow illuminating the storm sky.
         if (lightning.alpha > 0.001f) {
-            val glowRadius = max(w, h) * 0.78f
+            val glowRadius = max(w, h) * 0.82f
             drawRadialEllipse(
                 nativeCanvas = native,
                 cx = w * lightning.centerXNorm,
                 cy = h * lightning.centerYNorm,
-                rx = glowRadius * 1.15f,
-                ry = glowRadius * 0.75f,
+                rx = glowRadius * 1.18f,
+                ry = glowRadius * 0.74f,
                 angleDeg = 0f,
                 shader = res.lightningShader,
                 paint = res.shaderPaint,
@@ -1001,39 +1054,45 @@ private fun DrawScope.drawHeavyStorm(
             )
         }
 
-        // Dark upper sky cloud banks.
-        drawCloudLayers(
+        // Dark brooding multi-layered storm cloud canopy packed across the top of the screen.
+        drawCloudFormations(
             nativeCanvas = native,
             width = w,
             height = h,
             t = t,
-            layers = res.heavyStormClouds,
-            shaders = res.stormCloudShaders,
+            formations = res.heavyStormCloudFormations,
+            bodyShaders = res.stormCloudBodyShaders,
+            highlightShaders = res.stormCloudHighlightShaders,
+            shadowShaders = res.stormCloudShadowShaders,
             paint = res.shaderPaint,
             matrix = res.matrix,
             masterAlpha = masterAlpha,
+            lightningBoost = lightning.alpha * 1.4f,
         )
     }
 
-    // 2. Background parallax rain layer (fainter, slower, steeper wind slant ~24°).
+    // Subtle wind-gust modulation for wind-angled storm rain.
+    val gustOffset = sin(t * 0.72).toFloat() * 0.045f + cos(t * 1.35).toFloat() * 0.02f
+
+    // 2. Background dense parallax storm rain layer (shorter, wind-angled).
     drawRainStreaks(
         t = t,
         streaks = res.stormBgRainStreaks,
-        slopeXPerY = 0.445f,
+        slopeXPerY = 0.40f + gustOffset,
         baseColor = COLOR_STORM_RAIN_BG,
         masterAlpha = masterAlpha,
     )
 
-    // 3. Foreground parallax rain layer (sharper, faster, steeper wind slant ~24°).
+    // 3. Foreground dense wind-angled storm rain layer.
     drawRainStreaks(
         t = t,
         streaks = res.stormFgRainStreaks,
-        slopeXPerY = 0.445f,
+        slopeXPerY = 0.44f + gustOffset * 1.15f,
         baseColor = COLOR_STORM_RAIN_FG,
         masterAlpha = masterAlpha,
     )
 
-    // 4. Frequent beading & running screen droplets with subtle wet micro-trails.
+    // 4. Realistic beading, growing/merging, and occasionally dripping glass droplets.
     drawIntoCanvas { canvas ->
         drawScreenDroplets(
             nativeCanvas = canvas.nativeCanvas,
@@ -1041,7 +1100,7 @@ private fun DrawScope.drawHeavyStorm(
             height = h,
             t = t,
             droplets = res.stormDroplets,
-            windSlant = 0.14f,
+            windSlant = 0.13f,
             drawTrails = true,
             res = res,
             masterAlpha = masterAlpha,
@@ -1086,10 +1145,10 @@ private fun DrawScope.drawRainStreaks(
         val midY = (headY + tailY) * 0.5f
 
         drawLine(
-            color = baseColor.copy(alpha = streakAlpha * 0.42f),
+            color = baseColor.copy(alpha = streakAlpha * 0.38f),
             start = Offset(tailX, tailY),
             end = Offset(midX, midY),
-            strokeWidth = strokePx * 0.85f,
+            strokeWidth = strokePx * 0.80f,
             cap = StrokeCap.Round,
         )
         drawLine(
@@ -1119,68 +1178,258 @@ private fun DrawScope.drawScreenDroplets(
         val cycleIdx = floor(rawCycle).toInt()
         val p = (rawCycle - cycleIdx).toFloat()
 
+        // Smooth nucleation fade-in and gentle end-of-cycle fade-out.
         val fadeAlpha = when {
-            p < 0.22f -> smoothstep(0f, 0.22f, p)
-            p > 0.78f -> 1f - smoothstep(0.78f, 1f, p)
+            p < 0.14f -> smoothstep(0f, 0.14f, p)
+            p > 0.86f -> 1f - smoothstep(0.86f, 1f, p)
             else -> 1f
         }
         if (fadeAlpha <= 0.01f) continue
 
         // Deterministic per-cycle scatter so each droplet appears cleanly at a fresh spot only while invisible.
         val seed = i * 7919 + cycleIdx * 104729
-        val xNorm = 0.05f + 0.90f * hash01(seed)
-        val yNorm = 0.06f + 0.80f * hash01(seed + 31)
+        val xNorm = 0.04f + 0.92f * hash01(seed)
+        val yNorm = 0.05f + 0.84f * hash01(seed + 31)
+        val startX = xNorm * width
+        val startY = yNorm * height
 
-        val slideProgress = if (p <= 0.20f) {
+        // Gradual condensation growth while sitting statically on the glass.
+        val growT = smoothstep(0.02f, d.dripStartFrac, p)
+        var radiusScale = 0.42f + 0.44f * growT
+
+        // Optional micro-bead coalescence (a neighboring micro-bead swells and merges into this bead).
+        val baseRadiusPx = d.radiusDp.dp.toPx()
+        if (d.hasMerger) {
+            val mergeWindowStart = d.mergeFrac - 0.10f
+            val mergeWindowEnd = d.mergeFrac + 0.04f
+            if (p < mergeWindowEnd) {
+                val neighborAppear = smoothstep(0.06f, 0.20f, p)
+                val pull = smoothstep(mergeWindowStart, mergeWindowEnd, p)
+                val distPx = baseRadiusPx * (2.2f * (1f - pull))
+                val nx = startX + cos(d.mergeAngleRad) * distPx
+                val ny = startY + sin(d.mergeAngleRad) * distPx
+                val nr = baseRadiusPx * (0.36f + 0.22f * smoothstep(0.08f, mergeWindowStart, p)) * (1f - 0.45f * pull)
+                val nAlpha = d.maxAlpha * 0.82f * neighborAppear * (1f - pull * 0.75f) * masterAlpha
+                if (nAlpha > 0.01f && nr > 0.6f) {
+                    drawGlassBead(
+                        nativeCanvas = nativeCanvas,
+                        cx = nx,
+                        cy = ny,
+                        rx = nr,
+                        ry = nr * 1.05f,
+                        alpha = nAlpha,
+                        res = res,
+                    )
+                }
+            }
+            // Volume jump as the neighboring bead merges in.
+            val mergeBoost = smoothstep(d.mergeFrac - 0.03f, d.mergeFrac + 0.05f, p)
+            radiusScale += 0.28f * mergeBoost
+        }
+
+        // Static cling first; only drip-enabled droplets break surface tension and run downward with stick-slip.
+        val slideProgress = if (!d.canDrip || p <= d.dripStartFrac) {
             0f
         } else {
-            val s = ((p - 0.20f) / 0.80f).coerceIn(0f, 1f)
-            // Ease-in acceleration as bead gains weight, with gentle micro-hesitations.
-            s * s * 0.65f + s * 0.35f
+            val rawS = ((p - d.dripStartFrac) / (0.88f - d.dripStartFrac)).coerceIn(0f, 1f)
+            // Stick-slip hesitation + gravity acceleration as the heavy bead runs down glass.
+            val smoothAccel = rawS * rawS * 0.68f + rawS * 0.32f
+            val hesitation = sin((rawS * 5.0 * PI + d.wobblePhase)).toFloat() * 0.022f * rawS * (1f - rawS)
+            (smoothAccel + hesitation).coerceIn(0f, 1f)
         }
 
         val maxSlidePx = d.slideDistanceDp.dp.toPx()
         val slideY = slideProgress * maxSlidePx
-        val wobbleX = sin((p * 4f * PI + d.wobblePhase).toDouble()).toFloat() * d.radiusDp.dp.toPx() * 0.35f * slideProgress
+        val wobbleX = sin((slideProgress * 5.0 * PI + d.wobblePhase)).toFloat() * baseRadiusPx * 0.42f * slideProgress
         val slideX = slideY * windSlant + wobbleX
 
-        val startX = xNorm * width
-        val startY = yNorm * height
         val cx = startX + slideX
         val cy = startY + slideY
-
-        val scale = if (p < 0.22f) 0.65f + 0.35f * fadeAlpha else 1f
-        val rPx = d.radiusDp.dp.toPx() * scale
+        val rPx = baseRadiusPx * radiusScale
         val dropAlpha = d.maxAlpha * fadeAlpha * masterAlpha
 
-        if (drawTrails && slideY > rPx * 1.4f) {
+        // Faint wet track + tiny residual micro-beads left along the drip path.
+        if (drawTrails && d.canDrip && slideY > rPx * 1.3f) {
             val trailLen = min(slideY, d.trailMaxDp.dp.toPx())
             val tailY = cy - trailLen
             val tailX = cx - trailLen * windSlant
             res.trailPaint.color = COLOR_DROPLET_TRAIL
-            res.trailPaint.strokeWidth = max(1f, rPx * 0.55f)
-            res.trailPaint.alpha = (dropAlpha * 0.34f * 255f).roundToInt().coerceIn(0, 255)
-            nativeCanvas.drawLine(tailX, tailY, cx, cy, res.trailPaint)
+            res.trailPaint.strokeWidth = max(1f, rPx * 0.42f)
+            res.trailPaint.alpha = (dropAlpha * 0.28f * 255f).roundToInt().coerceIn(0, 255)
+            nativeCanvas.drawLine(tailX, tailY, cx, cy - rPx * 0.5f, res.trailPaint)
+
+            // 3 tiny residual water beads left clinging along the wet track.
+            for (k in 1..3) {
+                val frac = k * 0.27f
+                if (trailLen > rPx * (1.8f + k * 0.9f)) {
+                    val mx = cx - (trailLen * frac) * windSlant + sin((k * 2.1 + d.wobblePhase)).toFloat() * rPx * 0.18f
+                    val my = cy - trailLen * frac
+                    val mr = max(0.9f, rPx * (0.28f - k * 0.04f))
+                    drawGlassBead(
+                        nativeCanvas = nativeCanvas,
+                        cx = mx,
+                        cy = my,
+                        rx = mr,
+                        ry = mr * 1.08f,
+                        alpha = dropAlpha * (0.52f - k * 0.10f),
+                        res = res,
+                    )
+                }
+            }
         }
 
-        // Soft-edged radial condensation bead.
-        drawRadialEllipse(
+        // Elongate slightly vertically when dripping under gravity.
+        val stretchY = 1.06f + 0.36f * slideProgress
+        val stretchX = 1.00f - 0.08f * slideProgress
+        drawGlassBead(
             nativeCanvas = nativeCanvas,
             cx = cx,
             cy = cy,
-            rx = rPx * 1.55f,
-            ry = rPx * (1.55f + 0.25f * slideProgress),
-            angleDeg = 0f,
-            shader = res.dropletShader,
-            paint = res.shaderPaint,
-            matrix = res.matrix,
+            rx = rPx * stretchX,
+            ry = rPx * stretchY,
             alpha = dropAlpha,
+            res = res,
+        )
+    }
+}
+
+private fun drawGlassBead(
+    nativeCanvas: android.graphics.Canvas,
+    cx: Float,
+    cy: Float,
+    rx: Float,
+    ry: Float,
+    alpha: Float,
+    res: WeatherOverlayResources,
+) {
+    if (alpha <= 0.01f || rx <= 0.5f || ry <= 0.5f) return
+
+    // 1. Soft underside contact shadow for glass-surface depth.
+    drawRadialEllipse(
+        nativeCanvas = nativeCanvas,
+        cx = cx + rx * 0.08f,
+        cy = cy + ry * 0.24f,
+        rx = rx * 1.32f,
+        ry = ry * 1.28f,
+        angleDeg = 0f,
+        shader = res.dropletShadowShader,
+        paint = res.shaderPaint,
+        matrix = res.matrix,
+        alpha = alpha * 0.55f,
+    )
+
+    // 2. Translucent refractive water lens body.
+    drawRadialEllipse(
+        nativeCanvas = nativeCanvas,
+        cx = cx,
+        cy = cy,
+        rx = rx * 1.22f,
+        ry = ry * 1.22f,
+        angleDeg = 0f,
+        shader = res.dropletShader,
+        paint = res.shaderPaint,
+        matrix = res.matrix,
+        alpha = alpha,
+    )
+
+    // 3. Lower-rim internal caustic light focus.
+    drawRadialEllipse(
+        nativeCanvas = nativeCanvas,
+        cx = cx,
+        cy = cy + ry * 0.34f,
+        rx = rx * 0.68f,
+        ry = ry * 0.44f,
+        angleDeg = 0f,
+        shader = res.dropletCausticShader,
+        paint = res.shaderPaint,
+        matrix = res.matrix,
+        alpha = alpha * 0.72f,
+    )
+
+    // 4. Crisp upper-left specular pinpoint highlight.
+    res.fillPaint.color = COLOR_DROPLET_SPECULAR
+    res.fillPaint.alpha = (alpha * 0.78f * 255f).roundToInt().coerceIn(0, 255)
+    nativeCanvas.drawCircle(cx - rx * 0.30f, cy - ry * 0.32f, max(0.8f, min(rx, ry) * 0.24f), res.fillPaint)
+}
+
+private fun drawCloudFormations(
+    nativeCanvas: android.graphics.Canvas,
+    width: Float,
+    height: Float,
+    t: Double,
+    formations: List<CloudFormationSpec>,
+    bodyShaders: Array<RadialGradient>,
+    highlightShaders: Array<RadialGradient>,
+    shadowShaders: Array<RadialGradient>,
+    paint: Paint,
+    matrix: Matrix,
+    masterAlpha: Float,
+    lightningBoost: Float = 0f,
+) {
+    for (i in formations.indices) {
+        val cloud = formations[i]
+        val baseRx = width * cloud.widthNorm
+        val baseRy = height * cloud.heightNorm
+        val spanX = width + baseRx * 2.5f
+        val uX = wrap01(cloud.phaseX + cloud.speedX * t)
+        val cx = -baseRx * 1.25f + uX * spanX
+        val bobY = sin((2.0 * PI * t / cloud.bobPeriodSec) + cloud.bobPhase).toFloat() * height * 0.008f
+        val cy = height * cloud.yNorm + bobY
+        val cloudAlpha = cloud.alpha * masterAlpha
+
+        val bodyShader = bodyShaders[cloud.layerIndex.coerceIn(0, bodyShaders.lastIndex)]
+        val highlightShader = highlightShaders[cloud.layerIndex.coerceIn(0, highlightShaders.lastIndex)]
+        val shadowShader = shadowShaders[cloud.layerIndex.coerceIn(0, shadowShaders.lastIndex)]
+
+        // Pass 1: Cool flat-ish cloud base / shadow underside for depth.
+        drawRadialEllipse(
+            nativeCanvas = nativeCanvas,
+            cx = cx,
+            cy = cy + baseRy * 0.28f,
+            rx = baseRx * 0.92f,
+            ry = baseRy * 0.56f,
+            angleDeg = 0f,
+            shader = shadowShader,
+            paint = paint,
+            matrix = matrix,
+            alpha = cloudAlpha * 0.90f,
         )
 
-        // Subtle specular micro-glint inside upper-left of bead.
-        res.fillPaint.color = COLOR_DROPLET_SPECULAR
-        res.fillPaint.alpha = (dropAlpha * 0.55f * 255f).roundToInt().coerceIn(0, 255)
-        nativeCanvas.drawCircle(cx - rPx * 0.28f, cy - rPx * 0.30f, rPx * 0.30f, res.fillPaint)
+        // Pass 2: Distinct overlapping cumulus/stratus domes forming the sculpted cloud body.
+        for (j in cloud.lobes.indices) {
+            val lobe = cloud.lobes[j]
+            val lx = cx + baseRx * lobe.dxNorm
+            val ly = cy + baseRy * lobe.dyNorm
+            val lrx = baseRx * lobe.rxScale
+            val lry = baseRy * lobe.ryScale
+            drawRadialEllipse(
+                nativeCanvas = nativeCanvas,
+                cx = lx,
+                cy = ly,
+                rx = lrx,
+                ry = lry,
+                angleDeg = 0f,
+                shader = if (lobe.isHighlight) highlightShader else bodyShader,
+                paint = paint,
+                matrix = matrix,
+                alpha = (cloudAlpha * lobe.alphaScale).coerceAtMost(0.95f),
+            )
+            // Subtle rim illumination on storm clouds during a lightning flash.
+            if (lightningBoost > 0.01f && lobe.isHighlight) {
+                drawRadialEllipse(
+                    nativeCanvas = nativeCanvas,
+                    cx = lx,
+                    cy = ly - lry * 0.12f,
+                    rx = lrx * 0.95f,
+                    ry = lry * 0.85f,
+                    angleDeg = 0f,
+                    shader = highlightShader,
+                    paint = paint,
+                    matrix = matrix,
+                    alpha = (lightningBoost * 0.55f * masterAlpha).coerceAtMost(0.45f),
+                )
+            }
+        }
     }
 }
 
@@ -1481,6 +1730,30 @@ private data class DustMoteSpec(
 )
 
 @Immutable
+private data class CloudLobeSpec(
+    val dxNorm: Float,
+    val dyNorm: Float,
+    val rxScale: Float,
+    val ryScale: Float,
+    val alphaScale: Float = 1f,
+    val isHighlight: Boolean = false,
+)
+
+@Immutable
+private data class CloudFormationSpec(
+    val phaseX: Double,
+    val speedX: Double,
+    val yNorm: Float,
+    val widthNorm: Float,
+    val heightNorm: Float,
+    val alpha: Float,
+    val layerIndex: Int,
+    val bobPeriodSec: Double,
+    val bobPhase: Double,
+    val lobes: List<CloudLobeSpec>,
+)
+
+@Immutable
 private data class CloudPuffSpec(
     val phaseX: Double,
     val speedX: Double,
@@ -1527,6 +1800,11 @@ private data class ScreenDropletSpec(
     val trailMaxDp: Float,
     val maxAlpha: Float,
     val wobblePhase: Float,
+    val canDrip: Boolean,
+    val dripStartFrac: Float,
+    val hasMerger: Boolean,
+    val mergeFrac: Float,
+    val mergeAngleRad: Float,
 )
 
 @Immutable
@@ -1547,28 +1825,29 @@ private data class LightningSample(
 
 /**
  * Deterministic, gap-free sheet-lightning timeline:
- * triggers every 15–40s with an 80–120ms ramp, ~600ms exponential-like fade, and <= 30% peak alpha.
+ * triggers occasionally (first subtle flash at ~3.5–6.5s, then every ~9–18s) with a realistic
+ * double-flicker envelope and gentle peak alpha (<= 28%).
  */
 private class LightningScheduler {
     private var currentStrikeIndex = 0
-    private var strikeStartSec = 16.0 + hash01(101) * 18.0
-    private var rampSec = 0.08 + hash01(202) * 0.04
-    private val fadeSec = 0.60
-    private var peakAlpha = 0.24f + hash01(303) * 0.06f
+    private var strikeStartSec = 3.5 + hash01(101) * 3.0
+    private var rampSec = 0.075 + hash01(202) * 0.035
+    private val fadeSec = 0.68
+    private var peakAlpha = 0.21f + hash01(303) * 0.06f
     private var centerXNorm = 0.22f + hash01(404) * 0.56f
-    private var centerYNorm = 0.10f + hash01(505) * 0.18f
+    private var centerYNorm = 0.08f + hash01(505) * 0.16f
 
     fun sampleAt(t: Double): LightningSample {
         // Advance strike schedule seamlessly when t moves past the current strike window.
         while (t >= strikeStartSec + rampSec + fadeSec) {
             currentStrikeIndex++
             val seedBase = currentStrikeIndex * 997
-            val intervalSec = 15.0 + hash01(seedBase + 11) * 25.0 // 15–40s
+            val intervalSec = 9.0 + hash01(seedBase + 11) * 9.5 // 9–18.5s
             strikeStartSec += rampSec + fadeSec + intervalSec
-            rampSec = 0.080 + hash01(seedBase + 23) * 0.040 // 80–120ms
-            peakAlpha = (0.21f + hash01(seedBase + 37) * 0.09f).coerceAtMost(0.30f)
+            rampSec = 0.070 + hash01(seedBase + 23) * 0.040 // 70–110ms
+            peakAlpha = (0.19f + hash01(seedBase + 37) * 0.09f).coerceAtMost(0.28f)
             centerXNorm = 0.18f + hash01(seedBase + 53) * 0.64f
-            centerYNorm = 0.08f + hash01(seedBase + 71) * 0.20f
+            centerYNorm = 0.06f + hash01(seedBase + 71) * 0.18f
         }
 
         val elapsed = t - strikeStartSec
@@ -1583,13 +1862,21 @@ private class LightningScheduler {
             }
             elapsed < rampSec + fadeSec -> {
                 val u = ((elapsed - rampSec) / fadeSec).toFloat().coerceIn(0f, 1f)
-                peakAlpha * (1f - u).pow(2.2f)
+                // Primary exponential decay + subtle secondary cloud-to-cloud restrike flicker.
+                val decay = (1f - u).pow(2.4f)
+                val flicker = if (u in 0.18f..0.42f) {
+                    val f = sin(((u - 0.18f) / 0.24f) * PI).toFloat().coerceAtLeast(0f)
+                    0.36f * f
+                } else {
+                    0f
+                }
+                peakAlpha * (decay + flicker).coerceAtMost(1f)
             }
             else -> 0f
         }
 
         return LightningSample(
-            alpha = alpha.coerceIn(0f, 0.30f),
+            alpha = alpha.coerceIn(0f, 0.28f),
             centerXNorm = centerXNorm,
             centerYNorm = centerYNorm,
         )
@@ -1612,18 +1899,18 @@ private class WeatherOverlayResources {
         strokeCap = Paint.Cap.ROUND
     }
 
-    // CLEAR_SUN shaders (daytime, golden hour, moonlight, and directional sunrise/sunset tints)
-    val sunShader = RadialGradient(
+    // Extended ultra-feathered sun ray shaders that reach 0% alpha well before the geometry boundary.
+    val sunRayShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(0xFFFFF5D6.toInt(), 0xB3FFF5D6.toInt(), 0x33FFF5D6, 0x00FFF5D6),
-        floatArrayOf(0f, 0.42f, 0.78f, 1f),
+        intArrayOf(0xE8FFF7DF.toInt(), 0xA8FFF2C9.toInt(), 0x52FFE9A8, 0x18FFE394, 0x00FFE394, 0x00FFE394),
+        floatArrayOf(0f, 0.22f, 0.45f, 0.66f, 0.84f, 1f),
         Shader.TileMode.CLAMP,
     )
 
-    val amberSunShader = RadialGradient(
+    val amberSunRayShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(0xFFFFD88A.toInt(), 0xB3FFBC59.toInt(), 0x33FFA844, 0x00FFA844),
-        floatArrayOf(0f, 0.42f, 0.78f, 1f),
+        intArrayOf(0xE8FFDC94.toInt(), 0xA4FFBF60.toInt(), 0x4EFFA946, 0x16FF9B38, 0x00FF9B38, 0x00FF9B38),
+        floatArrayOf(0f, 0.22f, 0.45f, 0.66f, 0.84f, 1f),
         Shader.TileMode.CLAMP,
     )
 
@@ -1699,11 +1986,11 @@ private class WeatherOverlayResources {
         Shader.TileMode.CLAMP,
     )
 
-    // OVERCAST shaders
+    // OVERCAST shaders — light upper-sky atmospheric tint + distinct multi-layer cumulus/stratus cloud palettes
     val overcastWashShader = LinearGradient(
         0f, 0f, 0f, 1f,
-        intArrayOf(0x1E6B7B8E, 0x127B8B9E, 0x085F6F82),
-        floatArrayOf(0f, 0.50f, 1f),
+        intArrayOf(0x2864778E, 0x16788BA2, 0x006A7C92, 0x005F6F82),
+        floatArrayOf(0f, 0.32f, 0.58f, 1f),
         Shader.TileMode.CLAMP,
     )
 
@@ -1714,38 +2001,64 @@ private class WeatherOverlayResources {
         Shader.TileMode.CLAMP,
     )
 
-    val overcastCloudShaders = arrayOf(
-        makeCloudShader(0xFF96A5B6.toInt()),
-        makeCloudShader(0xFF7D8EA3.toInt()),
-        makeCloudShader(0xFF687A90.toInt()),
+    val overcastCloudBodyShaders = arrayOf(
+        makeCumulusShader(0xFFB5C3D2.toInt()),
+        makeCumulusShader(0xFF9EB0C4.toInt()),
+        makeCumulusShader(0xFF889BB1.toInt()),
     )
 
-    // FOG shaders
+    val overcastCloudHighlightShaders = arrayOf(
+        makeCumulusShader(0xFFE4ECF4.toInt()),
+        makeCumulusShader(0xFFD5E1ED.toInt()),
+        makeCumulusShader(0xFFC2D1E0.toInt()),
+    )
+
+    val overcastCloudShadowShaders = arrayOf(
+        makeCloudShader(0xFF7B8CA1.toInt()),
+        makeCloudShader(0xFF63768C.toInt()),
+        makeCloudShader(0xFF516379.toInt()),
+    )
+
+    // FOG shaders — upper sky stays clearer, mist builds densely from mid-to-ground
     val fogWashShader = LinearGradient(
         0f, 0f, 0f, 1f,
-        intArrayOf(0x00CFD7DF, 0x1CD4DCE4, 0x42CED6DF, 0x52C5CED8),
-        floatArrayOf(0f, 0.34f, 0.70f, 1f),
+        intArrayOf(0x00CFD7DF, 0x00D4DCE4, 0x24D0D9E2, 0x4CC9D3DC, 0x68C0CAD4),
+        floatArrayOf(0f, 0.34f, 0.56f, 0.78f, 1f),
         Shader.TileMode.CLAMP,
     )
 
     val fogBankShaders = arrayOf(
-        makeFogShader(0xFFE7ECF1.toInt()),
-        makeFogShader(0xFFD8E0E8.toInt()),
-        makeFogShader(0xFFCBD4DD.toInt()),
+        makeFogShader(0xFFE9EEF3.toInt()),
+        makeFogShader(0xFFDCE3EB.toInt()),
+        makeFogShader(0xFFCED7E0.toInt()),
     )
 
-    // LIGHT_RAIN wash & droplet shader
+    // LIGHT_RAIN wash & realistic glass droplet shaders
     val lightRainWashShader = LinearGradient(
         0f, 0f, 0f, 1f,
-        intArrayOf(0x18516476, 0x0C4A5B6C, 0x05404E5C),
-        floatArrayOf(0f, 0.45f, 1f),
+        intArrayOf(0x20475A6E, 0x0E485A6C, 0x00404E5C),
+        floatArrayOf(0f, 0.42f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    val dropletShadowShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0x68101C28, 0x3412202E, 0x0012202E),
+        floatArrayOf(0f, 0.58f, 1f),
         Shader.TileMode.CLAMP,
     )
 
     val dropletShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(0x66EEF5FC, 0xCCE2ECF6.toInt(), 0x77BDD0E2, 0x00B0C4D8),
-        floatArrayOf(0f, 0.55f, 0.82f, 1f),
+        intArrayOf(0x4AF2F8FE, 0xA8DCE9F6.toInt(), 0x98B8CEE3.toInt(), 0x00A6BED4),
+        floatArrayOf(0f, 0.56f, 0.82f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+
+    val dropletCausticShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xCCFFFFFF.toInt(), 0x5CEAF4FF, 0x00DCEBFA),
+        floatArrayOf(0f, 0.50f, 1f),
         Shader.TileMode.CLAMP,
     )
 
@@ -1825,109 +2138,154 @@ private class WeatherOverlayResources {
         Shader.TileMode.CLAMP,
     )
 
-    // HEAVY_STORM shaders
+    // HEAVY_STORM shaders — brooding dark top canopy + subtle sheet lightning
     val heavyStormWashShader = LinearGradient(
         0f, 0f, 0f, 1f,
-        intArrayOf(0x60141B24, 0x4219222E, 0x30161F2A),
-        floatArrayOf(0f, 0.45f, 1f),
+        intArrayOf(0xA40D131C.toInt(), 0x62151E2A, 0x2E16202C, 0x20141D28),
+        floatArrayOf(0f, 0.28f, 0.62f, 1f),
         Shader.TileMode.CLAMP,
     )
 
-    val stormCloudShaders = arrayOf(
-        makeCloudShader(0xFF273240.toInt()),
-        makeCloudShader(0xFF1E2733.toInt()),
-        makeCloudShader(0xFF161E28.toInt()),
+    val stormCloudBodyShaders = arrayOf(
+        makeCumulusShader(0xFF283342.toInt()),
+        makeCumulusShader(0xFF1D2633.toInt()),
+        makeCumulusShader(0xFF131A24.toInt()),
+    )
+
+    val stormCloudHighlightShaders = arrayOf(
+        makeCumulusShader(0xFF47576C.toInt()),
+        makeCumulusShader(0xFF39475A.toInt()),
+        makeCumulusShader(0xFF2B3748.toInt()),
+    )
+
+    val stormCloudShadowShaders = arrayOf(
+        makeCloudShader(0xFF121822.toInt()),
+        makeCloudShader(0xFF0C1118.toInt()),
+        makeCloudShader(0xFF080C12.toInt()),
     )
 
     val lightningShader = RadialGradient(
         0f, 0f, 1f,
-        intArrayOf(0xFFE6F0FF.toInt(), 0x99A9C5F2.toInt(), 0x2E7FA5E0, 0x006A8EC8),
-        floatArrayOf(0f, 0.35f, 0.70f, 1f),
+        intArrayOf(0xFFE8F2FF.toInt(), 0xA0ACC8F5.toInt(), 0x307FA5E0, 0x006A8EC8),
+        floatArrayOf(0f, 0.34f, 0.70f, 1f),
         Shader.TileMode.CLAMP,
     )
 
     val lightningScheduler = LightningScheduler()
 
+    // 7 lively volumetric sun rays with out-of-phase bidirectional swaying & shimmering pulse.
     val sunShafts: List<LightShaftSpec> = listOf(
         LightShaftSpec(
-            centerXNorm = 0.14f,
-            centerYNorm = 0.24f,
-            halfWidthNorm = 0.088f,
-            halfLengthNorm = 0.58f,
-            angleDeg = -27f,
-            cycleSec = 6.6,
+            centerXNorm = 0.09f,
+            centerYNorm = 0.22f,
+            halfWidthNorm = 0.082f,
+            halfLengthNorm = 0.68f,
+            angleDeg = -25f,
+            cycleSec = 4.2,
             phaseRad = 0.2,
-            minAlpha = 0.08f,
-            maxAlpha = 0.18f,
-            swayAmpNorm = 0.032f,
-            swayCycleSec = 7.9,
-            angleBreathDeg = 2.6f,
-            angleCycleSec = 7.1,
+            minAlpha = 0.09f,
+            maxAlpha = 0.22f,
+            swayAmpNorm = 0.052f,
+            swayCycleSec = 4.9,
+            angleBreathDeg = 4.6f,
+            angleCycleSec = 4.7,
             anglePhaseRad = 0.9,
         ),
         LightShaftSpec(
-            centerXNorm = 0.30f,
-            centerYNorm = 0.28f,
-            halfWidthNorm = 0.118f,
-            halfLengthNorm = 0.66f,
+            centerXNorm = 0.22f,
+            centerYNorm = 0.26f,
+            halfWidthNorm = 0.112f,
+            halfLengthNorm = 0.78f,
+            angleDeg = -28f,
+            cycleSec = 5.1,
+            phaseRad = 1.4,
+            minAlpha = 0.11f,
+            maxAlpha = 0.26f,
+            swayAmpNorm = 0.064f,
+            swayCycleSec = 5.8,
+            angleBreathDeg = 5.4f,
+            angleCycleSec = 5.4,
+            anglePhaseRad = 2.1,
+        ),
+        LightShaftSpec(
+            centerXNorm = 0.36f,
+            centerYNorm = 0.29f,
+            halfWidthNorm = 0.124f,
+            halfLengthNorm = 0.82f,
             angleDeg = -30f,
-            cycleSec = 8.1,
-            phaseRad = 1.7,
+            cycleSec = 5.9,
+            phaseRad = 2.7,
             minAlpha = 0.10f,
-            maxAlpha = 0.22f,
-            swayAmpNorm = 0.038f,
-            swayCycleSec = 9.4,
-            angleBreathDeg = 3.2f,
-            angleCycleSec = 8.6,
-            anglePhaseRad = 2.4,
+            maxAlpha = 0.24f,
+            swayAmpNorm = 0.068f,
+            swayCycleSec = 6.5,
+            angleBreathDeg = 5.8f,
+            angleCycleSec = 6.1,
+            anglePhaseRad = 3.5,
         ),
         LightShaftSpec(
-            centerXNorm = 0.47f,
-            centerYNorm = 0.31f,
-            halfWidthNorm = 0.102f,
-            halfLengthNorm = 0.62f,
-            angleDeg = -29f,
-            cycleSec = 9.7,
-            phaseRad = 3.3,
-            minAlpha = 0.09f,
-            maxAlpha = 0.20f,
-            swayAmpNorm = 0.042f,
-            swayCycleSec = 10.8,
-            angleBreathDeg = 3.0f,
-            angleCycleSec = 9.9,
-            anglePhaseRad = 4.1,
-        ),
-        LightShaftSpec(
-            centerXNorm = 0.64f,
+            centerXNorm = 0.50f,
             centerYNorm = 0.27f,
-            halfWidthNorm = 0.086f,
-            halfLengthNorm = 0.56f,
-            angleDeg = -32f,
-            cycleSec = 10.9,
-            phaseRad = 4.8,
-            minAlpha = 0.08f,
-            maxAlpha = 0.17f,
-            swayAmpNorm = 0.036f,
-            swayCycleSec = 11.7,
-            angleBreathDeg = 2.8f,
-            angleCycleSec = 10.4,
-            anglePhaseRad = 1.3,
+            halfWidthNorm = 0.104f,
+            halfLengthNorm = 0.76f,
+            angleDeg = -31f,
+            cycleSec = 4.7,
+            phaseRad = 4.0,
+            minAlpha = 0.09f,
+            maxAlpha = 0.22f,
+            swayAmpNorm = 0.058f,
+            swayCycleSec = 5.4,
+            angleBreathDeg = 4.8f,
+            angleCycleSec = 5.2,
+            anglePhaseRad = 4.9,
         ),
         LightShaftSpec(
-            centerXNorm = 0.80f,
-            centerYNorm = 0.23f,
-            halfWidthNorm = 0.074f,
-            halfLengthNorm = 0.50f,
-            angleDeg = -34f,
-            cycleSec = 11.8,
-            phaseRad = 5.9,
+            centerXNorm = 0.63f,
+            centerYNorm = 0.24f,
+            halfWidthNorm = 0.092f,
+            halfLengthNorm = 0.70f,
+            angleDeg = -33f,
+            cycleSec = 6.4,
+            phaseRad = 5.2,
+            minAlpha = 0.08f,
+            maxAlpha = 0.19f,
+            swayAmpNorm = 0.054f,
+            swayCycleSec = 7.1,
+            angleBreathDeg = 4.4f,
+            angleCycleSec = 6.7,
+            anglePhaseRad = 1.5,
+        ),
+        LightShaftSpec(
+            centerXNorm = 0.76f,
+            centerYNorm = 0.21f,
+            halfWidthNorm = 0.084f,
+            halfLengthNorm = 0.64f,
+            angleDeg = -35f,
+            cycleSec = 5.4,
+            phaseRad = 0.8,
             minAlpha = 0.07f,
-            maxAlpha = 0.14f,
-            swayAmpNorm = 0.030f,
-            swayCycleSec = 12.4,
-            angleBreathDeg = 2.4f,
-            angleCycleSec = 11.3,
-            anglePhaseRad = 3.7,
+            maxAlpha = 0.17f,
+            swayAmpNorm = 0.048f,
+            swayCycleSec = 6.2,
+            angleBreathDeg = 4.0f,
+            angleCycleSec = 5.9,
+            anglePhaseRad = 2.8,
+        ),
+        LightShaftSpec(
+            centerXNorm = 0.42f,
+            centerYNorm = 0.20f,
+            halfWidthNorm = 0.068f,
+            halfLengthNorm = 0.62f,
+            angleDeg = -27f,
+            cycleSec = 3.8,
+            phaseRad = 3.6,
+            minAlpha = 0.06f,
+            maxAlpha = 0.18f,
+            swayAmpNorm = 0.060f,
+            swayCycleSec = 4.5,
+            angleBreathDeg = 5.2f,
+            angleCycleSec = 4.3,
+            anglePhaseRad = 5.6,
         ),
     )
 
@@ -2002,63 +2360,86 @@ private class WeatherOverlayResources {
         }
     }
 
-    val overcastClouds: List<CloudPuffSpec> = buildCloudPuffs(
-        seed = 1103,
-        bandConfigs = listOf(
-            BandConfig(count = 6, yBase = 0.13f, yJitter = 0.03f, rxMin = 0.28f, rxMax = 0.42f, ryMin = 0.09f, ryMax = 0.13f, speed = 0.008, alpha = 0.18f, shaderIdx = 0),
-            BandConfig(count = 6, yBase = 0.24f, yJitter = 0.035f, rxMin = 0.30f, rxMax = 0.46f, ryMin = 0.10f, ryMax = 0.15f, speed = 0.013, alpha = 0.22f, shaderIdx = 1),
-            BandConfig(count = 5, yBase = 0.35f, yJitter = 0.03f, rxMin = 0.26f, rxMax = 0.40f, ryMin = 0.09f, ryMax = 0.14f, speed = 0.019, alpha = 0.16f, shaderIdx = 2),
+    // 3 distinct parallax layers of cumulus/stratus cloud formations in the upper half of the screen.
+    val overcastCloudFormations: List<CloudFormationSpec> = buildCloudFormations(
+        seed = 1109,
+        layerConfigs = listOf(
+            // Back high stratus / distant cumulus layer (slowest)
+            CloudLayerConfig(count = 4, yBase = 0.11f, yJitter = 0.03f, wMin = 0.34f, wMax = 0.46f, hMin = 0.055f, hMax = 0.078f, speed = 0.012, alpha = 0.46f, layerIdx = 0, isStratus = true),
+            // Mid billowing cumulus layer (medium speed)
+            CloudLayerConfig(count = 4, yBase = 0.23f, yJitter = 0.045f, wMin = 0.28f, wMax = 0.40f, hMin = 0.068f, hMax = 0.095f, speed = 0.024, alpha = 0.62f, layerIdx = 1, isStratus = false),
+            // Foreground lower-upper stratocumulus puffs (fastest parallax)
+            CloudLayerConfig(count = 4, yBase = 0.37f, yJitter = 0.045f, wMin = 0.24f, wMax = 0.35f, hMin = 0.058f, hMax = 0.082f, speed = 0.040, alpha = 0.56f, layerIdx = 2, isStratus = false),
         ),
     )
 
+    // Ground-hugging rolling mist banks confined to lower-to-mid screen (upper sky stays clearer).
     val fogBanks: List<FogBankSpec> = buildList {
-        val rng = Random(2049)
-        val ySlots = listOf(0.42f, 0.50f, 0.58f, 0.65f, 0.72f, 0.80f, 0.88f, 0.96f)
+        val rng = Random(2053)
+        val ySlots = listOf(0.52f, 0.58f, 0.64f, 0.70f, 0.75f, 0.80f, 0.85f, 0.90f, 0.94f, 0.98f)
         for (i in ySlots.indices) {
-            val dir = if (i % 3 == 1) -1.0 else 1.0
+            val depthFrac = i.toFloat() / (ySlots.size - 1).coerceAtLeast(1)
+            val dir = if (i % 4 == 1) -1.0 else 1.0
             add(
                 FogBankSpec(
-                    phaseX = (i / ySlots.size.toDouble()) + rng.nextDouble() * 0.15,
-                    speedX = dir * (0.008 + rng.nextDouble() * 0.012),
-                    yNorm = ySlots[i] + (rng.nextFloat() - 0.5f) * 0.03f,
-                    rxNorm = 0.48f + rng.nextFloat() * 0.24f,
-                    ryNorm = 0.16f + rng.nextFloat() * 0.10f,
-                    minAlpha = 0.30f + rng.nextFloat() * 0.06f,
-                    maxAlpha = 0.44f + rng.nextFloat() * 0.11f, // 30%–55% alpha
+                    phaseX = (i / ySlots.size.toDouble()) + rng.nextDouble() * 0.14,
+                    speedX = dir * (0.011 + depthFrac * 0.014 + rng.nextDouble() * 0.005),
+                    yNorm = ySlots[i] + (rng.nextFloat() - 0.5f) * 0.025f,
+                    rxNorm = 0.42f + rng.nextFloat() * 0.24f,
+                    ryNorm = 0.10f + depthFrac * 0.06f + rng.nextFloat() * 0.04f,
+                    minAlpha = 0.20f + depthFrac * 0.14f,
+                    maxAlpha = 0.38f + depthFrac * 0.22f,
                     shaderIndex = i % 3,
-                    breathPeriodSec = 11.0 + rng.nextDouble() * 8.0,
-                    bobPeriodSec = 9.0 + rng.nextDouble() * 7.0,
+                    breathPeriodSec = 7.5 + rng.nextDouble() * 6.0,
+                    bobPeriodSec = 8.0 + rng.nextDouble() * 5.5,
                     breathPhase = rng.nextDouble() * 2.0 * PI,
                 ),
             )
         }
     }
 
-    val lightRainStreaks: List<RainStreakSpec> = buildRainStreaks(
-        seed = 3301,
-        count = 32,
-        speedMin = 0.55f,
-        speedMax = 0.82f,
-        lenMin = 18f,
-        lenMax = 34f,
-        strokeMin = 1.0f,
-        strokeMax = 1.4f,
-        alphaMin = 0.18f,
-        alphaMax = 0.32f,
+    // Natural, steady regular rainfall: noticeably shorter streaks and slower, calmer fall speed.
+    val lightRainBgStreaks: List<RainStreakSpec> = buildRainStreaks(
+        seed = 3299,
+        count = 36,
+        speedMin = 0.26f,
+        speedMax = 0.38f,
+        lenMin = 5.5f,
+        lenMax = 10.0f,
+        strokeMin = 0.80f,
+        strokeMax = 1.10f,
+        alphaMin = 0.14f,
+        alphaMax = 0.24f,
     )
 
+    val lightRainStreaks: List<RainStreakSpec> = buildRainStreaks(
+        seed = 3301,
+        count = 44,
+        speedMin = 0.36f,
+        speedMax = 0.52f,
+        lenMin = 7.5f,
+        lenMax = 14.0f,
+        strokeMin = 1.0f,
+        strokeMax = 1.45f,
+        alphaMin = 0.24f,
+        alphaMax = 0.38f,
+    )
+
+    // Beading static/growing/merging droplets + occasional gentle drips for regular rain.
     val lightDroplets: List<ScreenDropletSpec> = buildDroplets(
         seed = 3309,
-        count = 12,
-        cycleMin = 11.0,
-        cycleMax = 18.0,
-        radiusMin = 2.6f,
-        radiusMax = 4.4f,
-        slideMin = 8f,
-        slideMax = 18f,
-        trailMax = 0f,
-        alphaMin = 0.24f,
-        alphaMax = 0.36f,
+        count = 26,
+        cycleMin = 9.0,
+        cycleMax = 16.5,
+        radiusMin = 2.2f,
+        radiusMax = 4.6f,
+        slideMin = 26f,
+        slideMax = 68f,
+        trailMax = 38f,
+        alphaMin = 0.30f,
+        alphaMax = 0.48f,
+        dripRatio = 0.34f,
+        mergeRatio = 0.48f,
     )
 
     val preStormClouds: List<CloudPuffSpec> = buildCloudPuffs(
@@ -2097,54 +2478,74 @@ private class WeatherOverlayResources {
         }
     }
 
-    val heavyStormClouds: List<CloudPuffSpec> = buildCloudPuffs(
-        seed = 5503,
-        bandConfigs = listOf(
-            BandConfig(count = 7, yBase = 0.06f, yJitter = 0.03f, rxMin = 0.34f, rxMax = 0.50f, ryMin = 0.13f, ryMax = 0.18f, speed = 0.024, alpha = 0.56f, shaderIdx = 2),
-            BandConfig(count = 7, yBase = 0.16f, yJitter = 0.03f, rxMin = 0.30f, rxMax = 0.46f, ryMin = 0.12f, ryMax = 0.17f, speed = 0.034, alpha = 0.52f, shaderIdx = 1),
-            BandConfig(count = 6, yBase = 0.26f, yJitter = 0.035f, rxMin = 0.30f, rxMax = 0.44f, ryMin = 0.11f, ryMax = 0.15f, speed = 0.044, alpha = 0.42f, shaderIdx = 0),
+    // Dark brooding storm cloud canopy packed densely across the upper third of the screen.
+    val heavyStormCloudFormations: List<CloudFormationSpec> = buildCloudFormations(
+        seed = 5507,
+        layerConfigs = listOf(
+            CloudLayerConfig(count = 5, yBase = 0.04f, yJitter = 0.025f, wMin = 0.36f, wMax = 0.50f, hMin = 0.075f, hMax = 0.105f, speed = 0.024, alpha = 0.84f, layerIdx = 2, isStratus = true),
+            CloudLayerConfig(count = 5, yBase = 0.13f, yJitter = 0.030f, wMin = 0.32f, wMax = 0.46f, hMin = 0.075f, hMax = 0.105f, speed = 0.036, alpha = 0.78f, layerIdx = 1, isStratus = false),
+            CloudLayerConfig(count = 5, yBase = 0.23f, yJitter = 0.030f, wMin = 0.28f, wMax = 0.40f, hMin = 0.062f, hMax = 0.088f, speed = 0.050, alpha = 0.66f, layerIdx = 0, isStratus = false),
         ),
     )
 
+    // Shorter, denser, wind-angled storm rain streaks across 2 parallax layers.
     val stormBgRainStreaks: List<RainStreakSpec> = buildRainStreaks(
         seed = 6601,
-        count = 46,
-        speedMin = 0.78f,
-        speedMax = 1.02f,
-        lenMin = 16f,
-        lenMax = 26f,
-        strokeMin = 0.9f,
-        strokeMax = 1.2f,
-        alphaMin = 0.11f,
-        alphaMax = 0.19f,
+        count = 76,
+        speedMin = 0.62f,
+        speedMax = 0.88f,
+        lenMin = 8.0f,
+        lenMax = 14.5f,
+        strokeMin = 0.85f,
+        strokeMax = 1.20f,
+        alphaMin = 0.14f,
+        alphaMax = 0.24f,
     )
 
     val stormFgRainStreaks: List<RainStreakSpec> = buildRainStreaks(
         seed = 6607,
-        count = 54,
-        speedMin = 1.28f,
-        speedMax = 1.68f,
-        lenMin = 28f,
-        lenMax = 46f,
-        strokeMin = 1.4f,
-        strokeMax = 2.0f,
-        alphaMin = 0.26f,
-        alphaMax = 0.42f,
-    )
-
-    val stormDroplets: List<ScreenDropletSpec> = buildDroplets(
-        seed = 6619,
-        count = 26,
-        cycleMin = 4.6,
-        cycleMax = 9.2,
-        radiusMin = 2.4f,
-        radiusMax = 4.8f,
-        slideMin = 26f,
-        slideMax = 62f,
-        trailMax = 34f,
-        alphaMin = 0.30f,
+        count = 92,
+        speedMin = 0.88f,
+        speedMax = 1.24f,
+        lenMin = 12.0f,
+        lenMax = 20.5f,
+        strokeMin = 1.25f,
+        strokeMax = 1.85f,
+        alphaMin = 0.28f,
         alphaMax = 0.46f,
     )
+
+    // Denser beading, growing/merging, and frequently dripping droplets for heavy storm.
+    val stormDroplets: List<ScreenDropletSpec> = buildDroplets(
+        seed = 6619,
+        count = 44,
+        cycleMin = 5.4,
+        cycleMax = 10.8,
+        radiusMin = 2.3f,
+        radiusMax = 5.2f,
+        slideMin = 42f,
+        slideMax = 115f,
+        trailMax = 62f,
+        alphaMin = 0.34f,
+        alphaMax = 0.56f,
+        dripRatio = 0.52f,
+        mergeRatio = 0.58f,
+    )
+
+    private fun makeCumulusShader(rgb: Int): RadialGradient {
+        val base = rgb and 0x00FFFFFF
+        return RadialGradient(
+            0f, 0f, 1f,
+            intArrayOf(
+                (0xFF shl 24) or base,
+                (0xEB shl 24) or base,
+                (0x78 shl 24) or base,
+                base,
+            ),
+            floatArrayOf(0f, 0.50f, 0.80f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
 
     private fun makeCloudShader(rgb: Int): RadialGradient {
         val base = rgb and 0x00FFFFFF
@@ -2168,12 +2569,75 @@ private class WeatherOverlayResources {
             intArrayOf(
                 (0xFF shl 24) or base,
                 (0xCC shl 24) or base,
-                (0x55 shl 24) or base,
+                (0x52 shl 24) or base,
                 base,
             ),
-            floatArrayOf(0f, 0.42f, 0.76f, 1f),
+            floatArrayOf(0f, 0.40f, 0.75f, 1f),
             Shader.TileMode.CLAMP,
         )
+    }
+
+    private data class CloudLayerConfig(
+        val count: Int,
+        val yBase: Float,
+        val yJitter: Float,
+        val wMin: Float,
+        val wMax: Float,
+        val hMin: Float,
+        val hMax: Float,
+        val speed: Double,
+        val alpha: Float,
+        val layerIdx: Int,
+        val isStratus: Boolean,
+    )
+
+    private fun buildCloudFormations(
+        seed: Int,
+        layerConfigs: List<CloudLayerConfig>,
+    ): List<CloudFormationSpec> = buildList {
+        val rng = Random(seed)
+        for (layer in layerConfigs) {
+            val spacing = 1.0 / layer.count.coerceAtLeast(1)
+            repeat(layer.count) { idx ->
+                val lobes = if (layer.isStratus) {
+                    listOf(
+                        CloudLobeSpec(dxNorm = -0.46f, dyNorm = 0.08f, rxScale = 0.54f, ryScale = 0.56f, alphaScale = 0.86f),
+                        CloudLobeSpec(dxNorm = 0.44f, dyNorm = 0.10f, rxScale = 0.56f, ryScale = 0.54f, alphaScale = 0.84f),
+                        CloudLobeSpec(dxNorm = 0.02f, dyNorm = 0.04f, rxScale = 0.76f, ryScale = 0.64f, alphaScale = 0.94f),
+                        CloudLobeSpec(dxNorm = -0.18f, dyNorm = -0.22f, rxScale = 0.44f, ryScale = 0.56f, alphaScale = 0.78f, isHighlight = true),
+                        CloudLobeSpec(dxNorm = 0.20f, dyNorm = -0.18f, rxScale = 0.38f, ryScale = 0.50f, alphaScale = 0.72f, isHighlight = true),
+                    )
+                } else {
+                    val asymmetry = (rng.nextFloat() - 0.5f) * 0.16f
+                    listOf(
+                        // Wide lower base linking the cumulus lobes
+                        CloudLobeSpec(dxNorm = 0.0f, dyNorm = 0.14f, rxScale = 0.82f, ryScale = 0.54f, alphaScale = 0.92f),
+                        // Left & right flank puffs
+                        CloudLobeSpec(dxNorm = -0.48f, dyNorm = 0.04f, rxScale = 0.46f, ryScale = 0.64f, alphaScale = 0.90f),
+                        CloudLobeSpec(dxNorm = 0.48f, dyNorm = 0.06f, rxScale = 0.44f, ryScale = 0.60f, alphaScale = 0.88f),
+                        // Sculpted upper cumulus turrets (brighter top crowns)
+                        CloudLobeSpec(dxNorm = -0.20f + asymmetry, dyNorm = -0.26f, rxScale = 0.42f, ryScale = 0.68f, alphaScale = 0.92f, isHighlight = true),
+                        CloudLobeSpec(dxNorm = 0.16f + asymmetry, dyNorm = -0.34f, rxScale = 0.48f, ryScale = 0.76f, alphaScale = 0.96f, isHighlight = true),
+                        CloudLobeSpec(dxNorm = 0.36f, dyNorm = -0.14f, rxScale = 0.34f, ryScale = 0.56f, alphaScale = 0.82f, isHighlight = true),
+                    )
+                }
+
+                add(
+                    CloudFormationSpec(
+                        phaseX = (idx * spacing + rng.nextDouble() * spacing * 0.42) % 1.0,
+                        speedX = layer.speed * (0.90 + rng.nextDouble() * 0.20),
+                        yNorm = layer.yBase + (rng.nextFloat() - 0.5f) * 2f * layer.yJitter,
+                        widthNorm = layer.wMin + rng.nextFloat() * (layer.wMax - layer.wMin),
+                        heightNorm = layer.hMin + rng.nextFloat() * (layer.hMax - layer.hMin),
+                        alpha = layer.alpha * (0.88f + rng.nextFloat() * 0.20f),
+                        layerIndex = layer.layerIdx,
+                        bobPeriodSec = 9.0 + rng.nextDouble() * 7.0,
+                        bobPhase = rng.nextDouble() * 2.0 * PI,
+                        lobes = lobes,
+                    ),
+                )
+            }
+        }
     }
 
     private data class BandConfig(
@@ -2253,18 +2717,27 @@ private class WeatherOverlayResources {
         trailMax: Float,
         alphaMin: Float,
         alphaMax: Float,
+        dripRatio: Float,
+        mergeRatio: Float,
     ): List<ScreenDropletSpec> = buildList {
         val rng = Random(seed)
         repeat(count) { idx ->
+            val canDrip = rng.nextFloat() < dripRatio
+            val hasMerger = rng.nextFloat() < mergeRatio
             add(
                 ScreenDropletSpec(
                     phaseOffset = (idx / count.toDouble()) + rng.nextDouble() * (0.6 / count),
                     cycleSec = cycleMin + rng.nextDouble() * (cycleMax - cycleMin),
                     radiusDp = radiusMin + rng.nextFloat() * (radiusMax - radiusMin),
-                    slideDistanceDp = slideMin + rng.nextFloat() * (slideMax - slideMin),
-                    trailMaxDp = trailMax,
+                    slideDistanceDp = if (canDrip) slideMin + rng.nextFloat() * (slideMax - slideMin) else 0f,
+                    trailMaxDp = if (canDrip) trailMax else 0f,
                     maxAlpha = alphaMin + rng.nextFloat() * (alphaMax - alphaMin),
                     wobblePhase = rng.nextFloat() * 6.283f,
+                    canDrip = canDrip,
+                    dripStartFrac = 0.44f + rng.nextFloat() * 0.22f,
+                    hasMerger = hasMerger,
+                    mergeFrac = 0.24f + rng.nextFloat() * 0.20f,
+                    mergeAngleRad = rng.nextFloat() * 6.283f,
                 ),
             )
         }
