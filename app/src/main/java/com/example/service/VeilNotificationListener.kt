@@ -338,6 +338,37 @@ class VeilNotificationListener : NotificationListenerService() {
             return !isMediaStyle
         }
 
+        fun hasValidDirectReply(
+            primarySbnKey: String,
+            fallbackSbnKeys: List<String> = emptyList(),
+        ): Boolean {
+            if (primarySbnKey.isBlank() && fallbackSbnKeys.isEmpty()) return false
+            return synchronized(lock) {
+                resolveReplyableEntryLocked(primarySbnKey, fallbackSbnKeys) != null
+            }
+        }
+
+        private fun resolveReplyableEntryLocked(
+            primarySbnKey: String,
+            fallbackSbnKeys: List<String>,
+        ): ReplyableMessagingNotification? {
+            val candidateKeys = buildList {
+                if (primarySbnKey.isNotBlank()) add(primarySbnKey)
+                fallbackSbnKeys.forEach { key ->
+                    if (key.isNotBlank() && key != primarySbnKey) add(key)
+                }
+            }
+            return candidateKeys.firstNotNullOfOrNull { key ->
+                activeReplyableByKey[key]?.takeIf { entry ->
+                    val action = entry.replyAction
+                    val remoteInputs = action.remoteInputs
+                    action.actionIntent != null &&
+                        !remoteInputs.isNullOrEmpty() &&
+                        remoteInputs.any { input -> !input.resultKey.isNullOrBlank() }
+                }
+            }
+        }
+
         fun sendDirectReply(
             context: Context,
             primarySbnKey: String,
@@ -348,11 +379,15 @@ class VeilNotificationListener : NotificationListenerService() {
             if (trimmed.isEmpty()) return false
 
             val entry = synchronized(lock) {
-                activeReplyableByKey[primarySbnKey]
+                resolveReplyableEntryLocked(primarySbnKey, sbnKeysToClear)
             } ?: return false
 
             val replyAction = entry.replyAction
-            val remoteInputs = replyAction.remoteInputs ?: return false
+            val remoteInputs = replyAction.remoteInputs
+                ?.filter { !it.resultKey.isNullOrBlank() }
+                ?.toTypedArray()
+                ?.takeIf { it.isNotEmpty() }
+                ?: return false
             val actionIntent = replyAction.actionIntent ?: return false
 
             val resultIntent = Intent()
@@ -368,7 +403,9 @@ class VeilNotificationListener : NotificationListenerService() {
             }.getOrDefault(false)
 
             if (sent) {
-                val keys = (sbnKeysToClear + primarySbnKey).distinct()
+                val keys = (sbnKeysToClear + primarySbnKey + entry.sbnKey)
+                    .filter { it.isNotBlank() }
+                    .distinct()
                 synchronized(lock) {
                     locallyDismissedKeys.addAll(keys)
                     publishSnapshotLocked(isConnected = activeInstance != null)

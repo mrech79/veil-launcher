@@ -439,6 +439,7 @@
     <string name="quick_reply_speech_prompt">Dictate your reply</string>
     <string name="quick_reply_speech_unavailable">Speech recognition is unavailable on this device</string>
     <string name="quick_reply_send_failed">Could not send reply</string>
+    <string name="quick_reply_no_remote_input">Direct reply is unavailable for this message</string>
     <string name="quick_reply_contacts_permission_denied">Contacts permission denied</string>
     <string name="cd_quick_reply_bubble">Quick reply bubble for %1$s, %2$d unread</string>
     <string name="cd_quick_reply_mic">Dictate message with voice</string>

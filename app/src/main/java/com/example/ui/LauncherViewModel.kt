@@ -22,6 +22,7 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.text.format.DateFormat
 import android.view.Display
+import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -3510,33 +3511,18 @@ class LauncherViewModel(
     fun sendContactBubbleReply(bubble: ContactBubbleThread, rawMessage: String) {
         val trimmed = rawMessage.trim()
         if (trimmed.isEmpty()) return
-        if (bubble.latestSbnKey.isBlank()) {
-            val phone = interactionStateFlow.value.adHocContactPhoneNumber
-                ?: uiState.value.deviceContacts
-                    .firstOrNull { it.lookupKey == bubble.contactKey }
-                    ?.phoneNumbers
-                    ?.firstOrNull()
-            val smsUri = Uri.parse("smsto:${Uri.encode(phone.orEmpty())}")
-            val composeIntent = Intent(Intent.ACTION_SENDTO, smsUri).apply {
-                putExtra("sms_body", trimmed)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val launched = runCatching {
-                appContext.startActivity(composeIntent)
-                true
-            }.getOrDefault(false)
-            if (launched) {
-                interactionStateFlow.update { current ->
-                    val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
-                    current.copy(
-                        expandedContactBubbleId = null,
-                        adHocContactBubble = null,
-                        adHocContactPhoneNumber = null,
-                        bubbleReplyDrafts = updatedDrafts,
-                    )
-                }
-            } else {
-                showStatusMessage(appContext.getString(R.string.quick_reply_send_failed))
+        val hasValidRemoteInput = (bubble.latestSbnKey.isNotBlank() || bubble.sbnKeys.isNotEmpty()) &&
+            VeilNotificationListener.hasValidDirectReply(
+                primarySbnKey = bubble.latestSbnKey,
+                fallbackSbnKeys = bubble.sbnKeys,
+            )
+        if (!hasValidRemoteInput) {
+            runCatching {
+                Toast.makeText(
+                    appContext,
+                    appContext.getString(R.string.quick_reply_no_remote_input),
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
             return
         }
@@ -3557,7 +3543,13 @@ class LauncherViewModel(
                 )
             }
         } else {
-            showStatusMessage(appContext.getString(R.string.quick_reply_send_failed))
+            runCatching {
+                Toast.makeText(
+                    appContext,
+                    appContext.getString(R.string.quick_reply_send_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
         }
     }
 

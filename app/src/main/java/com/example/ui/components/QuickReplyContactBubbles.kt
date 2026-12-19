@@ -425,16 +425,6 @@ fun QuickReplyContactBubblesOverlay(
                         cardBounds = rect
                         interactiveBoundsMap["card_${activeBubble.threadId}"] = rect
                     }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClickLabel = openConversationLabel,
-                        onClick = {
-                            if (!isCardDismissing) {
-                                latestOnOpenConversation(latestActiveBubble)
-                            }
-                        },
-                    )
                     .pointerInput(activeBubble.threadId) {
                         detectHorizontalDragGestures(
                             onHorizontalDrag = { change, dragAmount ->
@@ -497,74 +487,91 @@ fun QuickReplyContactBubblesOverlay(
                     .testTag("quick_reply_expanded_card_${activeBubble.threadId}"),
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    // Header: Sender name + relative timestamp ("Now")
-                    val relativeTimeText = rememberRelativeTimestampLabel(activeBubble.timestampMs)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    // Header + incoming message preview area: ONLY this section opens the messaging app
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = openConversationLabel,
+                                onClick = {
+                                    if (!isCardDismissing) {
+                                        latestOnOpenConversation(latestActiveBubble)
+                                    }
+                                },
+                            )
+                            .padding(top = 14.dp, bottom = 6.dp)
+                            .testTag("quick_reply_preview_area_${activeBubble.threadId}"),
                     ) {
+                        // Header: Sender name + relative timestamp ("Now")
+                        val relativeTimeText = rememberRelativeTimestampLabel(activeBubble.timestampMs)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                        ) {
+                            Text(
+                                text = activeBubble.senderName,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                ),
+                                color = primaryInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = relativeTimeText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = secondaryInk,
+                                maxLines = 1,
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        // Incoming message body text
                         Text(
-                            text = activeBubble.senderName,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
+                            text = activeBubble.messageText,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 14.5.sp,
+                                lineHeight = 20.sp,
                             ),
-                            color = primaryInk,
-                            maxLines = 1,
+                            color = primaryInk.copy(alpha = 0.92f),
+                            maxLines = 5,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = relativeTimeText,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = secondaryInk,
-                            maxLines = 1,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .verticalScroll(rememberScrollState()),
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    // Incoming message body text
-                    Text(
-                        text = activeBubble.messageText,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 14.5.sp,
-                            lineHeight = 20.sp,
-                        ),
-                        color = primaryInk.copy(alpha = 0.92f),
-                        maxLines = 5,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .verticalScroll(rememberScrollState()),
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
                     // Bottom attachment + input pill + Microphone + Send buttons.
-                    // Strictly consume unconsumed release events across the entire input bar
-                    // (including edge padding and gaps) so taps near Send/Mic/Attach never
-                    // fall through to the parent card's "open messaging app" click.
+                    // Strictly consume all unconsumed down/up pointer events across the entire
+                    // input bar (even when the text field is empty or Send is disabled) so taps
+                    // can never propagate to any parent or backdrop click handler.
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .pointerInput(activeBubble.threadId) {
                                 awaitEachGesture {
-                                    awaitFirstDown(
+                                    val down = awaitFirstDown(
                                         requireUnconsumed = false,
                                         pass = PointerEventPass.Main,
                                     )
+                                    if (!down.isConsumed) {
+                                        down.consume()
+                                    }
                                     while (true) {
                                         val event = awaitPointerEvent(PointerEventPass.Main)
                                         val anyPressed = event.changes.any { it.pressed }
@@ -602,6 +609,10 @@ fun QuickReplyContactBubblesOverlay(
                                     modifier = Modifier.size(24.dp),
                                 )
                             }
+
+                            val hasDirectReply = activeBubble.latestSbnKey.isNotBlank() ||
+                                activeBubble.sbnKeys.any { it.isNotBlank() }
+                            val canSend = draftText.isNotBlank() && hasDirectReply
 
                             val inputFocusRequester = remember(activeBubble.threadId) { FocusRequester() }
                             Surface(
@@ -684,30 +695,60 @@ fun QuickReplyContactBubblesOverlay(
                                 )
                             }
 
-                            // Send icon button (48dp minimum touch target, always enabled to consume taps)
-                            val canSend = draftText.isNotBlank()
-                            IconButton(
-                                onClick = {
-                                    if (canSend) {
-                                        onSendReply(activeBubble, draftText)
-                                    }
-                                },
+                            // Send button container: strictly consumes pointer/tap events even when
+                            // the text field is empty or Send is disabled (no valid RemoteInput)
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .size(48.dp)
-                                    .testTag("quick_reply_send_${activeBubble.threadId}"),
+                                    .pointerInput(activeBubble.threadId, canSend) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(
+                                                requireUnconsumed = false,
+                                                pass = PointerEventPass.Main,
+                                            )
+                                            if (!down.isConsumed) {
+                                                down.consume()
+                                            }
+                                            while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                                val anyPressed = event.changes.any { it.pressed }
+                                                if (!anyPressed) {
+                                                    event.changes.forEach { change ->
+                                                        if (!change.isConsumed) {
+                                                            change.consume()
+                                                        }
+                                                    }
+                                                    break
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .testTag("quick_reply_send_container_${activeBubble.threadId}"),
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.Send,
-                                    contentDescription = stringResource(R.string.cd_quick_reply_send),
-                                    tint = if (canSend) {
-                                        if (useDarkCard) accentColor else actionIconColor
-                                    } else {
-                                        actionIconColor.copy(alpha = 0.45f)
+                                IconButton(
+                                    onClick = {
+                                        if (canSend) {
+                                            onSendReply(activeBubble, draftText)
+                                        }
                                     },
-                                    modifier = Modifier.size(24.dp),
-                                )
+                                    enabled = canSend,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                        .size(48.dp)
+                                        .testTag("quick_reply_send_${activeBubble.threadId}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.Send,
+                                        contentDescription = stringResource(R.string.cd_quick_reply_send),
+                                        tint = if (canSend) {
+                                            if (useDarkCard) accentColor else actionIconColor
+                                        } else {
+                                            actionIconColor.copy(alpha = 0.45f)
+                                        },
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
                             }
                         }
                     }
