@@ -33,6 +33,7 @@ import android.service.notification.StatusBarNotification
 import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.LauncherPreferencesRepository
@@ -123,6 +124,8 @@ class VeilNotificationListener : NotificationListenerService() {
             Notification.CATEGORY_SYSTEM,
             Notification.CATEGORY_TRANSPORT,
         )
+
+        private const val SELF_REPLY_CANCEL_DELAY_MS = 400L
 
         private val lock = Any()
         @Volatile
@@ -793,6 +796,71 @@ class VeilNotificationListener : NotificationListenerService() {
             return true
         }
 
+        fun isSelfReplyAsLatestMessage(notification: Notification?): Boolean {
+            if (notification == null) return false
+            val extras = notification.extras
+
+            val remoteInputHistory = extras?.getCharSequenceArray(Notification.EXTRA_REMOTE_INPUT_HISTORY)
+            if (!remoteInputHistory.isNullOrEmpty() && remoteInputHistory.any { !it.isNullOrBlank() }) {
+                return true
+            }
+
+            val messagingStyle = runCatching {
+                NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
+            }.getOrNull() ?: return false
+
+            val lastMessage = messagingStyle.messages.lastOrNull() ?: return false
+            val lastPerson = lastMessage.person ?: return true
+
+            val selfUser = messagingStyle.user
+            val selfDisplayName = extras
+                ?.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)
+                ?.toString()
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+
+            return isSamePersonAsSelf(
+                candidate = lastPerson,
+                selfUser = selfUser,
+                selfDisplayName = selfDisplayName,
+            )
+        }
+
+        private fun isSamePersonAsSelf(
+            candidate: androidx.core.app.Person,
+            selfUser: androidx.core.app.Person?,
+            selfDisplayName: String?,
+        ): Boolean {
+            if (selfUser != null) {
+                if (candidate == selfUser) return true
+
+                val candidateKey = candidate.key?.trim()?.takeIf { it.isNotEmpty() }
+                val selfKey = selfUser.key?.trim()?.takeIf { it.isNotEmpty() }
+                if (candidateKey != null && selfKey != null && candidateKey == selfKey) {
+                    return true
+                }
+
+                val candidateUri = candidate.uri?.trim()?.takeIf { it.isNotEmpty() }
+                val selfUri = selfUser.uri?.trim()?.takeIf { it.isNotEmpty() }
+                if (candidateUri != null && selfUri != null && candidateUri.equals(selfUri, ignoreCase = true)) {
+                    return true
+                }
+
+                val candidateName = candidate.name?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                val selfUserName = selfUser.name?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                if (candidateName != null && selfUserName != null && candidateName.equals(selfUserName, ignoreCase = true)) {
+                    return true
+                }
+            }
+
+            val candidateName = candidate.name?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            if (candidateName != null && selfDisplayName != null && candidateName.equals(selfDisplayName, ignoreCase = true)) {
+                return true
+            }
+
+            return false
+        }
+
         fun isActiveBedtimeModeNotification(
             context: Context,
             sbn: StatusBarNotification,
@@ -1186,6 +1254,7 @@ class VeilNotificationListener : NotificationListenerService() {
     private var backTapDetector: BackTapDetector? = null
     private var isScreenReceiverRegistered: Boolean = false
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val pendingSelfReplyCancels = mutableMapOf<String, Runnable>()
     private var cameraManager: CameraManager? = null
     @Volatile
     private var torchCameraId: String? = null
@@ -1235,6 +1304,7 @@ class VeilNotificationListener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        clearAllPendingSelfReplyCancels()
         stopBackTapMonitoring()
         super.onListenerDisconnected()
         synchronized(lock) {
@@ -1252,6 +1322,7 @@ class VeilNotificationListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        clearAllPendingSelfReplyCancels()
         stopBackTapMonitoring()
         super.onDestroy()
     }
@@ -1512,6 +1583,51 @@ class VeilNotificationListener : NotificationListenerService() {
         }
     }
 
+    private fun scheduleSelfReplySystemShadeCancel(sbnKey: String) {
+        if (sbnKey.isBlank()) return
+        val cancelRunnable = object : Runnable {
+            override fun run() {
+                val shouldCancel = synchronized(lock) {
+                    if (pendingSelfReplyCancels[sbnKey] === this) {
+                        pendingSelfReplyCancels.remove(sbnKey)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (shouldCancel) {
+                    runCatching { cancelNotification(sbnKey) }
+                }
+            }
+        }
+        synchronized(lock) {
+            pendingSelfReplyCancels.remove(sbnKey)?.let { previous ->
+                mainHandler.removeCallbacks(previous)
+            }
+            pendingSelfReplyCancels[sbnKey] = cancelRunnable
+        }
+        mainHandler.postDelayed(cancelRunnable, SELF_REPLY_CANCEL_DELAY_MS)
+    }
+
+    private fun cancelPendingSelfReplySystemShadeCancel(sbnKey: String) {
+        if (sbnKey.isBlank()) return
+        val previous = synchronized(lock) {
+            pendingSelfReplyCancels.remove(sbnKey)
+        }
+        if (previous != null) {
+            mainHandler.removeCallbacks(previous)
+        }
+    }
+
+    private fun clearAllPendingSelfReplyCancels() {
+        val runnables = synchronized(lock) {
+            val snapshot = pendingSelfReplyCancels.values.toList()
+            pendingSelfReplyCancels.clear()
+            snapshot
+        }
+        runnables.forEach { mainHandler.removeCallbacks(it) }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
         if (activeInstance == null) {
@@ -1520,6 +1636,26 @@ class VeilNotificationListener : NotificationListenerService() {
         if (sbn != null) {
             val key = sbn.key
             val pkg = sbn.packageName
+            val isExternalSelfReply = !key.isNullOrBlank() &&
+                !pkg.isNullOrBlank() &&
+                pkg != applicationContext.packageName &&
+                isSelfReplyAsLatestMessage(sbn.notification)
+            if (isExternalSelfReply) {
+                synchronized(lock) {
+                    locallyDismissedKeys.add(key)
+                    activeEntriesByKey.remove(key)
+                    activeReplyableByKey.remove(key)
+                    activeRawPackagesByKey.remove(key)
+                    activeBedtimeNotificationKeys.remove(key)
+                    publishSnapshotLocked(isConnected = activeInstance != null)
+                }
+                scheduleSelfReplySystemShadeCancel(key)
+                return
+            }
+
+            if (!key.isNullOrBlank()) {
+                cancelPendingSelfReplySystemShadeCancel(key)
+            }
             synchronized(lock) {
                 if (!key.isNullOrBlank()) {
                     locallyDismissedKeys.remove(key)
@@ -1556,6 +1692,9 @@ class VeilNotificationListener : NotificationListenerService() {
         }
         if (sbn != null) {
             val key = sbn.key
+            if (!key.isNullOrBlank()) {
+                cancelPendingSelfReplySystemShadeCancel(key)
+            }
             synchronized(lock) {
                 if (!key.isNullOrBlank()) {
                     locallyDismissedKeys.remove(key)
@@ -1581,6 +1720,15 @@ class VeilNotificationListener : NotificationListenerService() {
                 currentActive.forEach { sbn ->
                     val sbnKey = sbn.key
                     val sbnPkg = sbn.packageName
+                    val isExternalSelfReply = !sbnKey.isNullOrBlank() &&
+                        !sbnPkg.isNullOrBlank() &&
+                        sbnPkg != applicationContext.packageName &&
+                        isSelfReplyAsLatestMessage(sbn.notification)
+                    if (isExternalSelfReply) {
+                        activeKeys.add(sbnKey)
+                        locallyDismissedKeys.add(sbnKey)
+                        return@forEach
+                    }
                     if (!sbnKey.isNullOrBlank()) {
                         activeKeys.add(sbnKey)
                         if (!sbnPkg.isNullOrBlank() && sbnPkg != applicationContext.packageName) {
