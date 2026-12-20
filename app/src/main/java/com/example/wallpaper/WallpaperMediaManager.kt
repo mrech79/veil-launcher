@@ -56,6 +56,19 @@ data class WallpaperApplyResult(
     val appliedToSystemStatic: Boolean,
 )
 
+data class ImportedPhotoResult(
+    val file: File,
+    val displayName: String,
+    val dimensions: Pair<Int, Int>,
+    val brightnessScore: Float,
+)
+
+data class ImportedPoolResult(
+    val paths: List<String>,
+    val names: List<String>,
+    val brightnessScores: Map<String, Float>,
+)
+
 object WallpaperMediaManager {
 
     private const val WALLPAPERS_DIR = "wallpapers"
@@ -291,7 +304,7 @@ object WallpaperMediaManager {
         context: Context,
         uri: Uri,
         prefix: String = "photo",
-    ): Triple<File, String, Pair<Int, Int>>? = withContext(Dispatchers.IO) {
+    ): ImportedPhotoResult? = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val displayName = resolveDisplayName(context, uri) ?: "Wallpaper photo"
 
@@ -329,6 +342,7 @@ object WallpaperMediaManager {
             decoded.recycle()
         }
 
+        val brightnessScore = WallpaperBrightnessScorer.computeBitmapBrightness(oriented)
         val outFile = File(wallpapersDir(context), "${prefix}_${UUID.randomUUID()}.jpg")
         FileOutputStream(outFile).use { fos ->
             oriented.compress(Bitmap.CompressFormat.JPEG, 94, fos)
@@ -336,7 +350,12 @@ object WallpaperMediaManager {
         val dims = oriented.width to oriented.height
         oriented.recycle()
 
-        Triple(outFile, displayName, dims)
+        ImportedPhotoResult(
+            file = outFile,
+            displayName = displayName,
+            dimensions = dims,
+            brightnessScore = brightnessScore,
+        )
     }
 
     suspend fun importPhotoDraft(
@@ -345,34 +364,38 @@ object WallpaperMediaManager {
         fitMode: String = WallpaperFitMode.COVER,
     ): PendingWallpaperDraft? = withContext(Dispatchers.IO) {
         val imported = importPhotoToFile(context, uri, prefix = "photo_src") ?: return@withContext null
-        val (srcFile, name, srcDims) = imported
         val (targetW, targetH) = computeTargetWallpaperSize(context)
         PendingWallpaperDraft(
             kind = WallpaperKind.PHOTO,
-            mediaPath = srcFile.absolutePath,
-            displayName = name,
+            mediaPath = imported.file.absolutePath,
+            displayName = imported.displayName,
             fitMode = fitMode,
-            sourceDimensions = "${srcDims.first}×${srcDims.second}",
+            sourceDimensions = "${imported.dimensions.first}×${imported.dimensions.second}",
             formattedDimensions = "${targetW}×${targetH}",
             tracksHubSource = true,
+            brightnessScore = imported.brightnessScore,
         )
     }
 
     suspend fun importMultiPhotoPool(
         context: Context,
         uris: List<Uri>,
-    ): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
-        val paths = ArrayList<String>(uris.size.coerceAtMost(MAX_MULTI_SELECT_PHOTOS))
-        val names = ArrayList<String>(uris.size.coerceAtMost(MAX_MULTI_SELECT_PHOTOS))
+    ): ImportedPoolResult = withContext(Dispatchers.IO) {
+        val capacity = uris.size.coerceAtMost(MAX_MULTI_SELECT_PHOTOS)
+        val paths = ArrayList<String>(capacity)
+        val names = ArrayList<String>(capacity)
+        val scores = LinkedHashMap<String, Float>(capacity)
         uris.take(MAX_MULTI_SELECT_PHOTOS).forEach { uri ->
             coroutineContext.ensureActive()
             val imported = importPhotoToFile(context, uri, prefix = "pool_photo")
             if (imported != null) {
-                paths.add(imported.first.absolutePath)
-                names.add(imported.second)
+                val path = imported.file.absolutePath
+                paths.add(path)
+                names.add(imported.displayName)
+                scores[path] = imported.brightnessScore
             }
         }
-        paths to names
+        ImportedPoolResult(paths = paths, names = names, brightnessScores = scores)
     }
 
     fun buildStaticPhotoDraftFromPath(
@@ -451,7 +474,9 @@ object WallpaperMediaManager {
 
         var dimsLabel: String? = null
         var durationLabel: String? = null
+        var brightnessScore = WallpaperBrightnessScorer.DEFAULT_BRIGHTNESS_SCORE
         val retriever = MediaMetadataRetriever()
+        var representativeFrame: Bitmap? = null
         runCatching {
             retriever.setDataSource(outFile.absolutePath)
             val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
@@ -464,7 +489,32 @@ object WallpaperMediaManager {
             if (durMs != null && durMs > 0L) {
                 durationLabel = String.format(java.util.Locale.US, "%.1fs", durMs / 1000f)
             }
+            val sampleTimeUs = if (durMs != null && durMs >= 1_500L) {
+                minOf(durMs / 3L, 1_500L) * 1_000L
+            } else {
+                0L
+            }
+            representativeFrame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(
+                    sampleTimeUs,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    128,
+                    128,
+                ) ?: retriever.getScaledFrameAtTime(
+                    0L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    128,
+                    128,
+                )
+            } else {
+                retriever.getFrameAtTime(sampleTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            }
+            representativeFrame?.let { frame ->
+                brightnessScore = WallpaperBrightnessScorer.computeBitmapBrightness(frame)
+            }
         }.also {
+            representativeFrame?.let { if (!it.isRecycled) it.recycle() }
             runCatching { retriever.release() }
         }
 
@@ -476,6 +526,7 @@ object WallpaperMediaManager {
             sourceDimensions = dimsLabel,
             durationLabel = durationLabel,
             tracksHubSource = true,
+            brightnessScore = brightnessScore,
         )
     }
 
@@ -505,18 +556,22 @@ object WallpaperMediaManager {
     suspend fun importMultiVideoPool(
         context: Context,
         uris: List<Uri>,
-    ): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
-        val paths = ArrayList<String>(uris.size.coerceAtMost(MAX_MULTI_SELECT_VIDEOS))
-        val names = ArrayList<String>(uris.size.coerceAtMost(MAX_MULTI_SELECT_VIDEOS))
+    ): ImportedPoolResult = withContext(Dispatchers.IO) {
+        val capacity = uris.size.coerceAtMost(MAX_MULTI_SELECT_VIDEOS)
+        val paths = ArrayList<String>(capacity)
+        val names = ArrayList<String>(capacity)
+        val scores = LinkedHashMap<String, Float>(capacity)
         uris.take(MAX_MULTI_SELECT_VIDEOS).forEach { uri ->
             coroutineContext.ensureActive()
             val imported = importVideoToFile(context, uri, prefix = "pool_video")
             if (imported != null) {
-                paths.add(imported.first.absolutePath)
+                val path = imported.first.absolutePath
+                paths.add(path)
                 names.add(imported.second)
+                scores[path] = WallpaperBrightnessScorer.scoreVideoFile(path)
             }
         }
-        paths to names
+        ImportedPoolResult(paths = paths, names = names, brightnessScores = scores)
     }
 
     suspend fun buildVideoDraftFromPath(

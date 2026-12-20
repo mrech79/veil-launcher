@@ -208,6 +208,17 @@
                 <action android:name="com.example.ACTION_WAKE_UP_ALARM" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".service.SolarShuffleReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="com.example.ACTION_SOLAR_SHUFFLE_TRANSITION" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name="com.spotify.sdk.android.auth.browser.RedirectUriReceiverActivity"
             tools:node="remove" />

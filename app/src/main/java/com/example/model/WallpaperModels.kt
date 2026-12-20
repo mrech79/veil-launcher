@@ -524,7 +524,72 @@ object SeasonalDynamicWeatherMapper {
         return isTwilightByClock(nowMs)
     }
 
-    private fun parseClockMinutesFromIso(iso: String?): Int? {
+    const val DEFAULT_SUNRISE_MINUTES = 6 * 60
+    const val DEFAULT_SUNSET_MINUTES = 19 * 60
+    const val EVENING_LEAD_MINUTES = 2 * 60
+
+    fun extractSunMinutes(weatherState: WeatherState): Pair<Int, Int>? {
+        if (weatherState !is WeatherState.Loaded) return null
+        val sunriseMins = parseClockMinutesFromIso(weatherState.sunriseTimeIso) ?: return null
+        val sunsetMins = parseClockMinutesFromIso(weatherState.sunsetTimeIso) ?: return null
+        return if (sunsetMins > sunriseMins) sunriseMins to sunsetMins else null
+    }
+
+    fun resolveSunMinutes(
+        weatherState: WeatherState = WeatherState.Loading,
+        cachedSunriseMinutes: Int? = null,
+        cachedSunsetMinutes: Int? = null,
+    ): Pair<Int, Int> {
+        extractSunMinutes(weatherState)?.let { return it }
+        if (cachedSunriseMinutes != null &&
+            cachedSunsetMinutes != null &&
+            cachedSunsetMinutes > cachedSunriseMinutes
+        ) {
+            return cachedSunriseMinutes to cachedSunsetMinutes
+        }
+        return DEFAULT_SUNRISE_MINUTES to DEFAULT_SUNSET_MINUTES
+    }
+
+    fun resolveSolarWindow(
+        sunriseMinutes: Int,
+        sunsetMinutes: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): SolarWindowInfo {
+        val safeSunrise = sunriseMinutes.coerceIn(0, 23 * 60 + 58)
+        val safeSunset = sunsetMinutes.coerceIn(safeSunrise + 1, 23 * 60 + 59)
+        val eveningStart = (safeSunset - EVENING_LEAD_MINUTES).coerceAtLeast(safeSunrise + 1)
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val currentMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val todayEpochDay = WallpaperShuffleResolver.localEpochDay(nowMs)
+        val (window, cycleDay) = when {
+            currentMins in safeSunrise until eveningStart -> SolarWindow.DAYTIME to todayEpochDay
+            currentMins >= eveningStart -> SolarWindow.EVENING_NIGHT to todayEpochDay
+            else -> SolarWindow.EVENING_NIGHT to (todayEpochDay - 1L)
+        }
+        return SolarWindowInfo(
+            window = window,
+            windowKey = "$cycleDay:${window.name}",
+            sunriseMinutes = safeSunrise,
+            sunsetMinutes = safeSunset,
+            eveningStartMinutes = eveningStart,
+        )
+    }
+
+    fun resolveSolarWindowForState(
+        weatherState: WeatherState = WeatherState.Loading,
+        cachedSunriseMinutes: Int? = null,
+        cachedSunsetMinutes: Int? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): SolarWindowInfo {
+        val (sunrise, sunset) = resolveSunMinutes(
+            weatherState = weatherState,
+            cachedSunriseMinutes = cachedSunriseMinutes,
+            cachedSunsetMinutes = cachedSunsetMinutes,
+        )
+        return resolveSolarWindow(sunrise, sunset, nowMs)
+    }
+
+    fun parseClockMinutesFromIso(iso: String?): Int? {
         if (iso.isNullOrBlank()) return null
         val tIdx = iso.indexOf('T')
         if (tIdx < 0 || tIdx + 5 >= iso.length) return null
@@ -750,21 +815,39 @@ object SeasonalDynamicWeatherMapper {
     }
 }
 
+enum class SolarWindow {
+    DAYTIME,
+    EVENING_NIGHT,
+}
+
+@Immutable
+data class SolarWindowInfo(
+    val window: SolarWindow,
+    val windowKey: String,
+    val sunriseMinutes: Int,
+    val sunsetMinutes: Int,
+    val eveningStartMinutes: Int,
+)
+
 @Immutable
 @JsonClass(generateAdapter = true)
 data class WallpaperHubState(
     val sourceKind: String = WallpaperSourceKind.SYSTEM,
     val photoPoolPaths: List<String> = emptyList(),
     val photoPoolNames: List<String> = emptyList(),
+    val photoBrightnessScores: Map<String, Float> = emptyMap(),
     val activePhotoIndex: Int = 0,
     val isPhotoPinned: Boolean = false,
     val activeLandscapeIndex: Int = 0,
-    val lastShuffleEpochDay: Long = 0L,
+    val lastSolarWindowKey: String? = null,
+    val cachedSunriseMinutes: Int? = null,
+    val cachedSunsetMinutes: Int? = null,
     val previewWeatherMode: String = DynamicPreviewWeatherMode.AUTO,
     val activeVideoPath: String? = null,
     val activeVideoName: String? = null,
     val videoPoolPaths: List<String> = emptyList(),
     val videoPoolNames: List<String> = emptyList(),
+    val videoBrightnessScores: Map<String, Float> = emptyMap(),
     val activeVideoIndex: Int = 0,
     val isVideoPinned: Boolean = false,
 ) {
@@ -774,8 +857,27 @@ data class WallpaperHubState(
     val isVideoSolarShuffle: Boolean
         get() = effectiveVideoPaths().size > 1 && !isVideoPinned
 
+    val isActiveSolarShuffle: Boolean
+        get() = when (sourceKind) {
+            WallpaperSourceKind.UPLOADED_PHOTOS -> isPhotoSolarShuffle
+            WallpaperSourceKind.VIDEO -> isVideoSolarShuffle
+            else -> false
+        }
+
     val isMultiPhotoShuffling: Boolean
         get() = sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS && isPhotoSolarShuffle
+
+    fun withSunTimesFromWeather(weatherState: WeatherState): WallpaperHubState {
+        val (sunrise, sunset) = SeasonalDynamicWeatherMapper.extractSunMinutes(weatherState) ?: return this
+        return if (cachedSunriseMinutes == sunrise && cachedSunsetMinutes == sunset) {
+            this
+        } else {
+            copy(
+                cachedSunriseMinutes = sunrise,
+                cachedSunsetMinutes = sunset,
+            )
+        }
+    }
 
     fun activeLandscape(): BuiltInLandscapeItem =
         BuiltInLandscapeCatalog.itemAt(activeLandscapeIndex)
@@ -863,122 +965,252 @@ data class WallpaperHubState(
 }
 
 object WallpaperShuffleResolver {
+    const val DEFAULT_BRIGHTNESS_SCORE = 0.5f
+
     fun localEpochDay(nowMs: Long = System.currentTimeMillis()): Long {
         val tz = TimeZone.getDefault()
         val offsetMs = tz.getOffset(nowMs).toLong()
         return (nowMs + offsetMs) / 86_400_000L
     }
 
-    fun rotateIfNewDay(
+    /**
+     * Sorts [paths] by cached luminance score and returns the indices belonging to the active
+     * [window]:
+     * - [SolarWindow.DAYTIME]: top 50% brightest items.
+     * - [SolarWindow.EVENING_NIGHT]: bottom 50% darkest items.
+     * - Single-item collections use index 0 for both windows.
+     */
+    fun candidateIndicesForWindow(
+        paths: List<String>,
+        brightnessScores: Map<String, Float>,
+        window: SolarWindow,
+    ): List<Int> {
+        val count = paths.size
+        if (count == 0) return emptyList()
+        if (count == 1) return listOf(0)
+        val sortedAsc = paths.indices.sortedWith(
+            compareBy<Int>(
+                { brightnessScores[paths[it]] ?: DEFAULT_BRIGHTNESS_SCORE },
+                { it },
+            ),
+        )
+        val halfCount = (count + 1) / 2
+        return when (window) {
+            SolarWindow.DAYTIME -> sortedAsc.takeLast(halfCount)
+            SolarWindow.EVENING_NIGHT -> sortedAsc.take(halfCount)
+        }
+    }
+
+    fun pickInitialIndexForCurrentWindow(
+        paths: List<String>,
+        brightnessScores: Map<String, Float>,
+        weatherState: WeatherState = WeatherState.Loading,
+        cachedSunriseMinutes: Int? = null,
+        cachedSunsetMinutes: Int? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Pair<Int, SolarWindowInfo> {
+        val windowInfo = SeasonalDynamicWeatherMapper.resolveSolarWindowForState(
+            weatherState = weatherState,
+            cachedSunriseMinutes = cachedSunriseMinutes,
+            cachedSunsetMinutes = cachedSunsetMinutes,
+            nowMs = nowMs,
+        )
+        val candidates = candidateIndicesForWindow(paths, brightnessScores, windowInfo.window)
+        val picked = if (candidates.isEmpty()) {
+            0
+        } else {
+            candidates[kotlin.random.Random.nextInt(candidates.size)]
+        }
+        return picked to windowInfo
+    }
+
+    /**
+     * Triggers an automatic Brightness-Based Solar Shuffle when the active time-of-day window
+     * transitions at Sunrise or 2 hours before Sunset while Solar Shuffle is active.
+     */
+    fun rotateIfSolarWindowChanged(
         state: WallpaperHubState,
+        weatherState: WeatherState = WeatherState.Loading,
         nowMs: Long = System.currentTimeMillis(),
     ): WallpaperHubState {
-        val today = localEpochDay(nowMs)
-        if (state.lastShuffleEpochDay <= 0L) {
-            return state.copy(lastShuffleEpochDay = today)
+        val synced = state.withSunTimesFromWeather(weatherState)
+        val windowInfo = SeasonalDynamicWeatherMapper.resolveSolarWindowForState(
+            weatherState = weatherState,
+            cachedSunriseMinutes = synced.cachedSunriseMinutes,
+            cachedSunsetMinutes = synced.cachedSunsetMinutes,
+            nowMs = nowMs,
+        )
+        if (synced.lastSolarWindowKey == windowInfo.windowKey) {
+            return synced
         }
-        if (today <= state.lastShuffleEpochDay) {
-            return state
-        }
-        return when (state.sourceKind) {
-            WallpaperSourceKind.UPLOADED_PHOTOS -> if (state.photoPoolPaths.size > 1 && !state.isPhotoPinned) {
-                state.copy(
-                    activePhotoIndex = (state.activePhotoIndex + 1) % state.photoPoolPaths.size,
-                    lastShuffleEpochDay = today,
-                )
-            } else {
-                state.copy(lastShuffleEpochDay = today)
+
+        return when (synced.sourceKind) {
+            WallpaperSourceKind.UPLOADED_PHOTOS -> {
+                val paths = synced.photoPoolPaths
+                if (paths.isEmpty() || synced.isPhotoPinned) {
+                    synced.copy(lastSolarWindowKey = windowInfo.windowKey)
+                } else if (paths.size == 1) {
+                    synced.copy(
+                        activePhotoIndex = 0,
+                        lastSolarWindowKey = windowInfo.windowKey,
+                    )
+                } else {
+                    val candidates = candidateIndicesForWindow(
+                        paths = paths,
+                        brightnessScores = synced.photoBrightnessScores,
+                        window = windowInfo.window,
+                    )
+                    val currentIdx = ((synced.activePhotoIndex % paths.size) + paths.size) % paths.size
+                    if (synced.lastSolarWindowKey == null && currentIdx in candidates) {
+                        synced.copy(
+                            activePhotoIndex = currentIdx,
+                            lastSolarWindowKey = windowInfo.windowKey,
+                        )
+                    } else {
+                        val nextIdx = pickDifferentFromCandidates(candidates, currentIdx)
+                        synced.copy(
+                            activePhotoIndex = nextIdx,
+                            lastSolarWindowKey = windowInfo.windowKey,
+                        )
+                    }
+                }
             }
+
             WallpaperSourceKind.VIDEO -> {
-                val videoPaths = state.effectiveVideoPaths()
-                val videoNames = state.effectiveVideoNames()
-                if (videoPaths.size > 1 && !state.isVideoPinned) {
-                    val nextIdx = (state.activeVideoIndex + 1) % videoPaths.size
-                    state.copy(
+                val videoPaths = synced.effectiveVideoPaths()
+                val videoNames = synced.effectiveVideoNames()
+                if (videoPaths.isEmpty() || synced.isVideoPinned) {
+                    synced.copy(lastSolarWindowKey = windowInfo.windowKey)
+                } else if (videoPaths.size == 1) {
+                    synced.copy(
+                        videoPoolPaths = videoPaths,
+                        videoPoolNames = videoNames,
+                        activeVideoIndex = 0,
+                        activeVideoPath = videoPaths[0],
+                        activeVideoName = videoNames.getOrNull(0),
+                        lastSolarWindowKey = windowInfo.windowKey,
+                    )
+                } else {
+                    val candidates = candidateIndicesForWindow(
+                        paths = videoPaths,
+                        brightnessScores = synced.videoBrightnessScores,
+                        window = windowInfo.window,
+                    )
+                    val currentIdx = ((synced.activeVideoIndex % videoPaths.size) + videoPaths.size) % videoPaths.size
+                    val nextIdx = if (synced.lastSolarWindowKey == null && currentIdx in candidates) {
+                        currentIdx
+                    } else {
+                        pickDifferentFromCandidates(candidates, currentIdx)
+                    }
+                    synced.copy(
                         videoPoolPaths = videoPaths,
                         videoPoolNames = videoNames,
                         activeVideoIndex = nextIdx,
                         activeVideoPath = videoPaths[nextIdx],
                         activeVideoName = videoNames.getOrNull(nextIdx),
-                        lastShuffleEpochDay = today,
+                        lastSolarWindowKey = windowInfo.windowKey,
                     )
-                } else {
-                    state.copy(lastShuffleEpochDay = today)
                 }
             }
-            WallpaperSourceKind.BUILT_IN_LANDSCAPES -> {
-                val count = BuiltInLandscapeCatalog.items.size.coerceAtLeast(1)
-                state.copy(
-                    activeLandscapeIndex = (state.activeLandscapeIndex + 1) % count,
-                    lastShuffleEpochDay = today,
-                )
-            }
-            else -> state.copy(lastShuffleEpochDay = today)
+
+            else -> synced.copy(lastSolarWindowKey = windowInfo.windowKey)
         }
     }
 
+    /**
+     * Manual Shuffle for Photos: picks a different item from the current active time-of-day
+     * brightness half (top 50% brightest in Daytime, bottom 50% darkest in Evening/Night).
+     */
     fun shufflePhotos(
         state: WallpaperHubState,
+        weatherState: WeatherState = WeatherState.Loading,
         nowMs: Long = System.currentTimeMillis(),
     ): WallpaperHubState {
-        val count = state.photoPoolPaths.size
-        if (count == 0) return state
-        val today = localEpochDay(nowMs)
-        val currentIdx = ((state.activePhotoIndex % count) + count) % count
-        val nextIdx = pickDifferentIndex(currentIdx, count)
-        return state.copy(
+        val synced = state.withSunTimesFromWeather(weatherState)
+        val count = synced.photoPoolPaths.size
+        if (count == 0) return synced
+        val windowInfo = SeasonalDynamicWeatherMapper.resolveSolarWindowForState(
+            weatherState = weatherState,
+            cachedSunriseMinutes = synced.cachedSunriseMinutes,
+            cachedSunsetMinutes = synced.cachedSunsetMinutes,
+            nowMs = nowMs,
+        )
+        val candidates = candidateIndicesForWindow(
+            paths = synced.photoPoolPaths,
+            brightnessScores = synced.photoBrightnessScores,
+            window = windowInfo.window,
+        )
+        val currentIdx = ((synced.activePhotoIndex % count) + count) % count
+        val nextIdx = pickDifferentFromCandidates(candidates, currentIdx)
+        return synced.copy(
             sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
             activePhotoIndex = nextIdx,
-            isPhotoPinned = false,
-            lastShuffleEpochDay = today,
+            isPhotoPinned = count <= 1,
+            lastSolarWindowKey = windowInfo.windowKey,
         )
     }
 
+    /**
+     * Manual Shuffle for Videos: picks a different item from the current active time-of-day
+     * brightness half (top 50% brightest in Daytime, bottom 50% darkest in Evening/Night).
+     */
     fun shuffleVideos(
         state: WallpaperHubState,
+        weatherState: WeatherState = WeatherState.Loading,
         nowMs: Long = System.currentTimeMillis(),
     ): WallpaperHubState {
-        val videoPaths = state.effectiveVideoPaths()
-        val videoNames = state.effectiveVideoNames()
+        val synced = state.withSunTimesFromWeather(weatherState)
+        val videoPaths = synced.effectiveVideoPaths()
+        val videoNames = synced.effectiveVideoNames()
         val count = videoPaths.size
-        if (count == 0) return state
-        val today = localEpochDay(nowMs)
-        val currentIdx = ((state.activeVideoIndex % count) + count) % count
-        val nextIdx = pickDifferentIndex(currentIdx, count)
-        return state.copy(
+        if (count == 0) return synced
+        val windowInfo = SeasonalDynamicWeatherMapper.resolveSolarWindowForState(
+            weatherState = weatherState,
+            cachedSunriseMinutes = synced.cachedSunriseMinutes,
+            cachedSunsetMinutes = synced.cachedSunsetMinutes,
+            nowMs = nowMs,
+        )
+        val candidates = candidateIndicesForWindow(
+            paths = videoPaths,
+            brightnessScores = synced.videoBrightnessScores,
+            window = windowInfo.window,
+        )
+        val currentIdx = ((synced.activeVideoIndex % count) + count) % count
+        val nextIdx = pickDifferentFromCandidates(candidates, currentIdx)
+        return synced.copy(
             sourceKind = WallpaperSourceKind.VIDEO,
             videoPoolPaths = videoPaths,
             videoPoolNames = videoNames,
             activeVideoIndex = nextIdx,
             activeVideoPath = videoPaths[nextIdx],
             activeVideoName = videoNames.getOrNull(nextIdx),
-            isVideoPinned = false,
-            lastShuffleEpochDay = today,
+            isVideoPinned = count <= 1,
+            lastSolarWindowKey = windowInfo.windowKey,
         )
     }
 
     fun advanceNext(
         state: WallpaperHubState,
+        weatherState: WeatherState = WeatherState.Loading,
         nowMs: Long = System.currentTimeMillis(),
     ): WallpaperHubState = when (state.sourceKind) {
-        WallpaperSourceKind.UPLOADED_PHOTOS -> shufflePhotos(state, nowMs)
-        WallpaperSourceKind.VIDEO -> shuffleVideos(state, nowMs)
+        WallpaperSourceKind.UPLOADED_PHOTOS -> shufflePhotos(state, weatherState, nowMs)
+        WallpaperSourceKind.VIDEO -> shuffleVideos(state, weatherState, nowMs)
         WallpaperSourceKind.BUILT_IN_LANDSCAPES -> {
-            val today = localEpochDay(nowMs)
             val count = BuiltInLandscapeCatalog.items.size.coerceAtLeast(1)
             state.copy(
                 activeLandscapeIndex = (state.activeLandscapeIndex + 1) % count,
-                lastShuffleEpochDay = today,
             )
         }
         else -> state
     }
 
-    private fun pickDifferentIndex(currentIndex: Int, size: Int): Int {
-        if (size <= 1) return 0
-        if (size == 2) return 1 - currentIndex
-        val offset = 1 + kotlin.random.Random.nextInt(size - 1)
-        return (currentIndex + offset) % size
+    private fun pickDifferentFromCandidates(candidates: List<Int>, currentIndex: Int): Int {
+        if (candidates.isEmpty()) return currentIndex.coerceAtLeast(0)
+        if (candidates.size == 1) return candidates.first()
+        val different = candidates.filter { it != currentIndex }
+        if (different.isEmpty()) return candidates.first()
+        return different[kotlin.random.Random.nextInt(different.size)]
     }
 }
 
@@ -1014,5 +1246,6 @@ data class PendingWallpaperDraft(
     val seasonalConfig: SeasonalWallpaperConfig? = null,
     val encodedVideoAvailable: Boolean = true,
     val tracksHubSource: Boolean = false,
+    val brightnessScore: Float? = null,
 )
 

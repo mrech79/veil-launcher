@@ -35,6 +35,7 @@ import com.example.model.WallpaperShuffleResolver
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
 import com.example.wallpaper.SeasonalWallpaperEngine
+import com.example.wallpaper.WallpaperBrightnessScorer
 import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +85,7 @@ class VeilWallpaperService : WallpaperService() {
         private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         @Volatile private var lastDynamicWeatherSyncElapsedMs = 0L
         @Volatile private var dynamicWeatherSyncInFlight = false
+        @Volatile private var solarShuffleCheckInFlight = false
 
         private val frameCallback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
@@ -114,13 +116,13 @@ class VeilWallpaperService : WallpaperService() {
                     Intent.ACTION_USER_PRESENT -> {
                         isLockScreenShowing = false
                         refreshActiveSpec(forceReload = true)
-                        maybeRotateDailyShuffle()
+                        maybeRotateSolarWindowShuffle()
                         maybeSyncDynamicWeather(minIntervalMs = UNLOCK_WEATHER_SYNC_COOLDOWN_MS)
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
                         refreshActiveSpec(forceReload = true)
-                        maybeRotateDailyShuffle()
+                        maybeRotateSolarWindowShuffle()
                     }
                 }
             }
@@ -172,7 +174,7 @@ class VeilWallpaperService : WallpaperService() {
             if (visible) {
                 isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
                 refreshActiveSpec(forceReload = false)
-                maybeRotateDailyShuffle()
+                maybeRotateSolarWindowShuffle()
                 maybeSyncDynamicWeather(minIntervalMs = PERIODIC_WEATHER_SYNC_COOLDOWN_MS)
                 runCatching {
                     val mp = mediaPlayer
@@ -560,26 +562,55 @@ class VeilWallpaperService : WallpaperService() {
             kind == WallpaperKind.SEASONAL_VIDEO &&
                 (seasonalConfig != null || mediaPath.isNullOrBlank() || mediaPlayer == null)
 
-        private fun maybeRotateDailyShuffle() {
-            val latest = WallpaperConfigStore.read(applicationContext)
-            val rotatedHub = WallpaperShuffleResolver.rotateIfNewDay(latest.hubState)
-            if (rotatedHub == latest.hubState) return
+        private fun maybeRotateSolarWindowShuffle() {
+            if (solarShuffleCheckInFlight) return
+            solarShuffleCheckInFlight = true
             serviceScope.launch {
-                val weatherRepo = WeatherRepository(applicationContext)
-                val weatherState = if (weatherRepo.hasLocationPermission()) {
-                    weatherRepo.fetchCurrentWeather()
-                } else {
-                    WeatherState.NeedsPermission
+                try {
+                    val latest = WallpaperConfigStore.read(applicationContext)
+                    val scoredHub = WallpaperBrightnessScorer.ensureCachedScores(latest.hubState)
+                    val quickRotated = WallpaperShuffleResolver.rotateIfSolarWindowChanged(scoredHub)
+                    if (quickRotated == latest.hubState) {
+                        SolarShuffleScheduler.syncSchedule(applicationContext, quickRotated)
+                        return@launch
+                    }
+
+                    val weatherRepo = WeatherRepository(applicationContext)
+                    val weatherState = if (weatherRepo.hasLocationPermission()) {
+                        weatherRepo.fetchCurrentWeather()
+                    } else {
+                        WeatherState.NeedsPermission
+                    }
+                    val finalHub = WallpaperShuffleResolver.rotateIfSolarWindowChanged(
+                        state = scoredHub,
+                        weatherState = weatherState,
+                    )
+                    val activeMediaChanged =
+                        finalHub.activePhotoIndex != latest.hubState.activePhotoIndex ||
+                            finalHub.activeVideoIndex != latest.hubState.activeVideoIndex ||
+                            finalHub.activeVideoPath != latest.hubState.activeVideoPath
+                    val prefsRepo = LauncherPreferencesRepository(applicationContext)
+                    if (activeMediaChanged) {
+                        WallpaperMediaManager.syncTrackingSlotsWithHub(
+                            context = applicationContext,
+                            hubState = finalHub,
+                            weatherState = weatherState,
+                            currentHome = latest.home,
+                            currentLock = latest.lock,
+                            prefsRepository = prefsRepo,
+                        )
+                        renderHandler?.post { refreshActiveSpec(forceReload = true) }
+                    } else if (finalHub != latest.hubState) {
+                        prefsRepo.setWallpaperHubState(finalHub)
+                    }
+                    SolarShuffleScheduler.syncSchedule(
+                        context = applicationContext,
+                        hubState = finalHub,
+                        weatherState = weatherState,
+                    )
+                } finally {
+                    solarShuffleCheckInFlight = false
                 }
-                WallpaperMediaManager.syncTrackingSlotsWithHub(
-                    context = applicationContext,
-                    hubState = rotatedHub,
-                    weatherState = weatherState,
-                    currentHome = latest.home,
-                    currentLock = latest.lock,
-                    prefsRepository = LauncherPreferencesRepository(applicationContext),
-                )
-                renderHandler?.post { refreshActiveSpec(forceReload = true) }
             }
         }
 
@@ -609,16 +640,41 @@ class VeilWallpaperService : WallpaperService() {
                     if (fetched !is WeatherState.Loaded) return@launch
 
                     val latest = WallpaperConfigStore.read(applicationContext)
-                    val nextHome = applyDynamicWeatherToSlot(latest.home, fetched, latest.hubState)
-                    val nextLock = applyDynamicWeatherToSlot(latest.lock, fetched, latest.hubState)
-                    if (nextHome != latest.home || nextLock != latest.lock) {
-                        LauncherPreferencesRepository(applicationContext).setWallpaperSpecs(
+                    val scoredHub = WallpaperBrightnessScorer.ensureCachedScores(latest.hubState)
+                    val nextHub = WallpaperShuffleResolver.rotateIfSolarWindowChanged(
+                        state = scoredHub,
+                        weatherState = fetched,
+                    )
+                    val activeMediaChanged =
+                        nextHub.activePhotoIndex != latest.hubState.activePhotoIndex ||
+                            nextHub.activeVideoIndex != latest.hubState.activeVideoIndex ||
+                            nextHub.activeVideoPath != latest.hubState.activeVideoPath
+                    val nextHome = applyDynamicWeatherToSlot(latest.home, fetched, nextHub)
+                    val nextLock = applyDynamicWeatherToSlot(latest.lock, fetched, nextHub)
+                    val prefsRepo = LauncherPreferencesRepository(applicationContext)
+                    if (activeMediaChanged) {
+                        WallpaperMediaManager.syncTrackingSlotsWithHub(
+                            context = applicationContext,
+                            hubState = nextHub,
+                            weatherState = fetched,
+                            currentHome = nextHome,
+                            currentLock = nextLock,
+                            prefsRepository = prefsRepo,
+                        )
+                        renderHandler?.post { refreshActiveSpec(forceReload = true) }
+                    } else if (nextHome != latest.home || nextLock != latest.lock || nextHub != latest.hubState) {
+                        prefsRepo.setWallpaperSpecs(
                             homeSpec = nextHome,
                             lockSpec = nextLock,
-                            hubState = latest.hubState,
+                            hubState = nextHub,
                         )
                         renderHandler?.post { refreshActiveSpec(forceReload = false) }
                     }
+                    SolarShuffleScheduler.syncSchedule(
+                        context = applicationContext,
+                        hubState = nextHub,
+                        weatherState = fetched,
+                    )
                 } finally {
                     dynamicWeatherSyncInFlight = false
                 }
