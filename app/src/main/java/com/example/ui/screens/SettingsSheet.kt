@@ -177,11 +177,13 @@ import com.example.ui.components.reorderListMovingIndex as reorderFanFolderListM
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilDialog
+import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
@@ -193,6 +195,7 @@ import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.resolveAdaptiveContrastColor
+import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
 import kotlin.math.roundToInt
 
@@ -302,6 +305,7 @@ fun SettingsBottomSheet(
     val context = LocalContext.current
     val density = LocalDensity.current
     val veilTheme = LocalVeilTheme.current
+    val dismissController = LocalVeilMenuDismissController.current
     val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
     val wallpaperLuma = state.adaptiveContrastStatus.wallpaperLuminance
     val accentColor = LocalVeilAccent.current
@@ -311,6 +315,14 @@ fun SettingsBottomSheet(
     var searchQuery by remember { mutableStateOf("") }
     var expandedGroups by remember { mutableStateOf(emptySet<String>()) }
     val actionButtonBringIntoView = remember { BringIntoViewRequester() }
+
+    VeilDismissAllEffect(
+        enabled = state.isSettingsOpen,
+        onDismiss = {
+            subDialog = null
+            onDismiss()
+        },
+    )
 
     LaunchedEffect(state.isSettingsOpen, state.settingsTargetGroupId) {
         if (!state.isSettingsOpen) {
@@ -772,7 +784,18 @@ fun SettingsBottomSheet(
         else -> stringResource(R.string.settings_privacy_full)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .veilBottomHomeSwipeToDismiss(
+                enabled = state.isSettingsOpen,
+                onSwipeUpDismiss = {
+                    subDialog = null
+                    onDismiss()
+                    dismissController.dismissAll()
+                },
+            ),
+    ) {
         AnimatedVisibility(
             visible = state.isSettingsOpen,
             enter = fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
@@ -2651,13 +2674,6 @@ fun ReplaceFolderWidgetDialog(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
-            }
-            Spacer(modifier = Modifier.width(8.dp))
             VeilPillButton(
                 onClick = onConfirmReplace,
                 selected = true,
@@ -3622,10 +3638,6 @@ fun MultiAppPickerDialog(
                     horizontalArrangement = Arrangement.End,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
                     VeilPillButton(
                         onClick = {
                             val result = if (maxSelectionCount != null) {
@@ -3870,7 +3882,7 @@ fun SingleAppPickerDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.Start,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     OutlinedButton(
@@ -3878,9 +3890,6 @@ fun SingleAppPickerDialog(
                         border = BorderStroke(1.dp, VeilHairlineStrong),
                     ) {
                         Text(stringResource(R.string.picker_clear), color = VeilMutedSilver)
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.picker_cancel), color = VeilSilver)
                     }
                 }
     }
@@ -3991,7 +4000,7 @@ fun PackageAppPickerDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.Start,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     OutlinedButton(
@@ -4000,12 +4009,6 @@ fun PackageAppPickerDialog(
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(stringResource(R.string.picker_clear), color = VeilMutedSilver)
-                    }
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.picker_cancel), color = VeilSilver)
                     }
                 }
     }
@@ -4304,12 +4307,12 @@ fun IconPackDrawablePickerDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    horizontalArrangement = Arrangement.End,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (hasOverride && onResetToDefault != null) {
+                if (hasOverride && onResetToDefault != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.End,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         TextButton(
                             onClick = onResetToDefault,
                             modifier = Modifier.testTag("pack_icon_reset_button"),
@@ -4319,10 +4322,6 @@ fun IconPackDrawablePickerDialog(
                                 color = VeilIceCyan,
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.picker_cancel), color = VeilSilver)
                     }
                 }
     }

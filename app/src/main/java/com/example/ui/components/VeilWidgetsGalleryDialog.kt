@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.os.Build
+import android.view.Gravity
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -40,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import com.example.R
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
@@ -69,15 +77,18 @@ import com.example.model.WidgetAppearanceMode
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilDarkGlassDeep
+import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
 import kotlin.math.roundToInt
 
@@ -249,10 +260,37 @@ fun VeilWidgetsGalleryDialog(
         )
     }
 
+    val dismissController = LocalVeilMenuDismissController.current
+    VeilDismissAllEffect(onDismiss = onDismiss)
+
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
+        val dialogView = LocalView.current
+        SideEffect {
+            val win = (dialogView.parent as? DialogWindowProvider)?.window
+            if (win != null) {
+                WindowCompat.setDecorFitsSystemWindows(win, false)
+                win.setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                win.setGravity(Gravity.FILL)
+                @Suppress("DEPRECATION")
+                win.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                win.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    win.isNavigationBarContrastEnforced = false
+                }
+                ViewCompat.requestApplyInsets(win.decorView)
+            }
+        }
+
         BackHandler(onBack = onBack)
 
         val dialogShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
@@ -261,8 +299,12 @@ fun VeilWidgetsGalleryDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.56f))
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .veilBottomHomeSwipeToDismiss(
+                    onSwipeUpDismiss = {
+                        onDismiss()
+                        dismissController.dismissAll()
+                    },
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -271,6 +313,9 @@ fun VeilWidgetsGalleryDialog(
         ) {
             Box(
                 modifier = Modifier
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(vertical = 12.dp)
                     .fillMaxWidth(0.94f)
                     .widthIn(max = 600.dp)
                     .heightIn(max = 760.dp)

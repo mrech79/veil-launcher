@@ -101,6 +101,9 @@ import com.example.model.SeasonalWallpaperConfig
 import com.example.model.SeasonalWeatherCatalog
 import com.example.model.SeasonalWeatherType
 import com.example.model.WallpaperFitMode
+import com.example.ui.theme.LocalVeilMenuDismissController
+import com.example.ui.theme.VeilDismissAllEffect
+import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.wallpaper.SeasonalLiveCanvas
 import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.Dispatchers
@@ -161,6 +164,15 @@ fun SeasonalWallpaperStudioDialog(
     val studioSkyAccent = Color(0xFF38BDF8)
     val studioIndigoAccent = Color(0xFF818CF8)
     val glassPanelColor = Color(0xC70D121C)
+    val dismissController = LocalVeilMenuDismissController.current
+
+    VeilDismissAllEffect(
+        onDismiss = {
+            encodingJob?.cancel()
+            isEncoding = false
+            onDismiss()
+        },
+    )
 
     Dialog(
         onDismissRequest = {
@@ -247,6 +259,14 @@ fun SeasonalWallpaperStudioDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFF07090E))
+                .veilBottomHomeSwipeToDismiss(
+                    onSwipeUpDismiss = {
+                        encodingJob?.cancel()
+                        isEncoding = false
+                        onDismiss()
+                        dismissController.dismissAll()
+                    },
+                )
                 .testTag("seasonal_studio_dialog"),
         ) {
             val dockMaxHeight = (maxHeight - safeTopInsetDp - dockBottomPadding - 72.dp).coerceAtLeast(240.dp)

@@ -437,12 +437,12 @@ fun WidgetPickerDialog(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-        Row(
-            horizontalArrangement = if (allowClear) Arrangement.SpaceBetween else Arrangement.End,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            if (allowClear) {
+        if (allowClear) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                horizontalArrangement = Arrangement.Start,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 VeilPillButton(
                     onClick = onClear,
                     tier = VeilSurfaceTier.SUBTLE,
@@ -450,12 +450,6 @@ fun WidgetPickerDialog(
                 ) {
                     Text(stringResource(R.string.picker_clear), color = VeilMutedSilver)
                 }
-            }
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("widget_picker_cancel_btn"),
-            ) {
-                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
             }
         }
     }

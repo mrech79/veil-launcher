@@ -434,10 +434,6 @@ fun EdgePanelOverlay(
                 horizontalArrangement = Arrangement.End,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                TextButton(onClick = { showClearConfirm = false }) {
-                    Text(stringResource(R.string.picker_cancel), color = dialogMutedColor)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
                 VeilPillButton(
                     onClick = {
                         showClearConfirm = false
@@ -689,12 +685,6 @@ fun EdgePanelCard(
                         .testTag("edge_panel_clear_confirm_yes"),
                 ) {
                     Text(stringResource(R.string.edge_panel_clear_all))
-                }
-                TextButton(
-                    onClick = { inlineClearConfirm = false },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.picker_cancel), color = mutedInk)
                 }
             }
         } else {

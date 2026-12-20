@@ -868,10 +868,6 @@ fun FolderEditorDialog(
             horizontalArrangement = Arrangement.End,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
-            }
-            Spacer(modifier = Modifier.width(8.dp))
             VeilPillButton(
                 enabled = name.isNotBlank(),
                 onClick = {
@@ -1035,20 +1031,6 @@ fun FolderEditorDialog(
                         tint = VeilMutedSilver,
                         modifier = Modifier.size(18.dp),
                     )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                horizontalArrangement = Arrangement.End,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                TextButton(
-                    onClick = {
-                        showQuickSlotTypeChooser = false
-                        slotActionTargetIndex = null
-                    },
-                ) {
-                    Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
                 }
             }
         }
@@ -1361,16 +1343,6 @@ private fun QuickSlotAppPickerDialog(
                         modifier = Modifier.padding(vertical = 16.dp),
                     )
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            horizontalArrangement = Arrangement.End,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
             }
         }
     }

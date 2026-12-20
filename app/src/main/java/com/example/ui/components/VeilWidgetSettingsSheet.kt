@@ -64,9 +64,11 @@ import com.example.model.LauncherUiState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetSettingsTarget
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
+import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
@@ -74,6 +76,7 @@ import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
 import kotlin.math.roundToInt
 
@@ -243,10 +246,13 @@ fun VeilWidgetSettingsSheet(
 ) {
     val accentColor = LocalVeilAccent.current
     val veilTheme = LocalVeilTheme.current
+    val dismissController = LocalVeilMenuDismissController.current
     val resolved = remember(target, state.preferences) {
         target?.let { resolveTargetWidgetStyleState(it, state.preferences) }
     }
     val visible = target != null && resolved != null
+
+    VeilDismissAllEffect(enabled = visible, onDismiss = onDismiss)
 
     AnimatedVisibility(
         visible = visible,
@@ -322,8 +328,12 @@ fun VeilWidgetSettingsSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.56f))
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .veilBottomHomeSwipeToDismiss(
+                    onSwipeUpDismiss = {
+                        onDismiss()
+                        dismissController.dismissAll()
+                    },
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -332,6 +342,9 @@ fun VeilWidgetSettingsSheet(
         ) {
             Box(
                 modifier = Modifier
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(vertical = 12.dp)
                     .fillMaxWidth(0.93f)
                     .widthIn(max = 560.dp)
                     .heightIn(max = 740.dp)

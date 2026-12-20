@@ -108,6 +108,7 @@ import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.MyApplicationTheme
@@ -116,6 +117,7 @@ import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilHairlineStrong
+import com.example.ui.theme.VeilMenuDismissController
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
@@ -150,6 +152,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val viewModel: LauncherViewModel by viewModels()
+    private val menuDismissController = VeilMenuDismissController()
     private val spotifyAppRemoteController by lazy {
         SpotifyAppRemoteController(applicationContext)
     }
@@ -341,21 +344,29 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             val snapshot = viewModel.uiState.value
-            val hasOpenOverlay = snapshot.isDrawerOpen ||
+            val hasOpenOverlay = menuDismissController.hasActiveOverlays() ||
+                snapshot.isDrawerOpen ||
                 snapshot.isSettingsOpen ||
                 snapshot.isWallpaperStyleOpen ||
                 snapshot.isSeasonalStudioOpen ||
                 snapshot.isClockSettingsOpen ||
                 snapshot.isWeatherWidgetSettingsOpen ||
+                snapshot.editingWidgetSettingsTarget != null ||
                 snapshot.isEdgePanelOpen ||
                 snapshot.isBedtimeSpotifySettingsOpen ||
+                snapshot.expandedContactBubbleId != null ||
                 snapshot.homeFolders.any { it.isExpanded } ||
                 snapshot.editingWidgetKey != null ||
-                snapshot.shadeStage > 0
+                snapshot.shadeStage > 0 ||
+                externalLauncherConflictProvider != null ||
+                showAccessibilityLockDialog ||
+                showAccessibilityScreenshotDialog ||
+                showWakeUpAlarmPermissionDialog
             val elapsedSinceResume = SystemClock.elapsedRealtime() - lastResumedElapsedMs
             if (!wasPaused && !hasOpenOverlay && elapsedSinceResume > 450L) {
                 viewModel.openDrawer()
             } else {
+                menuDismissController.dismissAll()
                 viewModel.goToHomeScreen()
             }
             wasPaused = false
@@ -531,6 +542,28 @@ class MainActivity : ComponentActivity() {
             var showAddAppToHomePicker by remember { mutableStateOf(false) }
             var showAddFolderOnHomeDialog by remember { mutableStateOf(false) }
             var showAddFanFolderDialog by remember { mutableStateOf(false) }
+
+            LaunchedEffect(menuDismissController) {
+                menuDismissController.dismissAllEvents.collect {
+                    homeStackPickerTarget = null
+                    homeFolderAppsTarget = null
+                    homeEditFolderTarget = null
+                    renameAppTarget = null
+                    changeAppIconTarget = null
+                    pendingHomeFolderReplace = null
+                    showEdgePanelAppPicker = false
+                    showAddWidgetToHomePicker = false
+                    showAddAppToHomePicker = false
+                    showAddFolderOnHomeDialog = false
+                    showAddFanFolderDialog = false
+                    externalLauncherConflictProvider = null
+                    showAccessibilityLockDialog = false
+                    showAccessibilityScreenshotDialog = false
+                    showWakeUpAlarmPermissionDialog = false
+                    pendingEnableWakeUpAlarmAfterPermission = false
+                    viewModel.goToHomeScreen()
+                }
+            }
 
             LaunchedEffect(initialBackTapAction) {
                 if (initialBackTapAction != null) {
@@ -856,7 +889,10 @@ class MainActivity : ComponentActivity() {
                         useLightStatusBar = useLightStatusBar,
                     )
                 }
-                CompositionLocalProvider(LocalVeilTheme provides resolvedVeilTheme) {
+                CompositionLocalProvider(
+                    LocalVeilMenuDismissController provides menuDismissController,
+                    LocalVeilTheme provides resolvedVeilTheme,
+                ) {
                 Scaffold(
                     containerColor = Color.Transparent,
                     snackbarHost = {
@@ -2178,11 +2214,8 @@ private fun RenameAppDialog(
                 TextButton(onClick = onReset) {
                     Text(stringResource(R.string.rename_dialog_reset), color = accentColor)
                 }
+                Spacer(modifier = Modifier.width(8.dp))
             }
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
-            }
-            Spacer(modifier = Modifier.width(8.dp))
             VeilPillButton(
                 enabled = text.isNotBlank(),
                 selected = true,
@@ -2258,10 +2291,6 @@ internal fun AccessibilityLockPermissionDialog(
             horizontalArrangement = Arrangement.End,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
-            }
-            Spacer(modifier = Modifier.width(8.dp))
             VeilPillButton(
                 onClick = onOpenAccessibilitySettings,
                 selected = true,
@@ -2299,10 +2328,6 @@ internal fun WakeUpAlarmPermissionDialog(
             horizontalArrangement = Arrangement.End,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
-            }
-            Spacer(modifier = Modifier.width(8.dp))
             VeilPillButton(
                 onClick = onOpenAlarmSettings,
                 selected = true,

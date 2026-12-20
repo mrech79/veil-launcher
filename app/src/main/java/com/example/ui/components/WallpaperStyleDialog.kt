@@ -78,10 +78,12 @@ import com.example.model.WallpaperSlotSpec
 import com.example.model.WallpaperTarget
 import com.example.model.WeatherState
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilComponentOverride
+import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMasterThemeEdits
@@ -89,6 +91,7 @@ import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilThemeSpec
+import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.wallpaper.WallpaperSpecCanvas
 
 @Composable
@@ -170,6 +173,9 @@ fun WallpaperStyleDialog(
         }
     }
 
+    val dismissController = LocalVeilMenuDismissController.current
+    VeilDismissAllEffect(enabled = visible, onDismiss = onDismiss)
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(animationSpec = tween(durationMillis = 190)),
@@ -191,6 +197,12 @@ fun WallpaperStyleDialog(
             contentColor = hubOnSurface,
             modifier = Modifier
                 .fillMaxSize()
+                .veilBottomHomeSwipeToDismiss(
+                    onSwipeUpDismiss = {
+                        onDismiss()
+                        dismissController.dismissAll()
+                    },
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -558,38 +570,22 @@ private fun WallpaperApplyDraftBody(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth(),
+        Button(
+            onClick = onApply,
+            enabled = !isBusy,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = accentColor,
+                contentColor = Color(0xFF06131A),
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("wallpaper_apply_confirm_btn"),
         ) {
-            OutlinedButton(
-                onClick = onCancel,
-                enabled = !isBusy,
-                border = BorderStroke(1.dp, VeilHairlineStrong),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(50.dp),
-            ) {
-                Text(stringResource(android.R.string.cancel), color = VeilSilver)
-            }
-
-            Button(
-                onClick = onApply,
-                enabled = !isBusy,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accentColor,
-                    contentColor = Color(0xFF06131A),
-                ),
-                modifier = Modifier
-                    .weight(1.6f)
-                    .height(50.dp)
-                    .testTag("wallpaper_apply_confirm_btn"),
-            ) {
-                Text(
-                    text = stringResource(R.string.wallpaper_apply_cta),
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            Text(
+                text = stringResource(R.string.wallpaper_apply_cta),
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }

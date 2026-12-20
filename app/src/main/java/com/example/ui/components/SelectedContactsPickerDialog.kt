@@ -274,10 +274,6 @@ fun SelectedContactsPickerDialog(
                     horizontalArrangement = Arrangement.End,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
                     VeilPillButton(
                         onClick = { onSave(selectedKeys.distinct()) },
                         selected = true,
@@ -468,16 +464,6 @@ fun SingleContactPickerDialog(
                         }
                     }
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(
-            horizontalArrangement = Arrangement.End,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.picker_cancel), color = VeilMutedSilver)
             }
         }
     }

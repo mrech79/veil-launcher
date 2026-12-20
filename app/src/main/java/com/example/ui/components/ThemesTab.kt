@@ -284,16 +284,9 @@ fun VeilThemesGalleryTab(
             )
             Spacer(modifier = Modifier.height(18.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.End,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                VeilPillButton(
-                    onClick = { pendingDeleteTheme = null },
-                    tier = VeilSurfaceTier.SUBTLE,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.picker_cancel))
-                }
                 VeilPillButton(
                     onClick = {
                         onDeleteCustomTheme(toDelete.id)
@@ -301,9 +294,7 @@ fun VeilThemesGalleryTab(
                     },
                     selected = true,
                     tier = VeilSurfaceTier.ELEVATED,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("theme_delete_confirm_btn"),
+                    modifier = Modifier.testTag("theme_delete_confirm_btn"),
                 ) {
                     Text(stringResource(R.string.theme_hub_delete_confirm))
                 }
@@ -331,16 +322,9 @@ fun VeilThemesGalleryTab(
             )
             Spacer(modifier = Modifier.height(18.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.End,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                VeilPillButton(
-                    onClick = { showRestoreDialog = false },
-                    tier = VeilSurfaceTier.SUBTLE,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.picker_cancel))
-                }
                 VeilPillButton(
                     onClick = {
                         onRestoreDefaultTheme()
@@ -348,9 +332,7 @@ fun VeilThemesGalleryTab(
                     },
                     selected = true,
                     tier = VeilSurfaceTier.ELEVATED,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("theme_restore_confirm_btn"),
+                    modifier = Modifier.testTag("theme_restore_confirm_btn"),
                 ) {
                     Text(stringResource(R.string.theme_hub_restore_confirm))
                 }
@@ -867,24 +849,15 @@ private fun SaveCustomThemeVeilDialog(
         )
         Spacer(modifier = Modifier.height(16.dp))
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.End,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            VeilPillButton(
-                onClick = onDismiss,
-                tier = VeilSurfaceTier.SUBTLE,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(stringResource(R.string.picker_cancel))
-            }
             VeilPillButton(
                 onClick = { onConfirmSave(nameText) },
                 enabled = nameText.isNotBlank(),
                 selected = true,
                 tier = VeilSurfaceTier.ELEVATED,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("theme_save_confirm_btn"),
+                modifier = Modifier.testTag("theme_save_confirm_btn"),
             ) {
                 Text(stringResource(R.string.picker_save))
             }

@@ -1,5 +1,8 @@
 package com.example.ui.theme
 
+import android.os.Build
+import android.view.Gravity
+import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
@@ -13,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -24,13 +28,20 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
@@ -43,14 +54,18 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -59,9 +74,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -71,7 +88,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 /**
  * Glass container primitive powered by [LocalVeilTheme] and [Modifier.veilSurface].
@@ -567,6 +592,114 @@ fun VeilSlider(
 }
 
 /**
+ * Coordinates global dismissal of all open Veil menus, dialogs, pickers, and overlays
+ * when the system home gesture fires (`MainActivity.onNewIntent`) or via the bottom-center
+ * swipe-up fallback near the navigation bar.
+ */
+class VeilMenuDismissController {
+    private val _dismissAllEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val dismissAllEvents: SharedFlow<Unit> = _dismissAllEvents.asSharedFlow()
+
+    private val activeOverlayCount = AtomicInteger(0)
+
+    fun hasActiveOverlays(): Boolean = activeOverlayCount.get() > 0
+
+    fun registerOverlay() {
+        activeOverlayCount.incrementAndGet()
+    }
+
+    fun unregisterOverlay() {
+        activeOverlayCount.updateAndGet { count -> (count - 1).coerceAtLeast(0) }
+    }
+
+    fun dismissAll() {
+        _dismissAllEvents.tryEmit(Unit)
+    }
+}
+
+val LocalVeilMenuDismissController = staticCompositionLocalOf<VeilMenuDismissController> {
+    VeilMenuDismissController()
+}
+
+/**
+ * Registers an active Veil menu/dialog/overlay with [LocalVeilMenuDismissController] and invokes
+ * [onDismiss] whenever a global dismiss-all event is emitted.
+ */
+@Composable
+fun VeilDismissAllEffect(
+    enabled: Boolean = true,
+    onDismiss: () -> Unit,
+) {
+    val controller = LocalVeilMenuDismissController.current
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    DisposableEffect(controller, enabled) {
+        if (!enabled) return@DisposableEffect onDispose {}
+        controller.registerOverlay()
+        onDispose {
+            controller.unregisterOverlay()
+        }
+    }
+    LaunchedEffect(controller, enabled) {
+        if (!enabled) return@LaunchedEffect
+        controller.dismissAllEvents.collect {
+            currentOnDismiss()
+        }
+    }
+}
+
+/**
+ * Fallback bottom-center upward swipe detector near the navigation bar for full-screen overlays
+ * and dialogs where the system home gesture may not dispatch `onNewIntent`.
+ * Observes events in [PointerEventPass.Initial] without consuming taps or blocking system
+ * navigation bar insets.
+ */
+fun Modifier.veilBottomHomeSwipeToDismiss(
+    enabled: Boolean = true,
+    onSwipeUpDismiss: () -> Unit,
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val density = LocalDensity.current
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val gestureBottomPx = WindowInsets.systemGestures.getBottom(density).toFloat()
+    val fallbackZonePx = with(density) { 36.dp.toPx() }
+    val extraTopAllowancePx = with(density) { 16.dp.toPx() }
+    val bottomZoneHeightPx = maxOf(navBottomPx, gestureBottomPx, fallbackZonePx) + extraTopAllowancePx
+    val swipeThresholdPx = with(density) { 36.dp.toPx() }
+    val latestOnDismiss by rememberUpdatedState(onSwipeUpDismiss)
+
+    this.pointerInput(bottomZoneHeightPx, swipeThresholdPx) {
+        awaitEachGesture {
+            val down = awaitFirstDown(
+                requireUnconsumed = false,
+                pass = PointerEventPass.Initial,
+            )
+            val widthPx = size.width.toFloat()
+            val heightPx = size.height.toFloat()
+            val inCenterBand = down.position.x in (widthPx * 0.18f)..(widthPx * 0.82f)
+            val inBottomZone = down.position.y >= (heightPx - bottomZoneHeightPx)
+            if (!inCenterBand || !inBottomZone) return@awaitEachGesture
+
+            var totalDx = 0f
+            var totalDy = 0f
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                val delta = change.position - change.previousPosition
+                totalDx += delta.x
+                totalDy += delta.y
+                val upward = -totalDy
+                if (upward >= swipeThresholdPx && upward > abs(totalDx) * 1.2f) {
+                    change.consume()
+                    latestOnDismiss()
+                    break
+                }
+            }
+        }
+    }
+}
+
+/**
  * Reusable modal dialog container using [VeilSurfaceTier.OVERLAY], shared rounded corners from
  * `theme.shape`, and `settle` entrance/exit motion from `theme.motion`.
  */
@@ -577,11 +710,18 @@ fun VeilDialog(
     componentKey: String? = null,
     wallpaperLuminance: Float = 0.5f,
     isAdaptiveNightActive: Boolean = false,
-    properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
+    properties: DialogProperties = DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false,
+    ),
     contentPadding: PaddingValues = PaddingValues(24.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val theme = LocalVeilTheme.current
+    val dismissController = LocalVeilMenuDismissController.current
+    val latestOnDismiss by rememberUpdatedState(onDismissRequest)
+    VeilDismissAllEffect(onDismiss = onDismissRequest)
+
     val dialogShape = remember(theme.shape.largeCornerDp) {
         theme.shape.shapeForTier(VeilSurfaceTier.OVERLAY)
     }
@@ -600,38 +740,105 @@ fun VeilDialog(
         visibleState.targetState = true
     }
 
+    val effectiveProperties = remember(properties) {
+        DialogProperties(
+            dismissOnBackPress = properties.dismissOnBackPress,
+            dismissOnClickOutside = properties.dismissOnClickOutside,
+            securePolicy = properties.securePolicy,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        )
+    }
+
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties = properties,
+        properties = effectiveProperties,
     ) {
-        AnimatedVisibility(
-            visibleState = visibleState,
-            enter = fadeIn(animationSpec = theme.motion.settle.toAnimationSpec()) +
-                scaleIn(
-                    initialScale = 0.92f,
-                    animationSpec = theme.motion.settle.toAnimationSpec(),
-                ),
-            exit = fadeOut(animationSpec = theme.motion.settle.toAnimationSpec()) +
-                scaleOut(
-                    targetScale = 0.94f,
-                    animationSpec = theme.motion.settle.toAnimationSpec(),
+        val dialogView = LocalView.current
+        SideEffect {
+            val win = (dialogView.parent as? DialogWindowProvider)?.window
+            if (win != null) {
+                WindowCompat.setDecorFitsSystemWindows(win, false)
+                win.setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                win.setGravity(Gravity.FILL)
+                @Suppress("DEPRECATION")
+                win.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                win.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    win.isNavigationBarContrastEnforced = false
+                }
+                ViewCompat.requestApplyInsets(win.decorView)
+            }
+        }
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .veilBottomHomeSwipeToDismiss(
+                    onSwipeUpDismiss = {
+                        latestOnDismiss()
+                        dismissController.dismissAll()
+                    },
                 ),
         ) {
-            CompositionLocalProvider(LocalContentColor provides visuals.effectiveContentColor) {
-                Column(
-                    modifier = modifier
-                        .padding(horizontal = 24.dp)
-                        .widthIn(min = 280.dp, max = 560.dp)
-                        .veilSurface(
-                            tier = VeilSurfaceTier.OVERLAY,
-                            componentKey = componentKey,
-                            shape = dialogShape,
-                            wallpaperLuminance = wallpaperLuminance,
-                            isAdaptiveNightActive = isAdaptiveNightActive,
-                        )
-                        .padding(contentPadding),
-                    content = content,
+            if (effectiveProperties.dismissOnClickOutside) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { latestOnDismiss() })
+                        },
                 )
+            }
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(vertical = 12.dp),
+            ) {
+                AnimatedVisibility(
+                    visibleState = visibleState,
+                    enter = fadeIn(animationSpec = theme.motion.settle.toAnimationSpec()) +
+                        scaleIn(
+                            initialScale = 0.92f,
+                            animationSpec = theme.motion.settle.toAnimationSpec(),
+                        ),
+                    exit = fadeOut(animationSpec = theme.motion.settle.toAnimationSpec()) +
+                        scaleOut(
+                            targetScale = 0.94f,
+                            animationSpec = theme.motion.settle.toAnimationSpec(),
+                        ),
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides visuals.effectiveContentColor) {
+                        Column(
+                            modifier = modifier
+                                .padding(horizontal = 24.dp)
+                                .widthIn(min = 280.dp, max = 560.dp)
+                                .veilSurface(
+                                    tier = VeilSurfaceTier.OVERLAY,
+                                    componentKey = componentKey,
+                                    shape = dialogShape,
+                                    wallpaperLuminance = wallpaperLuminance,
+                                    isAdaptiveNightActive = isAdaptiveNightActive,
+                                )
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {},
+                                )
+                                .padding(contentPadding),
+                            content = content,
+                        )
+                    }
+                }
             }
         }
     }
