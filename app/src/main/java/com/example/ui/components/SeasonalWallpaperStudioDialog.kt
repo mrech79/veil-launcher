@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -83,6 +85,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -116,13 +119,17 @@ import kotlin.math.roundToInt
  * Native Jetpack Compose Seasonal Live Wallpaper Studio (Manual Mode Only):
  * - Full-bleed locked-camera wallpaper canvas preview
  * - Displays the active photo/landscape selected on Wallpaper & style with Cover/Contain fit toggle
- * - Dual manual weather layer selectors (Snow, Rain, Lightning, Fall Leaves, Fog) with sliders
- * - Loop length selector (5s, 10s, 15s) and "Set Video Wallpaper" CTA.
+ * - Dual manual weather layer selectors (None, Snow, Rain, Lightning, Fall Leaves, Fog) with sliders
+ * - Conditional loop length selector (5s, 10s, 15s) and dynamic dual bottom actions.
  */
 @Composable
 fun SeasonalWallpaperStudioDialog(
     initialConfig: SeasonalWallpaperConfig = SeasonalWallpaperConfig(),
-    onVideoWallpaperReady: (PendingWallpaperDraft, SeasonalWallpaperConfig) -> Unit,
+    isBusy: Boolean = false,
+    onSetStaticPhoto: (SeasonalWallpaperConfig) -> Unit,
+    onAddStaticPhotoToShuffle: (SeasonalWallpaperConfig) -> Unit,
+    onSetVideoWallpaper: (PendingWallpaperDraft, SeasonalWallpaperConfig) -> Unit,
+    onAddVideoToShuffle: (PendingWallpaperDraft, SeasonalWallpaperConfig) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -174,9 +181,13 @@ fun SeasonalWallpaperStudioDialog(
         },
     )
 
+    val hasActiveEffect = config.slot1.type != SeasonalWeatherType.NONE ||
+        config.slot2.type != SeasonalWeatherType.NONE
+    val isActionBusy = isEncoding || isBusy
+
     Dialog(
         onDismissRequest = {
-            if (!isEncoding) onDismiss()
+            if (!isActionBusy) onDismiss()
         },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
@@ -239,8 +250,8 @@ fun SeasonalWallpaperStudioDialog(
         val safeBottomInsetDp = maxOf(navBottomDp, gestureBottomDp, tappableBottomDp, 28.dp)
         val dockBottomPadding = safeBottomInsetDp + 16.dp
 
-        val triggerVideoEncode: () -> Unit = {
-            if (!isEncoding) {
+        val triggerVideoEncode: ((PendingWallpaperDraft, SeasonalWallpaperConfig) -> Unit) -> Unit = { onReady ->
+            if (!isActionBusy) {
                 isEncoding = true
                 encodeProgress = 0f
                 encodingJob = scope.launch {
@@ -250,7 +261,7 @@ fun SeasonalWallpaperStudioDialog(
                         onProgress = { encodeProgress = it },
                     )
                     isEncoding = false
-                    onVideoWallpaperReady(draft, config)
+                    onReady(draft, config)
                 }
             }
         }
@@ -298,7 +309,7 @@ fun SeasonalWallpaperStudioDialog(
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable(enabled = !isEncoding, onClick = onDismiss)
+                            .clickable(enabled = !isActionBusy, onClick = onDismiss)
                             .testTag("studio_back_btn"),
                     ) {
                         Row(
@@ -486,14 +497,20 @@ fun SeasonalWallpaperStudioDialog(
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .heightIn(min = 42.dp)
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(
                                             Brush.horizontalGradient(
                                                 listOf(studioSkyAccent, Color(0xFF6366F1)),
                                             ),
                                         )
-                                        .clickable(enabled = !isEncoding, onClick = triggerVideoEncode)
+                                        .clickable(enabled = !isActionBusy) {
+                                            if (hasActiveEffect) {
+                                                triggerVideoEncode(onSetVideoWallpaper)
+                                            } else {
+                                                onSetStaticPhoto(config)
+                                            }
+                                        }
                                         .padding(horizontal = 14.dp, vertical = 10.dp)
                                         .testTag("studio_minimized_set_btn"),
                                 ) {
@@ -661,7 +678,11 @@ fun SeasonalWallpaperStudioDialog(
                                         label = stringResource(R.string.wallpaper_studio_slot1),
                                         selectedType = config.slot1.type,
                                         choices = SeasonalWeatherType.primaryChoices,
-                                        accentColor = studioSkyAccent,
+                                        accentColor = if (config.slot1.type == SeasonalWeatherType.NONE) {
+                                            Color(0xFF475569)
+                                        } else {
+                                            studioSkyAccent
+                                        },
                                         onSelect = { newType ->
                                             val updated = SeasonalWeatherCatalog.defaultSlot(newType)
                                             config = config.copy(
@@ -698,22 +719,24 @@ fun SeasonalWallpaperStudioDialog(
                                     )
                                 }
 
-                                // 3. Dedicated Parameter Filters
-                                SlotParametersCard(
-                                    slot = config.slot1,
-                                    accentColor = studioSkyAccent,
-                                    onParamChange = { key, value ->
-                                        val updatedParams = config.slot1.params.toMutableMap().apply {
-                                            put(key, value)
-                                        }
-                                        config = config.copy(slot1 = config.slot1.copy(params = updatedParams))
-                                    },
-                                    onResetDefaults = {
-                                        config = config.copy(
-                                            slot1 = SeasonalWeatherCatalog.defaultSlot(config.slot1.type),
-                                        )
-                                    },
-                                )
+                                // 3. Dedicated Parameter Filters (hidden when both slots are None)
+                                if (config.slot1.type != SeasonalWeatherType.NONE) {
+                                    SlotParametersCard(
+                                        slot = config.slot1,
+                                        accentColor = studioSkyAccent,
+                                        onParamChange = { key, value ->
+                                            val updatedParams = config.slot1.params.toMutableMap().apply {
+                                                put(key, value)
+                                            }
+                                            config = config.copy(slot1 = config.slot1.copy(params = updatedParams))
+                                        },
+                                        onResetDefaults = {
+                                            config = config.copy(
+                                                slot1 = SeasonalWeatherCatalog.defaultSlot(config.slot1.type),
+                                            )
+                                        },
+                                    )
+                                }
 
                                 if (config.slot2.type != SeasonalWeatherType.NONE) {
                                     SlotParametersCard(
@@ -734,7 +757,7 @@ fun SeasonalWallpaperStudioDialog(
                                 }
                                 } // End scrollable parameters column
 
-                                // 4. Pinned Loop Length & "Set Video Wallpaper" Footer (always visible above nav bar)
+                                // 4. Pinned Loop Length (video mode) & Dynamic Dual Bottom Actions Footer
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     border = BorderStroke(1.dp, studioSkyAccent.copy(alpha = 0.30f)),
@@ -755,78 +778,161 @@ fun SeasonalWallpaperStudioDialog(
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.padding(12.dp),
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            modifier = Modifier.fillMaxWidth(),
+                                        AnimatedVisibility(
+                                            visible = hasActiveEffect,
+                                            enter = expandVertically() + fadeIn(),
+                                            exit = shrinkVertically() + fadeOut(),
                                         ) {
-                                            Text(
-                                                text = stringResource(R.string.wallpaper_studio_loop_length),
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = FontWeight.SemiBold,
-                                                ),
-                                                color = Color(0xFFE2E8F0),
-                                            )
                                             Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(Color(0xB3020617))
-                                                    .border(
-                                                        1.dp,
-                                                        Color.White.copy(alpha = 0.10f),
-                                                        RoundedCornerShape(12.dp),
-                                                    )
-                                                    .padding(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.fillMaxWidth(),
                                             ) {
-                                                listOf(5, 10, 15).forEach { sec ->
-                                                    val selected = config.loopDurationSec == sec
-                                                    Box(
-                                                        contentAlignment = Alignment.Center,
-                                                        modifier = Modifier
-                                                            .clip(RoundedCornerShape(9.dp))
-                                                            .background(
-                                                                if (selected) studioSkyAccent else Color.Transparent,
-                                                            )
-                                                            .clickable {
-                                                                config = config.copy(loopDurationSec = sec)
-                                                            }
-                                                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                                                            .testTag("studio_duration_${sec}s"),
-                                                    ) {
-                                                        Text(
-                                                            text = "${sec}s",
-                                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                            ),
-                                                            color = if (selected) Color(0xFF020617) else Color(0xFFCBD5E1),
+                                                Text(
+                                                    text = stringResource(R.string.wallpaper_studio_loop_length),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    ),
+                                                    color = Color(0xFFE2E8F0),
+                                                )
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(Color(0xB3020617))
+                                                        .border(
+                                                            1.dp,
+                                                            Color.White.copy(alpha = 0.10f),
+                                                            RoundedCornerShape(12.dp),
                                                         )
+                                                        .padding(4.dp),
+                                                ) {
+                                                    listOf(5, 10, 15).forEach { sec ->
+                                                        val selected = config.loopDurationSec == sec
+                                                        Box(
+                                                            contentAlignment = Alignment.Center,
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(9.dp))
+                                                                .background(
+                                                                    if (selected) studioSkyAccent else Color.Transparent,
+                                                                )
+                                                                .clickable {
+                                                                    config = config.copy(loopDurationSec = sec)
+                                                                }
+                                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                                .testTag("studio_duration_${sec}s"),
+                                                        ) {
+                                                            Text(
+                                                                text = "${sec}s",
+                                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                                ),
+                                                                color = if (selected) Color(0xFF020617) else Color(0xFFCBD5E1),
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
 
-                                        Box(
-                                            contentAlignment = Alignment.Center,
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(48.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        listOf(studioSkyAccent, Color(0xFF6366F1)),
-                                                    ),
-                                                )
-                                                .clickable(enabled = !isEncoding, onClick = triggerVideoEncode)
-                                                .testTag("studio_set_video_wallpaper_btn"),
+                                                .height(IntrinsicSize.Min),
                                         ) {
-                                            Text(
-                                                text = stringResource(R.string.wallpaper_studio_set_video_cta),
-                                                style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                ),
-                                                color = Color(0xFF020617),
-                                            )
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(
+                                                        Brush.horizontalGradient(
+                                                            listOf(studioSkyAccent, Color(0xFF6366F1)),
+                                                        ),
+                                                    )
+                                                    .clickable(enabled = !isActionBusy) {
+                                                        if (hasActiveEffect) {
+                                                            triggerVideoEncode(onSetVideoWallpaper)
+                                                        } else {
+                                                            onSetStaticPhoto(config)
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                                                    .testTag(
+                                                        if (hasActiveEffect) {
+                                                            "studio_set_video_btn"
+                                                        } else {
+                                                            "studio_set_wallpaper_btn"
+                                                        },
+                                                    ),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        if (hasActiveEffect) {
+                                                            R.string.wallpaper_studio_set_video_short_cta
+                                                        } else {
+                                                            R.string.wallpaper_studio_set_wallpaper_cta
+                                                        },
+                                                    ),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                    ),
+                                                    color = Color(0xFF020617),
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color(0xD90F172A))
+                                                    .border(
+                                                        width = 1.dp,
+                                                        color = studioSkyAccent.copy(alpha = 0.55f),
+                                                        shape = RoundedCornerShape(14.dp),
+                                                    )
+                                                    .clickable(enabled = !isActionBusy) {
+                                                        if (hasActiveEffect) {
+                                                            triggerVideoEncode(onAddVideoToShuffle)
+                                                        } else {
+                                                            onAddStaticPhotoToShuffle(config)
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                                                    .testTag(
+                                                        if (hasActiveEffect) {
+                                                            "studio_add_video_shuffle_btn"
+                                                        } else {
+                                                            "studio_add_photo_shuffle_btn"
+                                                        },
+                                                    ),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        if (hasActiveEffect) {
+                                                            R.string.wallpaper_studio_add_video_shuffle_cta
+                                                        } else {
+                                                            R.string.wallpaper_studio_add_to_shuffle_cta
+                                                        },
+                                                    ),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                    ),
+                                                    color = Color(0xFFF8FAFC),
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -905,11 +1011,12 @@ private fun WeatherSlotSelectorCard(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val noneLabel = noneDisplayOverride ?: stringResource(R.string.wallpaper_studio_none_option)
     val selectedMeta = SeasonalWeatherCatalog.metaFor(selectedType)
     val displayText = if (selectedMeta != null) {
         "${selectedMeta.badge} ${selectedMeta.label}"
     } else {
-        noneDisplayOverride ?: "🚫 None (Single)"
+        noneLabel
     }
 
     Surface(
@@ -985,7 +1092,7 @@ private fun WeatherSlotSelectorCard(
                         val text = if (meta != null) {
                             "${meta.badge} ${meta.label}"
                         } else {
-                            "🚫 None (Single Effect)"
+                            noneLabel
                         }
                         DropdownMenuItem(
                             text = {

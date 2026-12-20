@@ -47,6 +47,7 @@ import com.example.model.AdaptiveNightContrastStatus
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
+import com.example.model.BuiltInLandscapeCatalog
 import com.example.model.BuiltInWidgetId
 import com.example.model.ContactBubbleFilterMode
 import com.example.model.ContactBubbleThread
@@ -118,6 +119,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -2914,6 +2916,369 @@ class LauncherViewModel(
                 pendingWallpaperDraft = draft,
                 isWallpaperBusy = false,
             )
+        }
+    }
+
+    fun applyStudioStaticPhoto(config: SeasonalWallpaperConfig) {
+        viewModelScope.launch {
+            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
+            val prefs = prefsRepository.preferencesFlow.first()
+            val weather = weatherStateFlow.value
+            val currentHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
+            val resolvedPhotoPath = withContext(Dispatchers.IO) {
+                config.backgroundPhotoPath?.takeIf { File(it).exists() }
+                    ?: WallpaperMediaManager.ensureDefaultStudioPhotoFile(appContext, config.fitMode)?.absolutePath
+            }
+            if (resolvedPhotoPath == null) {
+                interactionStateFlow.update {
+                    it.copy(
+                        isWallpaperBusy = false,
+                        statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
+                    )
+                }
+                return@launch
+            }
+
+            val existingPhotoIdx = currentHub.photoPoolPaths.indexOf(resolvedPhotoPath)
+            val landscapeIdx = if (existingPhotoIdx < 0) {
+                val fileName = File(resolvedPhotoPath).name
+                BuiltInLandscapeCatalog.items.indexOfFirst { item ->
+                    fileName == "builtin_${item.id}.jpg"
+                }
+            } else {
+                -1
+            }
+
+            val displayName: String = config.backgroundPhotoName?.takeIf { it.isNotBlank() }
+                ?: when {
+                    existingPhotoIdx >= 0 -> currentHub.photoPoolNames.getOrNull(existingPhotoIdx)?.takeIf { it.isNotBlank() }
+                    landscapeIdx >= 0 -> BuiltInLandscapeCatalog.items[landscapeIdx].title
+                    else -> null
+                }
+                ?: appContext.getString(R.string.wallpaper_studio_default_bg)
+
+            val updatedHub = when {
+                existingPhotoIdx >= 0 -> currentHub.copy(
+                    sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                    activePhotoIndex = existingPhotoIdx,
+                    isPhotoPinned = true,
+                )
+                landscapeIdx >= 0 -> currentHub.copy(
+                    sourceKind = WallpaperSourceKind.BUILT_IN_LANDSCAPES,
+                    activeLandscapeIndex = landscapeIdx,
+                    isPhotoPinned = true,
+                )
+                else -> currentHub.copy(
+                    isPhotoPinned = true,
+                    isVideoPinned = true,
+                )
+            }
+            prefsRepository.setWallpaperHubState(updatedHub)
+            SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
+
+            val draft = WallpaperMediaManager.buildStaticPhotoDraftFromPath(
+                context = appContext,
+                mediaPath = resolvedPhotoPath,
+                displayName = displayName,
+                fitMode = config.fitMode,
+                tracksHubSource = existingPhotoIdx >= 0 || landscapeIdx >= 0,
+            )
+            val result = runCatching {
+                WallpaperMediaManager.applyWallpaperDraft(
+                    context = appContext,
+                    draft = draft,
+                    target = WallpaperTarget.BOTH,
+                    fitMode = config.fitMode,
+                    currentHome = prefs.homeWallpaperSpec,
+                    currentLock = prefs.lockWallpaperSpec,
+                    prefsRepository = prefsRepository,
+                )
+            }.getOrNull()
+
+            val active = withContext(Dispatchers.Default) {
+                WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
+            }
+            interactionStateFlow.update {
+                it.copy(
+                    isSeasonalStudioOpen = false,
+                    isWallpaperStyleOpen = true,
+                    editingSeasonalConfig = null,
+                    pendingWallpaperDraft = null,
+                    isWallpaperBusy = false,
+                    isVeilLiveWallpaperActive = active,
+                    statusMessage = if (result != null) {
+                        appContext.getString(R.string.wallpaper_status_applied)
+                    } else {
+                        appContext.getString(R.string.wallpaper_status_import_error)
+                    },
+                )
+            }
+        }
+    }
+
+    fun addStudioStaticPhotoToShuffle(config: SeasonalWallpaperConfig) {
+        viewModelScope.launch {
+            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
+            val prefs = prefsRepository.preferencesFlow.first()
+            val weather = weatherStateFlow.value
+            val currentHub = WallpaperBrightnessScorer
+                .ensureCachedScores(prefs.wallpaperHubState)
+                .withSunTimesFromWeather(weather)
+            val resolvedPhotoPath = withContext(Dispatchers.IO) {
+                config.backgroundPhotoPath?.takeIf { File(it).exists() }
+                    ?: WallpaperMediaManager.ensureDefaultStudioPhotoFile(appContext, config.fitMode)?.absolutePath
+            }
+            if (resolvedPhotoPath == null) {
+                interactionStateFlow.update {
+                    it.copy(
+                        isWallpaperBusy = false,
+                        statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
+                    )
+                }
+                return@launch
+            }
+
+            val existingNames = currentHub.photoPoolPaths.mapIndexed { idx, path ->
+                currentHub.photoPoolNames.getOrNull(idx) ?: path.substringAfterLast('/')
+            }
+            val existingIdx = currentHub.photoPoolPaths.indexOf(resolvedPhotoPath)
+            val score = withContext(Dispatchers.IO) {
+                currentHub.photoBrightnessScores[resolvedPhotoPath]
+                    ?: WallpaperBrightnessScorer.scorePhotoFile(resolvedPhotoPath)
+            }
+            val displayName = config.backgroundPhotoName?.takeIf { it.isNotBlank() }
+                ?: File(resolvedPhotoPath).nameWithoutExtension.ifBlank {
+                    appContext.getString(R.string.wallpaper_studio_default_bg)
+                }
+
+            val mergedPaths: List<String>
+            val mergedNames: List<String>
+            val activeIdx: Int
+            if (existingIdx >= 0) {
+                mergedPaths = currentHub.photoPoolPaths
+                mergedNames = existingNames
+                activeIdx = existingIdx
+            } else {
+                mergedPaths = currentHub.photoPoolPaths + resolvedPhotoPath
+                mergedNames = existingNames + displayName
+                activeIdx = mergedPaths.lastIndex
+            }
+            val mergedScores = currentHub.photoBrightnessScores + (resolvedPhotoPath to score)
+            val windowInfo = SeasonalDynamicWeatherMapper.resolveSolarWindowForState(
+                weatherState = weather,
+                cachedSunriseMinutes = currentHub.cachedSunriseMinutes,
+                cachedSunsetMinutes = currentHub.cachedSunsetMinutes,
+            )
+            val updatedHub = currentHub.copy(
+                sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                photoPoolPaths = mergedPaths,
+                photoPoolNames = mergedNames,
+                photoBrightnessScores = mergedScores,
+                activePhotoIndex = activeIdx,
+                isPhotoPinned = false,
+                lastSolarWindowKey = windowInfo.windowKey,
+            )
+            prefsRepository.setWallpaperHubState(updatedHub)
+
+            val draft = WallpaperMediaManager.buildStaticPhotoDraftFromPath(
+                context = appContext,
+                mediaPath = resolvedPhotoPath,
+                displayName = updatedHub.activeSourceSummary(),
+                fitMode = config.fitMode,
+                tracksHubSource = true,
+            )
+            val result = runCatching {
+                WallpaperMediaManager.applyWallpaperDraft(
+                    context = appContext,
+                    draft = draft,
+                    target = WallpaperTarget.BOTH,
+                    fitMode = config.fitMode,
+                    currentHome = prefs.homeWallpaperSpec,
+                    currentLock = prefs.lockWallpaperSpec,
+                    prefsRepository = prefsRepository,
+                )
+            }.getOrNull()
+            SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
+
+            val active = withContext(Dispatchers.Default) {
+                WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
+            }
+            interactionStateFlow.update {
+                it.copy(
+                    isSeasonalStudioOpen = false,
+                    isWallpaperStyleOpen = true,
+                    editingSeasonalConfig = null,
+                    pendingWallpaperDraft = null,
+                    isWallpaperBusy = false,
+                    isVeilLiveWallpaperActive = active,
+                    statusMessage = if (result != null) {
+                        appContext.getString(R.string.wallpaper_status_added_photo_shuffle)
+                    } else {
+                        appContext.getString(R.string.wallpaper_status_import_error)
+                    },
+                )
+            }
+        }
+    }
+
+    fun applyStudioVideoWallpaper(
+        draft: PendingWallpaperDraft,
+        config: SeasonalWallpaperConfig,
+        onNeedLiveWallpaperActivation: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
+            val prefs = prefsRepository.preferencesFlow.first()
+            val weather = weatherStateFlow.value
+            val updatedHub = prefs.wallpaperHubState
+                .withSunTimesFromWeather(weather)
+                .copy(
+                    isPhotoPinned = true,
+                    isVideoPinned = true,
+                )
+            prefsRepository.setWallpaperHubState(updatedHub)
+            SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
+
+            val result = runCatching {
+                WallpaperMediaManager.applyWallpaperDraft(
+                    context = appContext,
+                    draft = draft,
+                    target = WallpaperTarget.BOTH,
+                    fitMode = config.fitMode,
+                    currentHome = prefs.homeWallpaperSpec,
+                    currentLock = prefs.lockWallpaperSpec,
+                    prefsRepository = prefsRepository,
+                )
+            }.getOrNull()
+
+            val active = withContext(Dispatchers.Default) {
+                WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
+            }
+            interactionStateFlow.update {
+                it.copy(
+                    isSeasonalStudioOpen = false,
+                    isWallpaperStyleOpen = true,
+                    editingSeasonalConfig = null,
+                    pendingWallpaperDraft = null,
+                    isWallpaperBusy = false,
+                    isVeilLiveWallpaperActive = active,
+                    statusMessage = if (result != null) {
+                        appContext.getString(R.string.wallpaper_status_applied)
+                    } else {
+                        appContext.getString(R.string.wallpaper_status_import_error)
+                    },
+                )
+            }
+            if (result?.needsLiveWallpaperActivation == true) {
+                onNeedLiveWallpaperActivation()
+            }
+        }
+    }
+
+    fun addStudioVideoToShuffle(
+        draft: PendingWallpaperDraft,
+        config: SeasonalWallpaperConfig,
+        onNeedLiveWallpaperActivation: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
+            val videoPath = draft.mediaPath?.takeIf { File(it).exists() }
+            if (videoPath == null) {
+                interactionStateFlow.update {
+                    it.copy(
+                        isWallpaperBusy = false,
+                        statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
+                    )
+                }
+                return@launch
+            }
+
+            val prefs = prefsRepository.preferencesFlow.first()
+            val weather = weatherStateFlow.value
+            val currentHub = WallpaperBrightnessScorer
+                .ensureCachedScores(prefs.wallpaperHubState)
+                .withSunTimesFromWeather(weather)
+
+            val videoScore = withContext(Dispatchers.IO) {
+                draft.brightnessScore ?: WallpaperBrightnessScorer.scoreVideoFile(videoPath)
+            }
+            val existingPaths = currentHub.effectiveVideoPaths()
+            val existingNames = currentHub.effectiveVideoNames()
+            val existingIdx = existingPaths.indexOf(videoPath)
+            val displayName = draft.displayName.ifBlank { "Seasonal Video" }
+
+            val mergedPaths: List<String>
+            val mergedNames: List<String>
+            val activeIdx: Int
+            if (existingIdx >= 0) {
+                mergedPaths = existingPaths
+                mergedNames = existingNames
+                activeIdx = existingIdx
+            } else {
+                mergedPaths = existingPaths + videoPath
+                mergedNames = existingNames + displayName
+                activeIdx = mergedPaths.lastIndex
+            }
+            val mergedScores = currentHub.videoBrightnessScores + (videoPath to videoScore)
+            val windowInfo = SeasonalDynamicWeatherMapper.resolveSolarWindowForState(
+                weatherState = weather,
+                cachedSunriseMinutes = currentHub.cachedSunriseMinutes,
+                cachedSunsetMinutes = currentHub.cachedSunsetMinutes,
+            )
+            val updatedHub = currentHub.copy(
+                sourceKind = WallpaperSourceKind.VIDEO,
+                videoPoolPaths = mergedPaths,
+                videoPoolNames = mergedNames,
+                videoBrightnessScores = mergedScores,
+                activeVideoIndex = activeIdx,
+                activeVideoPath = mergedPaths[activeIdx],
+                activeVideoName = mergedNames.getOrNull(activeIdx),
+                isVideoPinned = false,
+                lastSolarWindowKey = windowInfo.windowKey,
+            )
+            prefsRepository.setWallpaperHubState(updatedHub)
+
+            val videoDraft = WallpaperMediaManager.buildVideoDraftFromPath(
+                context = appContext,
+                mediaPath = videoPath,
+                displayName = updatedHub.activeSourceSummary(),
+                fitMode = config.fitMode,
+                tracksHubSource = true,
+            )
+            val result = runCatching {
+                WallpaperMediaManager.applyWallpaperDraft(
+                    context = appContext,
+                    draft = videoDraft,
+                    target = WallpaperTarget.BOTH,
+                    fitMode = config.fitMode,
+                    currentHome = prefs.homeWallpaperSpec,
+                    currentLock = prefs.lockWallpaperSpec,
+                    prefsRepository = prefsRepository,
+                )
+            }.getOrNull()
+            SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
+
+            val active = withContext(Dispatchers.Default) {
+                WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)
+            }
+            interactionStateFlow.update {
+                it.copy(
+                    isSeasonalStudioOpen = false,
+                    isWallpaperStyleOpen = true,
+                    editingSeasonalConfig = null,
+                    pendingWallpaperDraft = null,
+                    isWallpaperBusy = false,
+                    isVeilLiveWallpaperActive = active,
+                    statusMessage = if (result != null) {
+                        appContext.getString(R.string.wallpaper_status_added_video_shuffle)
+                    } else {
+                        appContext.getString(R.string.wallpaper_status_import_error)
+                    },
+                )
+            }
+            if (result?.needsLiveWallpaperActivation == true) {
+                onNeedLiveWallpaperActivation()
+            }
         }
     }
 

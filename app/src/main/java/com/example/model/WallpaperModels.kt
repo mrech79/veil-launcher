@@ -144,7 +144,7 @@ object SeasonalWeatherType {
     const val LEAVES = "leaves"
     const val FOG = "fog"
 
-    val primaryChoices = listOf(SNOW, RAIN, LIGHTNING, LEAVES, FOG)
+    val primaryChoices = listOf(NONE, SNOW, RAIN, LIGHTNING, LEAVES, FOG)
     val secondaryChoices = listOf(NONE, SNOW, RAIN, LIGHTNING, LEAVES, FOG)
 }
 

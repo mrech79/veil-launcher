@@ -1469,8 +1469,18 @@ class MainActivity : ComponentActivity() {
                 ?: SeasonalWallpaperConfig()
             SeasonalWallpaperStudioDialog(
                 initialConfig = existingSeasonal,
-                onVideoWallpaperReady = { draft, _ ->
-                    viewModel.onStudioVideoWallpaperReady(draft)
+                isBusy = state.isWallpaperBusy,
+                onSetStaticPhoto = viewModel::applyStudioStaticPhoto,
+                onAddStaticPhotoToShuffle = viewModel::addStudioStaticPhotoToShuffle,
+                onSetVideoWallpaper = { draft, cfg ->
+                    viewModel.applyStudioVideoWallpaper(draft, cfg) {
+                        launchSystemLiveWallpaperChooser()
+                    }
+                },
+                onAddVideoToShuffle = { draft, cfg ->
+                    viewModel.addStudioVideoToShuffle(draft, cfg) {
+                        launchSystemLiveWallpaperChooser()
+                    }
                 },
                 onDismiss = viewModel::closeSeasonalStudio,
             )

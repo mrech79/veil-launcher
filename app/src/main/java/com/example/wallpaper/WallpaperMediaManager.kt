@@ -678,6 +678,48 @@ object WallpaperMediaManager {
         bmp.recycle()
     }
 
+    suspend fun ensureDefaultStudioPhotoFile(
+        context: Context,
+        fitMode: String = WallpaperFitMode.COVER,
+    ): File? = withContext(Dispatchers.Default) {
+        val outFile = File(wallpapersDir(context), "studio_default_bg.jpg")
+        if (outFile.exists() && outFile.length() > 1024L) {
+            return@withContext outFile
+        }
+        val (targetW, targetH) = computeTargetWallpaperSize(context)
+        val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        val engine = SeasonalWallpaperEngine().apply {
+            configure(
+                SeasonalWallpaperConfig(
+                    fitMode = fitMode,
+                    slot1 = com.example.model.SeasonalWeatherCatalog.defaultSlot(com.example.model.SeasonalWeatherType.NONE),
+                    slot2 = com.example.model.SeasonalWeatherCatalog.defaultSlot(com.example.model.SeasonalWeatherType.NONE),
+                ),
+                targetW,
+                targetH,
+            )
+        }
+        try {
+            engine.renderFrame(
+                canvas = canvas,
+                backgroundBitmap = null,
+                dtSec = 0f,
+                elapsedSec = 0f,
+            )
+            FileOutputStream(outFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 94, fos)
+            }
+            outFile.takeIf { it.exists() && it.length() > 1024L }
+        } catch (_: Throwable) {
+            runCatching { outFile.delete() }
+            null
+        } finally {
+            engine.release()
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+    }
+
     suspend fun createSeasonalVideoDraft(
         context: Context,
         config: SeasonalWallpaperConfig,
@@ -692,12 +734,14 @@ object WallpaperMediaManager {
             targetH = targetH,
             onProgress = onProgress,
         )
-        val slot1Label = com.example.model.SeasonalWeatherCatalog.metaFor(config.slot1.type)?.label ?: "Seasonal"
+        val slot1Label = com.example.model.SeasonalWeatherCatalog.metaFor(config.slot1.type)?.label
         val slot2Label = com.example.model.SeasonalWeatherCatalog.metaFor(config.slot2.type)?.label
         val title = when {
             config.dynamicWeatherEnabled -> "Dynamic Live Weather"
-            slot2Label != null -> "$slot1Label + $slot2Label"
-            else -> "$slot1Label Loop"
+            slot1Label != null && slot2Label != null -> "$slot1Label + $slot2Label"
+            slot1Label != null -> "$slot1Label Loop"
+            slot2Label != null -> "$slot2Label Loop"
+            else -> "Seasonal Loop"
         }
 
         PendingWallpaperDraft(

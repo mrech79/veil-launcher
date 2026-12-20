@@ -422,15 +422,22 @@
     <string name="wallpaper_studio_set_short">Set</string>
     <string name="wallpaper_studio_slot1">Selection 1 (Primary)</string>
     <string name="wallpaper_studio_slot2">Selection 2 (Layer 2)</string>
+    <string name="wallpaper_studio_none_option">🚫 None</string>
     <string name="wallpaper_studio_reset_defaults">Reset Defaults</string>
     <string name="wallpaper_studio_loop_length">Loop Length:</string>
     <string name="wallpaper_studio_set_video_cta">Set Video Wallpaper</string>
+    <string name="wallpaper_studio_set_wallpaper_cta">Set Wallpaper</string>
+    <string name="wallpaper_studio_add_to_shuffle_cta">Add to Shuffle</string>
+    <string name="wallpaper_studio_set_video_short_cta">Set Video</string>
+    <string name="wallpaper_studio_add_video_shuffle_cta">Add to Video Shuffle</string>
     <string name="wallpaper_studio_encoding">Creating formatted %1$ds video wallpaper… %2$d%%</string>
     <string name="wallpaper_studio_dynamic_synced">Live Weather: %1$s %2$s • %3$s</string>
     <string name="wallpaper_studio_dynamic_location_needed">Location needed for live weather • %1$s</string>
     <string name="wallpaper_studio_dynamic_loading">Syncing live weather • %1$s</string>
     <string name="wallpaper_studio_dynamic_unavailable">Clock Day/Night active • %1$s</string>
     <string name="wallpaper_status_applied">Wallpaper updated</string>
+    <string name="wallpaper_status_added_photo_shuffle">Added to Photo Shuffle</string>
+    <string name="wallpaper_status_added_video_shuffle">Added to Video Shuffle</string>
     <string name="wallpaper_status_import_error">Could not load selected media</string>
     <string name="wallpaper_status_cleared">Wallpaper slot reset to System</string>
 
