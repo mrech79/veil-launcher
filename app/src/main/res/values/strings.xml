@@ -576,7 +576,9 @@
     <string name="settings_action_button_move_btn">Move</string>
     <string name="settings_action_button_reset_pos_btn">Reset</string>
     <string name="settings_action_button_haptic_title">Haptic Feedback</string>
-    <string name="settings_action_button_haptic_desc">Charging vibration while dragging the 5-way bubble and a crisp snap on release</string>
+    <string name="settings_action_button_haptic_desc">Crisp tactile feedback for 5-way activation, vertical scrolling, and Level 2+ ticks</string>
+    <string name="settings_radial_level2_scroll_sound_title">Level 2+ Scroll Sounds</string>
+    <string name="settings_radial_level2_scroll_sound_desc">Play a subtle click when scrolling left or right across Level 2+ icons</string>
     <string name="settings_radial_tier_slide_distance_title">Tier Slide Distance</string>
     <string name="settings_radial_tier_slide_distance_desc">Vertical slide distance to step between radial fan tiers or cancel</string>
     <string name="settings_radial_tier_slide_distance_value">%1$d dp</string>

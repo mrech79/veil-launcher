@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.os.VibrationEffect
@@ -30,13 +32,23 @@ data class ChargeHapticSample(
 )
 
 /**
- * Hardware abstraction for 5-Way Action Button haptic impulses.
+ * Hardware abstraction for 5-Way Action Button haptic and scroll sound impulses.
  */
 interface ActionButtonHapticPerformer {
     val supportsAmplitudeControl: Boolean
     fun performChargePulse(sample: ChargeHapticSample)
     fun performArmDetent()
     fun performReleaseSnap(charged: Boolean)
+    fun performLongPressActivate() {
+        performArmDetent()
+    }
+    fun performLevel1ScrollSnap() {
+        performArmDetent()
+    }
+    fun performLevel2ScrollTick() {
+        performArmDetent()
+    }
+    fun playLevel2ScrollSound() {}
     fun cancel()
 }
 
@@ -150,26 +162,26 @@ class ActionButtonChargeTracker {
         private const val FULL_CHARGE_SPEED_DP_PER_SEC = 950f
         private const val CHARGED_RELEASE_THRESHOLD = 0.16f
 
-        private const val MIN_STEP_AMPLITUDE_DP = 2.5f
-        private const val MIN_STEP_FALLBACK_DP = 4.5f
+        private const val MIN_STEP_AMPLITUDE_DP = 3.0f
+        private const val MIN_STEP_FALLBACK_DP = 5.0f
 
-        private const val MAX_CADENCE_AMPLITUDE_MS = 58f
-        private const val MIN_CADENCE_AMPLITUDE_MS = 24f
+        private const val MAX_CADENCE_AMPLITUDE_MS = 64f
+        private const val MIN_CADENCE_AMPLITUDE_MS = 30f
 
         private const val MAX_CADENCE_FALLBACK_MS = 96f
-        private const val MIN_CADENCE_FALLBACK_MS = 48f
+        private const val MIN_CADENCE_FALLBACK_MS = 52f
 
-        private const val MIN_AMPLITUDE = 24f
-        private const val MAX_AMPLITUDE = 185f
+        private const val MIN_AMPLITUDE = 18f
+        private const val MAX_AMPLITUDE = 104f
 
-        private const val MIN_PRIMITIVE_SCALE = 0.14f
-        private const val MAX_PRIMITIVE_SCALE = 0.84f
+        private const val MIN_PRIMITIVE_SCALE = 0.12f
+        private const val MAX_PRIMITIVE_SCALE = 0.48f
 
-        private const val MIN_DURATION_AMPLITUDE_MS = 7f
-        private const val MAX_DURATION_AMPLITUDE_MS = 14f
+        private const val MIN_DURATION_AMPLITUDE_MS = 6f
+        private const val MAX_DURATION_AMPLITUDE_MS = 10f
 
-        private const val MIN_DURATION_FALLBACK_MS = 8f
-        private const val MAX_DURATION_FALLBACK_MS = 15f
+        private const val MIN_DURATION_FALLBACK_MS = 7f
+        private const val MAX_DURATION_FALLBACK_MS = 11f
 
         private fun lerpFloat(start: Float, end: Float, fraction: Float): Float {
             return start + (end - start) * fraction.coerceIn(0f, 1f)
@@ -178,17 +190,32 @@ class ActionButtonChargeTracker {
 }
 
 /**
- * Android Vibrator-backed implementation with cached capability queries, LRA primitive support
- * on API 30+, amplitude-modulated one-shots on API 26+, and clean cadence/duration fallback
- * on devices without amplitude control.
+ * Android Vibrator + AudioManager implementation with cached capability queries, crisp
+ * lower-intensity LRA composition primitives on API 30+, gentle waveform fallbacks on API 26+,
+ * and silent/DND-aware Level 2+ scroll click sounds.
  */
 class AndroidActionButtonHapticPerformer(
     context: Context,
 ) : ActionButtonHapticPerformer {
-    private val vibrator: Vibrator? = resolveVibrator(context)
+    private val appContext: Context = context.applicationContext ?: context
+    private val vibrator: Vibrator? = resolveVibrator(appContext)
+    private val audioManager: AudioManager? = runCatching {
+        appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }.getOrNull()
+    private val notificationManager: NotificationManager? = runCatching {
+        appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    }.getOrNull()
+
     private val hasVibrator: Boolean = runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
     private val hasHardwareAmplitudeControl: Boolean = if (hasVibrator && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         runCatching { vibrator?.hasAmplitudeControl() == true }.getOrDefault(false)
+    } else {
+        false
+    }
+    private val supportsQuickRisePrimitive: Boolean = if (hasVibrator && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        runCatching {
+            vibrator?.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE) == true
+        }.getOrDefault(false)
     } else {
         false
     }
@@ -217,6 +244,169 @@ class AndroidActionButtonHapticPerformer(
     override val supportsAmplitudeControl: Boolean =
         hasHardwareAmplitudeControl || supportsLowTickPrimitive || supportsTickPrimitive
 
+    override fun performLongPressActivate() {
+        val v = vibrator ?: return
+        if (!hasVibrator) return
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    supportsQuickRisePrimitive &&
+                    supportsClickPrimitive -> {
+                    val effect = VibrationEffect.startComposition()
+                        .addPrimitive(
+                            VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+                            LONG_PRESS_RISE_SCALE,
+                        )
+                        .addPrimitive(
+                            VibrationEffect.Composition.PRIMITIVE_CLICK,
+                            LONG_PRESS_POP_SCALE,
+                        )
+                        .compose()
+                    v.vibrate(effect)
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsQuickRisePrimitive -> {
+                    val effect = VibrationEffect.startComposition()
+                        .addPrimitive(
+                            VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+                            LONG_PRESS_RISE_SCALE,
+                        )
+                        .compose()
+                    v.vibrate(effect)
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsClickPrimitive -> {
+                    val effect = VibrationEffect.startComposition()
+                        .addPrimitive(
+                            VibrationEffect.Composition.PRIMITIVE_CLICK,
+                            LONG_PRESS_POP_SCALE,
+                        )
+                        .compose()
+                    v.vibrate(effect)
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasHardwareAmplitudeControl -> {
+                    // Gentle escalating ramp ("ziiiip") followed immediately by a crisp pop
+                    v.vibrate(
+                        VibrationEffect.createWaveform(
+                            longArrayOf(0L, 14L, 14L, 14L, 8L, 12L),
+                            intArrayOf(0, 32, 64, 104, 0, 155),
+                            -1,
+                        ),
+                    )
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                    v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                    v.vibrate(
+                        VibrationEffect.createWaveform(
+                            longArrayOf(0L, 10L, 12L, 12L),
+                            -1,
+                        ),
+                    )
+                }
+
+                else -> {
+                    @Suppress("DEPRECATION")
+                    v.vibrate(longArrayOf(0L, 10L, 12L, 12L), -1)
+                }
+            }
+        }
+    }
+
+    override fun performLevel1ScrollSnap() {
+        val v = vibrator ?: return
+        if (!hasVibrator) return
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsClickPrimitive -> {
+                    val effect = VibrationEffect.startComposition()
+                        .addPrimitive(
+                            VibrationEffect.Composition.PRIMITIVE_CLICK,
+                            LEVEL1_SNAP_SCALE,
+                        )
+                        .compose()
+                    v.vibrate(effect)
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasHardwareAmplitudeControl -> {
+                    v.vibrate(
+                        VibrationEffect.createWaveform(
+                            longArrayOf(0L, 10L),
+                            intArrayOf(0, 112),
+                            -1,
+                        ),
+                    )
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                    v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                    v.vibrate(VibrationEffect.createOneShot(10L, VibrationEffect.DEFAULT_AMPLITUDE))
+                }
+
+                else -> {
+                    @Suppress("DEPRECATION")
+                    v.vibrate(10L)
+                }
+            }
+        }
+    }
+
+    override fun performLevel2ScrollTick() {
+        val v = vibrator ?: return
+        if (!hasVibrator) return
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsTickPrimitive -> {
+                    val effect = VibrationEffect.startComposition()
+                        .addPrimitive(
+                            VibrationEffect.Composition.PRIMITIVE_TICK,
+                            LEVEL2_TICK_SCALE,
+                        )
+                        .compose()
+                    v.vibrate(effect)
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasHardwareAmplitudeControl -> {
+                    v.vibrate(
+                        VibrationEffect.createWaveform(
+                            longArrayOf(0L, 7L),
+                            intArrayOf(0, 72),
+                            -1,
+                        ),
+                    )
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                    v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                    v.vibrate(VibrationEffect.createOneShot(7L, VibrationEffect.DEFAULT_AMPLITUDE))
+                }
+
+                else -> {
+                    @Suppress("DEPRECATION")
+                    v.vibrate(7L)
+                }
+            }
+        }
+    }
+
+    override fun playLevel2ScrollSound() {
+        val am = audioManager ?: return
+        runCatching {
+            if (!canPlayScrollSound(am, notificationManager)) return
+            am.playSoundEffect(AudioManager.FX_KEY_CLICK, LEVEL2_SCROLL_SOUND_VOLUME)
+        }
+    }
+
     override fun performChargePulse(sample: ChargeHapticSample) {
         val v = vibrator ?: return
         if (!hasVibrator) return
@@ -226,7 +416,7 @@ class AndroidActionButtonHapticPerformer(
                     val effect = VibrationEffect.startComposition()
                         .addPrimitive(
                             VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
-                            sample.primitiveScale.coerceIn(0.08f, 1f),
+                            sample.primitiveScale.coerceIn(0.08f, 0.55f),
                         )
                         .compose()
                     v.vibrate(effect)
@@ -236,7 +426,7 @@ class AndroidActionButtonHapticPerformer(
                     val effect = VibrationEffect.startComposition()
                         .addPrimitive(
                             VibrationEffect.Composition.PRIMITIVE_TICK,
-                            (sample.primitiveScale * 0.85f).coerceIn(0.08f, 0.90f),
+                            (sample.primitiveScale * 0.78f).coerceIn(0.08f, 0.45f),
                         )
                         .compose()
                     v.vibrate(effect)
@@ -244,9 +434,10 @@ class AndroidActionButtonHapticPerformer(
 
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasHardwareAmplitudeControl -> {
                     v.vibrate(
-                        VibrationEffect.createOneShot(
-                            sample.durationMs.coerceAtLeast(1L),
-                            sample.amplitude.coerceIn(1, 255),
+                        VibrationEffect.createWaveform(
+                            longArrayOf(0L, sample.durationMs.coerceIn(5L, 10L)),
+                            intArrayOf(0, sample.amplitude.coerceIn(1, 110)),
+                            -1,
                         ),
                     )
                 }
@@ -254,7 +445,7 @@ class AndroidActionButtonHapticPerformer(
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
                     v.vibrate(
                         VibrationEffect.createOneShot(
-                            sample.durationMs.coerceAtLeast(1L),
+                            sample.durationMs.coerceIn(5L, 10L),
                             VibrationEffect.DEFAULT_AMPLITUDE,
                         ),
                     )
@@ -262,7 +453,7 @@ class AndroidActionButtonHapticPerformer(
 
                 else -> {
                     @Suppress("DEPRECATION")
-                    v.vibrate(sample.durationMs.coerceAtLeast(1L))
+                    v.vibrate(sample.durationMs.coerceIn(5L, 10L))
                 }
             }
         }
@@ -275,26 +466,32 @@ class AndroidActionButtonHapticPerformer(
             when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsTickPrimitive -> {
                     val effect = VibrationEffect.startComposition()
-                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.62f)
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, ARM_DETENT_SCALE)
                         .compose()
                     v.vibrate(effect)
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasHardwareAmplitudeControl -> {
+                    v.vibrate(
+                        VibrationEffect.createWaveform(
+                            longArrayOf(0L, 9L),
+                            intArrayOf(0, 92),
+                            -1,
+                        ),
+                    )
                 }
 
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
                     v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
                 }
 
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasHardwareAmplitudeControl -> {
-                    v.vibrate(VibrationEffect.createOneShot(12L, 128))
-                }
-
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
-                    v.vibrate(VibrationEffect.createOneShot(12L, VibrationEffect.DEFAULT_AMPLITUDE))
+                    v.vibrate(VibrationEffect.createOneShot(9L, VibrationEffect.DEFAULT_AMPLITUDE))
                 }
 
                 else -> {
                     @Suppress("DEPRECATION")
-                    v.vibrate(12L)
+                    v.vibrate(9L)
                 }
             }
         }
@@ -306,45 +503,33 @@ class AndroidActionButtonHapticPerformer(
         runCatching {
             when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsClickPrimitive -> {
-                    val composition = VibrationEffect.startComposition()
-                    if (charged && supportsTickPrimitive) {
-                        composition.addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.48f)
-                        composition.addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 1.0f, 8)
-                    } else {
-                        composition.addPrimitive(
+                    val effect = VibrationEffect.startComposition()
+                        .addPrimitive(
                             VibrationEffect.Composition.PRIMITIVE_CLICK,
-                            if (charged) 1.0f else 0.85f,
+                            if (charged) RELEASE_CHARGED_SCALE else RELEASE_LIGHT_SCALE,
                         )
-                    }
-                    v.vibrate(composition.compose())
+                        .compose()
+                    v.vibrate(effect)
                 }
 
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasHardwareAmplitudeControl -> {
                     v.vibrate(
-                        VibrationEffect.createPredefined(
-                            if (charged) VibrationEffect.EFFECT_HEAVY_CLICK else VibrationEffect.EFFECT_CLICK,
+                        VibrationEffect.createWaveform(
+                            longArrayOf(0L, if (charged) 11L else 9L),
+                            intArrayOf(0, if (charged) 128 else 102),
+                            -1,
                         ),
                     )
                 }
 
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasHardwareAmplitudeControl -> {
-                    if (charged) {
-                        v.vibrate(
-                            VibrationEffect.createWaveform(
-                                longArrayOf(0L, 10L, 9L, 20L),
-                                intArrayOf(0, 145, 0, 255),
-                                -1,
-                            ),
-                        )
-                    } else {
-                        v.vibrate(VibrationEffect.createOneShot(16L, 220))
-                    }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                    v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
                 }
 
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
                     v.vibrate(
                         VibrationEffect.createOneShot(
-                            if (charged) 24L else 16L,
+                            if (charged) 12L else 9L,
                             VibrationEffect.DEFAULT_AMPLITUDE,
                         ),
                     )
@@ -352,7 +537,7 @@ class AndroidActionButtonHapticPerformer(
 
                 else -> {
                     @Suppress("DEPRECATION")
-                    v.vibrate(if (charged) 24L else 16L)
+                    v.vibrate(if (charged) 12L else 9L)
                 }
             }
         }
@@ -365,6 +550,43 @@ class AndroidActionButtonHapticPerformer(
     }
 
     companion object {
+        private const val LONG_PRESS_RISE_SCALE = 0.55f
+        private const val LONG_PRESS_POP_SCALE = 0.75f
+        private const val LEVEL1_SNAP_SCALE = 0.55f
+        private const val LEVEL2_TICK_SCALE = 0.35f
+        private const val ARM_DETENT_SCALE = 0.45f
+        private const val RELEASE_CHARGED_SCALE = 0.62f
+        private const val RELEASE_LIGHT_SCALE = 0.48f
+        private const val LEVEL2_SCROLL_SOUND_VOLUME = 0.35f
+
+        internal fun canPlayScrollSound(
+            audioManager: AudioManager,
+            notificationManager: NotificationManager?,
+        ): Boolean {
+            if (audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL) {
+                return false
+            }
+            if (audioManager.getStreamVolume(AudioManager.STREAM_SYSTEM) <= 0) {
+                return false
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                audioManager.isStreamMute(AudioManager.STREAM_SYSTEM)
+            ) {
+                return false
+            }
+            if (notificationManager != null) {
+                val filter = runCatching { notificationManager.currentInterruptionFilter }.getOrNull()
+                if (
+                    filter != null &&
+                    filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+                    filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+                ) {
+                    return false
+                }
+            }
+            return true
+        }
+
         private fun resolveVibrator(context: Context): Vibrator? {
             val appContext = context.applicationContext ?: context
             return runCatching {
@@ -381,10 +603,9 @@ class AndroidActionButtonHapticPerformer(
 }
 
 /**
- * Coordinates throttled charging-up drag haptics and crisp release snap/pop impulses for the
- * 5-Way Action Button bubble. Offloads Binder IPC to a single conflated background worker so
- * continuous drags never stutter the UI thread, while prioritizing release snaps over stale
- * drag pulses.
+ * Coordinates crisp 5-Way Action Button haptic profiles and synchronized Level 2+ scroll sounds.
+ * Offloads Binder IPC to a single conflated background worker so rapid gestures never stutter the
+ * UI thread, while prioritizing activation and release impulses over stale drag pulses.
  */
 class ActionButtonHapticController(
     private val performer: ActionButtonHapticPerformer,
@@ -392,11 +613,23 @@ class ActionButtonHapticController(
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val dispatchSynchronously: Boolean = false,
 ) {
-    private data class ReleaseCommand(val charged: Boolean)
+    private sealed interface PrimaryCommand {
+        data object LongPressActivate : PrimaryCommand
+        data class ReleaseSnap(val charged: Boolean) : PrimaryCommand
+    }
+
+    private sealed interface DiscreteCommand {
+        data object Level1ScrollSnap : DiscreteCommand
+        data class Level2ScrollTick(
+            val hapticEnabled: Boolean,
+            val soundEnabled: Boolean,
+        ) : DiscreteCommand
+        data object ArmDetent : DiscreteCommand
+    }
 
     private val pendingDrag = AtomicReference<ChargeHapticSample?>(null)
-    private val pendingDetent = AtomicReference<Boolean?>(null)
-    private val pendingRelease = AtomicReference<ReleaseCommand?>(null)
+    private val pendingDiscrete = AtomicReference<DiscreteCommand?>(null)
+    private val pendingPrimary = AtomicReference<PrimaryCommand?>(null)
     private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
     private val workerScope: CoroutineScope? = if (dispatchSynchronously) {
         null
@@ -443,12 +676,54 @@ class ActionButtonHapticController(
         }
     }
 
+    fun triggerLongPressActivate(enabled: Boolean) {
+        tracker.reset()
+        pendingDrag.set(null)
+        pendingDiscrete.set(null)
+        if (!enabled) return
+        if (dispatchSynchronously) {
+            performer.performLongPressActivate()
+        } else {
+            pendingPrimary.set(PrimaryCommand.LongPressActivate)
+            wakeSignal.trySend(Unit)
+        }
+    }
+
+    fun triggerLevel1ScrollSnap(enabled: Boolean) {
+        if (!enabled) return
+        if (dispatchSynchronously) {
+            performer.performLevel1ScrollSnap()
+        } else {
+            pendingDiscrete.set(DiscreteCommand.Level1ScrollSnap)
+            wakeSignal.trySend(Unit)
+        }
+    }
+
+    fun triggerLevel2ScrollTick(
+        hapticEnabled: Boolean,
+        soundEnabled: Boolean = false,
+    ) {
+        if (!hapticEnabled && !soundEnabled) return
+        if (dispatchSynchronously) {
+            if (hapticEnabled) performer.performLevel2ScrollTick()
+            if (soundEnabled) performer.playLevel2ScrollSound()
+        } else {
+            pendingDiscrete.set(
+                DiscreteCommand.Level2ScrollTick(
+                    hapticEnabled = hapticEnabled,
+                    soundEnabled = soundEnabled,
+                ),
+            )
+            wakeSignal.trySend(Unit)
+        }
+    }
+
     fun triggerArmDetent(enabled: Boolean) {
         if (!enabled) return
         if (dispatchSynchronously) {
             performer.performArmDetent()
         } else {
-            pendingDetent.set(true)
+            pendingDiscrete.set(DiscreteCommand.ArmDetent)
             wakeSignal.trySend(Unit)
         }
     }
@@ -460,13 +735,13 @@ class ActionButtonHapticController(
         val charged = forceCharged || tracker.hasBuiltCharge
         tracker.reset()
         pendingDrag.set(null)
-        pendingDetent.set(null)
+        pendingDiscrete.set(null)
         if (!enabled) return
 
         if (dispatchSynchronously) {
             performer.performReleaseSnap(charged = charged)
         } else {
-            pendingRelease.set(ReleaseCommand(charged = charged))
+            pendingPrimary.set(PrimaryCommand.ReleaseSnap(charged = charged))
             wakeSignal.trySend(Unit)
         }
     }
@@ -474,30 +749,40 @@ class ActionButtonHapticController(
     fun resetDrag() {
         tracker.reset()
         pendingDrag.set(null)
-        pendingDetent.set(null)
+        pendingDiscrete.set(null)
     }
 
     fun release() {
         tracker.reset()
         pendingDrag.set(null)
-        pendingDetent.set(null)
-        pendingRelease.set(null)
+        pendingDiscrete.set(null)
+        pendingPrimary.set(null)
         wakeSignal.close()
         workerScope?.cancel()
         performer.cancel()
     }
 
     private fun drainPending() {
-        val release = pendingRelease.getAndSet(null)
-        if (release != null) {
+        val primary = pendingPrimary.getAndSet(null)
+        if (primary != null) {
             pendingDrag.set(null)
-            pendingDetent.set(null)
-            performer.performReleaseSnap(charged = release.charged)
+            pendingDiscrete.set(null)
+            when (primary) {
+                PrimaryCommand.LongPressActivate -> performer.performLongPressActivate()
+                is PrimaryCommand.ReleaseSnap -> performer.performReleaseSnap(charged = primary.charged)
+            }
             return
         }
-        val detent = pendingDetent.getAndSet(null)
-        if (detent != null) {
-            performer.performArmDetent()
+        val discrete = pendingDiscrete.getAndSet(null)
+        if (discrete != null) {
+            when (discrete) {
+                DiscreteCommand.Level1ScrollSnap -> performer.performLevel1ScrollSnap()
+                is DiscreteCommand.Level2ScrollTick -> {
+                    if (discrete.hapticEnabled) performer.performLevel2ScrollTick()
+                    if (discrete.soundEnabled) performer.playLevel2ScrollSound()
+                }
+                DiscreteCommand.ArmDetent -> performer.performArmDetent()
+            }
             return
         }
         val drag = pendingDrag.getAndSet(null)

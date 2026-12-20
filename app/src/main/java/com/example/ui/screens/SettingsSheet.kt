@@ -276,6 +276,7 @@ fun SettingsBottomSheet(
     onMoveActionButtonOnHome: () -> Unit = {},
     onResetActionButtonPosition: () -> Unit = {},
     onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
+    onSetRadialLevel2ScrollSoundEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onSetRadialFanClearSystemShade: (Boolean) -> Unit = {},
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
@@ -576,12 +577,14 @@ fun SettingsBottomSheet(
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
     val fanFoldersTitle = stringResource(R.string.settings_fan_folders_title)
     val actionButtonHapticTitle = stringResource(R.string.settings_action_button_haptic_title)
+    val radialLevel2ScrollSoundTitle = stringResource(R.string.settings_radial_level2_scroll_sound_title)
     val radialTierSlideDistanceTitle = stringResource(R.string.settings_radial_tier_slide_distance_title)
     val actionHeaderMatch = matchesFilter(
         trimmedQuery,
         actionGroupTitle,
         fanFoldersTitle,
         actionButtonHapticTitle,
+        radialLevel2ScrollSoundTitle,
         radialTierSlideDistanceTitle,
         "action",
         "button",
@@ -606,6 +609,11 @@ fun SettingsBottomSheet(
         "vibration",
         "vibrate",
         "tactile",
+        "sound",
+        "sounds",
+        "click",
+        "tick",
+        "audio",
         "feedback",
         "folder",
         "folders",
@@ -1370,6 +1378,7 @@ fun SettingsBottomSheet(
                                 actionButtonHorizontalBias = state.preferences.actionButtonHorizontalBias,
                                 actionButtonVerticalBias = state.preferences.actionButtonVerticalBias,
                                 actionButtonHapticEnabled = state.preferences.actionButtonHapticEnabled,
+                                radialLevel2ScrollSoundEnabled = state.preferences.radialLevel2ScrollSoundEnabled,
                                 radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                                 radialFanClearSystemShade = state.preferences.radialFanClearSystemShade,
                                 homeFolders = state.homeFolders,
@@ -1386,6 +1395,7 @@ fun SettingsBottomSheet(
                                 onResetActionButtonPosition = onResetActionButtonPosition,
                                 onMoveActionButtonOnHome = onMoveActionButtonOnHome,
                                 onSetActionButtonHapticEnabled = onSetActionButtonHapticEnabled,
+                                onSetRadialLevel2ScrollSoundEnabled = onSetRadialLevel2ScrollSoundEnabled,
                                 onSetRadialTierSlideDistanceDp = onSetRadialTierSlideDistanceDp,
                                 onSetRadialFanClearSystemShade = onSetRadialFanClearSystemShade,
                                 onCreateFanFolder = onCreateFanFolder,

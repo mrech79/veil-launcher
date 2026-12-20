@@ -3240,6 +3240,12 @@ class LauncherViewModel(
         }
     }
 
+    fun setRadialLevel2ScrollSoundEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setRadialLevel2ScrollSoundEnabled(enabled)
+        }
+    }
+
     fun setRadialTierSlideDistanceDp(distanceDp: Float) {
         viewModelScope.launch {
             prefsRepository.setRadialTierSlideDistanceDp(distanceDp)

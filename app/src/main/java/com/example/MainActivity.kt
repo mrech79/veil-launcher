@@ -1286,6 +1286,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel.setActionButtonPosition(1.0f, 1.0f)
                             },
                             onSetActionButtonHapticEnabled = viewModel::setActionButtonHapticEnabled,
+                            onSetRadialLevel2ScrollSoundEnabled = viewModel::setRadialLevel2ScrollSoundEnabled,
                             onSetRadialTierSlideDistanceDp = viewModel::setRadialTierSlideDistanceDp,
                             onSetRadialFanClearSystemShade = viewModel::setRadialFanClearSystemShade,
                             onSetEdgePanelEnabled = { enabled ->

@@ -81,6 +81,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -154,6 +155,7 @@ import com.example.model.WallpaperKind
 import com.example.model.WeatherState
 import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
+import com.example.ui.components.ActionButtonHapticController
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
 import com.example.ui.components.BedtimeSpotifyButton
 import com.example.ui.components.BedtimeSpotifyRadialOverlay
@@ -398,6 +400,10 @@ fun HomeScreen(
     val itemLayoutCandidates = remember { mutableStateMapOf<String, HomeNotificationLayoutCandidate>() }
 
     val homeContext = LocalContext.current
+    val radialHapticController = remember(homeContext) { ActionButtonHapticController(homeContext) }
+    DisposableEffect(radialHapticController) {
+        onDispose { radialHapticController.release() }
+    }
     var emptySpaceMenuExpanded by remember { mutableStateOf(false) }
     var emptySpaceMenuTouchRootPx by remember { mutableStateOf(Offset.Zero) }
     var isRadialMenuOpen by remember { mutableStateOf(false) }
@@ -1902,9 +1908,10 @@ fun HomeScreen(
                 gestureTier = radialGestureState.tier,
                 radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                 onClearLockInReadyHaptic = {
-                    if (state.preferences.actionButtonHapticEnabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
+                    radialHapticController.triggerLevel2ScrollTick(
+                        hapticEnabled = state.preferences.actionButtonHapticEnabled,
+                        soundEnabled = false,
+                    )
                 },
                 onClearAllPillBoundsChanged = { radialClearAllPillBounds = it },
                 onClearAllNotifications = {
@@ -1912,9 +1919,9 @@ fun HomeScreen(
                     isRadialNotificationBoxInteractive = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
-                    if (state.preferences.actionButtonHapticEnabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
+                    radialHapticController.triggerLevel1ScrollSnap(
+                        enabled = state.preferences.actionButtonHapticEnabled,
+                    )
                     onClearRadialFanNotifications()
                 },
                 onOpenNotification = { item ->
@@ -1922,9 +1929,9 @@ fun HomeScreen(
                     isRadialNotificationBoxInteractive = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
-                    if (state.preferences.actionButtonHapticEnabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
+                    radialHapticController.triggerLevel1ScrollSnap(
+                        enabled = state.preferences.actionButtonHapticEnabled,
+                    )
                     onOpenRadialFanNotification(item)
                 },
                 onLaunchPinnedApp = { app ->
@@ -1932,9 +1939,9 @@ fun HomeScreen(
                     isRadialNotificationBoxInteractive = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
-                    if (state.preferences.actionButtonHapticEnabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
+                    radialHapticController.triggerLevel1ScrollSnap(
+                        enabled = state.preferences.actionButtonHapticEnabled,
+                    )
                     onLaunchApp(app)
                 },
                 onOpenPinnedContactQuickReply = { quickSlot ->
@@ -1942,9 +1949,9 @@ fun HomeScreen(
                     isRadialNotificationBoxInteractive = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
-                    if (state.preferences.actionButtonHapticEnabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
+                    radialHapticController.triggerLevel1ScrollSnap(
+                        enabled = state.preferences.actionButtonHapticEnabled,
+                    )
                     onOpenPinnedContactQuickReply(quickSlot)
                 },
                 onClearRadialAlertItems = { items ->
@@ -1952,15 +1959,16 @@ fun HomeScreen(
                     isRadialNotificationBoxInteractive = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
-                    if (state.preferences.actionButtonHapticEnabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
+                    radialHapticController.triggerLevel1ScrollSnap(
+                        enabled = state.preferences.actionButtonHapticEnabled,
+                    )
                     onClearRadialFanAlertItems(items)
                 },
                 onDismissNotificationItems = { items ->
-                    if (state.preferences.actionButtonHapticEnabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
+                    radialHapticController.triggerLevel2ScrollTick(
+                        hapticEnabled = state.preferences.actionButtonHapticEnabled,
+                        soundEnabled = false,
+                    )
                     onClearRadialFanAlertItems(items)
                 },
                 onOpenAdaptiveNotificationBubble = { _ ->
@@ -2216,6 +2224,7 @@ fun HomeScreen(
                     isMoveMode = isButtonMoveMode,
                     isDropTargetHovering = isFolderDropHoveringButton,
                     hapticFeedbackEnabled = state.preferences.actionButtonHapticEnabled,
+                    sharedHapticController = radialHapticController,
                     rimNotificationDots = rimNotificationDots,
                     onTapLaunch = onTapDualButton,
                     onSwipeUpLaunch = onSwipeUpButton,
@@ -2276,15 +2285,43 @@ fun HomeScreen(
                             radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                         )
                         radialGestureState = nextState
-                        val hapticChanged = (nextState.tier != prevState.tier) ||
-                            (nextState.activeSlotId != prevState.activeSlotId && nextState.activeSlotId != null) ||
-                            (nextState.activeSubSlotId != prevState.activeSubSlotId && nextState.activeSubSlotId != null) ||
-                            (nextState.notificationBoxSelection != prevState.notificationBoxSelection && nextState.notificationBoxSelection != null) ||
-                            (nextState.isStackScrollLocked != prevState.isStackScrollLocked && nextState.isStackScrollLocked) ||
-                            (nextState.highlightedNotificationIndex != prevState.highlightedNotificationIndex && nextState.highlightedNotificationIndex != null) ||
-                            (nextState.isClearAllArmed != prevState.isClearAllArmed && nextState.isClearAllArmed)
-                        if (hapticChanged && state.preferences.actionButtonHapticEnabled) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val level2HorizontalIconChanged =
+                            prevState.tier == RadialFanTier.LEVEL_2_SUB_ARC &&
+                                nextState.tier == RadialFanTier.LEVEL_2_SUB_ARC &&
+                                nextState.activeSubSlotId != prevState.activeSubSlotId &&
+                                nextState.activeSubSlotId != null
+                        val level3SelectionChanged =
+                            prevState.tier == RadialFanTier.LEVEL_3_NOTIFICATION_BOX &&
+                                nextState.tier == RadialFanTier.LEVEL_3_NOTIFICATION_BOX &&
+                                nextState.notificationBoxSelection != prevState.notificationBoxSelection &&
+                                nextState.notificationBoxSelection != null
+                        val level1OrTierChanged =
+                            (nextState.tier != prevState.tier && nextState.tier != RadialFanTier.CANCELLED) ||
+                                (nextState.tier == RadialFanTier.LEVEL_1_FOLDERS &&
+                                    nextState.activeSlotId != prevState.activeSlotId &&
+                                    nextState.activeSlotId != null) ||
+                                (nextState.isStackScrollLocked != prevState.isStackScrollLocked && nextState.isStackScrollLocked) ||
+                                (nextState.highlightedNotificationIndex != prevState.highlightedNotificationIndex && nextState.highlightedNotificationIndex != null) ||
+                                (nextState.isClearAllArmed != prevState.isClearAllArmed && nextState.isClearAllArmed)
+
+                        when {
+                            level2HorizontalIconChanged -> {
+                                radialHapticController.triggerLevel2ScrollTick(
+                                    hapticEnabled = state.preferences.actionButtonHapticEnabled,
+                                    soundEnabled = state.preferences.radialLevel2ScrollSoundEnabled,
+                                )
+                            }
+                            level3SelectionChanged -> {
+                                radialHapticController.triggerLevel2ScrollTick(
+                                    hapticEnabled = state.preferences.actionButtonHapticEnabled,
+                                    soundEnabled = false,
+                                )
+                            }
+                            level1OrTierChanged -> {
+                                radialHapticController.triggerLevel1ScrollSnap(
+                                    enabled = state.preferences.actionButtonHapticEnabled,
+                                )
+                            }
                         }
                     },
                     onRadialEnd = radialEnd@{ committed ->

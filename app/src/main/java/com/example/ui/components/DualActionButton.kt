@@ -168,6 +168,7 @@ fun DualActionButton(
     isMoveMode: Boolean = false,
     isDropTargetHovering: Boolean = false,
     hapticFeedbackEnabled: Boolean = true,
+    sharedHapticController: ActionButtonHapticController? = null,
     rimNotificationDots: List<RadialRimNotificationDot> = emptyList(),
     onTapLaunch: () -> Unit,
     onSwipeUpLaunch: () -> Unit,
@@ -193,17 +194,19 @@ fun DualActionButton(
     val samplerRevision = wallpaperSampler?.revision ?: 0
 
     val context = LocalContext.current
-    val hapticController = remember(context) { ActionButtonHapticController(context) }
-    DisposableEffect(hapticController) {
-        onDispose { hapticController.release() }
+    val ownedHapticController = remember(context, sharedHapticController) {
+        if (sharedHapticController == null) ActionButtonHapticController(context) else null
     }
+    DisposableEffect(ownedHapticController) {
+        onDispose { ownedHapticController?.release() }
+    }
+    val hapticController = sharedHapticController ?: ownedHapticController!!
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
     val swipeThresholdPx = with(density) { 26.dp.toPx() }
     val maxVisualPullPx = with(density) { 20.dp.toPx() }
     val swipeFullChargePx = with(density) { 72.dp.toPx() }
-    val radialFullChargePx = with(density) { 88.dp.toPx() }
 
     val visualOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     var armedDirection by remember { mutableStateOf(ActionButtonDirection.NONE) }
@@ -501,15 +504,13 @@ fun DualActionButton(
                         isRadialActive = true
                         armedDirection = ActionButtonDirection.NONE
                         scope.launch { visualOffset.snapTo(Offset.Zero) }
-                        hapticController.resetDrag()
-                        hapticController.triggerArmDetent(enabled = latestHapticEnabled)
+                        hapticController.triggerLongPressActivate(enabled = latestHapticEnabled)
                         val originRoot = buttonCoords?.let { coords ->
                             if (coords.isAttached) coords.boundsInRoot().center else null
                         } ?: Offset.Zero
                         latestRadialStart(originRoot)
 
                         var committed = false
-                        var lastRadialPos = originRoot
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -522,25 +523,6 @@ fun DualActionButton(
                                 val rootPos = buttonCoords?.let { coords ->
                                     if (coords.isAttached) coords.localToRoot(change.position) else null
                                 } ?: change.position
-                                val stepDelta = hypot(
-                                    rootPos.x - lastRadialPos.x,
-                                    rootPos.y - lastRadialPos.y,
-                                )
-                                if (stepDelta > 0f) {
-                                    val verticalDist = abs(rootPos.y - originRoot.y)
-                                    val radialDist = hypot(
-                                        rootPos.x - originRoot.x,
-                                        rootPos.y - originRoot.y,
-                                    )
-                                    hapticController.onDragMove(
-                                        enabled = latestHapticEnabled,
-                                        displacementPx = maxOf(verticalDist, radialDist * 0.85f),
-                                        stepDeltaPx = stepDelta,
-                                        fullChargeDistancePx = radialFullChargePx,
-                                        density = density.density,
-                                    )
-                                    lastRadialPos = rootPos
-                                }
                                 latestRadialMove(rootPos)
                                 change.consume()
                             }
@@ -549,7 +531,7 @@ fun DualActionButton(
                             if (committed) {
                                 hapticController.triggerReleaseSnap(
                                     enabled = latestHapticEnabled,
-                                    forceCharged = true,
+                                    forceCharged = false,
                                 )
                             } else {
                                 hapticController.resetDrag()

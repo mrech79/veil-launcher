@@ -107,6 +107,7 @@ fun ActionButtonSettingsContent(
     actionButtonHorizontalBias: Float,
     actionButtonVerticalBias: Float,
     actionButtonHapticEnabled: Boolean = true,
+    radialLevel2ScrollSoundEnabled: Boolean = true,
     radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
     radialFanClearSystemShade: Boolean = false,
     homeFolders: List<HomeFolderUi>,
@@ -123,6 +124,7 @@ fun ActionButtonSettingsContent(
     onResetActionButtonPosition: () -> Unit,
     onMoveActionButtonOnHome: () -> Unit,
     onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
+    onSetRadialLevel2ScrollSoundEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
     onSetRadialFanClearSystemShade: (Boolean) -> Unit = {},
     onCreateFanFolder: () -> Unit,
@@ -323,6 +325,41 @@ fun ActionButtonSettingsContent(
             wallpaperLuminance = wallpaperLuminance,
             isAdaptiveNightActive = isAdaptiveNightActive,
             modifier = Modifier.testTag("setting_action_button_haptic_switch"),
+        )
+    }
+
+    HorizontalDivider(color = VeilHairline.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onSetRadialLevel2ScrollSoundEnabled(!radialLevel2ScrollSoundEnabled) }
+            .padding(vertical = 4.dp)
+            .testTag("setting_radial_level2_scroll_sound"),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.settings_radial_level2_scroll_sound_title),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = VeilSilver,
+            )
+            Text(
+                text = stringResource(R.string.settings_radial_level2_scroll_sound_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = VeilMutedSilver,
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        VeilSwitch(
+            checked = radialLevel2ScrollSoundEnabled,
+            onCheckedChange = onSetRadialLevel2ScrollSoundEnabled,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            modifier = Modifier.testTag("setting_radial_level2_scroll_sound_switch"),
         )
     }
 
