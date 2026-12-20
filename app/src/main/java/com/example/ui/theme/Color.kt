@@ -57,9 +57,11 @@ val AdaptiveDayCharcoal = Color(0xFF1A1C1E)
 val AdaptiveNightScrim = Color(0xFF0F1218).copy(alpha = 0.45f)
 val AdaptiveDayLightGlassPill = Color.White.copy(alpha = 0.28f)
 
-const val NORMAL_LUMINANCE_THRESHOLD = 0.48f
-const val OVERRIDE_LUMINANCE_THRESHOLD = 0.72f
-const val ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD = 0.55f
+// Tuned so dark, dim, and overcast skies (sRGB luma <= 0.72) always default to crisp white text,
+// switching to dark charcoal only on genuinely bright wallpapers (snow, bright sky, white/pastel).
+const val NORMAL_LUMINANCE_THRESHOLD = 0.72f
+const val OVERRIDE_LUMINANCE_THRESHOLD = 0.86f
+const val ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD = 0.72f
 const val ADAPTIVE_CONTRAST_ANIMATION_MS = 250
 
 @Immutable
@@ -351,19 +353,19 @@ fun resolveAdaptiveElementAppearance(
     }
 
     val threshold = adaptive.luminanceThreshold
-    val useLightForeground = bgLuma < threshold
+    val useLightForeground = bgLuma <= threshold
     return if (useLightForeground) {
         AdaptiveElementAppearance(
-            foregroundColor = AdaptiveOffWhiteNormal,
-            haloColor = Color.Black.copy(alpha = 0.33f),
-            haloRadiusDp = 1.5f,
+            foregroundColor = Color.White,
+            haloColor = Color.Black.copy(alpha = 0.60f),
+            haloRadiusDp = 5.0f,
             isLightForeground = true,
         )
     } else {
         AdaptiveElementAppearance(
-            foregroundColor = AdaptiveCharcoal,
-            haloColor = Color.White.copy(alpha = 0.33f),
-            haloRadiusDp = 1.5f,
+            foregroundColor = AdaptiveDayCharcoal,
+            haloColor = Color.White.copy(alpha = 0.58f),
+            haloRadiusDp = 5.0f,
             isLightForeground = false,
         )
     }
@@ -427,14 +429,13 @@ fun rememberWallpaperRegionContrast(
 }
 
 /**
- * Single source of truth for Adaptive Night Contrast across header widgets, folder glyphs,
+ * Single source of truth for Adaptive Night Contrast across Veil widgets, folder glyphs,
  * and home screen labels:
- * - Brightness < 15% OR Bedtime/Night Mode active (with Adaptive Night Contrast enabled):
- *   soft white (#F2F4F7) over a subtle dark translucent scrim (0xFF0F1218 @ 45%).
- * - Normal brightness >= 15% AND Bedtime/Night Mode OFF:
- *   - Light wallpaper region (luminance > 0.55): high-contrast dark charcoal (#1A1C1E)
- *     with a subtle light glass pill.
- *   - Dark wallpaper region (luminance <= 0.55): soft white (#F2F4F7).
+ * - Brightness < threshold OR Bedtime/Night/Extra Dim Mode active (with Adaptive Night Contrast enabled):
+ *   crisp white (#FFFFFF) foreground regardless of wallpaper luminance.
+ * - Normal brightness >= threshold AND Bedtime/Night Mode OFF:
+ *   - Genuinely bright wallpaper region (luminance > 0.72): high-contrast dark charcoal (#1A1C1E).
+ *   - Dark, dim, or overcast wallpaper region (luminance <= 0.72): crisp white (#FFFFFF).
  */
 fun resolveUnifiedAdaptiveContrast(
     adaptive: AdaptiveContrastState,
@@ -444,28 +445,28 @@ fun resolveUnifiedAdaptiveContrast(
     return when {
         adaptive.isOverrideActive -> UnifiedAdaptiveContrastAppearance(
             foregroundColor = Color.White,
-            secondaryForegroundColor = Color(0xFFF8FAFC).copy(alpha = 0.92f),
+            secondaryForegroundColor = Color.White.copy(alpha = 0.90f),
             containerScrimColor = Color.Transparent,
-            textShadowColor = Color.Black.copy(alpha = 0.85f),
-            textShadowBlurDp = 1.4f,
+            textShadowColor = Color.Black.copy(alpha = 0.74f),
+            textShadowBlurDp = 5.0f,
             isDarkForeground = false,
             isNightOverrideActive = true,
         )
         luma > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD -> UnifiedAdaptiveContrastAppearance(
             foregroundColor = AdaptiveDayCharcoal,
-            secondaryForegroundColor = AdaptiveDayCharcoal.copy(alpha = 0.78f),
+            secondaryForegroundColor = AdaptiveDayCharcoal.copy(alpha = 0.80f),
             containerScrimColor = Color.Transparent,
-            textShadowColor = Color.White.copy(alpha = 0.34f),
-            textShadowBlurDp = 1.5f,
+            textShadowColor = Color.White.copy(alpha = 0.62f),
+            textShadowBlurDp = 5.0f,
             isDarkForeground = true,
             isNightOverrideActive = false,
         )
         else -> UnifiedAdaptiveContrastAppearance(
-            foregroundColor = AdaptiveNightSoftWhite,
-            secondaryForegroundColor = AdaptiveNightSoftWhite.copy(alpha = 0.80f),
+            foregroundColor = Color.White,
+            secondaryForegroundColor = Color.White.copy(alpha = 0.88f),
             containerScrimColor = Color.Transparent,
-            textShadowColor = Color.Black.copy(alpha = 0.45f),
-            textShadowBlurDp = 1.5f,
+            textShadowColor = Color.Black.copy(alpha = 0.66f),
+            textShadowBlurDp = 5.0f,
             isDarkForeground = false,
             isNightOverrideActive = false,
         )
@@ -547,18 +548,27 @@ internal fun computeIsLightWallpaper(colors: WallpaperColors?): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 || colors == null) {
         return false
     }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        return (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
-    }
-    val primaryArgb = runCatching { colors.primaryColor.toArgb() }.getOrNull() ?: return false
-    val primaryLuma = ColorUtils.calculateLuminance(primaryArgb)
+    val primaryArgb = runCatching { colors.primaryColor.toArgb() }.getOrNull()
     val secondaryArgb = runCatching { colors.secondaryColor?.toArgb() }.getOrNull()
-    val effectiveLuma = if (secondaryArgb != null) {
-        primaryLuma * 0.70 + ColorUtils.calculateLuminance(secondaryArgb) * 0.30
+    val weightedSrgbLuma = if (primaryArgb != null) {
+        val primaryLuma = WallpaperLuminanceSampler.pixelRelativeLuminance(primaryArgb)
+        if (secondaryArgb != null) {
+            primaryLuma * 0.70f + WallpaperLuminanceSampler.pixelRelativeLuminance(secondaryArgb) * 0.30f
+        } else {
+            primaryLuma
+        }
     } else {
-        primaryLuma
+        null
     }
-    return effectiveLuma >= 0.52
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val hintsDarkText = (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
+        return if (weightedSrgbLuma != null) {
+            hintsDarkText && weightedSrgbLuma > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD
+        } else {
+            hintsDarkText
+        }
+    }
+    return (weightedSrgbLuma ?: 0f) > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD
 }
 
 @Immutable

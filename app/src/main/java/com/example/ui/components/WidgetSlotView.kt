@@ -1334,35 +1334,14 @@ private fun BuiltInMinimalWidgetCard(
         )
     }
     var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    val explicitLabelColor = remember(labelFontColorArgb, masterAccent) {
-        UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb) ?: masterAccent
-    }
-    val widgetAppearance = rememberWallpaperRegionContrast(
-        widgetBoundsInRoot,
-        explicitColor = explicitLabelColor,
+    val widgetTokens = rememberVeilWidgetAdaptiveTokens(
+        boundsInScreen = widgetBoundsInRoot,
+        isTransparent = !compact,
+        cardContentColor = VeilSilver,
+        adaptive = adaptiveContrast,
     )
-    val useAdaptiveOverWallpaper = !compact
-    val rawEffectiveOpenColor = when {
-        compact -> VeilSilver
-        adaptiveContrast.isOverrideActive -> Color.White
-        useAdaptiveOverWallpaper -> explicitLabelColor ?: widgetAppearance.foregroundColor
-        else -> clockPalette.openTextForeground
-    }
-    val effectiveOpenColor by animateColorAsState(
-        targetValue = if (!compact && adaptiveContrast.isOverrideActive) {
-            Color.White
-        } else {
-            resolveAdaptiveColor(
-                baseColor = rawEffectiveOpenColor,
-                backgroundLuminance = if (compact) 0.08f else if (isLightWallpaper) 0.78f else 0.25f,
-                adaptive = adaptiveContrast,
-                allowLightSurfaceDeepening = false,
-            )
-        },
-        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
-        label = "builtin_widget_open_color",
-    )
-    val textShadow = if (compact) null else resolveSmartDesktopTextShadow(effectiveOpenColor)
+    val effectiveOpenColor = widgetTokens.primaryColor
+    val textShadow = if (compact) null else widgetTokens.primaryTextShadow
     val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
         clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
         clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
@@ -1488,7 +1467,12 @@ private fun BuiltInMinimalWidgetCard(
                         secondaryFont = secondaryFont,
                         clockTextAlignment = clockTextAlignment,
                         foregroundColor = effectiveOpenColor,
+                        secondaryColor = widgetTokens.secondaryColor,
+                        permissionTint = widgetTokens.precipAccentColor,
                         textShadow = textShadow,
+                        secondaryTextShadow = if (compact) null else widgetTokens.secondaryTextShadow,
+                        dropShadowEnabled = widgetTokens.isTransparentBacked,
+                        iconDropShadowColor = widgetTokens.iconDropShadowColor,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
                     )
@@ -1516,7 +1500,10 @@ private fun BuiltInMinimalWidgetCard(
                             scale = secondaryScale,
                             secondaryFont = secondaryFont,
                             foregroundColor = effectiveOpenColor,
+                            chargingColor = widgetTokens.precipAccentColor,
                             textShadow = textShadow,
+                            dropShadowEnabled = widgetTokens.isTransparentBacked,
+                            iconDropShadowColor = widgetTokens.iconDropShadowColor,
                         )
                     }
                 }
@@ -1572,7 +1559,12 @@ private fun BuiltInMinimalWidgetCard(
                                 secondaryFont = secondaryFont,
                                 clockTextAlignment = clockTextAlignment,
                                 foregroundColor = effectiveOpenColor,
+                                secondaryColor = widgetTokens.secondaryColor,
+                                permissionTint = widgetTokens.precipAccentColor,
                                 textShadow = textShadow,
+                                secondaryTextShadow = if (compact) null else widgetTokens.secondaryTextShadow,
+                                dropShadowEnabled = widgetTokens.isTransparentBacked,
+                                iconDropShadowColor = widgetTokens.iconDropShadowColor,
                                 onRequestWeatherPermission = onRequestWeatherPermission,
                                 onOpenWeatherApp = onOpenWeatherApp,
                             )
@@ -1606,22 +1598,14 @@ private fun BatteryInlineBadge(
     scale: Float,
     secondaryFont: androidx.compose.ui.text.font.FontFamily = PlusJakartaFontFamily,
     foregroundColor: Color = VeilMutedSilver,
+    chargingColor: Color = VeilIceCyan,
     textShadow: Shadow?,
+    dropShadowEnabled: Boolean = false,
+    iconDropShadowColor: Color = Color.Black.copy(alpha = 0.62f),
 ) {
-    val adaptiveContrast = LocalAdaptiveContrast.current
-    val isLightWallpaper = LocalIsLightWallpaper.current
-    val tint by animateColorAsState(
-        targetValue = resolveAdaptiveColor(
-            baseColor = if (isCharging) VeilIceCyan else foregroundColor,
-            backgroundLuminance = if (isLightWallpaper) 0.78f else 0.25f,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = false,
-        ),
-        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
-        label = "battery_inline_adaptive_tint",
-    )
+    val tint = if (isCharging) chargingColor else foregroundColor
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
+        VeilAdaptiveIcon(
             imageVector = if (isCharging) {
                 Icons.Outlined.BatteryChargingFull
             } else {
@@ -1633,7 +1617,9 @@ private fun BatteryInlineBadge(
                 stringResource(R.string.cd_battery_level)
             },
             tint = tint,
-            modifier = Modifier.size((14f * scale).dp),
+            iconSize = (14f * scale).dp,
+            dropShadowEnabled = dropShadowEnabled,
+            shadowColor = iconDropShadowColor,
         )
         Spacer(modifier = Modifier.width(3.dp))
         Text(
@@ -1646,7 +1632,7 @@ private fun BatteryInlineBadge(
                     FontWeight.Medium
                 },
                 fontSize = (11f * scale).sp,
-                shadow = if (textShadow != null) resolveSmartDesktopTextShadow(tint) else null,
+                shadow = textShadow,
             ),
             color = tint,
         )
@@ -1661,33 +1647,15 @@ private fun WeatherInlineSummaryRow(
     secondaryFont: androidx.compose.ui.text.font.FontFamily = PlusJakartaFontFamily,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
     foregroundColor: Color = VeilSilver,
+    secondaryColor: Color = foregroundColor.copy(alpha = 0.80f),
+    permissionTint: Color = foregroundColor,
     textShadow: Shadow?,
+    secondaryTextShadow: Shadow? = textShadow,
+    dropShadowEnabled: Boolean = false,
+    iconDropShadowColor: Color = Color.Black.copy(alpha = 0.62f),
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
 ) {
-    val adaptiveContrast = LocalAdaptiveContrast.current
-    val isLightWallpaper = LocalIsLightWallpaper.current
-    val bgLuminance = if (isLightWallpaper) 0.78f else 0.25f
-    val resolvedForeground by animateColorAsState(
-        targetValue = resolveAdaptiveColor(
-            baseColor = foregroundColor,
-            backgroundLuminance = bgLuminance,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = false,
-        ),
-        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
-        label = "weather_inline_adaptive_fg",
-    )
-    val resolvedPermissionTint by animateColorAsState(
-        targetValue = resolveAdaptiveColor(
-            baseColor = VeilIceCyan,
-            backgroundLuminance = bgLuminance,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = false,
-        ),
-        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
-        label = "weather_inline_permission_tint",
-    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = when (clockTextAlignment) {
@@ -1716,11 +1684,13 @@ private fun WeatherInlineSummaryRow(
                 } else {
                     "${weatherState.temperatureC.roundToInt()}°C"
                 }
-                Icon(
+                VeilAdaptiveIcon(
                     imageVector = widgetWeatherIconForCode(weatherState.weatherCode),
                     contentDescription = stringResource(R.string.cd_weather_icon),
-                    tint = resolvedForeground,
-                    modifier = Modifier.size((15f * scale).dp),
+                    tint = foregroundColor,
+                    iconSize = (15f * scale).dp,
+                    dropShadowEnabled = dropShadowEnabled,
+                    shadowColor = iconDropShadowColor,
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
@@ -1728,15 +1698,15 @@ private fun WeatherInlineSummaryRow(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
                         fontWeight = if (textShadow != null) {
-                            resolveSmartDesktopFontWeight(resolvedForeground, FontWeight.Medium)
+                            resolveSmartDesktopFontWeight(foregroundColor, FontWeight.Medium)
                         } else {
                             FontWeight.Medium
                         },
                         fontSize = (11.5f * scale).sp,
                         letterSpacing = 0.2.sp,
-                        shadow = if (textShadow != null) resolveSmartDesktopTextShadow(resolvedForeground) else null,
+                        shadow = textShadow,
                     ),
-                    color = resolvedForeground,
+                    color = foregroundColor,
                 )
             }
             WeatherState.Loading -> {
@@ -1744,22 +1714,24 @@ private fun WeatherInlineSummaryRow(
                     text = stringResource(R.string.weather_loading),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = if (textShadow != null) {
-                            resolveSmartDesktopFontWeight(resolvedForeground, FontWeight.Medium)
+                        fontWeight = if (secondaryTextShadow != null) {
+                            resolveSmartDesktopFontWeight(secondaryColor, FontWeight.Medium)
                         } else {
                             FontWeight.Medium
                         },
-                        shadow = if (textShadow != null) resolveSmartDesktopTextShadow(resolvedForeground) else null,
+                        shadow = secondaryTextShadow,
                     ),
-                    color = resolvedForeground.copy(alpha = 0.78f),
+                    color = secondaryColor,
                 )
             }
             WeatherState.NeedsPermission -> {
-                Icon(
+                VeilAdaptiveIcon(
                     imageVector = Icons.Rounded.LocationOn,
                     contentDescription = stringResource(R.string.cd_weather_icon),
-                    tint = resolvedPermissionTint,
-                    modifier = Modifier.size((14f * scale).dp),
+                    tint = permissionTint,
+                    iconSize = (14f * scale).dp,
+                    dropShadowEnabled = dropShadowEnabled,
+                    shadowColor = iconDropShadowColor,
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
@@ -1767,15 +1739,15 @@ private fun WeatherInlineSummaryRow(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
                         fontWeight = if (textShadow != null) {
-                            resolveSmartDesktopFontWeight(resolvedPermissionTint, FontWeight.Medium)
+                            resolveSmartDesktopFontWeight(permissionTint, FontWeight.Medium)
                         } else {
                             FontWeight.Medium
                         },
                         fontSize = (11.5f * scale).sp,
                         letterSpacing = 0.2.sp,
-                        shadow = if (textShadow != null) resolveSmartDesktopTextShadow(resolvedPermissionTint) else null,
+                        shadow = textShadow,
                     ),
-                    color = resolvedPermissionTint,
+                    color = permissionTint,
                 )
             }
             WeatherState.Unavailable -> {
@@ -1783,14 +1755,14 @@ private fun WeatherInlineSummaryRow(
                     text = stringResource(R.string.weather_unavailable),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = if (textShadow != null) {
-                            resolveSmartDesktopFontWeight(resolvedForeground, FontWeight.Medium)
+                        fontWeight = if (secondaryTextShadow != null) {
+                            resolveSmartDesktopFontWeight(secondaryColor, FontWeight.Medium)
                         } else {
                             FontWeight.Medium
                         },
-                        shadow = if (textShadow != null) resolveSmartDesktopTextShadow(resolvedForeground) else null,
+                        shadow = secondaryTextShadow,
                     ),
-                    color = resolvedForeground.copy(alpha = 0.78f),
+                    color = secondaryColor,
                 )
             }
         }

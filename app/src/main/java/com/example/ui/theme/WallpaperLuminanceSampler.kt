@@ -418,20 +418,26 @@ class WallpaperLuminanceSampler {
 
     private fun wallpaperColorsLuminance(colors: WallpaperColors): Float {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return DEFAULT_DARK_LUMINANCE
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if ((colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0) {
-                return 0.78f
-            }
-        }
         val primary = runCatching { pixelRelativeLuminance(colors.primaryColor.toArgb()) }.getOrNull()
-            ?: return DEFAULT_DARK_LUMINANCE
         val secondary = runCatching { colors.secondaryColor?.toArgb()?.let(::pixelRelativeLuminance) }.getOrNull()
         val tertiary = runCatching { colors.tertiaryColor?.toArgb()?.let(::pixelRelativeLuminance) }.getOrNull()
-        return when {
+        val weighted = when {
+            primary == null -> null
             secondary != null && tertiary != null -> primary * 0.60f + secondary * 0.25f + tertiary * 0.15f
             secondary != null -> primary * 0.70f + secondary * 0.30f
             else -> primary
-        }.coerceIn(0f, 1f)
+        }?.coerceIn(0f, 1f)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val hintsDarkText = (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
+            if (hintsDarkText) {
+                return if (weighted != null) {
+                    if (weighted > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD) maxOf(weighted, 0.78f) else weighted
+                } else {
+                    0.78f
+                }
+            }
+        }
+        return weighted ?: DEFAULT_DARK_LUMINANCE
     }
 
     companion object {

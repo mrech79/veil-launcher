@@ -32,13 +32,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -52,6 +55,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.platform.LocalDensity
@@ -104,6 +109,8 @@ private fun WeatherPrecipUvRow(
     iconSize: Dp,
     itemSpacing: Dp,
     horizontalArrangement: Arrangement.Horizontal,
+    dropShadowEnabled: Boolean = false,
+    iconShadowColor: Color = Color.Black.copy(alpha = 0.62f),
     modifier: Modifier = Modifier,
 ) {
     val precipText = precipPercent?.let { "$it%" } ?: "--%"
@@ -113,11 +120,13 @@ private fun WeatherPrecipUvRow(
         horizontalArrangement = horizontalArrangement,
         modifier = modifier,
     ) {
-        Icon(
+        VeilAdaptiveIcon(
             imageVector = Icons.Rounded.WaterDrop,
             contentDescription = stringResource(R.string.cd_precip_probability),
             tint = precipIconTint,
-            modifier = Modifier.size(iconSize),
+            iconSize = iconSize,
+            dropShadowEnabled = dropShadowEnabled,
+            shadowColor = iconShadowColor,
         )
         Spacer(modifier = Modifier.width(if (iconSize < 9.dp) 1.5.dp else 2.5.dp))
         Text(
@@ -345,21 +354,21 @@ fun FlipForecastClockWidget(
         label = "flip_unified_glass_bottom",
     )
 
-    val stripTextPrimary = widgetVisuals?.effectiveContentColor ?: Color(0xFFF6F9FE)
-    val stripTextSecondary = widgetVisuals?.effectiveContentColor?.copy(alpha = 0.84f)
-        ?: Color(0xFFD7E2EF)
-    val precipAccentTarget = when {
-        isNightMode -> Color(0xFF63BEFA)
-        widgetVisuals != null && widgetVisuals.effectiveContentColor.luminance() < 0.45f -> Color(0xFF0284C7)
-        else -> Color(0xFF7FD0FF)
-    }
-    val precipAccent by animateColorAsState(
-        targetValue = precipAccentTarget,
-        animationSpec = animSpec,
-        label = "flip_precip_accent",
+    var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    val lacksCardBacking = isTransparent ||
+        (inheritTheme && widgetVisuals != null && widgetVisuals.baseColor.alpha < 0.14f && widgetVisuals.scrimColor.alpha < 0.10f)
+    val tokens = rememberVeilWidgetAdaptiveTokens(
+        boundsInScreen = widgetBoundsInRoot,
+        isTransparent = lacksCardBacking,
+        cardContentColor = widgetVisuals?.effectiveContentColor,
+        forceLightPreviewInk = forceDarkPreviewCard,
+        adaptive = adaptiveContrast,
     )
-    val stripPrimaryTextShadow = resolveSmartDesktopTextShadow(stripTextPrimary)
-    val stripSecondaryTextShadow = resolveSmartDesktopTextShadow(stripTextSecondary)
+    val stripTextPrimary = tokens.primaryColor
+    val stripTextSecondary = tokens.secondaryColor
+    val precipAccent = tokens.precipAccentColor
+    val stripPrimaryTextShadow = tokens.primaryTextShadow
+    val stripSecondaryTextShadow = tokens.secondaryTextShadow
 
     val timeParts = remember(timeText, is24Hour, locale) {
         extractFlipClockTimeParts(timeText = timeText, is24Hour = is24Hour, locale = locale)
@@ -369,6 +378,9 @@ fun FlipForecastClockWidget(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                widgetBoundsInRoot = coords.boundsInRoot()
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -646,11 +658,13 @@ Box(
                                     when (weatherState) {
                                         is WeatherState.NeedsPermission -> {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(
+                                                VeilAdaptiveIcon(
                                                     imageVector = Icons.Rounded.LocationOn,
                                                     contentDescription = stringResource(R.string.cd_weather_icon),
                                                     tint = stripTextSecondary,
-                                                    modifier = Modifier.size(if (compact) 7.dp else 12.dp),
+                                                    iconSize = if (compact) 7.dp else 12.dp,
+                                                    dropShadowEnabled = tokens.isTransparentBacked,
+                                                    shadowColor = tokens.iconDropShadowColor,
                                                 )
                                                 Spacer(modifier = Modifier.width(2.dp))
                                                 Text(
@@ -737,6 +751,8 @@ Box(
                                                 fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
                                                 width = batteryWidthDp,
                                                 height = batteryHeightDp,
+                                                dropShadowEnabled = tokens.isTransparentBacked,
+                                                shadowColor = tokens.iconDropShadowColor,
                                             )
                                         }
                                         Text(
@@ -762,6 +778,8 @@ Box(
                                             iconSize = precipIconSize,
                                             itemSpacing = precipUvSpacing,
                                             horizontalArrangement = Arrangement.End,
+                                            dropShadowEnabled = tokens.isTransparentBacked,
+                                            iconShadowColor = tokens.iconDropShadowColor,
                                         )
                                     }
                                 }
@@ -771,9 +789,12 @@ Box(
                 }
 
                 // Top-level sibling on highest zIndex: top half overlaps flip tiles, bottom protrudes 8-12dp past glass
-                VolumetricWeatherArtwork(
+                VeilShadowedWeatherArtwork(
                     weatherCode = heroWeatherCode,
                     isDay = heroIsDay,
+                    dropShadowEnabled = tokens.isTransparentBacked,
+                    shadowColor = tokens.weatherArtworkShadowColor,
+                    blurRadius = tokens.dropShadowBlurDp,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .offset(x = (-10).dp, y = bottomProtrusion + 10.dp)
@@ -859,22 +880,22 @@ fun FlipFourDayForecastWidget(
         animationSpec = animSpec,
         label = "standalone_forecast_card_bottom",
     )
-    val forecastTextPrimary = widgetVisuals?.effectiveContentColor ?: Color(0xFFF5F8FD)
-    val forecastTextSecondary = widgetVisuals?.effectiveContentColor?.copy(alpha = 0.80f)
-        ?: Color(0xFFD2DCE8)
-    val forecastPrimaryShadow = resolveSmartDesktopTextShadow(forecastTextPrimary)
-    val forecastSecondaryShadow = resolveSmartDesktopTextShadow(forecastTextSecondary)
-    val precipAccentTarget = when {
-        isNightMode -> Color(0xFF63BEFA)
-        widgetVisuals != null && widgetVisuals.effectiveContentColor.luminance() < 0.45f -> Color(0xFF0284C7)
-        else -> Color(0xFF7FD0FF)
-    }
-    val precipAccent by animateColorAsState(
-        targetValue = precipAccentTarget,
-        animationSpec = animSpec,
-        label = "standalone_precip_accent",
+    var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    val lacksCardBacking = isTransparent ||
+        (inheritTheme && widgetVisuals != null && widgetVisuals.baseColor.alpha < 0.14f && widgetVisuals.scrimColor.alpha < 0.10f)
+    val tokens = rememberVeilWidgetAdaptiveTokens(
+        boundsInScreen = widgetBoundsInRoot,
+        isTransparent = lacksCardBacking && !compact,
+        cardContentColor = widgetVisuals?.effectiveContentColor,
+        forceLightPreviewInk = forceDarkPreviewCard,
+        adaptive = adaptiveContrast,
     )
-    val precipTextShadow = resolveSmartDesktopTextShadow(precipAccent)
+    val forecastTextPrimary = tokens.primaryColor
+    val forecastTextSecondary = tokens.secondaryColor
+    val forecastPrimaryShadow = tokens.primaryTextShadow
+    val forecastSecondaryShadow = tokens.secondaryTextShadow
+    val precipAccent = tokens.precipAccentColor
+    val precipTextShadow = tokens.secondaryTextShadow
 
     val loaded = weatherState as? WeatherState.Loaded
     val heroWeatherCode = loaded?.weatherCode ?: 1
@@ -889,6 +910,9 @@ fun FlipFourDayForecastWidget(
         horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                widgetBoundsInRoot = coords.boundsInRoot()
+            }
             .padding(
                 start = if (compact) 2.dp else 4.dp,
                 end = if (compact) 2.dp else 4.dp,
@@ -951,9 +975,12 @@ fun FlipFourDayForecastWidget(
                     maxLines = 1,
                 )
                 Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
-                VolumetricWeatherArtwork(
+                VeilShadowedWeatherArtwork(
                     weatherCode = dayCode,
                     isDay = idx != 2,
+                    dropShadowEnabled = tokens.isTransparentBacked,
+                    shadowColor = tokens.weatherArtworkShadowColor,
+                    blurRadius = 4.5.dp,
                     modifier = Modifier.size(if (compact) 18.dp else (27f * safeScale).dp),
                 )
                 Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
@@ -1120,18 +1147,23 @@ fun ConvexFlipGlassClockWidget(
         animationSpec = animSpec,
         label = "convex_flip_glass_bottom",
     )
-    val footerPrimaryInk = widgetVisuals?.effectiveContentColor ?: Color.White
-    val footerLightShadow = resolveSmartDesktopTextShadow(footerPrimaryInk)
-    val precipAccentTarget = when {
-        isNightMode -> Color(0xFF63BEFA)
-        widgetVisuals != null && footerPrimaryInk.luminance() < 0.45f -> Color(0xFF0284C7)
-        else -> Color(0xFF7FD0FF)
-    }
-    val precipAccent by animateColorAsState(
-        targetValue = precipAccentTarget,
-        animationSpec = animSpec,
-        label = "convex_precip_accent",
+    var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    val lacksCardBacking = isTransparent ||
+        (inheritTheme && widgetVisuals != null && widgetVisuals.baseColor.alpha < 0.14f && widgetVisuals.scrimColor.alpha < 0.10f)
+    val tokens = rememberVeilWidgetAdaptiveTokens(
+        boundsInScreen = widgetBoundsInRoot,
+        isTransparent = lacksCardBacking,
+        cardContentColor = widgetVisuals?.effectiveContentColor,
+        forceLightPreviewInk = forceDarkPreviewCard,
+        adaptive = adaptiveContrast,
     )
+    val footerPrimaryInk = tokens.primaryColor
+    val footerSecondaryInk = tokens.secondaryColor
+    val footerMutedInk = tokens.mutedColor
+    val footerPrimaryShadow = tokens.primaryTextShadow
+    val footerSecondaryShadow = tokens.secondaryTextShadow
+    val footerMutedShadow = tokens.mutedTextShadow
+    val precipAccent = tokens.precipAccentColor
 
     val timeParts = remember(timeText, is24Hour, locale) {
         extractFlipClockTimeParts(timeText = timeText, is24Hour = is24Hour, locale = locale)
@@ -1142,6 +1174,9 @@ fun ConvexFlipGlassClockWidget(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                widgetBoundsInRoot = coords.boundsInRoot()
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1176,7 +1211,7 @@ fun ConvexFlipGlassClockWidget(
         val leftPrimaryStyle = MaterialTheme.typography.titleSmall.copy(
             fontFamily = secondaryFont,
             fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.SemiBold),
-            shadow = footerLightShadow,
+            shadow = footerPrimaryShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
         val displayedLeftTitle = when (weatherState) {
@@ -1212,8 +1247,8 @@ fun ConvexFlipGlassClockWidget(
         }
         val precipUvStyle = MaterialTheme.typography.bodySmall.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Medium),
-            shadow = footerLightShadow,
+            fontWeight = resolveSmartDesktopFontWeight(footerSecondaryInk, FontWeight.Medium),
+            shadow = footerSecondaryShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
         val precipUvFontSize = rememberMaxFitSingleLineFontSize(
@@ -1359,11 +1394,13 @@ Box(
                                                 precipPercent = precipPercent,
                                                 uvIndex = uvIndex,
                                                 textStyle = precipUvStyle.copy(fontSize = precipUvFontSize),
-                                                textColor = footerPrimaryInk.copy(alpha = 0.84f),
+                                                textColor = footerSecondaryInk,
                                                 precipIconTint = precipAccent,
                                                 iconSize = precipIconSize,
                                                 itemSpacing = precipUvSpacing,
                                                 horizontalArrangement = Arrangement.Start,
+                                                dropShadowEnabled = tokens.isTransparentBacked,
+                                                iconShadowColor = tokens.iconDropShadowColor,
                                                 modifier = Modifier.weight(1f, fill = false),
                                             )
                                             if (showBattery) {
@@ -1375,6 +1412,8 @@ Box(
                                                     fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
                                                     width = batteryWidthDp,
                                                     height = batteryHeightDp,
+                                                    dropShadowEnabled = tokens.isTransparentBacked,
+                                                    shadowColor = tokens.iconDropShadowColor,
                                                 )
                                             }
                                         }
@@ -1388,6 +1427,8 @@ Box(
                                             fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
                                             width = batteryWidthDp,
                                             height = batteryHeightDp,
+                                            dropShadowEnabled = tokens.isTransparentBacked,
+                                            shadowColor = tokens.iconDropShadowColor,
                                         )
                                     }
                                 }
@@ -1412,7 +1453,7 @@ Box(
                                                     fontFamily = secondaryFont,
                                                     fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal),
                                                     fontSize = (if (compact) 10.5f else 24f * safeScale).sp,
-                                                    shadow = footerLightShadow,
+                                                    shadow = footerPrimaryShadow,
                                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                                                 ),
                                                 color = footerPrimaryInk,
@@ -1426,7 +1467,7 @@ Box(
                                                         fontFamily = secondaryFont,
                                                         fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal),
                                                         fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
-                                                        shadow = footerLightShadow,
+                                                        shadow = footerPrimaryShadow,
                                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                                                     ),
                                                     color = footerPrimaryInk.copy(alpha = 0.92f),
@@ -1436,12 +1477,12 @@ Box(
                                                     text = formatCompactDegree(todayLow, useFahrenheit, includeUnit = false),
                                                     style = MaterialTheme.typography.labelMedium.copy(
                                                         fontFamily = secondaryFont,
-                                                        fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal),
+                                                        fontWeight = resolveSmartDesktopFontWeight(footerMutedInk, FontWeight.Normal),
                                                         fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
-                                                        shadow = footerLightShadow,
+                                                        shadow = footerMutedShadow,
                                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                                                     ),
-                                                    color = footerPrimaryInk.copy(alpha = 0.72f),
+                                                    color = footerMutedInk,
                                                     maxLines = 1,
                                                 )
                                             }
@@ -1507,13 +1548,15 @@ Box(
             }
 
             // Top-level sibling on highest zIndex: exact breakout pattern from Flip Forecast & Compact Flip Glass
-            VolumetricWeatherArtwork(
+            VeilShadowedWeatherArtwork(
                 weatherCode = loaded?.weatherCode ?: 3,
                 isDay = loaded?.isDay ?: !isNightMode,
+                dropShadowEnabled = tokens.isTransparentBacked,
+                shadowColor = tokens.weatherArtworkShadowColor,
+                blurRadius = tokens.dropShadowBlurDp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    //.offset(y = bottomProtrusion + 8.dp) 
-                    .offset(x = 8.dp, y = bottomProtrusion + 14.dp)                   
+                    .offset(x = 8.dp, y = bottomProtrusion + 14.dp)
                     .size(weatherIconSize)
                     .zIndex(10f),
             )
@@ -1636,6 +1679,8 @@ private fun HorizontalBatteryBadge(
     fontSize: TextUnit,
     width: Dp,
     height: Dp,
+    dropShadowEnabled: Boolean = false,
+    shadowColor: Color = Color.Black.copy(alpha = 0.55f),
     modifier: Modifier = Modifier,
 ) {
     val clamped = batteryPercent.coerceIn(0, 100)
@@ -1660,9 +1705,19 @@ private fun HorizontalBatteryBadge(
             val bodyHeight = (size.height - strokePx).coerceAtLeast(4f)
             val corner = bodyHeight * 0.24f
 
+            if (dropShadowEnabled) {
+                val shadowSpread = 1.5.dp.toPx()
+                drawRoundRect(
+                    color = shadowColor.copy(alpha = (shadowColor.alpha * 0.45f).coerceIn(0f, 1f)),
+                    topLeft = Offset(strokePx * 0.5f - shadowSpread * 0.5f, strokePx * 0.5f + 1.dp.toPx()),
+                    size = Size(bodyWidth + shadowSpread, bodyHeight + shadowSpread * 0.6f),
+                    cornerRadius = CornerRadius(corner + shadowSpread * 0.5f, corner + shadowSpread * 0.5f),
+                )
+            }
+
             // Subtle dark interior backing for high legibility of percentage inside
             drawRoundRect(
-                color = Color.Black.copy(alpha = 0.42f),
+                color = Color.Black.copy(alpha = if (dropShadowEnabled) 0.52f else 0.42f),
                 topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
                 size = Size(bodyWidth, bodyHeight),
                 cornerRadius = CornerRadius(corner, corner),

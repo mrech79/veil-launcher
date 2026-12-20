@@ -691,11 +691,12 @@ fun BuiltInHeaderCard(
                         val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
                         val weatherScale = clampedScale * 1.0f
                         var weatherBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-                        val weatherUnifiedContrast = rememberAnimatedUnifiedAdaptiveContrast(
+                        val weatherTokens = rememberVeilWidgetAdaptiveTokens(
                             boundsInScreen = if (weatherBoundsInRoot != Rect.Zero) weatherBoundsInRoot else headerBoundsInRoot,
+                            isTransparent = true,
                         )
-                        val matchedWeatherColor = weatherUnifiedContrast.foregroundColor
-                        val weatherTextShadow = resolveSmartDesktopTextShadow(matchedWeatherColor)
+                        val matchedWeatherColor = weatherTokens.primaryColor
+                        val weatherSecondaryColor = weatherTokens.secondaryColor
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = when (clockTextAlignment) {
@@ -728,7 +729,10 @@ fun BuiltInHeaderCard(
                                 fontSize = (12f * weatherScale).sp,
                                 lineHeight = (16f * weatherScale).sp,
                                 letterSpacing = 0.2.sp,
-                                shadow = weatherTextShadow,
+                                shadow = weatherTokens.primaryTextShadow,
+                            )
+                            val secondaryMetaStyle = metaStyle.copy(
+                                shadow = weatherTokens.secondaryTextShadow,
                             )
                             when (weatherState) {
                                 is WeatherState.Loaded -> {
@@ -737,11 +741,13 @@ fun BuiltInHeaderCard(
                                     } else {
                                         "${weatherState.temperatureC.roundToInt()}°C"
                                     }
-                                    Icon(
+                                    VeilAdaptiveIcon(
                                         imageVector = widgetWeatherIconForCode(weatherState.weatherCode),
                                         contentDescription = stringResource(R.string.cd_weather_icon),
                                         tint = matchedWeatherColor,
-                                        modifier = Modifier.size((15f * clampedScale).dp),
+                                        iconSize = (15f * clampedScale).dp,
+                                        dropShadowEnabled = weatherTokens.isTransparentBacked,
+                                        shadowColor = weatherTokens.iconDropShadowColor,
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
@@ -753,16 +759,18 @@ fun BuiltInHeaderCard(
                                 WeatherState.Loading -> {
                                     Text(
                                         text = stringResource(R.string.weather_loading),
-                                        style = metaStyle,
-                                        color = matchedWeatherColor.copy(alpha = 0.78f),
+                                        style = secondaryMetaStyle,
+                                        color = weatherSecondaryColor,
                                     )
                                 }
                                 WeatherState.NeedsPermission -> {
-                                    Icon(
+                                    VeilAdaptiveIcon(
                                         imageVector = Icons.Rounded.LocationOn,
                                         contentDescription = stringResource(R.string.cd_weather_icon),
                                         tint = matchedWeatherColor,
-                                        modifier = Modifier.size((14f * clampedScale).dp),
+                                        iconSize = (14f * clampedScale).dp,
+                                        dropShadowEnabled = weatherTokens.isTransparentBacked,
+                                        shadowColor = weatherTokens.iconDropShadowColor,
                                     )
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text(
@@ -774,8 +782,8 @@ fun BuiltInHeaderCard(
                                 WeatherState.Unavailable -> {
                                     Text(
                                         text = stringResource(R.string.weather_unavailable),
-                                        style = metaStyle,
-                                        color = matchedWeatherColor.copy(alpha = 0.78f),
+                                        style = secondaryMetaStyle,
+                                        color = weatherSecondaryColor,
                                     )
                                 }
                             }
@@ -1263,21 +1271,23 @@ fun StyledClockContent(
         )
     }
     var clockBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    val unifiedClockContrast = rememberAnimatedUnifiedAdaptiveContrast(clockBoundsInRoot)
     val useAdaptiveOverWallpaper = isOverWallpaper && !forceLightPreviewInk
-    val matchedOpenColor = when {
-        forceLightPreviewInk -> Color(0xFFF6F9FE)
-        useAdaptiveOverWallpaper -> unifiedClockContrast.foregroundColor
-        else -> palette.openTextForeground
-    }
+    val clockTokens = rememberVeilWidgetAdaptiveTokens(
+        boundsInScreen = clockBoundsInRoot,
+        isTransparent = useAdaptiveOverWallpaper,
+        cardContentColor = palette.openTextForeground,
+        forceLightPreviewInk = forceLightPreviewInk,
+        adaptive = adaptiveContrast,
+    )
+    val matchedOpenColor = clockTokens.primaryColor
     val effectiveShadow = when {
         forceLightPreviewInk -> Shadow(
             color = Color.Black.copy(alpha = 0.55f),
             offset = Offset(0f, 1.5f),
             blurRadius = 6f,
         )
-        useAdaptiveOverWallpaper -> resolveSmartDesktopTextShadow(matchedOpenColor)
-        textShadow != null -> resolveSmartDesktopTextShadow(matchedOpenColor)
+        useAdaptiveOverWallpaper -> clockTokens.primaryTextShadow
+        textShadow != null -> clockTokens.primaryTextShadow
         else -> null
     }
 
@@ -1378,7 +1388,7 @@ fun StyledClockContent(
                 val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
                 val stackedColor = when {
                     forceLightPreviewInk -> Color(0xFFF6F9FE)
-                    !clockDarkTranslucent -> matchedOpenColor.copy(alpha = 0.80f)
+                    !clockDarkTranslucent -> matchedOpenColor.copy(alpha = 0.88f)
                     else -> matchedOpenColor
                 }
 
@@ -1441,7 +1451,10 @@ fun StyledClockContent(
                         hideDots = true,
                         itemSpacingDp = (13f * secondaryScale).coerceAtLeast(5f),
                         fontSizeScale = 0.80f,
-                        foregroundColor = stackedColor,
+                        foregroundColor = matchedOpenColor,
+                        secondaryColor = clockTokens.secondaryColor,
+                        dropShadowEnabled = clockTokens.isTransparentBacked,
+                        iconDropShadowColor = clockTokens.iconDropShadowColor,
                         forceLightPreviewInk = forceLightPreviewInk,
                         modifier = Modifier
                             .onSizeChanged { statusBarHeightPx = it.height.toFloat() }
@@ -1478,6 +1491,9 @@ fun StyledClockContent(
                     textShadow = effectiveShadow,
                     uppercase = false,
                     foregroundColor = matchedOpenColor,
+                    secondaryColor = clockTokens.secondaryColor,
+                    dropShadowEnabled = clockTokens.isTransparentBacked,
+                    iconDropShadowColor = clockTokens.iconDropShadowColor,
                     forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
@@ -1511,6 +1527,9 @@ fun StyledClockContent(
                     textShadow = effectiveShadow,
                     uppercase = false,
                     foregroundColor = matchedOpenColor,
+                    secondaryColor = clockTokens.secondaryColor,
+                    dropShadowEnabled = clockTokens.isTransparentBacked,
+                    iconDropShadowColor = clockTokens.iconDropShadowColor,
                     forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
@@ -1544,6 +1563,9 @@ fun StyledClockContent(
                     textShadow = effectiveShadow,
                     uppercase = false,
                     foregroundColor = matchedOpenColor,
+                    secondaryColor = clockTokens.secondaryColor,
+                    dropShadowEnabled = clockTokens.isTransparentBacked,
+                    iconDropShadowColor = clockTokens.iconDropShadowColor,
                     forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
@@ -1577,6 +1599,9 @@ fun StyledClockContent(
                     textShadow = effectiveShadow,
                     uppercase = true,
                     foregroundColor = matchedOpenColor,
+                    secondaryColor = clockTokens.secondaryColor,
+                    dropShadowEnabled = clockTokens.isTransparentBacked,
+                    iconDropShadowColor = clockTokens.iconDropShadowColor,
                     forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
@@ -1602,27 +1627,19 @@ internal fun ClockStatusRow(
     itemSpacingDp: Float = 8f,
     fontSizeScale: Float = 1f,
     foregroundColor: Color = VeilSilver,
+    secondaryColor: Color = foregroundColor.copy(alpha = 0.78f),
+    dropShadowEnabled: Boolean = false,
+    iconDropShadowColor: Color = Color.Black.copy(alpha = 0.62f),
     forceLightPreviewInk: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val adaptiveContrast = LocalAdaptiveContrast.current
-    val isLightWallpaper = if (forceLightPreviewInk) false else LocalIsLightWallpaper.current
-    val resolvedForegroundColor by animateColorAsState(
-        targetValue = if (forceLightPreviewInk) {
-            Color(0xFFEAF0FA)
-        } else {
-            resolveAdaptiveColor(
-                baseColor = foregroundColor,
-                backgroundLuminance = if (isLightWallpaper) 0.78f else 0.25f,
-                adaptive = adaptiveContrast,
-                allowLightSurfaceDeepening = false,
-            )
-        },
-        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
-        label = "clock_status_row_adaptive_color",
-    )
+    val resolvedForegroundColor = if (forceLightPreviewInk) Color(0xFFEAF0FA) else foregroundColor
+    val resolvedDotColor = if (forceLightPreviewInk) {
+        Color(0xFFEAF0FA).copy(alpha = 0.72f)
+    } else {
+        secondaryColor.copy(alpha = (secondaryColor.alpha * 0.85f).coerceIn(0f, 1f))
+    }
     val effectiveScale = scale * fontSizeScale
-    val smartShadow = if (textShadow != null) resolveSmartDesktopTextShadow(resolvedForegroundColor) else null
     val metaStyle = MaterialTheme.typography.labelMedium.copy(
         fontFamily = fontFamily,
         fontWeight = if (textShadow != null) {
@@ -1633,7 +1650,7 @@ internal fun ClockStatusRow(
         fontSize = (12.5f * effectiveScale).sp,
         lineHeight = (15.5f * effectiveScale).sp,
         letterSpacing = if (uppercase) (1.0f * effectiveScale).sp else 0.2.sp,
-        shadow = smartShadow,
+        shadow = textShadow,
     )
 
     val rowAlignment = when (textAlignment) {
@@ -1658,7 +1675,7 @@ internal fun ClockStatusRow(
                 Text(
                     text = "·",
                     style = metaStyle,
-                    color = resolvedForegroundColor.copy(alpha = (resolvedForegroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
+                    color = resolvedDotColor,
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
@@ -1678,7 +1695,7 @@ internal fun ClockStatusRow(
                 Text(
                     text = "·",
                     style = metaStyle,
-                    color = resolvedForegroundColor.copy(alpha = (resolvedForegroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
+                    color = resolvedDotColor,
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
@@ -1688,11 +1705,13 @@ internal fun ClockStatusRow(
                     .align(Alignment.CenterVertically)
                     .testTag("header_alarm_row"),
             ) {
-                Icon(
+                VeilAdaptiveIcon(
                     imageVector = Icons.Outlined.Alarm,
                     contentDescription = stringResource(R.string.cd_active_alarm),
                     tint = resolvedForegroundColor,
-                    modifier = Modifier.size((13.5f * effectiveScale).dp),
+                    iconSize = (13.5f * effectiveScale).dp,
+                    dropShadowEnabled = dropShadowEnabled,
+                    shadowColor = iconDropShadowColor,
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
@@ -1708,7 +1727,7 @@ internal fun ClockStatusRow(
                 Text(
                     text = "·",
                     style = metaStyle,
-                    color = resolvedForegroundColor.copy(alpha = (resolvedForegroundColor.alpha * 0.72f).coerceIn(0f, 1f)),
+                    color = resolvedDotColor,
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
@@ -1718,7 +1737,7 @@ internal fun ClockStatusRow(
                     .align(Alignment.CenterVertically)
                     .testTag("header_battery_row"),
             ) {
-                Icon(
+                VeilAdaptiveIcon(
                     imageVector = if (isCharging) {
                         Icons.Outlined.BatteryChargingFull
                     } else {
@@ -1730,7 +1749,9 @@ internal fun ClockStatusRow(
                         stringResource(R.string.cd_battery_level)
                     },
                     tint = resolvedForegroundColor,
-                    modifier = Modifier.size((13.5f * effectiveScale).dp),
+                    iconSize = (13.5f * effectiveScale).dp,
+                    dropShadowEnabled = dropShadowEnabled,
+                    shadowColor = iconDropShadowColor,
                 )
                 Spacer(modifier = Modifier.width(2.dp))
                 Text(

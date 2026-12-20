@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,25 +29,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -62,7 +50,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -75,9 +62,7 @@ import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilSurfaceTier
-import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.resolveSmartDesktopFontWeight
-import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
 import java.util.Calendar
@@ -104,7 +89,6 @@ fun WeatherAndFourDayForecastWidget(
     modifier: Modifier = Modifier,
 ) {
     val locale = Locale.getDefault()
-    val density = LocalDensity.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
@@ -113,10 +97,6 @@ fun WeatherAndFourDayForecastWidget(
     val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
 
     var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    val unifiedAdaptive = rememberAnimatedUnifiedAdaptiveContrast(
-        boundsInScreen = widgetBoundsInRoot,
-        adaptive = adaptiveContrast,
-    )
 
     val widgetVisuals = remember(
         veilTheme,
@@ -174,31 +154,20 @@ fun WeatherAndFourDayForecastWidget(
         label = "weather_four_day_glass_bottom",
     )
 
-    val primaryInkTarget = when {
-        forceDarkPreviewCard -> Color(0xFFF6F9FE)
-        isTransparent && !compact -> unifiedAdaptive.foregroundColor
-        isTransparent -> Color(0xFFF6F9FE)
-        else -> widgetVisuals?.effectiveContentColor ?: Color(0xFFF6F9FE)
-    }
-    val primaryInk by animateColorAsState(
-        targetValue = primaryInkTarget,
-        animationSpec = animSpec,
-        label = "weather_four_day_primary_ink",
+    val lacksCardBacking = isTransparent ||
+        (inheritTheme && widgetVisuals != null && widgetVisuals.baseColor.alpha < 0.14f && widgetVisuals.scrimColor.alpha < 0.10f)
+    val tokens = rememberVeilWidgetAdaptiveTokens(
+        boundsInScreen = widgetBoundsInRoot,
+        isTransparent = lacksCardBacking && !compact,
+        cardContentColor = widgetVisuals?.effectiveContentColor,
+        forceLightPreviewInk = forceDarkPreviewCard,
+        adaptive = adaptiveContrast,
     )
-    val secondaryInkTarget = when {
-        forceDarkPreviewCard -> Color(0xFFD8E4F2)
-        isTransparent && !compact -> unifiedAdaptive.secondaryForegroundColor
-        isTransparent -> Color(0xFFF6F9FE).copy(alpha = 0.86f)
-        else -> primaryInkTarget.copy(alpha = 0.80f)
-    }
-    val secondaryInk by animateColorAsState(
-        targetValue = secondaryInkTarget,
-        animationSpec = animSpec,
-        label = "weather_four_day_secondary_ink",
-    )
-    val isLightInk = primaryInk.luminance() > 0.45f
-    val mutedInk = primaryInk.copy(alpha = if (isTransparent) 0.76f else 0.64f)
-    val dividerColor = primaryInk.copy(alpha = if (isTransparent) 0.34f else 0.20f)
+    val primaryInk = tokens.primaryColor
+    val secondaryInk = tokens.secondaryColor
+    val mutedInk = tokens.mutedColor
+    val dividerColor = tokens.dividerColor
+    val isLightInk = tokens.isLightInk
 
     val pillFillAlpha = if (isLightInk) {
         lerpFrostedAlpha(0.10f, 0.22f, glassFraction)
@@ -225,40 +194,9 @@ fun WeatherAndFourDayForecastWidget(
         Color.Black.copy(alpha = pillBorderAlpha)
     }
 
-    val transparentShadowBlurPx = with(density) { 5.dp.toPx() }
-    val transparentShadowOffsetYPx = with(density) { 1.5.dp.toPx() }
-    val transparentTextShadowBase = if (isLightInk) Color.Black else Color.White
-    val primaryShadow = if (isTransparent) {
-        Shadow(
-            color = transparentTextShadowBase.copy(alpha = if (isLightInk) 0.72f else 0.66f),
-            offset = Offset(0f, transparentShadowOffsetYPx),
-            blurRadius = transparentShadowBlurPx,
-        )
-    } else {
-        resolveSmartDesktopTextShadow(primaryInk)
-    }
-    val secondaryShadow = if (isTransparent) {
-        Shadow(
-            color = transparentTextShadowBase.copy(alpha = if (isLightInk) 0.64f else 0.58f),
-            offset = Offset(0f, transparentShadowOffsetYPx),
-            blurRadius = transparentShadowBlurPx,
-        )
-    } else {
-        resolveSmartDesktopTextShadow(secondaryInk)
-    }
-    val mutedShadow = if (isTransparent) {
-        Shadow(
-            color = transparentTextShadowBase.copy(alpha = if (isLightInk) 0.58f else 0.52f),
-            offset = Offset(0f, transparentShadowOffsetYPx),
-            blurRadius = transparentShadowBlurPx,
-        )
-    } else {
-        resolveSmartDesktopTextShadow(mutedInk)
-    }
-    // Weather artwork (clouds/sun/snow) is bright, so always use a soft dark drop shadow
-    // in Transparent mode to keep icons legible over both bright and dark wallpapers.
-    val weatherIconShadowColor = Color.Black.copy(alpha = if (isLightInk) 0.58f else 0.36f)
-    val pinShadowColor = transparentTextShadowBase.copy(alpha = if (isLightInk) 0.65f else 0.55f)
+    val primaryShadow = tokens.primaryTextShadow
+    val secondaryShadow = tokens.secondaryTextShadow
+    val mutedShadow = tokens.mutedTextShadow
 
     val loaded = weatherState as? WeatherState.Loaded
     val heroWeatherCode = loaded?.weatherCode ?: 2
@@ -456,11 +394,13 @@ fun WeatherAndFourDayForecastWidget(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.testTag("weather_four_day_location_row"),
                     ) {
-                        ShadowedLocationPinIcon(
+                        VeilAdaptiveIcon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = null,
                             tint = secondaryInk,
-                            dropShadowEnabled = isTransparent,
-                            shadowColor = pinShadowColor,
                             iconSize = (if (isTight) 11.5f else 13.5f * safeScale).dp,
+                            dropShadowEnabled = tokens.isTransparentBacked,
+                            shadowColor = tokens.iconDropShadowColor,
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
@@ -520,12 +460,12 @@ fun WeatherAndFourDayForecastWidget(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier.size(heroIconSize),
                 ) {
-                    ShadowedWeatherArtwork(
+                    VeilShadowedWeatherArtwork(
                         weatherCode = heroWeatherCode,
                         isDay = heroIsDay,
-                        dropShadowEnabled = isTransparent,
-                        shadowColor = weatherIconShadowColor,
-                        blurRadius = 5.dp,
+                        dropShadowEnabled = tokens.isTransparentBacked,
+                        shadowColor = tokens.weatherArtworkShadowColor,
+                        blurRadius = tokens.dropShadowBlurDp,
                         modifier = Modifier
                             .size(heroIconSize)
                             .testTag("weather_four_day_hero_icon"),
@@ -542,10 +482,10 @@ fun WeatherAndFourDayForecastWidget(
                     .fillMaxWidth()
                     .testTag("weather_four_day_divider"),
             ) {
-                AdaptiveDividerLine(
+                VeilAdaptiveDividerLine(
                     color = dividerColor,
-                    dropShadowEnabled = isTransparent,
-                    shadowColor = transparentTextShadowBase.copy(alpha = if (isLightInk) 0.32f else 0.28f),
+                    dropShadowEnabled = tokens.isTransparentBacked,
+                    shadowColor = tokens.dividerShadowColor,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
@@ -563,10 +503,10 @@ fun WeatherAndFourDayForecastWidget(
                     softWrap = false,
                     modifier = Modifier.padding(horizontal = if (isTight) 7.dp else 10.dp),
                 )
-                AdaptiveDividerLine(
+                VeilAdaptiveDividerLine(
                     color = dividerColor,
-                    dropShadowEnabled = isTransparent,
-                    shadowColor = transparentTextShadowBase.copy(alpha = if (isLightInk) 0.32f else 0.28f),
+                    dropShadowEnabled = tokens.isTransparentBacked,
+                    shadowColor = tokens.dividerShadowColor,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -612,11 +552,11 @@ fun WeatherAndFourDayForecastWidget(
                             softWrap = false,
                         )
                         Spacer(modifier = Modifier.height(if (isTight) 3.dp else 5.dp))
-                        ShadowedWeatherArtwork(
+                        VeilShadowedWeatherArtwork(
                             weatherCode = dayCode,
                             isDay = true,
-                            dropShadowEnabled = isTransparent,
-                            shadowColor = weatherIconShadowColor,
+                            dropShadowEnabled = tokens.isTransparentBacked,
+                            shadowColor = tokens.weatherArtworkShadowColor,
                             blurRadius = 4.5.dp,
                             modifier = Modifier.size(forecastIconSize),
                         )
@@ -652,151 +592,6 @@ fun WeatherAndFourDayForecastWidget(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AdaptiveDividerLine(
-    color: Color,
-    dropShadowEnabled: Boolean,
-    shadowColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .height(0.75.dp)
-            .then(
-                if (dropShadowEnabled) {
-                    Modifier.drawBehind {
-                        val haloH = 4.dp.toPx()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, shadowColor, Color.Transparent),
-                                startY = -haloH * 0.35f,
-                                endY = size.height + haloH * 0.65f,
-                            ),
-                            topLeft = Offset(0f, -haloH * 0.35f),
-                            size = size.copy(height = size.height + haloH),
-                        )
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            .background(color),
-    )
-}
-
-@Composable
-private fun ShadowedLocationPinIcon(
-    tint: Color,
-    dropShadowEnabled: Boolean,
-    shadowColor: Color,
-    iconSize: Dp,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.size(iconSize),
-    ) {
-        if (dropShadowEnabled) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Icon(
-                    imageVector = Icons.Rounded.LocationOn,
-                    contentDescription = null,
-                    tint = shadowColor,
-                    modifier = Modifier
-                        .size(iconSize)
-                        .offset(y = 1.dp)
-                        .blur(radius = 4.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.LocationOn,
-                    contentDescription = null,
-                    tint = shadowColor.copy(alpha = shadowColor.alpha * 0.6f),
-                    modifier = Modifier
-                        .size(iconSize)
-                        .offset(y = 1.dp),
-                )
-            }
-        }
-        Icon(
-            imageVector = Icons.Rounded.LocationOn,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(iconSize),
-        )
-    }
-}
-
-@Composable
-private fun ShadowedWeatherArtwork(
-    weatherCode: Int,
-    isDay: Boolean,
-    dropShadowEnabled: Boolean,
-    shadowColor: Color,
-    blurRadius: Dp,
-    modifier: Modifier = Modifier,
-) {
-    val shadowPaint = remember(shadowColor) {
-        Paint().apply {
-            colorFilter = ColorFilter.tint(shadowColor, BlendMode.SrcIn)
-        }
-    }
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier,
-    ) {
-        if (dropShadowEnabled) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .offset(y = 1.5.dp)
-                        .blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
-                        .drawWithContent {
-                            drawIntoCanvas { canvas ->
-                                canvas.saveLayer(Rect(Offset.Zero, size), shadowPaint)
-                                drawContent()
-                                canvas.restore()
-                            }
-                        },
-                ) {
-                    VolumetricWeatherArtwork(
-                        weatherCode = weatherCode,
-                        isDay = isDay,
-                        modifier = Modifier.matchParentSize(),
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .drawBehind {
-                            val center = Offset(size.width * 0.5f, size.height * 0.54f)
-                            val radius = size.minDimension * 0.56f
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        shadowColor.copy(alpha = shadowColor.alpha * 0.65f),
-                                        shadowColor.copy(alpha = shadowColor.alpha * 0.25f),
-                                        Color.Transparent,
-                                    ),
-                                    center = center,
-                                    radius = radius,
-                                ),
-                                radius = radius,
-                                center = center,
-                            )
-                        },
-                )
-            }
-        }
-        VolumetricWeatherArtwork(
-            weatherCode = weatherCode,
-            isDay = isDay,
-            modifier = Modifier.matchParentSize(),
-        )
     }
 }
 

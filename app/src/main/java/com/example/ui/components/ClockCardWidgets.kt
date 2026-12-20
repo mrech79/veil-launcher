@@ -32,6 +32,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,6 +51,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -65,7 +69,6 @@ import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
-import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.VeilHairlineStrong
@@ -73,8 +76,8 @@ import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSmartDesktopFontWeight
-import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveUnifiedAdaptiveContrast
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -129,15 +132,22 @@ fun resolveClockPalette(
             ?: UnifiedVeilColorScale.colorFromArgb(masterAccentColorArgb)
             ?: VeilSilver
     }
-    val openBgLuma = if (isLightWallpaper) 0.78f else 0.18f
-    val openTextForeground = if (adaptiveContrast.isOverrideActive) {
-        Color.White
+    val openBgLuma = if (isLightWallpaper) {
+        maxOf(adaptiveContrast.wallpaperLuminance, 0.78f)
     } else {
-        resolveAdaptiveColor(
+        adaptiveContrast.wallpaperLuminance
+    }
+    val openTextForeground = when {
+        adaptiveContrast.isOverrideActive -> Color.White
+        !hasExplicitOpenColor -> resolveUnifiedAdaptiveContrast(
+            adaptive = adaptiveContrast,
+            regionLuminance = openBgLuma,
+        ).foregroundColor
+        else -> resolveAdaptiveColor(
             baseColor = openBaseColor,
             backgroundLuminance = openBgLuma,
             adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = isLightWallpaper && !hasExplicitOpenColor,
+            allowLightSurfaceDeepening = false,
         )
     }
 
@@ -587,22 +597,26 @@ fun ForecastCardClockWidget(
         ClockWidgetDefaults.MAX_GLASS_OPACITY,
     )
     val cardBgLuma = palette.cardBackground.luminance()
-    val resolvedCardForeground by animateColorAsState(
-        targetValue = when {
-            forceDarkPreviewCard -> Color(0xFFF6F9FE)
-            nightGlassActive -> Color.White
-            isTransparent -> palette.openTextForeground
-            else -> resolveAdaptiveColor(
-                baseColor = palette.cardForeground,
-                backgroundLuminance = cardBgLuma,
-                adaptive = adaptiveContrast,
-                allowLightSurfaceDeepening = palette.isLightCard,
-            )
-        },
-        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
-        label = "forecast_card_fg",
+    val cardBackedForeground = remember(palette.cardForeground, palette.isLightCard, cardBgLuma, adaptiveContrast) {
+        resolveAdaptiveColor(
+            baseColor = palette.cardForeground,
+            backgroundLuminance = cardBgLuma,
+            adaptive = adaptiveContrast,
+            allowLightSurfaceDeepening = palette.isLightCard,
+        )
+    }
+    var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    val tokens = rememberVeilWidgetAdaptiveTokens(
+        boundsInScreen = widgetBoundsInRoot,
+        isTransparent = isTransparent,
+        cardContentColor = cardBackedForeground,
+        forceLightPreviewInk = forceDarkPreviewCard,
+        adaptive = adaptiveContrast,
     )
-    val cardTextShadow = resolveSmartDesktopTextShadow(resolvedCardForeground)
+    val resolvedCardForeground = tokens.primaryColor
+    val resolvedCardSecondary = tokens.secondaryColor
+    val cardTextShadow = tokens.primaryTextShadow
+    val cardSecondaryShadow = tokens.secondaryTextShadow
     val safeScale = scale.coerceIn(0.60f, 1.25f)
     val cornerRadius = (28f * safeScale).dp
     val cardShape = RoundedCornerShape(cornerRadius)
@@ -718,6 +732,9 @@ fun ForecastCardClockWidget(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                widgetBoundsInRoot = coords.boundsInRoot()
+            }
             .then(containerSurfaceModifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -777,11 +794,12 @@ fun ForecastCardClockWidget(
                     )
 
                     Spacer(modifier = Modifier.height(if (compactCard) 4.dp else 7.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.92f)
-                            .height(1.dp)
-                            .background(resolvedCardForeground.copy(alpha = 0.24f)),
+                    VeilAdaptiveDividerLine(
+                        color = tokens.dividerColor,
+                        dropShadowEnabled = tokens.isTransparentBacked,
+                        shadowColor = tokens.dividerShadowColor,
+                        thickness = 1.dp,
+                        modifier = Modifier.fillMaxWidth(0.92f),
                     )
                     Spacer(modifier = Modifier.height(if (compactCard) 4.dp else 8.dp))
 
@@ -801,11 +819,13 @@ fun ForecastCardClockWidget(
                                         .padding(vertical = 4.dp)
                                         .testTag("forecast_card_weather_permission"),
                                 ) {
-                                    Icon(
+                                    VeilAdaptiveIcon(
                                         imageVector = Icons.Rounded.LocationOn,
                                         contentDescription = stringResource(R.string.cd_weather_icon),
                                         tint = resolvedCardForeground,
-                                        modifier = Modifier.size((14f * scale).dp),
+                                        iconSize = (14f * scale).dp,
+                                        dropShadowEnabled = tokens.isTransparentBacked,
+                                        shadowColor = tokens.iconDropShadowColor,
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
@@ -852,30 +872,42 @@ fun ForecastCardClockWidget(
                                         tempText = nowTemp,
                                         labelText = stringResource(R.string.weather_now),
                                         foreground = resolvedCardForeground,
+                                        secondaryForeground = resolvedCardSecondary,
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
                                         textShadow = cardTextShadow,
+                                        secondaryTextShadow = cardSecondaryShadow,
+                                        dropShadowEnabled = tokens.isTransparentBacked,
+                                        iconShadowColor = tokens.iconDropShadowColor,
                                     )
                                     ForecastColumnCell(
                                         weatherCode = day1?.weatherCode ?: weatherState.weatherCode,
                                         tempText = day1Temp,
                                         labelText = day1Label,
                                         foreground = resolvedCardForeground,
+                                        secondaryForeground = resolvedCardSecondary,
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
                                         textShadow = cardTextShadow,
+                                        secondaryTextShadow = cardSecondaryShadow,
+                                        dropShadowEnabled = tokens.isTransparentBacked,
+                                        iconShadowColor = tokens.iconDropShadowColor,
                                     )
                                     ForecastColumnCell(
                                         weatherCode = day2?.weatherCode ?: day1?.weatherCode ?: weatherState.weatherCode,
                                         tempText = day2Temp,
                                         labelText = day2Label,
                                         foreground = resolvedCardForeground,
+                                        secondaryForeground = resolvedCardSecondary,
                                         fontFamily = secondaryFont,
                                         compact = compactCard,
                                         scale = scale,
                                         textShadow = cardTextShadow,
+                                        secondaryTextShadow = cardSecondaryShadow,
+                                        dropShadowEnabled = tokens.isTransparentBacked,
+                                        iconShadowColor = tokens.iconDropShadowColor,
                                     )
                                 }
                             }
@@ -941,21 +973,27 @@ private fun ForecastColumnCell(
     tempText: String,
     labelText: String,
     foreground: Color,
+    secondaryForeground: Color = foreground.copy(alpha = 0.88f),
     fontFamily: FontFamily,
     compact: Boolean,
     scale: Float,
     textShadow: Shadow? = null,
+    secondaryTextShadow: Shadow? = textShadow,
+    dropShadowEnabled: Boolean = false,
+    iconShadowColor: Color = Color.Black.copy(alpha = 0.62f),
 ) {
     val safeScale = scale.coerceIn(0.60f, 1.3f)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 2.dp),
     ) {
-        Icon(
+        VeilAdaptiveIcon(
             imageVector = widgetWeatherIconForCode(weatherCode),
             contentDescription = stringResource(R.string.cd_weather_icon),
             tint = foreground,
-            modifier = Modifier.size(((if (compact) 12f else 22f) * safeScale).dp),
+            iconSize = ((if (compact) 12f else 22f) * safeScale).dp,
+            dropShadowEnabled = dropShadowEnabled,
+            shadowColor = iconShadowColor,
         )
         Text(
             text = tempText,
@@ -972,11 +1010,11 @@ private fun ForecastColumnCell(
             text = labelText,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = fontFamily,
-                fontWeight = resolveSmartDesktopFontWeight(foreground, FontWeight.Normal),
+                fontWeight = resolveSmartDesktopFontWeight(secondaryForeground, FontWeight.Normal),
                 fontSize = ((if (compact) 7.5f else 11f) * safeScale).sp,
-                shadow = textShadow,
+                shadow = secondaryTextShadow,
             ),
-            color = foreground.copy(alpha = 0.88f),
+            color = secondaryForeground,
             maxLines = 1,
         )
     }
