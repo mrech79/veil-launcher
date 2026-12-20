@@ -79,7 +79,7 @@ internal enum class BrightnessSettingSource {
 internal const val MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT = 5
 internal const val MAX_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT = 50
 internal const val LOW_BRIGHTNESS_RAW_THRESHOLD = 38
-internal const val LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD = 15
+internal const val LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD = 16
 internal const val DEFAULT_MIN_LINEAR_BRIGHTNESS = 0.002f
 internal const val DEFAULT_MAX_LINEAR_BRIGHTNESS = 1.0f
 internal const val SETTINGS_SCREEN_BRIGHTNESS_FLOAT = "screen_brightness_float"

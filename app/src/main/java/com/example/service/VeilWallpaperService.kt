@@ -311,6 +311,16 @@ class VeilWallpaperService : WallpaperService() {
                 }
             }
 
+            if (spec.kind == WallpaperKind.DARK_GRADIENT) {
+                stopLiveSeasonalLoop()
+                releaseMediaPlayer()
+                synchronized(renderLock) {
+                    recycleBitmaps()
+                }
+                drawStaticCurrentSurface()
+                return
+            }
+
             if (spec.kind == WallpaperKind.PHOTO && spec.mediaPath != null) {
                 stopLiveSeasonalLoop()
                 releaseMediaPlayer()
@@ -494,9 +504,9 @@ class VeilWallpaperService : WallpaperService() {
                 }
             }.getOrNull() ?: return
             try {
-                canvas.drawColor(Color.rgb(0x05, 0x07, 0x0c))
                 val bmp = staticBitmap
                 if (bmp != null && !bmp.isRecycled) {
+                    canvas.drawColor(Color.rgb(0x05, 0x07, 0x0c))
                     val dst = WallpaperMediaManager.computeScaledDrawRect(
                         srcW = bmp.width,
                         srcH = bmp.height,
@@ -506,6 +516,23 @@ class VeilWallpaperService : WallpaperService() {
                     )
                     val src = Rect(0, 0, bmp.width, bmp.height)
                     canvas.drawBitmap(bmp, src, dst, bitmapPaint)
+                } else {
+                    val gradientPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = android.graphics.LinearGradient(
+                            0f,
+                            0f,
+                            0f,
+                            canvas.height.toFloat().coerceAtLeast(1f),
+                            intArrayOf(
+                                Color.rgb(0x0A, 0x0F, 0x1C),
+                                Color.rgb(0x0E, 0x16, 0x28),
+                                Color.rgb(0x05, 0x07, 0x0C),
+                            ),
+                            floatArrayOf(0f, 0.52f, 1f),
+                            android.graphics.Shader.TileMode.CLAMP,
+                        )
+                    }
+                    canvas.drawRect(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), gradientPaint)
                 }
             } finally {
                 runCatching { holder.unlockCanvasAndPost(canvas) }

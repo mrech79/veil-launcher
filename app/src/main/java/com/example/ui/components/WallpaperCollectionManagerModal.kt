@@ -1,0 +1,607 @@
+package com.example.ui.components
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.R
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilCardGlass
+import com.example.ui.theme.VeilHairline
+import com.example.ui.theme.VeilHairlineStrong
+import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilSilver
+import com.example.wallpaper.WallpaperMediaManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+enum class WallpaperCollectionKind {
+    PHOTOS,
+    VIDEOS,
+}
+
+private val ModalContainerShape = RoundedCornerShape(24.dp)
+private val GridTileShape = RoundedCornerShape(14.dp)
+private val DestructiveRed = Color(0xFFF87171)
+
+@Composable
+internal fun WallpaperCollectionManagerModal(
+    kind: WallpaperCollectionKind,
+    itemPaths: List<String>,
+    itemNames: List<String>,
+    activeIndex: Int,
+    isCollectionActive: Boolean,
+    isSolarShuffle: Boolean,
+    isBusy: Boolean,
+    accentColor: Color,
+    onSelectItem: (Int) -> Unit,
+    onRemoveItem: (Int) -> Unit,
+    onAddMore: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val activeTheme = LocalVeilTheme.current
+    val surfaceColor = Color(activeTheme.surfaceBaseArgb.toInt()).copy(alpha = 0.97f)
+    val onSurfaceColor = Color(activeTheme.onSurfaceArgb.toInt()).copy(alpha = 1f)
+    val onSurfaceMuted = Color(activeTheme.onSurfaceMutedArgb.toInt()).copy(alpha = 1f)
+
+    val title = stringResource(
+        if (kind == WallpaperCollectionKind.PHOTOS) {
+            R.string.wallpaper_collection_photos_title
+        } else {
+            R.string.wallpaper_collection_videos_title
+        },
+    )
+    val countLabel = formatCollectionCount(kind = kind, count = itemPaths.size)
+    val modeLabel = if (itemPaths.isEmpty()) {
+        null
+    } else if (isSolarShuffle) {
+        stringResource(R.string.wallpaper_mode_solar_shuffle)
+    } else {
+        stringResource(R.string.wallpaper_mode_pinned)
+    }
+    val subtitle = if (modeLabel != null) "$countLabel • $modeLabel" else countLabel
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.65f))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+        ) {
+            Surface(
+                shape = ModalContainerShape,
+                color = surfaceColor,
+                contentColor = onSurfaceColor,
+                border = BorderStroke(1.dp, VeilHairlineStrong),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .fillMaxHeight(0.84f)
+                    .testTag("wallpaper_collection_manager_modal"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                ) {
+                    // Header
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(accentColor.copy(alpha = 0.16f)),
+                        ) {
+                            Icon(
+                                imageVector = if (kind == WallpaperCollectionKind.PHOTOS) {
+                                    Icons.Outlined.PhotoLibrary
+                                } else {
+                                    Icons.Outlined.VideoLibrary
+                                },
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = onSurfaceColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = onSurfaceMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("collection_manager_close_btn"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.wallpaper_collection_done),
+                                tint = onSurfaceMuted,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Body: Empty state or thumbnail grid
+                    if (itemPaths.isEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(VeilCardGlass)
+                                .border(1.dp, VeilHairline, RoundedCornerShape(18.dp))
+                                .padding(24.dp),
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (kind == WallpaperCollectionKind.PHOTOS) {
+                                        Icons.Outlined.PhotoLibrary
+                                    } else {
+                                        Icons.Outlined.VideoLibrary
+                                    },
+                                    contentDescription = null,
+                                    tint = VeilMutedSilver,
+                                    modifier = Modifier.size(36.dp),
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (kind == WallpaperCollectionKind.PHOTOS) {
+                                            R.string.wallpaper_collection_empty_photos
+                                        } else {
+                                            R.string.wallpaper_collection_empty_videos
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = VeilSilver,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    text = stringResource(R.string.wallpaper_collection_empty_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VeilMutedSilver,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    } else {
+                        val safeActiveIdx = ((activeIndex % itemPaths.size) + itemPaths.size) % itemPaths.size
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 100.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(bottom = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .testTag("collection_manager_grid"),
+                        ) {
+                            itemsIndexed(
+                                items = itemPaths,
+                                key = { index, path -> "${index}_$path" },
+                            ) { index, path ->
+                                val itemName = itemNames.getOrNull(index)?.takeIf { it.isNotBlank() }
+                                    ?: path.substringAfterLast('/')
+                                val isCurrentItem = isCollectionActive && index == safeActiveIdx
+                                CollectionThumbnailTile(
+                                    kind = kind,
+                                    mediaPath = path,
+                                    displayName = itemName,
+                                    isActive = isCurrentItem,
+                                    isPinned = !isSolarShuffle,
+                                    accentColor = accentColor,
+                                    enabled = !isBusy,
+                                    index = index,
+                                    onSelect = { onSelectItem(index) },
+                                    onRemove = { onRemoveItem(index) },
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Footer: Add More + Done
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Button(
+                            onClick = onAddMore,
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accentColor,
+                                contentColor = Color(0xFF06131A),
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("collection_manager_add_more_btn"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.wallpaper_collection_add_more),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            border = BorderStroke(1.dp, VeilHairlineStrong),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("collection_manager_done_btn"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.wallpaper_collection_done),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = VeilSilver,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionThumbnailTile(
+    kind: WallpaperCollectionKind,
+    mediaPath: String,
+    displayName: String,
+    isActive: Boolean,
+    isPinned: Boolean,
+    accentColor: Color,
+    enabled: Boolean,
+    index: Int,
+    onSelect: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var thumbnail by remember(mediaPath, kind) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(mediaPath, kind) {
+        thumbnail = withContext(Dispatchers.IO) {
+            if (kind == WallpaperCollectionKind.PHOTOS) {
+                WallpaperMediaManager.decodeScaledBitmapFromFile(mediaPath, 280)
+            } else {
+                WallpaperMediaManager.decodeVideoThumbnail(mediaPath, 280)
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(9f / 14f)
+            .clip(GridTileShape)
+            .background(Color(0xFF0A0F1B))
+            .border(
+                width = if (isActive) 2.dp else 1.dp,
+                color = if (isActive) accentColor else VeilHairline,
+                shape = GridTileShape,
+            )
+            .clickable(enabled = enabled, onClick = onSelect)
+            .testTag("collection_item_tile_$index"),
+    ) {
+        val bmp = thumbnail
+        if (bmp != null && !bmp.isRecycled) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Icon(
+                    imageVector = if (kind == WallpaperCollectionKind.PHOTOS) {
+                        Icons.Outlined.PhotoLibrary
+                    } else {
+                        Icons.Outlined.VideoLibrary
+                    },
+                    contentDescription = null,
+                    tint = VeilMutedSilver.copy(alpha = 0.5f),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+
+        // Bottom scrim for readable metadata
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(44.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)),
+                    ),
+                ),
+        )
+
+        // Video indicator on top-left for videos
+        if (kind == WallpaperCollectionKind.VIDEOS) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.62f)),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+
+        // Delete ("X") badge on top-right with 48dp minimum touch target
+        Box(
+            contentAlignment = Alignment.TopEnd,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .minimumInteractiveComponentSize()
+                .clickable(enabled = enabled, onClick = onRemove)
+                .padding(5.dp)
+                .testTag("collection_item_delete_$index"),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.wallpaper_collection_remove_item_cd),
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+
+        // Bottom active pill / name
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+        ) {
+            if (isActive) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = accentColor.copy(alpha = 0.90f),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (isPinned) {
+                                R.string.wallpaper_collection_pinned_badge
+                            } else {
+                                R.string.wallpaper_collection_active_badge
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = Color(0xFF06131A),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            }
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = Color.White.copy(alpha = 0.9f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun DeleteAllCollectionConfirmDialog(
+    kind: WallpaperCollectionKind,
+    itemCount: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val activeTheme = LocalVeilTheme.current
+    val surfaceColor = Color(activeTheme.surfaceBaseArgb.toInt()).copy(alpha = 0.98f)
+    val onSurfaceColor = Color(activeTheme.onSurfaceArgb.toInt()).copy(alpha = 1f)
+    val onSurfaceMuted = Color(activeTheme.onSurfaceMutedArgb.toInt()).copy(alpha = 1f)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = surfaceColor,
+        titleContentColor = onSurfaceColor,
+        textContentColor = onSurfaceMuted,
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.DeleteOutline,
+                contentDescription = null,
+                tint = DestructiveRed,
+                modifier = Modifier.size(26.dp),
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(
+                    if (kind == WallpaperCollectionKind.PHOTOS) {
+                        R.string.wallpaper_delete_all_photos_title
+                    } else {
+                        R.string.wallpaper_delete_all_videos_title
+                    },
+                ),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(
+                    if (kind == WallpaperCollectionKind.PHOTOS) {
+                        R.string.wallpaper_delete_all_photos_body
+                    } else {
+                        R.string.wallpaper_delete_all_videos_body
+                    },
+                    itemCount,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = DestructiveRed,
+                    contentColor = Color(0xFF1A0707),
+                ),
+                modifier = Modifier.testTag("delete_all_confirm_btn"),
+            ) {
+                Text(
+                    text = stringResource(R.string.wallpaper_delete_all_confirm),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("delete_all_cancel_btn"),
+            ) {
+                Text(
+                    text = stringResource(R.string.wallpaper_delete_all_cancel),
+                    color = VeilSilver,
+                )
+            }
+        },
+    )
+}
+
+@Composable
+internal fun formatCollectionCount(
+    kind: WallpaperCollectionKind,
+    count: Int,
+): String = when (kind) {
+    WallpaperCollectionKind.PHOTOS -> when (count) {
+        0 -> stringResource(R.string.wallpaper_count_photos_zero)
+        1 -> stringResource(R.string.wallpaper_count_photos_one)
+        else -> stringResource(R.string.wallpaper_count_photos_many, count)
+    }
+    WallpaperCollectionKind.VIDEOS -> when (count) {
+        0 -> stringResource(R.string.wallpaper_count_videos_zero)
+        1 -> stringResource(R.string.wallpaper_count_videos_one)
+        else -> stringResource(R.string.wallpaper_count_videos_many, count)
+    }
+}

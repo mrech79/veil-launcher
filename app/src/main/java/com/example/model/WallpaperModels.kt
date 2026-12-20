@@ -19,8 +19,9 @@ object WallpaperKind {
     const val PHOTO = "photo"
     const val VIDEO = "video"
     const val SEASONAL_VIDEO = "seasonal_video"
+    const val DARK_GRADIENT = "dark_gradient"
 
-    val allKinds = setOf(SYSTEM, PHOTO, VIDEO, SEASONAL_VIDEO)
+    val allKinds = setOf(SYSTEM, PHOTO, VIDEO, SEASONAL_VIDEO, DARK_GRADIENT)
 }
 
 object WallpaperSourceKind {
@@ -756,14 +757,25 @@ data class WallpaperHubState(
     val photoPoolPaths: List<String> = emptyList(),
     val photoPoolNames: List<String> = emptyList(),
     val activePhotoIndex: Int = 0,
+    val isPhotoPinned: Boolean = false,
     val activeLandscapeIndex: Int = 0,
     val lastShuffleEpochDay: Long = 0L,
     val previewWeatherMode: String = DynamicPreviewWeatherMode.AUTO,
     val activeVideoPath: String? = null,
     val activeVideoName: String? = null,
+    val videoPoolPaths: List<String> = emptyList(),
+    val videoPoolNames: List<String> = emptyList(),
+    val activeVideoIndex: Int = 0,
+    val isVideoPinned: Boolean = false,
 ) {
+    val isPhotoSolarShuffle: Boolean
+        get() = photoPoolPaths.size > 1 && !isPhotoPinned
+
+    val isVideoSolarShuffle: Boolean
+        get() = effectiveVideoPaths().size > 1 && !isVideoPinned
+
     val isMultiPhotoShuffling: Boolean
-        get() = sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS && photoPoolPaths.size > 1
+        get() = sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS && isPhotoSolarShuffle
 
     fun activeLandscape(): BuiltInLandscapeItem =
         BuiltInLandscapeCatalog.itemAt(activeLandscapeIndex)
@@ -775,9 +787,43 @@ data class WallpaperHubState(
     }
 
     fun activePhotoName(): String? {
-        if (photoPoolNames.isEmpty()) return null
-        val idx = ((activePhotoIndex % photoPoolNames.size) + photoPoolNames.size) % photoPoolNames.size
-        return photoPoolNames[idx]
+        if (photoPoolPaths.isEmpty()) return null
+        val idx = ((activePhotoIndex % photoPoolPaths.size) + photoPoolPaths.size) % photoPoolPaths.size
+        return photoPoolNames.getOrNull(idx)?.takeIf { it.isNotBlank() }
+            ?: photoPoolPaths[idx].substringAfterLast('/').ifBlank { "Uploaded Photo" }
+    }
+
+    fun effectiveVideoPaths(): List<String> =
+        if (videoPoolPaths.isNotEmpty()) {
+            videoPoolPaths
+        } else {
+            listOfNotNull(activeVideoPath?.takeIf { it.isNotBlank() })
+        }
+
+    fun effectiveVideoNames(): List<String> {
+        val paths = effectiveVideoPaths()
+        if (paths.isEmpty()) return emptyList()
+        if (videoPoolPaths.isNotEmpty()) {
+            return paths.mapIndexed { idx, path ->
+                videoPoolNames.getOrNull(idx)?.takeIf { it.isNotBlank() }
+                    ?: path.substringAfterLast('/').ifBlank { "Video ${idx + 1}" }
+            }
+        }
+        return listOf(activeVideoName?.takeIf { it.isNotBlank() } ?: "Uploaded Video")
+    }
+
+    fun activeVideoPoolPath(): String? {
+        val paths = effectiveVideoPaths()
+        if (paths.isEmpty()) return null
+        val idx = ((activeVideoIndex % paths.size) + paths.size) % paths.size
+        return paths[idx]
+    }
+
+    fun activeVideoPoolName(): String? {
+        val names = effectiveVideoNames()
+        if (names.isEmpty()) return null
+        val idx = ((activeVideoIndex % names.size) + names.size) % names.size
+        return names[idx]
     }
 
     fun activeImagePath(landscapePathProvider: (BuiltInLandscapeItem) -> String?): String? =
@@ -803,8 +849,16 @@ data class WallpaperHubState(
                 activePhotoName() ?: "Uploaded Photo"
             }
         }
-        WallpaperSourceKind.VIDEO -> activeVideoName ?: "Uploaded Video"
-        else -> "Default Scene"
+        WallpaperSourceKind.VIDEO -> {
+            val paths = effectiveVideoPaths()
+            if (paths.size > 1) {
+                val pos = ((activeVideoIndex % paths.size) + paths.size) % paths.size + 1
+                "${paths.size} videos • Video $pos"
+            } else {
+                activeVideoPoolName() ?: "Uploaded Video"
+            }
+        }
+        else -> "Dark Gradient"
     }
 }
 
@@ -827,13 +881,30 @@ object WallpaperShuffleResolver {
             return state
         }
         return when (state.sourceKind) {
-            WallpaperSourceKind.UPLOADED_PHOTOS -> if (state.photoPoolPaths.size > 1) {
+            WallpaperSourceKind.UPLOADED_PHOTOS -> if (state.photoPoolPaths.size > 1 && !state.isPhotoPinned) {
                 state.copy(
                     activePhotoIndex = (state.activePhotoIndex + 1) % state.photoPoolPaths.size,
                     lastShuffleEpochDay = today,
                 )
             } else {
                 state.copy(lastShuffleEpochDay = today)
+            }
+            WallpaperSourceKind.VIDEO -> {
+                val videoPaths = state.effectiveVideoPaths()
+                val videoNames = state.effectiveVideoNames()
+                if (videoPaths.size > 1 && !state.isVideoPinned) {
+                    val nextIdx = (state.activeVideoIndex + 1) % videoPaths.size
+                    state.copy(
+                        videoPoolPaths = videoPaths,
+                        videoPoolNames = videoNames,
+                        activeVideoIndex = nextIdx,
+                        activeVideoPath = videoPaths[nextIdx],
+                        activeVideoName = videoNames.getOrNull(nextIdx),
+                        lastShuffleEpochDay = today,
+                    )
+                } else {
+                    state.copy(lastShuffleEpochDay = today)
+                }
             }
             WallpaperSourceKind.BUILT_IN_LANDSCAPES -> {
                 val count = BuiltInLandscapeCatalog.items.size.coerceAtLeast(1)
@@ -846,29 +917,68 @@ object WallpaperShuffleResolver {
         }
     }
 
-    fun advanceNext(
+    fun shufflePhotos(
         state: WallpaperHubState,
         nowMs: Long = System.currentTimeMillis(),
     ): WallpaperHubState {
+        val count = state.photoPoolPaths.size
+        if (count == 0) return state
         val today = localEpochDay(nowMs)
-        return when (state.sourceKind) {
-            WallpaperSourceKind.UPLOADED_PHOTOS -> if (state.photoPoolPaths.size > 1) {
-                state.copy(
-                    activePhotoIndex = (state.activePhotoIndex + 1) % state.photoPoolPaths.size,
-                    lastShuffleEpochDay = today,
-                )
-            } else {
-                state.copy(lastShuffleEpochDay = today)
-            }
-            WallpaperSourceKind.BUILT_IN_LANDSCAPES -> {
-                val count = BuiltInLandscapeCatalog.items.size.coerceAtLeast(1)
-                state.copy(
-                    activeLandscapeIndex = (state.activeLandscapeIndex + 1) % count,
-                    lastShuffleEpochDay = today,
-                )
-            }
-            else -> state
+        val currentIdx = ((state.activePhotoIndex % count) + count) % count
+        val nextIdx = pickDifferentIndex(currentIdx, count)
+        return state.copy(
+            sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+            activePhotoIndex = nextIdx,
+            isPhotoPinned = false,
+            lastShuffleEpochDay = today,
+        )
+    }
+
+    fun shuffleVideos(
+        state: WallpaperHubState,
+        nowMs: Long = System.currentTimeMillis(),
+    ): WallpaperHubState {
+        val videoPaths = state.effectiveVideoPaths()
+        val videoNames = state.effectiveVideoNames()
+        val count = videoPaths.size
+        if (count == 0) return state
+        val today = localEpochDay(nowMs)
+        val currentIdx = ((state.activeVideoIndex % count) + count) % count
+        val nextIdx = pickDifferentIndex(currentIdx, count)
+        return state.copy(
+            sourceKind = WallpaperSourceKind.VIDEO,
+            videoPoolPaths = videoPaths,
+            videoPoolNames = videoNames,
+            activeVideoIndex = nextIdx,
+            activeVideoPath = videoPaths[nextIdx],
+            activeVideoName = videoNames.getOrNull(nextIdx),
+            isVideoPinned = false,
+            lastShuffleEpochDay = today,
+        )
+    }
+
+    fun advanceNext(
+        state: WallpaperHubState,
+        nowMs: Long = System.currentTimeMillis(),
+    ): WallpaperHubState = when (state.sourceKind) {
+        WallpaperSourceKind.UPLOADED_PHOTOS -> shufflePhotos(state, nowMs)
+        WallpaperSourceKind.VIDEO -> shuffleVideos(state, nowMs)
+        WallpaperSourceKind.BUILT_IN_LANDSCAPES -> {
+            val today = localEpochDay(nowMs)
+            val count = BuiltInLandscapeCatalog.items.size.coerceAtLeast(1)
+            state.copy(
+                activeLandscapeIndex = (state.activeLandscapeIndex + 1) % count,
+                lastShuffleEpochDay = today,
+            )
         }
+        else -> state
+    }
+
+    private fun pickDifferentIndex(currentIndex: Int, size: Int): Int {
+        if (size <= 1) return 0
+        if (size == 2) return 1 - currentIndex
+        val offset = 1 + kotlin.random.Random.nextInt(size - 1)
+        return (currentIndex + offset) % size
     }
 }
 

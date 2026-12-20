@@ -309,9 +309,8 @@ class LauncherPreferencesRepository(
         val surfaceStyle = prefs[Keys.SURFACE_STYLE]
             ?.takeIf { it in SurfaceStyleId.allModes }
             ?: SurfaceStyleId.AUTO_GLASS
-        val adaptiveNightContrastEnabled = prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] ?: true
-        val adaptiveContrastBrightnessThresholdPercent =
-            (prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] ?: 15).coerceIn(5, 50)
+        val adaptiveNightContrastEnabled = true
+        val adaptiveContrastBrightnessThresholdPercent = 16
 
         val privacyMode = prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY]
             ?.takeIf { it in NotificationPreviewPrivacy.allModes }
@@ -626,7 +625,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.HEADER_FONT_SCALE] = 1.0f
             prefs[Keys.SURFACE_STYLE] = SurfaceStyleId.AUTO_GLASS
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
-            prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 15
+            prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
             prefs[Keys.BEDTIME_SPOTIFY_ENABLED] = true
             prefs[Keys.WAKE_UP_ALARM_ENABLED] = false
             prefs[Keys.WAKE_UP_ALARM_HOUR] = 7
@@ -892,9 +891,8 @@ class LauncherPreferencesRepository(
                 ?: SurfaceStyleId.AUTO_GLASS
             if (parsed.masterAccentColorArgb == null) prefs.remove(Keys.MASTER_ACCENT_COLOR_ARGB)
             else prefs[Keys.MASTER_ACCENT_COLOR_ARGB] = parsed.masterAccentColorArgb
-            prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = parsed.adaptiveNightContrastEnabled
-            prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] =
-                parsed.adaptiveContrastBrightnessThresholdPercent.coerceIn(5, 50)
+            prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
+            prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
             prefs[Keys.AUTO_OPEN_DRAWER_KEYBOARD] = parsed.autoOpenDrawerKeyboard
             prefs[Keys.EDGE_PANEL_ENABLED] = parsed.edgePanelEnabled
             prefs[Keys.EDGE_PANEL_APP_KEYS_JSON] = stringListAdapter.toJson(
@@ -1655,13 +1653,13 @@ class LauncherPreferencesRepository(
         }
     }
 
-    suspend fun setAdaptiveNightContrastEnabled(enabled: Boolean) {
-        context.launcherDataStore.edit { it[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = enabled }
+    suspend fun setAdaptiveNightContrastEnabled(@Suppress("UNUSED_PARAMETER") enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true }
     }
 
-    suspend fun setAdaptiveContrastBrightnessThresholdPercent(percent: Int) {
+    suspend fun setAdaptiveContrastBrightnessThresholdPercent(@Suppress("UNUSED_PARAMETER") percent: Int) {
         context.launcherDataStore.edit {
-            it[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = percent.coerceIn(5, 50)
+            it[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
         }
     }
 

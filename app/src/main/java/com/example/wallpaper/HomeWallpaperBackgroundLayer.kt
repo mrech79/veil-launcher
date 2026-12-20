@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -126,6 +127,22 @@ fun WallpaperSpecCanvas(
                     )
                 }
             }
+        }
+
+        WallpaperKind.DARK_GRADIENT -> {
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF0A0F1C),
+                                Color(0xFF0E1628),
+                                Color(0xFF05070C),
+                            ),
+                        ),
+                    ),
+            )
         }
 
         else -> {

@@ -62,6 +62,7 @@ object WallpaperMediaManager {
     private const val BUILTIN_PREFIX = "builtin_"
     private const val MAX_PHOTO_LONG_SIDE_PX = 2200
     private const val MAX_MULTI_SELECT_PHOTOS = 50
+    private const val MAX_MULTI_SELECT_VIDEOS = 25
     private const val ENCODE_SHORT_SIDE_PX = 720
     private const val ENCODE_FPS = 30
     private const val ENCODE_BITRATE_BPS = 5_500_000
@@ -474,7 +475,152 @@ object WallpaperMediaManager {
             fitMode = fitMode,
             sourceDimensions = dimsLabel,
             durationLabel = durationLabel,
+            tracksHubSource = true,
         )
+    }
+
+    suspend fun importVideoToFile(
+        context: Context,
+        uri: Uri,
+        prefix: String = "pool_video",
+    ): Pair<File, String>? = withContext(Dispatchers.IO) {
+        val displayName = resolveDisplayName(context, uri) ?: "Wallpaper video"
+        val outFile = File(wallpapersDir(context), "${prefix}_${UUID.randomUUID()}.mp4")
+        val copied = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output, bufferSize = 64 * 1024)
+                }
+            }
+            outFile.exists() && outFile.length() > 0L
+        }.getOrDefault(false)
+        if (!copied) {
+            runCatching { outFile.delete() }
+            null
+        } else {
+            outFile to displayName
+        }
+    }
+
+    suspend fun importMultiVideoPool(
+        context: Context,
+        uris: List<Uri>,
+    ): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
+        val paths = ArrayList<String>(uris.size.coerceAtMost(MAX_MULTI_SELECT_VIDEOS))
+        val names = ArrayList<String>(uris.size.coerceAtMost(MAX_MULTI_SELECT_VIDEOS))
+        uris.take(MAX_MULTI_SELECT_VIDEOS).forEach { uri ->
+            coroutineContext.ensureActive()
+            val imported = importVideoToFile(context, uri, prefix = "pool_video")
+            if (imported != null) {
+                paths.add(imported.first.absolutePath)
+                names.add(imported.second)
+            }
+        }
+        paths to names
+    }
+
+    suspend fun buildVideoDraftFromPath(
+        context: Context,
+        mediaPath: String,
+        displayName: String,
+        fitMode: String = WallpaperFitMode.COVER,
+        tracksHubSource: Boolean = true,
+    ): PendingWallpaperDraft = withContext(Dispatchers.IO) {
+        var dimsLabel: String? = null
+        var durationLabel: String? = null
+        val retriever = MediaMetadataRetriever()
+        runCatching {
+            retriever.setDataSource(mediaPath)
+            val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+            val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+            val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            if (w != null && h != null) {
+                dimsLabel = if (rot == 90 || rot == 270) "${h}×${w}" else "${w}×${h}"
+            }
+            if (durMs != null && durMs > 0L) {
+                durationLabel = String.format(java.util.Locale.US, "%.1fs", durMs / 1000f)
+            }
+        }.also {
+            runCatching { retriever.release() }
+        }
+        PendingWallpaperDraft(
+            kind = WallpaperKind.VIDEO,
+            mediaPath = mediaPath,
+            displayName = displayName,
+            fitMode = fitMode,
+            sourceDimensions = dimsLabel,
+            durationLabel = durationLabel,
+            tracksHubSource = tracksHubSource,
+        )
+    }
+
+    fun decodeVideoThumbnail(path: String, maxDimPx: Int = 280): Bitmap? {
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return null
+        val retriever = MediaMetadataRetriever()
+        return runCatching {
+            retriever.setDataSource(path)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(
+                    0L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    maxDimPx,
+                    maxDimPx,
+                ) ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } else {
+                retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            }
+        }.getOrNull().also {
+            runCatching { retriever.release() }
+        }
+    }
+
+    fun buildDarkGradientFallbackSpec(
+        nowMs: Long = System.currentTimeMillis(),
+    ): WallpaperSlotSpec = WallpaperSlotSpec(
+        kind = WallpaperKind.DARK_GRADIENT,
+        mediaPath = null,
+        displayName = "Dark Gradient",
+        fitMode = WallpaperFitMode.COVER,
+        seasonalConfig = null,
+        updatedAtMs = nowMs,
+        tracksHubSource = false,
+    )
+
+    suspend fun applyDarkGradientFallbackToSystem(
+        context: Context,
+        updateHome: Boolean,
+        updateLock: Boolean,
+    ) = withContext(Dispatchers.IO) {
+        if (!updateHome && !updateLock) return@withContext
+        val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull() ?: return@withContext
+        val (targetW, targetH) = computeTargetWallpaperSize(context)
+        val bmp = Bitmap.createBitmap(targetW.coerceAtLeast(360), targetH.coerceAtLeast(640), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+                0f,
+                0f,
+                0f,
+                bmp.height.toFloat(),
+                intArrayOf(
+                    Color.rgb(0x0A, 0x0F, 0x1C),
+                    Color.rgb(0x0E, 0x16, 0x28),
+                    Color.rgb(0x05, 0x07, 0x0C),
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat(), paint)
+        val flags = when {
+            updateHome && updateLock -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+            updateHome -> WallpaperManager.FLAG_SYSTEM
+            else -> WallpaperManager.FLAG_LOCK
+        }
+        runCatching { wm.setBitmap(bmp, null, true, flags) }
+        bmp.recycle()
     }
 
     suspend fun createSeasonalVideoDraft(
@@ -697,7 +843,7 @@ object WallpaperMediaManager {
                 displayName = draft.displayName.ifBlank { "Video" },
                 fitMode = fitMode,
                 updatedAtMs = now,
-                tracksHubSource = false,
+                tracksHubSource = draft.tracksHubSource,
             )
             WallpaperKind.SEASONAL_VIDEO -> WallpaperSlotSpec(
                 kind = WallpaperKind.SEASONAL_VIDEO,
@@ -795,18 +941,42 @@ object WallpaperMediaManager {
         prefsRepository: LauncherPreferencesRepository,
     ) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val resolvedImagePath = hubState.activeImagePath { item ->
-            ensureLandscapeAssetFile(context, item)?.absolutePath
+        val isVideoSource = hubState.sourceKind == com.example.model.WallpaperSourceKind.VIDEO
+        val resolvedVideoPath = if (isVideoSource) hubState.activeVideoPoolPath() else null
+        val resolvedImagePath = if (!isVideoSource) {
+            hubState.activeImagePath { item ->
+                ensureLandscapeAssetFile(context, item)?.absolutePath
+            }
+        } else {
+            null
         }
         val resolvedName = hubState.activeSourceSummary()
 
         fun updateSlot(spec: WallpaperSlotSpec): WallpaperSlotSpec {
-            if (!spec.tracksHubSource || resolvedImagePath == null) return spec
+            if (!spec.tracksHubSource) return spec
+            if (isVideoSource) {
+                val videoPath = resolvedVideoPath ?: return spec
+                return spec.copy(
+                    kind = WallpaperKind.VIDEO,
+                    mediaPath = videoPath,
+                    displayName = resolvedName,
+                    seasonalConfig = null,
+                    updatedAtMs = now,
+                    tracksHubSource = true,
+                )
+            }
+            if (resolvedImagePath == null) return spec
             return when (spec.kind) {
-                WallpaperKind.PHOTO -> spec.copy(
+                WallpaperKind.PHOTO,
+                WallpaperKind.VIDEO,
+                WallpaperKind.DARK_GRADIENT,
+                WallpaperKind.SYSTEM -> spec.copy(
+                    kind = WallpaperKind.PHOTO,
                     mediaPath = resolvedImagePath,
                     displayName = resolvedName,
+                    seasonalConfig = null,
                     updatedAtMs = now,
+                    tracksHubSource = true,
                 )
                 WallpaperKind.SEASONAL_VIDEO -> {
                     val existingSeasonal = spec.seasonalConfig ?: return spec
@@ -965,6 +1135,7 @@ object WallpaperMediaManager {
             spec.seasonalConfig?.backgroundPhotoPath?.let { add(it) }
         }
         hubState.photoPoolPaths.forEach { add(it) }
+        hubState.videoPoolPaths.forEach { add(it) }
         hubState.activeVideoPath?.let { add(it) }
     }
 

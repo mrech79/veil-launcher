@@ -72,6 +72,8 @@ import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.StackedWidgetPage
 import com.example.model.WallpaperFitMode
+import com.example.model.WallpaperHubState
+import com.example.model.WallpaperKind
 import com.example.model.WallpaperShuffleResolver
 import com.example.model.WidgetSettingsTarget
 import com.example.model.WallpaperSlotSpec
@@ -508,14 +510,10 @@ class LauncherViewModel(
         val placePredictions = values[16] as List<PlacePredictionItem>
         val hasLocationPermission = values[17] as Boolean
         val sliderPercent = rawAdaptive.brightnessPercent
-        val thresholdPercent = prefs.adaptiveContrastBrightnessThresholdPercent.coerceIn(
-            MIN_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT,
-            MAX_ADAPTIVE_BRIGHTNESS_THRESHOLD_PERCENT,
-        )
+        val thresholdPercent = 16
         val isPerceptualLowBrightness = sliderPercent < thresholdPercent
         val isBedtimeOrDimActive = rawAdaptive.isDimOrBedtime || notificationSnapshot.isBedtimeNotificationActive
-        val adaptiveOverrideActive = prefs.adaptiveNightContrastEnabled &&
-            (isPerceptualLowBrightness || isBedtimeOrDimActive)
+        val adaptiveOverrideActive = isPerceptualLowBrightness || isBedtimeOrDimActive
         val adaptiveStatus = AdaptiveNightContrastStatus(
             brightnessFraction = rawAdaptive.brightnessFraction,
             brightnessPercent = sliderPercent,
@@ -525,7 +523,7 @@ class LauncherViewModel(
             wallpaperLuminance = rawAdaptive.wallpaperLuminance,
             isLightWallpaperRegion = rawAdaptive.wallpaperLuminance > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD,
             isNightOverrideActive = adaptiveOverrideActive,
-            adaptiveNightContrastEnabled = prefs.adaptiveNightContrastEnabled,
+            adaptiveNightContrastEnabled = true,
         )
 
         val rawMusicPlayback = if (
@@ -1973,6 +1971,7 @@ class LauncherViewModel(
                         photoPoolPaths = listOf(draft.mediaPath),
                         photoPoolNames = listOf(draft.displayName),
                         activePhotoIndex = 0,
+                        isPhotoPinned = true,
                         lastShuffleEpochDay = today,
                     )
                     prefsRepository.setWallpaperHubState(updatedHub)
@@ -2006,6 +2005,7 @@ class LauncherViewModel(
                     photoPoolPaths = paths,
                     photoPoolNames = names,
                     activePhotoIndex = 0,
+                    isPhotoPinned = false,
                     lastShuffleEpochDay = today,
                 )
                 prefsRepository.setWallpaperHubState(updatedHub)
@@ -2025,6 +2025,176 @@ class LauncherViewModel(
         }
     }
 
+    fun appendPhotosToCollection(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            val (newPaths, newNames) = WallpaperMediaManager.importMultiPhotoPool(appContext, uris)
+            if (newPaths.isEmpty()) {
+                interactionStateFlow.update {
+                    it.copy(
+                        isWallpaperBusy = false,
+                        statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
+                    )
+                }
+                return@launch
+            }
+            val wasEmpty = currentHub.photoPoolPaths.isEmpty()
+            val mergedPaths = currentHub.photoPoolPaths + newPaths
+            val existingNames = currentHub.photoPoolPaths.mapIndexed { idx, path ->
+                currentHub.photoPoolNames.getOrNull(idx) ?: path.substringAfterLast('/')
+            }
+            val mergedNames = existingNames + newNames
+            val today = WallpaperShuffleResolver.localEpochDay()
+            val nextSource = if (wasEmpty && currentHub.sourceKind == WallpaperSourceKind.SYSTEM) {
+                WallpaperSourceKind.UPLOADED_PHOTOS
+            } else {
+                currentHub.sourceKind
+            }
+            val nextPinned = when {
+                mergedPaths.size <= 1 -> true
+                currentHub.photoPoolPaths.size <= 1 -> false
+                else -> currentHub.isPhotoPinned
+            }
+            val updatedHub = currentHub.copy(
+                sourceKind = nextSource,
+                photoPoolPaths = mergedPaths,
+                photoPoolNames = mergedNames,
+                activePhotoIndex = if (wasEmpty) 0 else currentHub.activePhotoIndex.coerceIn(0, mergedPaths.lastIndex),
+                isPhotoPinned = nextPinned,
+                lastShuffleEpochDay = currentHub.lastShuffleEpochDay.takeIf { it > 0L } ?: today,
+            )
+            if (updatedHub.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS) {
+                val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+                WallpaperMediaManager.syncTrackingSlotsWithHub(
+                    context = appContext,
+                    hubState = updatedHub,
+                    weatherState = weatherStateFlow.value,
+                    currentHome = homeForSync,
+                    currentLock = prefs.lockWallpaperSpec,
+                    prefsRepository = prefsRepository,
+                )
+            } else {
+                prefsRepository.setWallpaperHubState(updatedHub)
+            }
+            interactionStateFlow.update {
+                it.copy(
+                    isWallpaperBusy = false,
+                    statusMessage = appContext.getString(R.string.wallpaper_status_items_added, newPaths.size),
+                )
+            }
+        }
+    }
+
+    fun removePhotoFromCollection(index: Int) {
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            if (index !in currentHub.photoPoolPaths.indices) return@launch
+            val removedPath = currentHub.photoPoolPaths[index]
+            val remainingPaths = currentHub.photoPoolPaths.filterIndexed { i, _ -> i != index }
+            val existingNames = currentHub.photoPoolPaths.mapIndexed { i, path ->
+                currentHub.photoPoolNames.getOrNull(i) ?: path.substringAfterLast('/')
+            }
+            val remainingNames = existingNames.filterIndexed { i, _ -> i != index }
+
+            if (remainingPaths.isEmpty()) {
+                applyEmptyCollectionFallback(
+                    prefs = prefs,
+                    emptiedSourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                    removedPaths = setOf(removedPath),
+                    updatedHub = currentHub.copy(
+                        sourceKind = if (currentHub.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS) {
+                            WallpaperSourceKind.SYSTEM
+                        } else {
+                            currentHub.sourceKind
+                        },
+                        photoPoolPaths = emptyList(),
+                        photoPoolNames = emptyList(),
+                        activePhotoIndex = 0,
+                        isPhotoPinned = false,
+                    ),
+                )
+                return@launch
+            }
+
+            val nextIndex = when {
+                index < currentHub.activePhotoIndex -> (currentHub.activePhotoIndex - 1).coerceAtLeast(0)
+                else -> currentHub.activePhotoIndex.coerceIn(0, remainingPaths.lastIndex)
+            }
+            val updatedHub = currentHub.copy(
+                photoPoolPaths = remainingPaths,
+                photoPoolNames = remainingNames,
+                activePhotoIndex = nextIndex,
+                isPhotoPinned = if (remainingPaths.size <= 1) true else currentHub.isPhotoPinned,
+            )
+            if (updatedHub.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS) {
+                WallpaperMediaManager.syncTrackingSlotsWithHub(
+                    context = appContext,
+                    hubState = updatedHub,
+                    weatherState = weatherStateFlow.value,
+                    currentHome = prefs.homeWallpaperSpec,
+                    currentLock = prefs.lockWallpaperSpec,
+                    prefsRepository = prefsRepository,
+                )
+            } else {
+                prefsRepository.setWallpaperHubState(updatedHub)
+                withContext(Dispatchers.IO) {
+                    WallpaperMediaManager.cleanupOrphanedFilesForState(
+                        context = appContext,
+                        home = prefs.homeWallpaperSpec,
+                        lock = prefs.lockWallpaperSpec,
+                        hubState = updatedHub,
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectPhotoFromCollection(index: Int) {
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            if (index !in currentHub.photoPoolPaths.indices) return@launch
+            val today = WallpaperShuffleResolver.localEpochDay()
+            val updatedHub = currentHub.copy(
+                sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                activePhotoIndex = index,
+                isPhotoPinned = true,
+                lastShuffleEpochDay = currentHub.lastShuffleEpochDay.takeIf { it > 0L } ?: today,
+            )
+            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+            WallpaperMediaManager.syncTrackingSlotsWithHub(
+                context = appContext,
+                hubState = updatedHub,
+                weatherState = weatherStateFlow.value,
+                currentHome = homeForSync,
+                currentLock = prefs.lockWallpaperSpec,
+                prefsRepository = prefsRepository,
+            )
+        }
+    }
+
+    fun shufflePhotoCollection() {
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            if (currentHub.photoPoolPaths.isEmpty()) return@launch
+            val nextHub = WallpaperShuffleResolver.shufflePhotos(currentHub)
+            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+            WallpaperMediaManager.syncTrackingSlotsWithHub(
+                context = appContext,
+                hubState = nextHub,
+                weatherState = weatherStateFlow.value,
+                currentHome = homeForSync,
+                currentLock = prefs.lockWallpaperSpec,
+                prefsRepository = prefsRepository,
+            )
+        }
+    }
+
     fun selectSavedPhotos() {
         viewModelScope.launch {
             val prefs = prefsRepository.preferencesFlow.first()
@@ -2037,11 +2207,12 @@ class LauncherViewModel(
                 activePhotoIndex = safeIdx,
                 lastShuffleEpochDay = currentHub.lastShuffleEpochDay.takeIf { it > 0L } ?: today,
             )
+            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
                 hubState = updatedHub,
                 weatherState = weatherStateFlow.value,
-                currentHome = prefs.homeWallpaperSpec,
+                currentHome = homeForSync,
                 currentLock = prefs.lockWallpaperSpec,
                 prefsRepository = prefsRepository,
             )
@@ -2073,6 +2244,7 @@ class LauncherViewModel(
         viewModelScope.launch {
             val prefs = prefsRepository.preferencesFlow.first()
             val currentHub = prefs.wallpaperHubState
+            val removedPaths = currentHub.photoPoolPaths.toSet()
             val nextSource = if (currentHub.sourceKind == WallpaperSourceKind.UPLOADED_PHOTOS) {
                 WallpaperSourceKind.SYSTEM
             } else {
@@ -2083,16 +2255,14 @@ class LauncherViewModel(
                 photoPoolPaths = emptyList(),
                 photoPoolNames = emptyList(),
                 activePhotoIndex = 0,
+                isPhotoPinned = false,
             )
-            prefsRepository.setWallpaperHubState(updatedHub)
-            withContext(Dispatchers.IO) {
-                WallpaperMediaManager.cleanupOrphanedFilesForState(
-                    context = appContext,
-                    home = prefs.homeWallpaperSpec,
-                    lock = prefs.lockWallpaperSpec,
-                    hubState = updatedHub,
-                )
-            }
+            applyEmptyCollectionFallback(
+                prefs = prefs,
+                emptiedSourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
+                removedPaths = removedPaths,
+                updatedHub = updatedHub,
+            )
             interactionStateFlow.update {
                 it.copy(statusMessage = appContext.getString(R.string.wallpaper_status_photos_cleared))
             }
@@ -2100,33 +2270,384 @@ class LauncherViewModel(
     }
 
     fun pickVideoForWallpaper(uri: Uri) {
+        pickVideosForWallpaper(listOf(uri))
+    }
+
+    fun pickVideosForWallpaper(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         viewModelScope.launch {
             interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
-            val draft = WallpaperMediaManager.importVideoDraft(appContext, uri)
-            if (draft != null) {
-                val prefs = prefsRepository.preferencesFlow.first()
-                // Only update the active source mode and video metadata; preserve saved uploaded photos.
-                prefsRepository.setWallpaperHubState(
-                    prefs.wallpaperHubState.copy(
+            val prefs = prefsRepository.preferencesFlow.first()
+            val today = WallpaperShuffleResolver.localEpochDay()
+            if (uris.size == 1) {
+                val draft = WallpaperMediaManager.importVideoDraft(appContext, uris.first())
+                if (draft != null && draft.mediaPath != null) {
+                    val updatedHub = prefs.wallpaperHubState.copy(
                         sourceKind = WallpaperSourceKind.VIDEO,
                         activeVideoPath = draft.mediaPath,
                         activeVideoName = draft.displayName,
-                    ),
+                        videoPoolPaths = listOf(draft.mediaPath),
+                        videoPoolNames = listOf(draft.displayName),
+                        activeVideoIndex = 0,
+                        isVideoPinned = true,
+                        lastShuffleEpochDay = today,
+                    )
+                    prefsRepository.setWallpaperHubState(updatedHub)
+                    interactionStateFlow.update {
+                        it.copy(
+                            isWallpaperBusy = false,
+                            pendingWallpaperDraft = draft,
+                        )
+                    }
+                } else {
+                    interactionStateFlow.update {
+                        it.copy(
+                            isWallpaperBusy = false,
+                            statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
+                        )
+                    }
+                }
+            } else {
+                val (paths, names) = WallpaperMediaManager.importMultiVideoPool(appContext, uris)
+                if (paths.isEmpty()) {
+                    interactionStateFlow.update {
+                        it.copy(
+                            isWallpaperBusy = false,
+                            statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
+                        )
+                    }
+                    return@launch
+                }
+                val updatedHub = prefs.wallpaperHubState.copy(
+                    sourceKind = WallpaperSourceKind.VIDEO,
+                    activeVideoPath = paths.first(),
+                    activeVideoName = names.firstOrNull(),
+                    videoPoolPaths = paths,
+                    videoPoolNames = names,
+                    activeVideoIndex = 0,
+                    isVideoPinned = false,
+                    lastShuffleEpochDay = today,
+                )
+                prefsRepository.setWallpaperHubState(updatedHub)
+                val firstDraft = WallpaperMediaManager.buildVideoDraftFromPath(
+                    context = appContext,
+                    mediaPath = paths.first(),
+                    displayName = updatedHub.activeSourceSummary(),
+                    tracksHubSource = true,
                 )
                 interactionStateFlow.update {
                     it.copy(
                         isWallpaperBusy = false,
-                        pendingWallpaperDraft = draft,
+                        pendingWallpaperDraft = firstDraft,
                     )
                 }
-            } else {
+            }
+        }
+    }
+
+    fun appendVideosToCollection(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            val (newPaths, newNames) = WallpaperMediaManager.importMultiVideoPool(appContext, uris)
+            if (newPaths.isEmpty()) {
                 interactionStateFlow.update {
                     it.copy(
                         isWallpaperBusy = false,
                         statusMessage = appContext.getString(R.string.wallpaper_status_import_error),
                     )
                 }
+                return@launch
             }
+            val existingPaths = currentHub.effectiveVideoPaths()
+            val existingNames = currentHub.effectiveVideoNames()
+            val wasEmpty = existingPaths.isEmpty()
+            val mergedPaths = existingPaths + newPaths
+            val mergedNames = existingNames + newNames
+            val today = WallpaperShuffleResolver.localEpochDay()
+            val safeIdx = if (wasEmpty) 0 else currentHub.activeVideoIndex.coerceIn(0, mergedPaths.lastIndex)
+            val nextSource = if (wasEmpty && currentHub.sourceKind == WallpaperSourceKind.SYSTEM) {
+                WallpaperSourceKind.VIDEO
+            } else {
+                currentHub.sourceKind
+            }
+            val nextPinned = when {
+                mergedPaths.size <= 1 -> true
+                existingPaths.size <= 1 -> false
+                else -> currentHub.isVideoPinned
+            }
+            val updatedHub = currentHub.copy(
+                sourceKind = nextSource,
+                videoPoolPaths = mergedPaths,
+                videoPoolNames = mergedNames,
+                activeVideoIndex = safeIdx,
+                activeVideoPath = mergedPaths[safeIdx],
+                activeVideoName = mergedNames.getOrNull(safeIdx),
+                isVideoPinned = nextPinned,
+                lastShuffleEpochDay = currentHub.lastShuffleEpochDay.takeIf { it > 0L } ?: today,
+            )
+            if (updatedHub.sourceKind == WallpaperSourceKind.VIDEO) {
+                val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+                WallpaperMediaManager.syncTrackingSlotsWithHub(
+                    context = appContext,
+                    hubState = updatedHub,
+                    weatherState = weatherStateFlow.value,
+                    currentHome = homeForSync,
+                    currentLock = prefs.lockWallpaperSpec,
+                    prefsRepository = prefsRepository,
+                )
+            } else {
+                prefsRepository.setWallpaperHubState(updatedHub)
+            }
+            interactionStateFlow.update {
+                it.copy(
+                    isWallpaperBusy = false,
+                    statusMessage = appContext.getString(R.string.wallpaper_status_items_added, newPaths.size),
+                )
+            }
+        }
+    }
+
+    fun removeVideoFromCollection(index: Int) {
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            val existingPaths = currentHub.effectiveVideoPaths()
+            val existingNames = currentHub.effectiveVideoNames()
+            if (index !in existingPaths.indices) return@launch
+            val removedPath = existingPaths[index]
+            val remainingPaths = existingPaths.filterIndexed { i, _ -> i != index }
+            val remainingNames = existingNames.filterIndexed { i, _ -> i != index }
+
+            if (remainingPaths.isEmpty()) {
+                applyEmptyCollectionFallback(
+                    prefs = prefs,
+                    emptiedSourceKind = WallpaperSourceKind.VIDEO,
+                    removedPaths = setOf(removedPath),
+                    updatedHub = currentHub.copy(
+                        sourceKind = if (currentHub.sourceKind == WallpaperSourceKind.VIDEO) {
+                            WallpaperSourceKind.SYSTEM
+                        } else {
+                            currentHub.sourceKind
+                        },
+                        videoPoolPaths = emptyList(),
+                        videoPoolNames = emptyList(),
+                        activeVideoIndex = 0,
+                        activeVideoPath = null,
+                        activeVideoName = null,
+                        isVideoPinned = false,
+                    ),
+                )
+                return@launch
+            }
+
+            val nextIndex = when {
+                index < currentHub.activeVideoIndex -> (currentHub.activeVideoIndex - 1).coerceAtLeast(0)
+                else -> currentHub.activeVideoIndex.coerceIn(0, remainingPaths.lastIndex)
+            }
+            val updatedHub = currentHub.copy(
+                videoPoolPaths = remainingPaths,
+                videoPoolNames = remainingNames,
+                activeVideoIndex = nextIndex,
+                activeVideoPath = remainingPaths[nextIndex],
+                activeVideoName = remainingNames.getOrNull(nextIndex),
+                isVideoPinned = if (remainingPaths.size <= 1) true else currentHub.isVideoPinned,
+            )
+            if (updatedHub.sourceKind == WallpaperSourceKind.VIDEO) {
+                WallpaperMediaManager.syncTrackingSlotsWithHub(
+                    context = appContext,
+                    hubState = updatedHub,
+                    weatherState = weatherStateFlow.value,
+                    currentHome = prefs.homeWallpaperSpec,
+                    currentLock = prefs.lockWallpaperSpec,
+                    prefsRepository = prefsRepository,
+                )
+            } else {
+                prefsRepository.setWallpaperHubState(updatedHub)
+                withContext(Dispatchers.IO) {
+                    WallpaperMediaManager.cleanupOrphanedFilesForState(
+                        context = appContext,
+                        home = prefs.homeWallpaperSpec,
+                        lock = prefs.lockWallpaperSpec,
+                        hubState = updatedHub,
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectVideoFromCollection(index: Int) {
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            val existingPaths = currentHub.effectiveVideoPaths()
+            val existingNames = currentHub.effectiveVideoNames()
+            if (index !in existingPaths.indices) return@launch
+            val today = WallpaperShuffleResolver.localEpochDay()
+            val updatedHub = currentHub.copy(
+                sourceKind = WallpaperSourceKind.VIDEO,
+                videoPoolPaths = existingPaths,
+                videoPoolNames = existingNames,
+                activeVideoIndex = index,
+                activeVideoPath = existingPaths[index],
+                activeVideoName = existingNames.getOrNull(index),
+                isVideoPinned = true,
+                lastShuffleEpochDay = currentHub.lastShuffleEpochDay.takeIf { it > 0L } ?: today,
+            )
+            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+            WallpaperMediaManager.syncTrackingSlotsWithHub(
+                context = appContext,
+                hubState = updatedHub,
+                weatherState = weatherStateFlow.value,
+                currentHome = homeForSync,
+                currentLock = prefs.lockWallpaperSpec,
+                prefsRepository = prefsRepository,
+            )
+        }
+    }
+
+    fun shuffleVideoCollection() {
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            if (currentHub.effectiveVideoPaths().isEmpty()) return@launch
+            val nextHub = WallpaperShuffleResolver.shuffleVideos(currentHub)
+            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+            WallpaperMediaManager.syncTrackingSlotsWithHub(
+                context = appContext,
+                hubState = nextHub,
+                weatherState = weatherStateFlow.value,
+                currentHome = homeForSync,
+                currentLock = prefs.lockWallpaperSpec,
+                prefsRepository = prefsRepository,
+            )
+        }
+    }
+
+    fun selectSavedVideos() {
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            val existingPaths = currentHub.effectiveVideoPaths()
+            val existingNames = currentHub.effectiveVideoNames()
+            if (existingPaths.isEmpty()) return@launch
+            val today = WallpaperShuffleResolver.localEpochDay()
+            val safeIdx = currentHub.activeVideoIndex.coerceIn(0, existingPaths.lastIndex)
+            val updatedHub = currentHub.copy(
+                sourceKind = WallpaperSourceKind.VIDEO,
+                videoPoolPaths = existingPaths,
+                videoPoolNames = existingNames,
+                activeVideoIndex = safeIdx,
+                activeVideoPath = existingPaths[safeIdx],
+                activeVideoName = existingNames.getOrNull(safeIdx),
+                lastShuffleEpochDay = currentHub.lastShuffleEpochDay.takeIf { it > 0L } ?: today,
+            )
+            val homeForSync = ensureTrackingSlotIfNeeded(prefs.homeWallpaperSpec, prefs.lockWallpaperSpec)
+            WallpaperMediaManager.syncTrackingSlotsWithHub(
+                context = appContext,
+                hubState = updatedHub,
+                weatherState = weatherStateFlow.value,
+                currentHome = homeForSync,
+                currentLock = prefs.lockWallpaperSpec,
+                prefsRepository = prefsRepository,
+            )
+        }
+    }
+
+    fun clearSavedUploadedVideos() {
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            val removedPaths = currentHub.effectiveVideoPaths().toSet()
+            val nextSource = if (currentHub.sourceKind == WallpaperSourceKind.VIDEO) {
+                WallpaperSourceKind.SYSTEM
+            } else {
+                currentHub.sourceKind
+            }
+            val updatedHub = currentHub.copy(
+                sourceKind = nextSource,
+                videoPoolPaths = emptyList(),
+                videoPoolNames = emptyList(),
+                activeVideoIndex = 0,
+                activeVideoPath = null,
+                activeVideoName = null,
+                isVideoPinned = false,
+            )
+            applyEmptyCollectionFallback(
+                prefs = prefs,
+                emptiedSourceKind = WallpaperSourceKind.VIDEO,
+                removedPaths = removedPaths,
+                updatedHub = updatedHub,
+            )
+            interactionStateFlow.update {
+                it.copy(statusMessage = appContext.getString(R.string.wallpaper_status_videos_cleared))
+            }
+        }
+    }
+
+    private fun ensureTrackingSlotIfNeeded(
+        homeSpec: WallpaperSlotSpec,
+        lockSpec: WallpaperSlotSpec,
+    ): WallpaperSlotSpec =
+        if (homeSpec.tracksHubSource || lockSpec.tracksHubSource) {
+            homeSpec
+        } else {
+            homeSpec.copy(tracksHubSource = true)
+        }
+
+    private suspend fun applyEmptyCollectionFallback(
+        prefs: LauncherPreferences,
+        emptiedSourceKind: String,
+        removedPaths: Set<String>,
+        updatedHub: WallpaperHubState,
+    ) {
+        val wasActiveCollection = prefs.wallpaperHubState.sourceKind == emptiedSourceKind
+        fun slotUsesEmptiedCollection(spec: WallpaperSlotSpec): Boolean {
+            if (spec.mediaPath != null && spec.mediaPath in removedPaths) return true
+            if (spec.seasonalConfig?.backgroundPhotoPath != null &&
+                spec.seasonalConfig.backgroundPhotoPath in removedPaths
+            ) {
+                return true
+            }
+            if (!wasActiveCollection) return false
+            return when (emptiedSourceKind) {
+                WallpaperSourceKind.UPLOADED_PHOTOS ->
+                    spec.kind == WallpaperKind.PHOTO ||
+                        (spec.kind == WallpaperKind.SEASONAL_VIDEO && spec.tracksHubSource)
+                WallpaperSourceKind.VIDEO ->
+                    spec.kind == WallpaperKind.VIDEO
+                else -> false
+            }
+        }
+
+        val fallbackSpec = WallpaperMediaManager.buildDarkGradientFallbackSpec()
+        val resetHome = slotUsesEmptiedCollection(prefs.homeWallpaperSpec)
+        val resetLock = slotUsesEmptiedCollection(prefs.lockWallpaperSpec)
+        val nextHome = if (resetHome) fallbackSpec else prefs.homeWallpaperSpec
+        val nextLock = if (resetLock) fallbackSpec else prefs.lockWallpaperSpec
+
+        prefsRepository.setWallpaperSpecs(
+            homeSpec = nextHome,
+            lockSpec = nextLock,
+            hubState = updatedHub,
+            notifyService = true,
+        )
+        if ((resetHome || resetLock) && !WallpaperMediaManager.isVeilLiveWallpaperActive(appContext)) {
+            WallpaperMediaManager.applyDarkGradientFallbackToSystem(
+                context = appContext,
+                updateHome = resetHome,
+                updateLock = resetLock,
+            )
+        }
+        withContext(Dispatchers.IO) {
+            WallpaperMediaManager.cleanupOrphanedFilesForState(
+                context = appContext,
+                home = nextHome,
+                lock = nextLock,
+                hubState = updatedHub,
+            )
         }
     }
 

@@ -106,13 +106,24 @@ fun WallpaperStyleDialog(
     isVeilLiveWallpaperActive: Boolean,
     isBusy: Boolean,
     onPickPhotoUris: (List<android.net.Uri>) -> Unit,
+    onAppendPhotoUris: (List<android.net.Uri>) -> Unit = onPickPhotoUris,
     onSelectSavedPhotos: () -> Unit = {},
+    onSelectPhotoFromCollection: (Int) -> Unit = {},
+    onRemovePhotoFromCollection: (Int) -> Unit = {},
+    onShufflePhotos: () -> Unit = {},
     onApplySavedPhotoStatic: () -> Unit = {},
     onClearSavedPhotos: () -> Unit = {},
-    onPickVideoUri: (android.net.Uri) -> Unit,
-    onSelectBuiltInLandscapes: () -> Unit,
-    onApplyBuiltInLandscapeStatic: () -> Unit,
-    onAdvanceShuffleNext: () -> Unit,
+    onPickVideoUri: (android.net.Uri) -> Unit = {},
+    onPickVideoUris: (List<android.net.Uri>) -> Unit = { uris -> uris.firstOrNull()?.let(onPickVideoUri) },
+    onAppendVideoUris: (List<android.net.Uri>) -> Unit = onPickVideoUris,
+    onSelectSavedVideos: () -> Unit = {},
+    onSelectVideoFromCollection: (Int) -> Unit = {},
+    onRemoveVideoFromCollection: (Int) -> Unit = {},
+    onShuffleVideos: () -> Unit = {},
+    onClearSavedVideos: () -> Unit = {},
+    onSelectBuiltInLandscapes: () -> Unit = {},
+    onApplyBuiltInLandscapeStatic: () -> Unit = {},
+    onAdvanceShuffleNext: () -> Unit = {},
     dynamicWeatherEffectsEnabled: Boolean = true,
     onToggleDynamicWeatherEffects: (Boolean) -> Unit = {},
     onCyclePreviewWeather: () -> Unit,
@@ -156,6 +167,7 @@ fun WallpaperStyleDialog(
         displayPendingDraft = pendingDraft
     }
     var selectedTarget by remember(displayPendingDraft) { mutableStateOf(WallpaperTarget.BOTH) }
+    var activeCollectionModalKind by remember { mutableStateOf<WallpaperCollectionKind?>(null) }
 
     val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(50),
@@ -165,11 +177,27 @@ fun WallpaperStyleDialog(
         }
     }
 
-    val videoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            onPickVideoUri(uri)
+    val appendPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(50),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onAppendPhotoUris(uris)
+        }
+    }
+
+    val multiVideoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(25),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onPickVideoUris(uris)
+        }
+    }
+
+    val appendVideoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(25),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onAppendVideoUris(uris)
         }
     }
 
@@ -360,9 +388,9 @@ fun WallpaperStyleDialog(
                                         )
                                     }
                                 }
-                                val handleUploadVideo = remember(videoPickerLauncher) {
+                                val handleUploadVideo = remember(multiVideoPickerLauncher) {
                                     {
-                                        videoPickerLauncher.launch(
+                                        multiVideoPickerLauncher.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
                                         )
                                     }
@@ -378,18 +406,20 @@ fun WallpaperStyleDialog(
                                     accentColor = accentColor,
                                     wallpaperLuminance = wallpaperLuminance,
                                     isAdaptiveNightActive = isAdaptiveNightActive,
-                                    adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
-                                    adaptiveContrastStatus = adaptiveContrastStatus,
-                                    onSetAdaptiveNightContrastEnabled = onSetAdaptiveNightContrastEnabled,
-                                    onSetAdaptiveContrastBrightnessThresholdPercent = onSetAdaptiveContrastBrightnessThresholdPercent,
                                     onUploadPhoto = handleUploadPhoto,
                                     onSelectSavedPhotos = onSelectSavedPhotos,
-                                    onApplySavedPhotoStatic = onApplySavedPhotoStatic,
+                                    onShufflePhotos = onShufflePhotos,
+                                    onOpenPhotoCollectionManager = {
+                                        activeCollectionModalKind = WallpaperCollectionKind.PHOTOS
+                                    },
                                     onClearSavedPhotos = onClearSavedPhotos,
                                     onUploadVideo = handleUploadVideo,
-                                    onSelectBuiltInLandscapes = onSelectBuiltInLandscapes,
-                                    onApplyBuiltInLandscapeStatic = onApplyBuiltInLandscapeStatic,
-                                    onAdvanceShuffleNext = onAdvanceShuffleNext,
+                                    onSelectSavedVideos = onSelectSavedVideos,
+                                    onShuffleVideos = onShuffleVideos,
+                                    onOpenVideoCollectionManager = {
+                                        activeCollectionModalKind = WallpaperCollectionKind.VIDEOS
+                                    },
+                                    onClearSavedVideos = onClearSavedVideos,
                                     dynamicWeatherEffectsEnabled = dynamicWeatherEffectsEnabled,
                                     onToggleDynamicWeatherEffects = onToggleDynamicWeatherEffects,
                                     onCyclePreviewWeather = onCyclePreviewWeather,
@@ -444,6 +474,42 @@ fun WallpaperStyleDialog(
                             }
                         }
                     }
+                }
+                val openModalKind = activeCollectionModalKind
+                if (openModalKind != null && displayPendingDraft == null) {
+                    val isPhotoModal = openModalKind == WallpaperCollectionKind.PHOTOS
+                    WallpaperCollectionManagerModal(
+                        kind = openModalKind,
+                        itemPaths = if (isPhotoModal) hubState.photoPoolPaths else hubState.effectiveVideoPaths(),
+                        itemNames = if (isPhotoModal) hubState.photoPoolNames else hubState.effectiveVideoNames(),
+                        activeIndex = if (isPhotoModal) hubState.activePhotoIndex else hubState.activeVideoIndex,
+                        isCollectionActive = if (isPhotoModal) {
+                            hubState.sourceKind == com.example.model.WallpaperSourceKind.UPLOADED_PHOTOS
+                        } else {
+                            hubState.sourceKind == com.example.model.WallpaperSourceKind.VIDEO
+                        },
+                        isSolarShuffle = if (isPhotoModal) hubState.isPhotoSolarShuffle else hubState.isVideoSolarShuffle,
+                        isBusy = isBusy,
+                        accentColor = accentColor,
+                        onSelectItem = { idx ->
+                            if (isPhotoModal) onSelectPhotoFromCollection(idx) else onSelectVideoFromCollection(idx)
+                        },
+                        onRemoveItem = { idx ->
+                            if (isPhotoModal) onRemovePhotoFromCollection(idx) else onRemoveVideoFromCollection(idx)
+                        },
+                        onAddMore = {
+                            if (isPhotoModal) {
+                                appendPhotoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            } else {
+                                appendVideoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+                                )
+                            }
+                        },
+                        onDismiss = { activeCollectionModalKind = null },
+                    )
                 }
             }
         }
