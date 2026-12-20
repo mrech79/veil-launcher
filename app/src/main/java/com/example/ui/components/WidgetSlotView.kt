@@ -1088,11 +1088,16 @@ fun SingleWidgetPageContent(
         )
     } else {
         val pageBuiltInId = page.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
-        val resolvedBackgroundMode = page.backgroundMode ?: if (pageBuiltInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST) {
-            weatherFourDayBackgroundMode
-        } else {
-            WeatherWidgetBackgroundMode.GLASS
+        val resolvedBackgroundMode = page.backgroundMode ?: when (pageBuiltInId) {
+            BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST,
+            BuiltInWidgetId.COMPACT_WEATHER_HERO,
+            BuiltInWidgetId.COMPACT_DAY_HERO,
+            BuiltInWidgetId.COMPACT_TIME_HERO,
+            -> weatherFourDayBackgroundMode
+            else -> WeatherWidgetBackgroundMode.GLASS
         }
+        val resolvedFontScale = (page.fontScale ?: ClockWidgetDefaults.DEFAULT_FONT_SCALE)
+            .coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE)
         BuiltInMinimalWidgetCard(
             builtInId = pageBuiltInId,
             timeText = timeText,
@@ -1118,7 +1123,7 @@ fun SingleWidgetPageContent(
             isCharging = isCharging,
             weatherState = weatherState,
             useFahrenheit = useFahrenheit,
-            fontScale = fontScale,
+            fontScale = resolvedFontScale,
             clockPrimaryFontScale = clockPrimaryFontScale,
             clockSecondaryFontScale = clockSecondaryFontScale,
             compact = compact,
@@ -1302,7 +1307,11 @@ private fun BuiltInMinimalWidgetCard(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val scale = if (compact) 0.9f else fontScale.coerceIn(0.75f, 1.35f)
+    val normalizedFontScale = fontScale.coerceIn(
+        ClockWidgetDefaults.MIN_FONT_SCALE,
+        ClockWidgetDefaults.MAX_FONT_SCALE,
+    )
+    val scale = if (compact) 0.9f * normalizedFontScale else normalizedFontScale
     val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
     val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
     val secondaryScale = scale * 1.0f
@@ -1345,10 +1354,14 @@ private fun BuiltInMinimalWidgetCard(
     val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
         clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
         clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
+    val isCompactHeroWidget = builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
+        builtInId == BuiltInWidgetId.COMPACT_DAY_HERO ||
+        builtInId == BuiltInWidgetId.COMPACT_TIME_HERO
     val isFullBleedGlassCard = !compact && (
         isForecastCardStyle ||
             builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST ||
-            builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST
+            builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
+            isCompactHeroWidget
         )
 
     // Header widgets (compact == false) are 100% transparent and unclipped so protruding weather artwork isn't sliced;
@@ -1357,7 +1370,7 @@ private fun BuiltInMinimalWidgetCard(
         .fillMaxWidth()
         .then(
             if (explicitHeightDp != null) {
-                if ((isForecastCardStyle || builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST) && !compact) {
+                if ((isForecastCardStyle || builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST || isCompactHeroWidget) && !compact) {
                     Modifier.heightIn(min = explicitHeightDp.dp)
                 } else {
                     Modifier.height(explicitHeightDp.dp)
@@ -1433,7 +1446,7 @@ private fun BuiltInMinimalWidgetCard(
                         weatherState = weatherState,
                         useFahrenheit = useFahrenheit,
                         secondaryFont = secondaryFont,
-                        scale = if (compact) 0.85f else scale * 0.85f,
+                        scale = scale * 0.85f,
                         glassOpacity = clockGlassOpacity,
                         backgroundMode = backgroundMode,
                         compact = compact,
@@ -1449,10 +1462,78 @@ private fun BuiltInMinimalWidgetCard(
                         dateText = dateText,
                         primaryFont = primaryFont,
                         secondaryFont = secondaryFont,
-                        scale = if (compact) 0.85f else scale,
+                        scale = scale,
                         glassOpacity = clockGlassOpacity,
                         backgroundMode = backgroundMode,
                         compact = compact,
+                        onRequestWeatherPermission = onRequestWeatherPermission,
+                        onOpenWeatherApp = onOpenWeatherApp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                BuiltInWidgetId.COMPACT_WEATHER_HERO -> {
+                    CompactWeatherHeroWidget(
+                        weatherState = weatherState,
+                        useFahrenheit = useFahrenheit,
+                        timeText = timeText,
+                        dateText = dateText,
+                        weekdayShortText = weekdayShortText,
+                        shortDateText = shortDateText,
+                        batteryPercent = batteryPercent,
+                        isCharging = isCharging,
+                        primaryFont = primaryFont,
+                        secondaryFont = secondaryFont,
+                        scale = scale,
+                        glassOpacity = clockGlassOpacity,
+                        backgroundMode = backgroundMode,
+                        compact = compact,
+                        onRequestWeatherPermission = onRequestWeatherPermission,
+                        onOpenWeatherApp = onOpenWeatherApp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                BuiltInWidgetId.COMPACT_DAY_HERO -> {
+                    CompactDayHeroWidget(
+                        weatherState = weatherState,
+                        useFahrenheit = useFahrenheit,
+                        timeText = timeText,
+                        dateText = dateText,
+                        weekdayShortText = weekdayShortText,
+                        shortDateText = shortDateText,
+                        batteryPercent = batteryPercent,
+                        isCharging = isCharging,
+                        primaryFont = primaryFont,
+                        secondaryFont = secondaryFont,
+                        scale = scale,
+                        glassOpacity = clockGlassOpacity,
+                        backgroundMode = backgroundMode,
+                        compact = compact,
+                        onClockClick = onOpenClockSettings,
+                        onRequestWeatherPermission = onRequestWeatherPermission,
+                        onOpenWeatherApp = onOpenWeatherApp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                BuiltInWidgetId.COMPACT_TIME_HERO -> {
+                    CompactTimeHeroWidget(
+                        weatherState = weatherState,
+                        useFahrenheit = useFahrenheit,
+                        timeText = timeText,
+                        dateText = dateText,
+                        weekdayFullText = weekdayFullText,
+                        shortDateText = shortDateText,
+                        batteryPercent = batteryPercent,
+                        isCharging = isCharging,
+                        primaryFont = primaryFont,
+                        secondaryFont = secondaryFont,
+                        scale = scale,
+                        glassOpacity = clockGlassOpacity,
+                        backgroundMode = backgroundMode,
+                        compact = compact,
+                        onClockClick = onOpenClockSettings,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
                         modifier = Modifier.fillMaxWidth(),
@@ -1703,6 +1784,7 @@ private fun WeatherInlineSummaryRow(
                             FontWeight.Medium
                         },
                         fontSize = (11.5f * scale).sp,
+                        lineHeight = (15f * scale).sp,
                         letterSpacing = 0.2.sp,
                         shadow = textShadow,
                     ),
@@ -1719,6 +1801,8 @@ private fun WeatherInlineSummaryRow(
                         } else {
                             FontWeight.Medium
                         },
+                        fontSize = (11f * scale).sp,
+                        lineHeight = (14.5f * scale).sp,
                         shadow = secondaryTextShadow,
                     ),
                     color = secondaryColor,
@@ -1744,6 +1828,7 @@ private fun WeatherInlineSummaryRow(
                             FontWeight.Medium
                         },
                         fontSize = (11.5f * scale).sp,
+                        lineHeight = (15f * scale).sp,
                         letterSpacing = 0.2.sp,
                         shadow = textShadow,
                     ),
@@ -1760,6 +1845,8 @@ private fun WeatherInlineSummaryRow(
                         } else {
                             FontWeight.Medium
                         },
+                        fontSize = (11f * scale).sp,
+                        lineHeight = (14.5f * scale).sp,
                         shadow = secondaryTextShadow,
                     ),
                     color = secondaryColor,

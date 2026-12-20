@@ -587,6 +587,7 @@ fun ForecastCardClockWidget(
     onClockClick: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
+    interactive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -617,8 +618,8 @@ fun ForecastCardClockWidget(
     val resolvedCardSecondary = tokens.secondaryColor
     val cardTextShadow = tokens.primaryTextShadow
     val cardSecondaryShadow = tokens.secondaryTextShadow
-    val safeScale = scale.coerceIn(0.60f, 1.25f)
-    val cornerRadius = (28f * safeScale).dp
+    val safeScale = scale.coerceIn(0.55f, 1.35f)
+    val cornerRadius = (28f * safeScale.coerceAtMost(1.15f)).dp
     val cardShape = RoundedCornerShape(cornerRadius)
     val effectiveAlphaScale = (0.28f + 0.72f * glassFraction).coerceIn(0.20f, 1.0f)
     val cardSurfaceBrush = remember(
@@ -736,20 +737,29 @@ fun ForecastCardClockWidget(
                 widgetBoundsInRoot = coords.boundsInRoot()
             }
             .then(containerSurfaceModifier)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClockClick,
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClockClick,
+                    )
+                } else {
+                    Modifier
+                },
             ),
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = (14f * scale.coerceIn(0.6f, 1.3f)).dp, vertical = (12f * scale.coerceIn(0.6f, 1.3f)).dp),
+                .padding(
+                    horizontal = (14f * safeScale.coerceAtMost(1.12f)).dp,
+                    vertical = (12f * safeScale).dp,
+                ),
         ) {
             val compactCard = maxWidth < 210.dp
-            val dialSize = (if (compactCard) 56f else 108f * scale.coerceIn(0.55f, 1.3f)).dp
-            val bezelThickness = (if (compactCard) 4.8f else 9.5f * scale.coerceIn(0.65f, 1.25f)).dp
+            val dialSize = (if (compactCard) 56f else 108f * safeScale.coerceIn(0.55f, 1.22f)).dp
+            val bezelThickness = (if (compactCard) 4.8f else 9.5f * safeScale.coerceIn(0.65f, 1.20f)).dp
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -768,12 +778,15 @@ fun ForecastCardClockWidget(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.weight(1f),
                 ) {
+                    val weekdaySp = (if (compactCard) 8.5f else 13f) * safeScale
+                    val ordinalDateSp = (if (compactCard) 11.5f else 20f) * safeScale
                     Text(
                         text = weekdayFullText,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFamily = secondaryFont,
                             fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Normal),
-                            fontSize = ((if (compactCard) 8.5f else 13f) * scale.coerceIn(0.6f, 1.3f)).sp,
+                            fontSize = weekdaySp.sp,
+                            lineHeight = (weekdaySp * 1.22f).sp,
                             shadow = cardTextShadow,
                         ),
                         color = resolvedCardForeground.copy(alpha = 0.90f),
@@ -785,7 +798,8 @@ fun ForecastCardClockWidget(
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontFamily = primaryFont,
                             fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium),
-                            fontSize = ((if (compactCard) 11.5f else 20f) * scale.coerceIn(0.6f, 1.3f)).sp,
+                            fontSize = ordinalDateSp.sp,
+                            lineHeight = (ordinalDateSp * 1.16f).sp,
                             shadow = cardTextShadow,
                         ),
                         color = resolvedCardForeground,
@@ -811,10 +825,16 @@ fun ForecastCardClockWidget(
                                     horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = onRequestWeatherPermission,
+                                        .then(
+                                            if (interactive) {
+                                                Modifier.clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = onRequestWeatherPermission,
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
                                         )
                                         .padding(vertical = 4.dp)
                                         .testTag("forecast_card_weather_permission"),
@@ -823,17 +843,19 @@ fun ForecastCardClockWidget(
                                         imageVector = Icons.Rounded.LocationOn,
                                         contentDescription = stringResource(R.string.cd_weather_icon),
                                         tint = resolvedCardForeground,
-                                        iconSize = (14f * scale).dp,
+                                        iconSize = (14f * safeScale).dp,
                                         dropShadowEnabled = tokens.isTransparentBacked,
                                         shadowColor = tokens.iconDropShadowColor,
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
+                                    val permSp = (if (compactCard) 8f else 11.5f) * safeScale
                                     Text(
                                         text = stringResource(R.string.weather_tap_enable),
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontFamily = secondaryFont,
                                             fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Normal),
-                                            fontSize = ((if (compactCard) 8f else 11.5f) * scale.coerceIn(0.65f, 1.3f)).sp,
+                                            fontSize = permSp.sp,
+                                            lineHeight = (permSp * 1.22f).sp,
                                             shadow = cardTextShadow,
                                         ),
                                         color = resolvedCardForeground,
@@ -860,10 +882,16 @@ fun ForecastCardClockWidget(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = onOpenWeatherApp,
+                                        .then(
+                                            if (interactive) {
+                                                Modifier.clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = onOpenWeatherApp,
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
                                         )
                                         .testTag("header_weather_button"),
                                 ) {
@@ -913,6 +941,7 @@ fun ForecastCardClockWidget(
                             }
 
                             WeatherState.Loading, WeatherState.Unavailable -> {
+                                val statusSp = (if (compactCard) 8f else 11f) * safeScale
                                 Text(
                                     text = stringResource(
                                         if (weatherState == WeatherState.Loading) {
@@ -924,15 +953,22 @@ fun ForecastCardClockWidget(
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = secondaryFont,
                                         fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Normal),
-                                        fontSize = ((if (compactCard) 8f else 11f) * scale.coerceIn(0.65f, 1.3f)).sp,
+                                        fontSize = statusSp.sp,
+                                        lineHeight = (statusSp * 1.22f).sp,
                                         shadow = cardTextShadow,
                                     ),
                                     color = resolvedCardForeground.copy(alpha = 0.85f),
                                     modifier = Modifier
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = onOpenWeatherApp,
+                                        .then(
+                                            if (interactive) {
+                                                Modifier.clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = onOpenWeatherApp,
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
                                         )
                                         .padding(vertical = 4.dp)
                                         .testTag("header_weather_button"),
@@ -946,12 +982,14 @@ fun ForecastCardClockWidget(
                             if (showBattery) add("$batteryPercent%${if (isCharging) " ⚡" else ""}")
                         }
                         if (parts.isNotEmpty()) {
+                            val metaSp = (if (compactCard) 8.5f else 12f) * safeScale
                             Text(
                                 text = parts.joinToString(" · "),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
                                     fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Normal),
-                                    fontSize = ((if (compactCard) 8.5f else 12f) * scale.coerceIn(0.65f, 1.3f)).sp,
+                                    fontSize = metaSp.sp,
+                                    lineHeight = (metaSp * 1.22f).sp,
                                     shadow = cardTextShadow,
                                 ),
                                 color = resolvedCardForeground.copy(alpha = 0.92f),
@@ -982,7 +1020,9 @@ private fun ForecastColumnCell(
     dropShadowEnabled: Boolean = false,
     iconShadowColor: Color = Color.Black.copy(alpha = 0.62f),
 ) {
-    val safeScale = scale.coerceIn(0.60f, 1.3f)
+    val safeScale = scale.coerceIn(0.55f, 1.35f)
+    val tempSp = (if (compact) 9f else 15f) * safeScale
+    val labelSp = (if (compact) 7.5f else 11f) * safeScale
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 2.dp),
@@ -991,7 +1031,7 @@ private fun ForecastColumnCell(
             imageVector = widgetWeatherIconForCode(weatherCode),
             contentDescription = stringResource(R.string.cd_weather_icon),
             tint = foreground,
-            iconSize = ((if (compact) 12f else 22f) * safeScale).dp,
+            iconSize = ((if (compact) 12f else 22f) * safeScale.coerceAtMost(1.22f)).dp,
             dropShadowEnabled = dropShadowEnabled,
             shadowColor = iconShadowColor,
         )
@@ -1000,22 +1040,26 @@ private fun ForecastColumnCell(
             style = MaterialTheme.typography.titleSmall.copy(
                 fontFamily = fontFamily,
                 fontWeight = resolveSmartDesktopFontWeight(foreground, FontWeight.Medium),
-                fontSize = ((if (compact) 9f else 15f) * safeScale).sp,
+                fontSize = tempSp.sp,
+                lineHeight = (tempSp * 1.18f).sp,
                 shadow = textShadow,
             ),
             color = foreground,
             maxLines = 1,
+            softWrap = false,
         )
         Text(
             text = labelText,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = fontFamily,
                 fontWeight = resolveSmartDesktopFontWeight(secondaryForeground, FontWeight.Normal),
-                fontSize = ((if (compact) 7.5f else 11f) * safeScale).sp,
+                fontSize = labelSp.sp,
+                lineHeight = (labelSp * 1.2f).sp,
                 shadow = secondaryTextShadow,
             ),
             color = secondaryForeground,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }

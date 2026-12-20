@@ -53,6 +53,7 @@ data class StackedWidgetPage(
     val primaryFontFamily: String? = null,
     val secondaryFontFamily: String? = null,
     val textAlignment: String? = null,
+    val fontScale: Float? = null,
 )
 
 @Immutable
@@ -70,6 +71,7 @@ data class WidgetSlotConfig(
     val primaryFontFamily: String? = null,
     val secondaryFontFamily: String? = null,
     val textAlignment: String? = null,
+    val fontScale: Float? = null,
     val stackedItems: List<StackedWidgetPage> = emptyList(),
     val isStackable: Boolean = false,
     val widthFraction: Float = 1.0f,
@@ -97,6 +99,7 @@ data class WidgetSlotConfig(
         primaryFontFamily = primaryFontFamily,
         secondaryFontFamily = secondaryFontFamily,
         textAlignment = textAlignment,
+        fontScale = fontScale,
     )
 
     fun resolvedPages(): List<StackedWidgetPage> {
@@ -109,6 +112,9 @@ data class WidgetSlotConfig(
                 when (page.builtInId) {
                     BuiltInWidgetId.FOUR_DAY_FORECAST -> maxOf(page.minHeightDp, 118)
                     BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> maxOf(page.minHeightDp, 224)
+                    BuiltInWidgetId.COMPACT_WEATHER_HERO -> maxOf(page.minHeightDp, 148)
+                    BuiltInWidgetId.COMPACT_DAY_HERO -> maxOf(page.minHeightDp, 144)
+                    BuiltInWidgetId.COMPACT_TIME_HERO -> maxOf(page.minHeightDp, 142)
                     else -> page.minHeightDp
                 }
             } else {
@@ -145,6 +151,7 @@ data class WidgetSlotConfig(
             primaryFontFamily = head.primaryFontFamily,
             secondaryFontFamily = head.secondaryFontFamily,
             textAlignment = head.textAlignment,
+            fontScale = head.fontScale,
             stackedItems = remaining,
             isStackable = isStackable && remaining.size > 1 || isStackable,
         )
@@ -157,12 +164,18 @@ object BuiltInWidgetId {
     const val CLOCK_WEATHER = "clock_weather"
     const val FOUR_DAY_FORECAST = "four_day_forecast"
     const val WEATHER_FOUR_DAY_FORECAST = "weather_four_day_forecast"
+    const val COMPACT_WEATHER_HERO = "compact_weather_hero"
+    const val COMPACT_DAY_HERO = "compact_day_hero"
+    const val COMPACT_TIME_HERO = "compact_time_hero"
     const val BATTERY_DATE = "battery_date"
 
     val allIds = listOf(
         CLOCK_WEATHER,
         WEATHER_FOUR_DAY_FORECAST,
         FOUR_DAY_FORECAST,
+        COMPACT_WEATHER_HERO,
+        COMPACT_DAY_HERO,
+        COMPACT_TIME_HERO,
         CLOCK,
         WEATHER,
         BATTERY_DATE,
@@ -220,6 +233,9 @@ object ClockWidgetDefaults {
     const val DEFAULT_GLASS_OPACITY: Float = 0.45f
     const val MIN_GLASS_OPACITY: Float = 0.0f
     const val MAX_GLASS_OPACITY: Float = 1.0f
+    const val DEFAULT_FONT_SCALE: Float = 1.0f
+    const val MIN_FONT_SCALE: Float = 0.75f
+    const val MAX_FONT_SCALE: Float = 1.35f
 }
 
 object ListAlignment {

@@ -2382,6 +2382,7 @@ class LauncherViewModel(
         primaryFontFamily: String? = null,
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
+        fontScale: Float? = null,
     ) {
         viewModelScope.launch {
             when (target) {
@@ -2409,6 +2410,9 @@ class LauncherViewModel(
                     if (textAlignment != null) {
                         prefsRepository.setClockTextAlignment(textAlignment)
                     }
+                    if (fontScale != null) {
+                        prefsRepository.setHeaderFontScale(fontScale)
+                    }
                 }
 
                 is WidgetSettingsTarget.BuiltInHeaderStackPage -> {
@@ -2420,6 +2424,7 @@ class LauncherViewModel(
                         primaryFontFamily = primaryFontFamily,
                         secondaryFontFamily = secondaryFontFamily,
                         textAlignment = textAlignment,
+                        fontScale = fontScale,
                     )
                 }
 
@@ -2433,6 +2438,7 @@ class LauncherViewModel(
                         primaryFontFamily = primaryFontFamily,
                         secondaryFontFamily = secondaryFontFamily,
                         textAlignment = textAlignment,
+                        fontScale = fontScale,
                     )
                 }
 
@@ -2446,6 +2452,7 @@ class LauncherViewModel(
                         primaryFontFamily = primaryFontFamily,
                         secondaryFontFamily = secondaryFontFamily,
                         textAlignment = textAlignment,
+                        fontScale = fontScale,
                     )
                 }
             }

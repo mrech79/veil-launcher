@@ -268,6 +268,7 @@ fun FlipForecastClockWidget(
     onClockClick: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
+    interactive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -373,7 +374,7 @@ fun FlipForecastClockWidget(
     val timeParts = remember(timeText, is24Hour, locale) {
         extractFlipClockTimeParts(timeText = timeText, is24Hour = is24Hour, locale = locale)
     }
-    val safeScale = scale.coerceIn(0.42f, 1.25f)
+    val safeScale = scale.coerceIn(0.42f, 1.35f)
 
     BoxWithConstraints(
         modifier = modifier
@@ -381,10 +382,16 @@ fun FlipForecastClockWidget(
             .onGloballyPositioned { coords ->
                 widgetBoundsInRoot = coords.boundsInRoot()
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClockClick,
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClockClick,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .testTag("flip_forecast_clock_widget"),
     ) {
@@ -393,11 +400,20 @@ fun FlipForecastClockWidget(
         val tileGap = if (compact) 6.dp else 12.dp
         val tileWidth = ((maxWidth - tileHorizontalInset * 2 - tileGap) / 2f).coerceAtLeast(36.dp)
         val tileAspectRatio = if (compact) 1.44f else 1.28f
-        val tileHeight = tileWidth / tileAspectRatio
-        val digitFontSize = (tileHeight.value * 0.80f).sp
+        val tileHeight = if (compact) {
+            tileWidth / tileAspectRatio
+        } else {
+            (tileWidth / tileAspectRatio) * safeScale.coerceIn(0.86f, 1.16f)
+        }
+        val digitScaleFactor = if (compact) {
+            0.80f
+        } else {
+            (0.76f * safeScale.coerceIn(0.75f, 1.16f)).coerceIn(0.54f, 0.86f)
+        }
+        val digitFontSize = (tileHeight.value * digitScaleFactor).sp
         val amPmSize = (if (compact) 6.5f else 12f * safeScale).sp
-        val tileCorner = if (compact) 7.dp else (14f * safeScale).dp
-        val glassCorner = if (compact) 9.dp else (18f * safeScale).dp
+        val tileCorner = if (compact) 7.dp else (14f * safeScale.coerceAtMost(1.15f)).dp
+        val glassCorner = if (compact) 9.dp else (18f * safeScale.coerceAtMost(1.15f)).dp
 
         val weatherIconSize = if (compact) {
             minOf(maxWidth * 0.40f, tileHeight * 1.06f).coerceIn(38.dp, 54.dp)
@@ -620,14 +636,20 @@ Box(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        when (weatherState) {
-                                            is WeatherState.NeedsPermission -> onRequestWeatherPermission()
-                                            else -> onOpenWeatherApp()
-                                        }
+                                .then(
+                                    if (interactive) {
+                                        Modifier.clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {
+                                                when (weatherState) {
+                                                    is WeatherState.NeedsPermission -> onRequestWeatherPermission()
+                                                    else -> onOpenWeatherApp()
+                                                }
+                                            },
+                                        )
+                                    } else {
+                                        Modifier
                                     },
                                 )
                                 .padding(
@@ -817,6 +839,7 @@ fun FlipFourDayForecastWidget(
     compact: Boolean = false,
     forceDarkPreviewCard: Boolean = false,
     onOpenWeatherApp: () -> Unit,
+    interactive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val locale = Locale.getDefault()
@@ -849,7 +872,7 @@ fun FlipFourDayForecastWidget(
         ClockWidgetDefaults.MAX_GLASS_OPACITY,
     )
     val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
-    val safeScale = scale.coerceIn(0.45f, 1.25f)
+    val safeScale = scale.coerceIn(0.45f, 1.35f)
 
     val forecastCardBase = remember(isNightMode, wallpaperTint) {
         if (isNightMode) {
@@ -953,26 +976,39 @@ fun FlipFourDayForecastWidget(
                 modifier = Modifier
                     .weight(1f)
                     .then(cardSurfaceModifier)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onOpenWeatherApp,
+                    .then(
+                        if (interactive) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onOpenWeatherApp,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                     .padding(
                         horizontal = if (compact) 2.dp else 3.dp,
-                        vertical = if (compact) 4.dp else 6.dp,
+                        vertical = ((if (compact) 4f else 6f) * safeScale.coerceAtLeast(0.85f)).dp,
                     ),
             ) {
+                val daySp = (if (compact) 8f else 11.5f) * safeScale
+                val condSp = (if (compact) 7f else 9.5f) * safeScale
+                val highLowSp = (if (compact) 7.5f else 10.5f) * safeScale
+                val precipSp = (if (compact) 7.5f else 10.5f) * safeScale
                 Text(
                     text = dayAbbr,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
                         fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold),
-                        fontSize = (if (compact) 8f else 11.5f * safeScale).sp,
+                        fontSize = daySp.sp,
+                        lineHeight = (daySp * 1.22f).sp,
                         shadow = forecastPrimaryShadow,
                     ),
                     color = forecastTextPrimary,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
                 VeilShadowedWeatherArtwork(
@@ -981,7 +1017,7 @@ fun FlipFourDayForecastWidget(
                     dropShadowEnabled = tokens.isTransparentBacked,
                     shadowColor = tokens.weatherArtworkShadowColor,
                     blurRadius = 4.5.dp,
-                    modifier = Modifier.size(if (compact) 18.dp else (27f * safeScale).dp),
+                    modifier = Modifier.size(((if (compact) 18f else 27f) * safeScale.coerceAtMost(1.22f)).dp),
                 )
                 Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
                 Text(
@@ -989,12 +1025,14 @@ fun FlipFourDayForecastWidget(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
                         fontWeight = resolveSmartDesktopFontWeight(forecastTextSecondary, FontWeight.Normal),
-                        fontSize = (if (compact) 7f else 9.5f * safeScale).sp,
+                        fontSize = condSp.sp,
+                        lineHeight = (condSp * 1.22f).sp,
                         shadow = forecastSecondaryShadow,
                     ),
                     color = forecastTextSecondary,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
@@ -1002,22 +1040,28 @@ fun FlipFourDayForecastWidget(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
                         fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold),
-                        fontSize = (if (compact) 7.5f else 10.5f * safeScale).sp,
+                        fontSize = highLowSp.sp,
+                        lineHeight = (highLowSp * 1.22f).sp,
                         shadow = forecastPrimaryShadow,
                     ),
                     color = forecastTextPrimary,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = precipText,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
                         fontWeight = resolveSmartDesktopFontWeight(precipAccent, FontWeight.SemiBold),
-                        fontSize = (if (compact) 7.5f else 10.5f * safeScale).sp,
+                        fontSize = precipSp.sp,
+                        lineHeight = (precipSp * 1.22f).sp,
                         shadow = precipTextShadow,
                     ),
                     color = precipAccent,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1061,6 +1105,7 @@ fun ConvexFlipGlassClockWidget(
     onClockClick: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
+    interactive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1168,7 +1213,7 @@ fun ConvexFlipGlassClockWidget(
     val timeParts = remember(timeText, is24Hour, locale) {
         extractFlipClockTimeParts(timeText = timeText, is24Hour = is24Hour, locale = locale)
     }
-    val safeScale = scale.coerceIn(0.42f, 1.25f)
+    val safeScale = scale.coerceIn(0.42f, 1.35f)
     val loaded = weatherState as? WeatherState.Loaded
 
     BoxWithConstraints(
@@ -1177,10 +1222,16 @@ fun ConvexFlipGlassClockWidget(
             .onGloballyPositioned { coords ->
                 widgetBoundsInRoot = coords.boundsInRoot()
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClockClick,
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClockClick,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .testTag("convex_flip_glass_clock_widget"),
     ) {
@@ -1188,10 +1239,10 @@ fun ConvexFlipGlassClockWidget(
         val topCardInset = if (compact) 8.dp else 16.dp
         val tileHorizontalInset = if (compact) 8.dp else 14.dp
         val tileGap = if (compact) 8.dp else 16.dp
-        val smokedCorner = if (compact) 10.dp else (18f * safeScale).dp
+        val smokedCorner = if (compact) 10.dp else (18f * safeScale.coerceAtMost(1.15f)).dp
         val tileCorner = if (compact) 8.dp else (16f * safeScale).dp.coerceIn(10.dp, 18.dp)
         val tileWidthApprox = ((maxWidth - tileHorizontalInset * 2 - tileGap) / 2f).coerceAtLeast(36.dp)
-        val tileHeight = if (compact) 44.dp else minOf((114f * safeScale).dp, tileWidthApprox * 0.92f)
+        val tileHeight = if (compact) 44.dp else minOf((114f * safeScale).dp, tileWidthApprox * 1.05f)
 
         val weatherIconSize = if (compact) {
             minOf(maxWidth * 0.40f, tileHeight * 1.05f).coerceIn(36.dp, 52.dp)
@@ -1352,21 +1403,27 @@ Box(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = {
-                                            when (weatherState) {
-                                                is WeatherState.NeedsPermission -> onRequestWeatherPermission()
-                                                else -> onOpenWeatherApp()
-                                            }
+                                    .then(
+                                        if (interactive) {
+                                            Modifier.clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = {
+                                                    when (weatherState) {
+                                                        is WeatherState.NeedsPermission -> onRequestWeatherPermission()
+                                                        else -> onOpenWeatherApp()
+                                                    }
+                                                },
+                                            )
+                                        } else {
+                                            Modifier
                                         },
                                     )
                                     .padding(
                                         start = footerOuterPad,
                                         end = footerOuterPad,
-                                        top = if (compact) 2.dp else 4.dp,
-                                        bottom = if (compact) 4.dp else 7.dp,
+                                        top = if (compact) 2.dp else (4f * safeScale).dp,
+                                        bottom = if (compact) 4.dp else (7f * safeScale).dp,
                                     )
                                     .testTag("convex_flip_weather_footer"),
                             ) {

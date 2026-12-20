@@ -1,0 +1,1094 @@
+package com.example.ui.components
+
+import android.text.format.DateFormat
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.BatteryStd
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.model.ClockWidgetDefaults
+import com.example.model.WeatherState
+import com.example.model.WeatherWidgetBackgroundMode
+import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
+import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.LocalWallpaperTint
+import com.example.ui.theme.VeilComponentKeys
+import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.resolveSmartDesktopFontWeight
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilSurface
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private fun lerpCompactHeroAlpha(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction.coerceIn(0f, 1f)
+
+@Composable
+private fun rememberTimeWithMeridiem(timeText: String): String {
+    val context = LocalContext.current
+    val is24Hour = remember(context, timeText) { DateFormat.is24HourFormat(context) }
+    val locale = Locale.getDefault()
+    return remember(timeText, is24Hour, locale) {
+        val trimmed = timeText.trim()
+        if (is24Hour || trimmed.isEmpty()) {
+            trimmed
+        } else if (trimmed.contains("AM", ignoreCase = true) || trimmed.contains("PM", ignoreCase = true)) {
+            trimmed
+        } else {
+            val period = SimpleDateFormat("a", locale).format(Date())
+            "$trimmed $period"
+        }
+    }
+}
+
+@Composable
+private fun CompactHeroWidgetSurface(
+    scale: Float,
+    glassOpacity: Float,
+    backgroundMode: String,
+    compact: Boolean,
+    forceDarkPreviewCard: Boolean,
+    cardActionDescription: String,
+    testTag: String,
+    onClick: () -> Unit,
+    interactive: Boolean = true,
+    modifier: Modifier = Modifier,
+    content: @Composable (
+        tokens: VeilWidgetAdaptiveTokens,
+        isTight: Boolean,
+        safeScale: Float,
+        maxWidth: Dp,
+    ) -> Unit,
+) {
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val isNightMode = adaptiveContrast.isOverrideActive
+    val wallpaperTint = LocalWallpaperTint.current
+    val veilTheme = LocalVeilTheme.current
+    val inheritTheme = veilTheme.widgetsInheritTheme && !forceDarkPreviewCard
+    val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
+    val safeScale = scale.coerceIn(0.55f, 1.35f)
+
+    var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+
+    val widgetVisuals = remember(
+        veilTheme,
+        inheritTheme,
+        adaptiveContrast.wallpaperLuminance,
+        isNightMode,
+    ) {
+        if (inheritTheme) {
+            resolveVeilSurfaceVisuals(
+                theme = veilTheme,
+                tier = VeilSurfaceTier.ELEVATED,
+                componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = isNightMode,
+            )
+        } else {
+            null
+        }
+    }
+
+    val glassFraction = glassOpacity.coerceIn(
+        ClockWidgetDefaults.MIN_GLASS_OPACITY,
+        ClockWidgetDefaults.MAX_GLASS_OPACITY,
+    )
+    val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
+    val frostedBase = remember(isNightMode, wallpaperTint) {
+        if (isNightMode) {
+            lerp(Color(0xFF04070D), wallpaperTint, 0.10f)
+        } else {
+            lerp(Color(0xFF080D16), wallpaperTint, 0.16f)
+        }
+    }
+    val glassTopColor by animateColorAsState(
+        targetValue = frostedBase.copy(
+            alpha = if (isNightMode) {
+                lerpCompactHeroAlpha(0.42f, 0.94f, glassFraction)
+            } else {
+                lerpCompactHeroAlpha(0.24f, 0.92f, glassFraction)
+            },
+        ),
+        animationSpec = animSpec,
+        label = "compact_hero_glass_top",
+    )
+    val glassBottomColor by animateColorAsState(
+        targetValue = frostedBase.copy(
+            alpha = if (isNightMode) {
+                lerpCompactHeroAlpha(0.48f, 0.96f, glassFraction)
+            } else {
+                lerpCompactHeroAlpha(0.28f, 0.95f, glassFraction)
+            },
+        ),
+        animationSpec = animSpec,
+        label = "compact_hero_glass_bottom",
+    )
+
+    val lacksCardBacking = isTransparent ||
+        (inheritTheme && widgetVisuals != null && widgetVisuals.baseColor.alpha < 0.14f && widgetVisuals.scrimColor.alpha < 0.10f)
+    val tokens = rememberVeilWidgetAdaptiveTokens(
+        boundsInScreen = widgetBoundsInRoot,
+        isTransparent = lacksCardBacking && !compact,
+        cardContentColor = widgetVisuals?.effectiveContentColor,
+        forceLightPreviewInk = forceDarkPreviewCard,
+        adaptive = adaptiveContrast,
+    )
+
+    val cardCorner = if (compact) 16.dp else (22f * safeScale).dp
+    val cardShape = RoundedCornerShape(cardCorner)
+    val cardBorderColor = if (isNightMode) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.28f)
+    val cardSurfaceModifier = when {
+        isTransparent -> Modifier.background(Color.Transparent)
+        inheritTheme -> Modifier.veilSurface(
+            tier = VeilSurfaceTier.ELEVATED,
+            componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+            shape = cardShape,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = isNightMode,
+        )
+        else -> {
+            val glassBrush = Brush.verticalGradient(colors = listOf(glassTopColor, glassBottomColor))
+            Modifier
+                .clip(cardShape)
+                .background(glassBrush)
+                .border(width = 1.dp, color = cardBorderColor, shape = cardShape)
+                .drawBehind {
+                    drawLine(
+                        color = Color.White.copy(alpha = if (isNightMode) 0.14f else 0.34f),
+                        start = Offset(cardCorner.toPx() * 0.45f, 1.dp.toPx()),
+                        end = Offset(size.width - cardCorner.toPx() * 0.45f, 1.dp.toPx()),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                widgetBoundsInRoot = coords.boundsInRoot()
+            }
+            .then(cardSurfaceModifier)
+            .then(if (interactive) Modifier.clickable(onClick = onClick) else Modifier)
+            .semantics { contentDescription = cardActionDescription }
+            .testTag(testTag),
+    ) {
+        val isTight = compact || maxWidth < 230.dp
+        content(tokens, isTight, safeScale, maxWidth)
+    }
+}
+
+@Composable
+private fun CompactBatteryInlineSegment(
+    batteryPercent: Int,
+    isCharging: Boolean,
+    fontFamily: FontFamily,
+    fontSizeSp: Float,
+    tokens: VeilWidgetAdaptiveTokens,
+) {
+    val batteryTint = if (isCharging) tokens.precipAccentColor else tokens.secondaryColor
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        VeilAdaptiveIcon(
+            imageVector = if (isCharging) {
+                Icons.Outlined.BatteryChargingFull
+            } else {
+                Icons.Outlined.BatteryStd
+            },
+            contentDescription = if (isCharging) {
+                stringResource(R.string.cd_battery_charging)
+            } else {
+                stringResource(R.string.cd_battery_level)
+            },
+            tint = batteryTint,
+            iconSize = (fontSizeSp * 1.18f).dp,
+            dropShadowEnabled = tokens.isTransparentBacked,
+            shadowColor = tokens.iconDropShadowColor,
+        )
+        Spacer(modifier = Modifier.width(2.5.dp))
+        Text(
+            text = "$batteryPercent%",
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = fontFamily,
+                fontWeight = resolveSmartDesktopFontWeight(batteryTint, FontWeight.SemiBold),
+                fontSize = fontSizeSp.sp,
+                lineHeight = (fontSizeSp * 1.2f).sp,
+                shadow = tokens.secondaryTextShadow,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+            ),
+            color = batteryTint,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun CompactDotDivider(
+    fontFamily: FontFamily,
+    fontSizeSp: Float,
+    tokens: VeilWidgetAdaptiveTokens,
+) {
+    Text(
+        text = " • ",
+        style = MaterialTheme.typography.labelMedium.copy(
+            fontFamily = fontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = fontSizeSp.sp,
+            lineHeight = (fontSizeSp * 1.2f).sp,
+            shadow = tokens.mutedTextShadow,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        ),
+        color = tokens.mutedColor,
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
+@Composable
+private fun CompactWeatherBottomBar(
+    weatherState: WeatherState,
+    useFahrenheit: Boolean,
+    secondaryFont: FontFamily,
+    fontSizeSp: Float,
+    iconSize: Dp,
+    tokens: VeilWidgetAdaptiveTokens,
+    onRequestWeatherPermission: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
+    testTag: String,
+    interactive: Boolean = true,
+) {
+    val isNightOverride = tokens.isNightOverrideActive
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        when (weatherState) {
+                            is WeatherState.NeedsPermission -> onRequestWeatherPermission()
+                            else -> onOpenWeatherApp()
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .padding(vertical = 2.dp)
+            .testTag(testTag),
+    ) {
+        when (weatherState) {
+            is WeatherState.Loaded -> {
+                val tempStr = formatCompactDegree(weatherState.temperatureC, useFahrenheit, includeUnit = false)
+                val todayForecast = weatherState.dailyForecasts.firstOrNull()
+                val highStr = formatCompactDegree(
+                    todayForecast?.temperatureMaxC ?: weatherState.temperatureC,
+                    useFahrenheit,
+                    includeUnit = false,
+                )
+                val lowStr = formatCompactDegree(
+                    todayForecast?.temperatureMinC ?: weatherState.temperatureC,
+                    useFahrenheit,
+                    includeUnit = false,
+                )
+                val city = weatherState.cityName?.trim()?.takeIf { it.isNotEmpty() }
+                val primaryConditionText = buildAnnotatedString {
+                    withStyle(
+                        SpanStyle(
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.Bold),
+                            color = tokens.primaryColor,
+                            shadow = tokens.primaryTextShadow,
+                        ),
+                    ) {
+                        append(tempStr)
+                    }
+                    withStyle(
+                        SpanStyle(
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold),
+                            color = tokens.primaryColor.copy(alpha = 0.94f),
+                            shadow = tokens.primaryTextShadow,
+                        ),
+                    ) {
+                        append(" ${weatherState.summary}")
+                    }
+                    if (city != null) {
+                        withStyle(
+                            SpanStyle(
+                                fontWeight = FontWeight.Medium,
+                                color = tokens.mutedColor,
+                                shadow = tokens.mutedTextShadow,
+                            ),
+                        ) {
+                            append(" • ")
+                        }
+                        withStyle(
+                            SpanStyle(
+                                fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                                color = tokens.secondaryColor,
+                                shadow = tokens.secondaryTextShadow,
+                            ),
+                        ) {
+                            append(city)
+                        }
+                    }
+                }
+                val highLowLabel = stringResource(R.string.weather_high_low_compact, highStr, lowStr)
+
+                VeilShadowedWeatherArtwork(
+                    weatherCode = weatherState.weatherCode,
+                    isDay = weatherState.isDay && !isNightOverride,
+                    dropShadowEnabled = tokens.isTransparentBacked,
+                    shadowColor = tokens.weatherArtworkShadowColor,
+                    blurRadius = 4.5.dp,
+                    modifier = Modifier.size(iconSize),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = primaryConditionText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = secondaryFont,
+                        fontSize = fontSizeSp.sp,
+                        lineHeight = (fontSizeSp * 1.24f).sp,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                CompactDotDivider(
+                    fontFamily = secondaryFont,
+                    fontSizeSp = fontSizeSp,
+                    tokens = tokens,
+                )
+                Text(
+                    text = highLowLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = secondaryFont,
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.SemiBold),
+                        fontSize = fontSizeSp.sp,
+                        lineHeight = (fontSizeSp * 1.24f).sp,
+                        shadow = tokens.secondaryTextShadow,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = tokens.secondaryColor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+
+            WeatherState.NeedsPermission -> {
+                VeilAdaptiveIcon(
+                    imageVector = Icons.Rounded.LocationOn,
+                    contentDescription = stringResource(R.string.cd_weather_icon),
+                    tint = tokens.precipAccentColor,
+                    iconSize = (fontSizeSp * 1.25f).dp,
+                    dropShadowEnabled = tokens.isTransparentBacked,
+                    shadowColor = tokens.iconDropShadowColor,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.weather_tap_enable),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = secondaryFont,
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.precipAccentColor, FontWeight.Medium),
+                        fontSize = fontSizeSp.sp,
+                        shadow = tokens.secondaryTextShadow,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = tokens.precipAccentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            WeatherState.Loading, WeatherState.Unavailable -> {
+                Text(
+                    text = stringResource(
+                        if (weatherState == WeatherState.Loading) {
+                            R.string.weather_loading
+                        } else {
+                            R.string.weather_unavailable
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = secondaryFont,
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                        fontSize = fontSizeSp.sp,
+                        shadow = tokens.secondaryTextShadow,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = tokens.secondaryColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 1. Compact Weather Hero ("Weather Focus"):
+ * - Large bold current temperature on the left and prominent volumetric weather icon on the right.
+ * - Secondary info: Condition + location ("Clear • St. Augustine") and compact High/Low ("↑ H 58°  ↓ L 43°").
+ * - Bottom status line: "Sun, Dec 20 • 10:14 AM • [battery] 75%".
+ */
+@Composable
+fun CompactWeatherHeroWidget(
+    weatherState: WeatherState,
+    useFahrenheit: Boolean,
+    timeText: String,
+    dateText: String,
+    weekdayShortText: String,
+    shortDateText: String,
+    batteryPercent: Int,
+    isCharging: Boolean,
+    primaryFont: FontFamily,
+    secondaryFont: FontFamily,
+    scale: Float,
+    glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
+    compact: Boolean = false,
+    forceDarkPreviewCard: Boolean = false,
+    onRequestWeatherPermission: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
+    interactive: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val timeWithPeriod = rememberTimeWithMeridiem(timeText)
+    val loaded = weatherState as? WeatherState.Loaded
+    val todayForecast = loaded?.dailyForecasts?.firstOrNull()
+    val highStr = (todayForecast?.temperatureMaxC ?: loaded?.temperatureC)?.let {
+        formatCompactDegree(it, useFahrenheit, includeUnit = false)
+    } ?: "--°"
+    val lowStr = (todayForecast?.temperatureMinC ?: loaded?.temperatureC)?.let {
+        formatCompactDegree(it, useFahrenheit, includeUnit = false)
+    } ?: "--°"
+    val currentTempStr = loaded?.let {
+        formatCompactDegree(it.temperatureC, useFahrenheit, includeUnit = false)
+    } ?: "--°"
+
+    val conditionLabel = when (weatherState) {
+        is WeatherState.Loaded -> weatherState.summary
+        WeatherState.NeedsPermission -> stringResource(R.string.weather_tap_enable)
+        WeatherState.Loading -> stringResource(R.string.weather_loading)
+        WeatherState.Unavailable -> stringResource(R.string.weather_unavailable)
+    }
+    val cityLabel = loaded?.cityName?.trim()?.takeIf { it.isNotEmpty() }
+    val statusDateLabel = remember(weekdayShortText, shortDateText, dateText) {
+        when {
+            weekdayShortText.isNotBlank() && shortDateText.isNotBlank() -> "$weekdayShortText, $shortDateText"
+            dateText.isNotBlank() -> dateText
+            else -> SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date())
+        }
+    }
+    val cardActionDescription = when (weatherState) {
+        is WeatherState.NeedsPermission -> stringResource(R.string.weather_tap_enable)
+        else -> stringResource(R.string.widget_builtin_weather_focus)
+    }
+
+    CompactHeroWidgetSurface(
+        scale = scale,
+        glassOpacity = glassOpacity,
+        backgroundMode = backgroundMode,
+        compact = compact,
+        forceDarkPreviewCard = forceDarkPreviewCard,
+        cardActionDescription = cardActionDescription,
+        testTag = "compact_weather_hero_widget",
+        onClick = {
+            when (weatherState) {
+                is WeatherState.NeedsPermission -> onRequestWeatherPermission()
+                else -> onOpenWeatherApp()
+            }
+        },
+        interactive = interactive,
+        modifier = modifier,
+    ) { tokens, isTight, safeScale, maxWidth ->
+        val padScale = safeScale.coerceAtMost(1.12f)
+        val outerHPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
+        val outerVPad = if (isTight) (10f * safeScale).dp else (15f * safeScale).dp
+        val heroTempSp = (if (isTight) 34f else 52f) * safeScale
+        val conditionSp = (if (isTight) 11f else 14f) * safeScale
+        val highLowSp = (if (isTight) 10f else 12.5f) * safeScale
+        val statusSp = (if (isTight) 9.5f else 12f) * safeScale
+        val heroIconSize = if (isTight) {
+            (52f * safeScale.coerceIn(0.8f, 1.15f)).dp
+        } else {
+            (maxWidth * 0.25f).coerceIn(68.dp, 88.dp)
+        }
+
+        val conditionLocationAnnotated = remember(
+            conditionLabel,
+            cityLabel,
+            tokens.primaryColor,
+            tokens.secondaryColor,
+            tokens.mutedColor,
+            tokens.primaryTextShadow,
+            tokens.secondaryTextShadow,
+            tokens.mutedTextShadow,
+        ) {
+            buildAnnotatedString {
+                withStyle(
+                    SpanStyle(
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold),
+                        color = tokens.primaryColor.copy(alpha = 0.95f),
+                        shadow = tokens.primaryTextShadow,
+                    ),
+                ) {
+                    append(conditionLabel)
+                }
+                if (cityLabel != null) {
+                    withStyle(
+                        SpanStyle(
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.mutedColor,
+                            shadow = tokens.mutedTextShadow,
+                        ),
+                    ) {
+                        append(" • ")
+                    }
+                    withStyle(
+                        SpanStyle(
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                            color = tokens.secondaryColor,
+                            shadow = tokens.secondaryTextShadow,
+                        ),
+                    ) {
+                        append(cityLabel)
+                    }
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = outerHPad, vertical = outerVPad),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("weather_focus_hero_row"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = if (isTight) 10.dp else 14.dp),
+                ) {
+                    Text(
+                        text = currentTempStr,
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontFamily = primaryFont,
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.Bold),
+                            fontSize = heroTempSp.sp,
+                            lineHeight = (heroTempSp * 1.08f).sp,
+                            letterSpacing = (-1.5).sp,
+                            shadow = tokens.primaryTextShadow,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        color = tokens.primaryColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag("weather_focus_temp"),
+                    )
+
+                    Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4.5f) * safeScale.coerceAtLeast(0.85f)).dp))
+
+                    Text(
+                        text = conditionLocationAnnotated,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = secondaryFont,
+                            fontSize = conditionSp.sp,
+                            lineHeight = (conditionSp * 1.24f).sp,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("weather_focus_condition_location"),
+                    )
+
+                    Spacer(modifier = Modifier.height(((if (isTight) 3f else 5f) * safeScale.coerceAtLeast(0.85f)).dp))
+
+                    Text(
+                        text = stringResource(R.string.weather_high_low_arrows, highStr, lowStr),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = secondaryFont,
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.SemiBold),
+                            fontSize = highLowSp.sp,
+                            lineHeight = (highLowSp * 1.24f).sp,
+                            shadow = tokens.secondaryTextShadow,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        color = tokens.secondaryColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag("weather_focus_high_low"),
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(heroIconSize),
+                ) {
+                    VeilShadowedWeatherArtwork(
+                        weatherCode = loaded?.weatherCode ?: 2,
+                        isDay = loaded?.isDay ?: !tokens.isNightOverrideActive,
+                        dropShadowEnabled = tokens.isTransparentBacked,
+                        shadowColor = tokens.weatherArtworkShadowColor,
+                        blurRadius = tokens.dropShadowBlurDp,
+                        modifier = Modifier
+                            .size(heroIconSize)
+                            .testTag("weather_focus_hero_icon"),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(if (isTight) 8.dp else 11.dp))
+
+            VeilAdaptiveDividerLine(
+                color = tokens.dividerColor,
+                dropShadowEnabled = tokens.isTransparentBacked,
+                shadowColor = tokens.dividerShadowColor,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(modifier = Modifier.height(if (isTight) 7.dp else 9.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("weather_focus_status_line"),
+            ) {
+                Text(
+                    text = statusDateLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = secondaryFont,
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                        fontSize = statusSp.sp,
+                        lineHeight = (statusSp * 1.2f).sp,
+                        shadow = tokens.secondaryTextShadow,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = tokens.secondaryColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                CompactDotDivider(
+                    fontFamily = secondaryFont,
+                    fontSizeSp = statusSp,
+                    tokens = tokens,
+                )
+                Text(
+                    text = timeWithPeriod,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = secondaryFont,
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold),
+                        fontSize = statusSp.sp,
+                        lineHeight = (statusSp * 1.2f).sp,
+                        shadow = tokens.primaryTextShadow,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = tokens.primaryColor.copy(alpha = 0.94f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                CompactDotDivider(
+                    fontFamily = secondaryFont,
+                    fontSizeSp = statusSp,
+                    tokens = tokens,
+                )
+                CompactBatteryInlineSegment(
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
+                    fontFamily = secondaryFont,
+                    fontSizeSp = statusSp,
+                    tokens = tokens,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 2. Compact Day Hero ("Day Focus" - 3-Char Day Abbreviation):
+ * - Very large, bold 3-character uppercase weekday abbreviation ("SUN", "MON", "TUE") as primary focal point.
+ * - Sub-row: "10:14 AM • Dec 20, 2026 • [battery] 75%" with subtle dot dividers.
+ * - Bottom weather bar: Compact weather icon, "51° Clear • St. Augustine • H 58° L 43°".
+ */
+@Composable
+fun CompactDayHeroWidget(
+    weatherState: WeatherState,
+    useFahrenheit: Boolean,
+    timeText: String,
+    dateText: String,
+    weekdayShortText: String,
+    shortDateText: String,
+    batteryPercent: Int,
+    isCharging: Boolean,
+    primaryFont: FontFamily,
+    secondaryFont: FontFamily,
+    scale: Float,
+    glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
+    compact: Boolean = false,
+    forceDarkPreviewCard: Boolean = false,
+    onClockClick: () -> Unit,
+    onRequestWeatherPermission: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
+    interactive: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val locale = Locale.getDefault()
+    val timeWithPeriod = rememberTimeWithMeridiem(timeText)
+    val dayAbbr = remember(weekdayShortText, locale) {
+        val raw = weekdayShortText.trim().ifEmpty {
+            SimpleDateFormat("EEE", locale).format(Date())
+        }
+        raw.take(3).uppercase(locale)
+    }
+    val dateWithYear = remember(shortDateText, dateText, locale) {
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        val base = shortDateText.trim().ifEmpty {
+            SimpleDateFormat("MMM d", locale).format(Date())
+        }
+        if (base.contains(year.toString())) base else "$base, $year"
+    }
+
+    CompactHeroWidgetSurface(
+        scale = scale,
+        glassOpacity = glassOpacity,
+        backgroundMode = backgroundMode,
+        compact = compact,
+        forceDarkPreviewCard = forceDarkPreviewCard,
+        cardActionDescription = stringResource(R.string.widget_builtin_day_focus),
+        testTag = "compact_day_hero_widget",
+        onClick = onClockClick,
+        interactive = interactive,
+        modifier = modifier,
+    ) { tokens, isTight, safeScale, _ ->
+        val padScale = safeScale.coerceAtMost(1.12f)
+        val outerHPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
+        val outerVPad = if (isTight) (10f * safeScale).dp else (15f * safeScale).dp
+        val heroDaySp = (if (isTight) 34f else 54f) * safeScale
+        val subRowSp = (if (isTight) 9.5f else 12.5f) * safeScale
+        val weatherBarSp = (if (isTight) 9.5f else 12f) * safeScale
+        val weatherIconSize = ((if (isTight) 18f else 22f) * safeScale).dp
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = outerHPad, vertical = outerVPad),
+        ) {
+            Text(
+                text = dayAbbr,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontFamily = primaryFont,
+                    fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.ExtraBold),
+                    fontSize = heroDaySp.sp,
+                    lineHeight = (heroDaySp * 1.08f).sp,
+                    letterSpacing = ((if (isTight) 2.2f else 3.8f) * safeScale.coerceAtMost(1.15f)).sp,
+                    shadow = tokens.primaryTextShadow,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
+                color = tokens.primaryColor,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.testTag("day_focus_hero_abbr"),
+            )
+
+            Spacer(modifier = Modifier.height(((if (isTight) 3.5f else 5.5f) * safeScale.coerceAtLeast(0.85f)).dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("day_focus_sub_row"),
+            ) {
+                Text(
+                    text = timeWithPeriod,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = secondaryFont,
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold),
+                        fontSize = subRowSp.sp,
+                        lineHeight = (subRowSp * 1.2f).sp,
+                        shadow = tokens.primaryTextShadow,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = tokens.primaryColor.copy(alpha = 0.94f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                CompactDotDivider(
+                    fontFamily = secondaryFont,
+                    fontSizeSp = subRowSp,
+                    tokens = tokens,
+                )
+                Text(
+                    text = dateWithYear,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = secondaryFont,
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                        fontSize = subRowSp.sp,
+                        lineHeight = (subRowSp * 1.2f).sp,
+                        shadow = tokens.secondaryTextShadow,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = tokens.secondaryColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                CompactDotDivider(
+                    fontFamily = secondaryFont,
+                    fontSizeSp = subRowSp,
+                    tokens = tokens,
+                )
+                CompactBatteryInlineSegment(
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
+                    fontFamily = secondaryFont,
+                    fontSizeSp = subRowSp,
+                    tokens = tokens,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(if (isTight) 7.dp else 10.dp))
+
+            VeilAdaptiveDividerLine(
+                color = tokens.dividerColor,
+                dropShadowEnabled = tokens.isTransparentBacked,
+                shadowColor = tokens.dividerShadowColor,
+                modifier = Modifier.fillMaxWidth(0.92f),
+            )
+
+            Spacer(modifier = Modifier.height(if (isTight) 6.dp else 9.dp))
+
+            CompactWeatherBottomBar(
+                weatherState = weatherState,
+                useFahrenheit = useFahrenheit,
+                secondaryFont = secondaryFont,
+                fontSizeSp = weatherBarSp,
+                iconSize = weatherIconSize,
+                tokens = tokens,
+                onRequestWeatherPermission = onRequestWeatherPermission,
+                onOpenWeatherApp = onOpenWeatherApp,
+                testTag = "day_focus_weather_bar",
+                interactive = interactive,
+            )
+        }
+    }
+}
+
+/**
+ * 3. Compact Time Hero ("Time Focus"):
+ * - Huge, bold current time (e.g. "10:14") centered at the top.
+ * - Sub-row directly underneath: "Sunday, Dec 20 • [battery] 75%".
+ * - Bottom weather bar: Compact weather icon, "51° Clear • St. Augustine • H 58° L 43°".
+ */
+@Composable
+fun CompactTimeHeroWidget(
+    weatherState: WeatherState,
+    useFahrenheit: Boolean,
+    timeText: String,
+    dateText: String,
+    weekdayFullText: String,
+    shortDateText: String,
+    batteryPercent: Int,
+    isCharging: Boolean,
+    primaryFont: FontFamily,
+    secondaryFont: FontFamily,
+    scale: Float,
+    glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
+    compact: Boolean = false,
+    forceDarkPreviewCard: Boolean = false,
+    onClockClick: () -> Unit,
+    onRequestWeatherPermission: () -> Unit,
+    onOpenWeatherApp: () -> Unit,
+    interactive: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val fullDayDate = remember(weekdayFullText, shortDateText, dateText) {
+        when {
+            weekdayFullText.isNotBlank() && shortDateText.isNotBlank() -> "$weekdayFullText, $shortDateText"
+            dateText.isNotBlank() -> dateText
+            else -> SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date())
+        }
+    }
+
+    CompactHeroWidgetSurface(
+        scale = scale,
+        glassOpacity = glassOpacity,
+        backgroundMode = backgroundMode,
+        compact = compact,
+        forceDarkPreviewCard = forceDarkPreviewCard,
+        cardActionDescription = stringResource(R.string.widget_builtin_time_focus),
+        testTag = "compact_time_hero_widget",
+        onClick = onClockClick,
+        interactive = interactive,
+        modifier = modifier,
+    ) { tokens, isTight, safeScale, _ ->
+        val padScale = safeScale.coerceAtMost(1.12f)
+        val outerHPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
+        val outerVPad = if (isTight) (10f * safeScale).dp else (15f * safeScale).dp
+        val heroTimeSp = (if (isTight) 36f else 58f) * safeScale
+        val subRowSp = (if (isTight) 10f else 13f) * safeScale
+        val weatherBarSp = (if (isTight) 9.5f else 12f) * safeScale
+        val weatherIconSize = ((if (isTight) 18f else 22f) * safeScale).dp
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = outerHPad, vertical = outerVPad),
+        ) {
+            Text(
+                text = timeText,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontFamily = primaryFont,
+                    fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.ExtraBold),
+                    fontSize = heroTimeSp.sp,
+                    lineHeight = (heroTimeSp * 1.08f).sp,
+                    letterSpacing = (-1.6).sp,
+                    shadow = tokens.primaryTextShadow,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
+                color = tokens.primaryColor,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.testTag("time_focus_hero_clock"),
+            )
+
+            Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4.5f) * safeScale.coerceAtLeast(0.85f)).dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("time_focus_sub_row"),
+            ) {
+                Text(
+                    text = fullDayDate,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = secondaryFont,
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                        fontSize = subRowSp.sp,
+                        lineHeight = (subRowSp * 1.2f).sp,
+                        shadow = tokens.secondaryTextShadow,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = tokens.secondaryColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                CompactDotDivider(
+                    fontFamily = secondaryFont,
+                    fontSizeSp = subRowSp,
+                    tokens = tokens,
+                )
+                CompactBatteryInlineSegment(
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
+                    fontFamily = secondaryFont,
+                    fontSizeSp = subRowSp,
+                    tokens = tokens,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(if (isTight) 7.dp else 10.dp))
+
+            VeilAdaptiveDividerLine(
+                color = tokens.dividerColor,
+                dropShadowEnabled = tokens.isTransparentBacked,
+                shadowColor = tokens.dividerShadowColor,
+                modifier = Modifier.fillMaxWidth(0.92f),
+            )
+
+            Spacer(modifier = Modifier.height(if (isTight) 6.dp else 9.dp))
+
+            CompactWeatherBottomBar(
+                weatherState = weatherState,
+                useFahrenheit = useFahrenheit,
+                secondaryFont = secondaryFont,
+                fontSizeSp = weatherBarSp,
+                iconSize = weatherIconSize,
+                tokens = tokens,
+                onRequestWeatherPermission = onRequestWeatherPermission,
+                onOpenWeatherApp = onOpenWeatherApp,
+                testTag = "time_focus_weather_bar",
+                interactive = interactive,
+            )
+        }
+    }
+}

@@ -85,13 +85,18 @@ private data class ResolvedWidgetStyleState(
     val primaryFontFamily: String,
     val secondaryFontFamily: String,
     val textAlignment: String,
+    val fontScale: Float,
 )
 
 private fun defaultBackgroundModeFor(
     builtInId: String,
     prefs: LauncherPreferences,
 ): String = when (builtInId) {
-    BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> prefs.weatherFourDayBackgroundMode
+    BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST,
+    BuiltInWidgetId.COMPACT_WEATHER_HERO,
+    BuiltInWidgetId.COMPACT_DAY_HERO,
+    BuiltInWidgetId.COMPACT_TIME_HERO,
+    -> prefs.weatherFourDayBackgroundMode
     else -> WeatherWidgetBackgroundMode.GLASS
 }
 
@@ -107,6 +112,10 @@ private fun resolveTargetWidgetStyleState(
         primaryFontFamily = prefs.clockPrimaryFontFamily,
         secondaryFontFamily = prefs.clockSecondaryFontFamily,
         textAlignment = prefs.clockTextAlignment,
+        fontScale = prefs.headerFontScale.coerceIn(
+            ClockWidgetDefaults.MIN_FONT_SCALE,
+            ClockWidgetDefaults.MAX_FONT_SCALE,
+        ),
     )
 
     is WidgetSettingsTarget.BuiltInHeaderStackPage -> {
@@ -121,6 +130,10 @@ private fun resolveTargetWidgetStyleState(
             primaryFontFamily = page.primaryFontFamily ?: prefs.clockPrimaryFontFamily,
             secondaryFontFamily = page.secondaryFontFamily ?: prefs.clockSecondaryFontFamily,
             textAlignment = page.textAlignment ?: prefs.clockTextAlignment,
+            fontScale = (page.fontScale ?: ClockWidgetDefaults.DEFAULT_FONT_SCALE).coerceIn(
+                ClockWidgetDefaults.MIN_FONT_SCALE,
+                ClockWidgetDefaults.MAX_FONT_SCALE,
+            ),
         )
     }
 
@@ -151,6 +164,8 @@ private fun resolveTargetWidgetStyleState(
             textAlignment = page.textAlignment
                 ?: slot.textAlignment
                 ?: prefs.clockTextAlignment,
+            fontScale = (page.fontScale ?: slot.fontScale ?: ClockWidgetDefaults.DEFAULT_FONT_SCALE)
+                .coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE),
         )
     }
 
@@ -182,6 +197,8 @@ private fun resolveTargetWidgetStyleState(
             textAlignment = page.textAlignment
                 ?: slot.textAlignment
                 ?: prefs.clockTextAlignment,
+            fontScale = (page.fontScale ?: slot.fontScale ?: ClockWidgetDefaults.DEFAULT_FONT_SCALE)
+                .coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE),
         )
     }
 }
@@ -190,6 +207,9 @@ private fun resolveTargetWidgetStyleState(
 private fun widgetTitleFor(builtInId: String, clockStyleId: String): String = when (builtInId) {
     BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> stringResource(R.string.widget_builtin_weather_four_day)
     BuiltInWidgetId.FOUR_DAY_FORECAST -> stringResource(R.string.widget_builtin_four_day_forecast)
+    BuiltInWidgetId.COMPACT_WEATHER_HERO -> stringResource(R.string.widget_builtin_weather_focus)
+    BuiltInWidgetId.COMPACT_DAY_HERO -> stringResource(R.string.widget_builtin_day_focus)
+    BuiltInWidgetId.COMPACT_TIME_HERO -> stringResource(R.string.widget_builtin_time_focus)
     BuiltInWidgetId.WEATHER -> stringResource(R.string.widget_builtin_weather)
     BuiltInWidgetId.BATTERY_DATE -> stringResource(R.string.widget_builtin_battery_date)
     BuiltInWidgetId.CLOCK -> stringResource(R.string.widget_builtin_clock)
@@ -217,6 +237,7 @@ fun VeilWidgetSettingsSheet(
         primaryFontFamily: String?,
         secondaryFontFamily: String?,
         textAlignment: String?,
+        fontScale: Float?,
     ) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -249,13 +270,18 @@ fun VeilWidgetSettingsSheet(
                 activeStyle.clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
                 activeStyle.clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
             )
+        val isCompactHeroWidget = activeStyle.builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
+            activeStyle.builtInId == BuiltInWidgetId.COMPACT_DAY_HERO ||
+            activeStyle.builtInId == BuiltInWidgetId.COMPACT_TIME_HERO
         val supportsGlassMode = isGlassClockStyle ||
             activeStyle.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
-            activeStyle.builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST
+            activeStyle.builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST ||
+            isCompactHeroWidget
         val supportsGlassOpacity = supportsGlassMode &&
             activeStyle.backgroundMode == WeatherWidgetBackgroundMode.GLASS
         val supportsPrimaryFont = isClockWidget ||
-            activeStyle.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST
+            activeStyle.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
+            isCompactHeroWidget
         val supportsTextAlignment = (isClockWidget && !isGlassClockStyle) ||
             activeStyle.builtInId == BuiltInWidgetId.WEATHER
 
@@ -393,6 +419,7 @@ fun VeilWidgetSettingsSheet(
                                 secondaryFontFamily = activeStyle.secondaryFontFamily,
                                 textAlignment = activeStyle.textAlignment,
                                 previewScale = if (isClockWidget) 0.72f else 0.86f,
+                                fontScale = activeStyle.fontScale,
                             )
                         }
 
@@ -401,7 +428,7 @@ fun VeilWidgetSettingsSheet(
                             WidgetBackgroundStyleSelector(
                                 selectedMode = activeStyle.backgroundMode,
                                 onSelectMode = { mode ->
-                                    onUpdateStyle(activeTarget, null, mode, null, null, null, null)
+                                    onUpdateStyle(activeTarget, null, mode, null, null, null, null, null)
                                 },
                             )
                         }
@@ -451,13 +478,90 @@ fun VeilWidgetSettingsSheet(
                                     onValueChange = { raw ->
                                         val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
                                             .coerceIn(0f, 1f)
-                                        onUpdateStyle(activeTarget, null, null, snapped, null, null, null)
+                                        onUpdateStyle(activeTarget, null, null, snapped, null, null, null, null)
                                     },
                                     valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
                                     steps = 19,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("widget_glass_opacity_slider"),
+                                )
+                            }
+                        }
+
+                        // Relative Font Size Scaling (75% - 135%, default 100%, per widget)
+                        val clampedFontScale = activeStyle.fontScale.coerceIn(
+                            ClockWidgetDefaults.MIN_FONT_SCALE,
+                            ClockWidgetDefaults.MAX_FONT_SCALE,
+                        )
+                        val fontScalePercent = (clampedFontScale * 100f).roundToInt()
+                        HorizontalDivider(
+                            color = VeilHairline,
+                            modifier = Modifier.padding(vertical = 14.dp),
+                        )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.widget_font_size_label),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = VeilSilver,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.widget_font_size_desc),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = VeilMutedSilver,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = "$fontScalePercent%",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = accentColor,
+                                    modifier = Modifier.testTag("widget_font_size_value"),
+                                )
+                            }
+                            VeilSlider(
+                                value = clampedFontScale,
+                                onValueChange = { raw ->
+                                    val clamped = raw.coerceIn(
+                                        ClockWidgetDefaults.MIN_FONT_SCALE,
+                                        ClockWidgetDefaults.MAX_FONT_SCALE,
+                                    )
+                                    val snapped = ((clamped * 20f).roundToInt() / 20f).coerceIn(
+                                        ClockWidgetDefaults.MIN_FONT_SCALE,
+                                        ClockWidgetDefaults.MAX_FONT_SCALE,
+                                    )
+                                    onUpdateStyle(activeTarget, null, null, null, null, null, null, snapped)
+                                },
+                                valueRange = ClockWidgetDefaults.MIN_FONT_SCALE..ClockWidgetDefaults.MAX_FONT_SCALE,
+                                steps = 11,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("widget_font_size_slider"),
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "75%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VeilMutedSilver,
+                                )
+                                Text(
+                                    text = "100%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VeilMutedSilver,
+                                )
+                                Text(
+                                    text = "135%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VeilMutedSilver,
                                 )
                             }
                         }
@@ -471,7 +575,7 @@ fun VeilWidgetSettingsSheet(
                                 selectedAlignment = activeStyle.textAlignment,
                                 accentColor = accentColor,
                                 onSelectAlignment = { alignment ->
-                                    onUpdateStyle(activeTarget, null, null, null, null, null, alignment)
+                                    onUpdateStyle(activeTarget, null, null, null, null, null, alignment, null)
                                 },
                             )
                         }
@@ -487,7 +591,7 @@ fun VeilWidgetSettingsSheet(
                                 accentColor = accentColor,
                                 tagPrefix = "widget_primary_font",
                                 onSelect = { fontId ->
-                                    onUpdateStyle(activeTarget, null, null, null, fontId, null, null)
+                                    onUpdateStyle(activeTarget, null, null, null, fontId, null, null, null)
                                 },
                             )
                         }
@@ -502,7 +606,7 @@ fun VeilWidgetSettingsSheet(
                             accentColor = accentColor,
                             tagPrefix = "widget_secondary_font",
                             onSelect = { fontId ->
-                                onUpdateStyle(activeTarget, null, null, null, null, fontId, null)
+                                onUpdateStyle(activeTarget, null, null, null, null, fontId, null, null)
                             },
                         )
                     }

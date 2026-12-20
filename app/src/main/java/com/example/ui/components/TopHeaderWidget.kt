@@ -391,7 +391,10 @@ fun BuiltInHeaderCard(
         if (!isBuiltInDragging) {
             liveTopOffsetDp = topOffsetDp.coerceIn(canvasMinYDp, (canvasMaxHeightDp - 48f).coerceAtLeast(24f))
             liveOffsetXDp = builtInOffsetXDp.coerceIn(0f, (canvasMaxWidthDp - 80f).coerceAtLeast(24f))
-            liveFontScale = fontScale.coerceIn(0.75f, 1.45f)
+            liveFontScale = fontScale.coerceIn(
+                ClockWidgetDefaults.MIN_FONT_SCALE,
+                ClockWidgetDefaults.MAX_FONT_SCALE,
+            )
             liveWidthFraction = builtInWidthFraction.coerceIn(0.45f, 1.0f)
         }
     }
@@ -426,7 +429,10 @@ fun BuiltInHeaderCard(
         label = "builtin_header_edit_scale",
     )
 
-    val clampedScale = liveFontScale.coerceIn(0.75f, 1.45f)
+    val clampedScale = liveFontScale.coerceIn(
+        ClockWidgetDefaults.MIN_FONT_SCALE,
+        ClockWidgetDefaults.MAX_FONT_SCALE,
+    )
     val totalBuiltInPages = 1 + builtInStackedPages.size
     val showAsStack = builtInStackable || builtInStackedPages.isNotEmpty()
     val latestHasMultiPageStack by rememberUpdatedState(showAsStack && builtInStackedPages.isNotEmpty())
@@ -1033,7 +1039,10 @@ fun BuiltInHeaderCard(
                     .offset(y = 24.dp),
                 onDragDelta = { delta ->
                     val deltaDp = delta.y / density.density
-                    liveFontScale = (liveFontScale + deltaDp / 140f).coerceIn(0.75f, 1.45f)
+                    liveFontScale = (liveFontScale + deltaDp / 140f).coerceIn(
+                        ClockWidgetDefaults.MIN_FONT_SCALE,
+                        ClockWidgetDefaults.MAX_FONT_SCALE,
+                    )
                 },
                 onDragFinished = {
                     latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
@@ -1227,6 +1236,7 @@ fun StyledClockContent(
     onOpenWeatherApp: () -> Unit = {},
     isOverWallpaper: Boolean = true,
     forceLightPreviewInk: Boolean = false,
+    interactive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val safeWeekday = weekdayShortText.ifBlank { dateText.take(3) }
@@ -1298,10 +1308,16 @@ fun StyledClockContent(
                 clockBoundsInRoot = coords.boundsInRoot()
             }
             .clip(RoundedCornerShape(12.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .testTag("header_clock_text"),
     ) {
@@ -1330,6 +1346,7 @@ fun StyledClockContent(
                     onClockClick = onClick,
                     onRequestWeatherPermission = onRequestWeatherPermission,
                     onOpenWeatherApp = onOpenWeatherApp,
+                    interactive = interactive,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1354,6 +1371,7 @@ fun StyledClockContent(
                     onClockClick = onClick,
                     onRequestWeatherPermission = onRequestWeatherPermission,
                     onOpenWeatherApp = onOpenWeatherApp,
+                    interactive = interactive,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1377,6 +1395,7 @@ fun StyledClockContent(
                     onClockClick = onClick,
                     onRequestWeatherPermission = onRequestWeatherPermission,
                     onOpenWeatherApp = onOpenWeatherApp,
+                    interactive = interactive,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1396,7 +1415,7 @@ fun StyledClockContent(
                     contentAlignment = boxContentAlign,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = (8f * scale).dp),
                 ) {
                     // Offscreen layer so BlendMode.Clear punches a 100% transparent horizontal bar through the letters
                     Box(
@@ -1477,7 +1496,7 @@ fun StyledClockContent(
                     color = matchedOpenColor,
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height((2.5f * secondaryScale).dp))
                 ClockStatusRow(
                     timeText = timeText,
                     shortDateText = safeShortDate,
@@ -1513,7 +1532,7 @@ fun StyledClockContent(
                     color = matchedOpenColor,
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height((2.5f * secondaryScale).dp))
                 ClockStatusRow(
                     timeText = timeText,
                     shortDateText = safeShortDate,
@@ -1547,9 +1566,11 @@ fun StyledClockContent(
                     ),
                     color = matchedOpenColor,
                     maxLines = 1,
-                    modifier = Modifier.graphicsLayer { rotationZ = -4f },
+                    modifier = Modifier
+                        .padding(vertical = (4f * scale).dp)
+                        .graphicsLayer { rotationZ = -4f },
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height((2.5f * secondaryScale).dp))
                 ClockStatusRow(
                     timeText = timeText,
                     shortDateText = safeShortDate,
@@ -1585,7 +1606,7 @@ fun StyledClockContent(
                     color = matchedOpenColor,
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height((4f * secondaryScale).dp))
                 ClockStatusRow(
                     timeText = null,
                     shortDateText = dateText,

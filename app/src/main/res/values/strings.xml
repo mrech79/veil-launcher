@@ -91,9 +91,14 @@
     <string name="widget_builtin_four_day_forecast_desc">Translucent 4-day daily forecast cards</string>
     <string name="widget_builtin_weather_four_day">Weather &amp; 4-Day Forecast</string>
     <string name="widget_builtin_weather_four_day_desc">Current weather with high/low badges and 4-day forecast</string>
+    <string name="widget_builtin_weather_focus">Weather Focus</string>
+    <string name="widget_builtin_day_focus">Day Focus</string>
+    <string name="widget_builtin_time_focus">Time Focus</string>
     <string name="weather_four_day_forecast_label">4-DAY FORECAST</string>
     <string name="weather_high_badge">H %1$s</string>
     <string name="weather_low_badge">L %1$s</string>
+    <string name="weather_high_low_arrows">↑ H %1$s  ↓ L %2$s</string>
+    <string name="weather_high_low_compact">H %1$s L %2$s</string>
     <string name="weather_location_fallback">Current Location</string>
     <string name="widget_settings_title">Widget Settings</string>
     <string name="widget_bg_style_label">Background Style</string>
@@ -101,6 +106,8 @@
     <string name="weather_widget_bg_glass">Glass</string>
     <string name="weather_widget_bg_transparent">Transparent</string>
     <string name="widget_glass_opacity_desc">Adjust frosted glass backing tint</string>
+    <string name="widget_font_size_label">Font Size</string>
+    <string name="widget_font_size_desc">Scale all widget text proportionally</string>
     <string name="widget_builtin_battery_date">Date &amp; Battery</string>
     <string name="widget_builtin_battery_date_desc">Compact status line</string>
     <string name="widget_unavailable_placeholder">Widget unavailable</string>

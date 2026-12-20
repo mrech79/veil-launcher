@@ -86,6 +86,7 @@ fun WeatherAndFourDayForecastWidget(
     forceDarkPreviewCard: Boolean = false,
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
+    interactive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val locale = Locale.getDefault()
@@ -122,7 +123,7 @@ fun WeatherAndFourDayForecastWidget(
         ClockWidgetDefaults.MAX_GLASS_OPACITY,
     )
     val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
-    val safeScale = scale.coerceIn(0.60f, 1.25f)
+    val safeScale = scale.coerceIn(0.55f, 1.35f)
 
     val frostedBase = remember(isNightMode, wallpaperTint) {
         if (isNightMode) {
@@ -250,30 +251,37 @@ fun WeatherAndFourDayForecastWidget(
                 widgetBoundsInRoot = coords.boundsInRoot()
             }
             .then(cardSurfaceModifier)
-            .clickable {
-                when (weatherState) {
-                    is WeatherState.NeedsPermission -> onRequestWeatherPermission()
-                    else -> onOpenWeatherApp()
-                }
-            }
+            .then(
+                if (interactive) {
+                    Modifier.clickable {
+                        when (weatherState) {
+                            is WeatherState.NeedsPermission -> onRequestWeatherPermission()
+                            else -> onOpenWeatherApp()
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .semantics { contentDescription = cardActionDescription }
             .testTag("weather_four_day_forecast_widget"),
     ) {
         val isTight = compact || maxWidth < 230.dp
-        val outerHorizontalPad = if (isTight) 12.dp else (18f * safeScale).dp
-        val outerVerticalPad = if (isTight) 10.dp else (16f * safeScale).dp
+        val padScale = safeScale.coerceAtMost(1.12f)
+        val outerHorizontalPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
+        val outerVerticalPad = if (isTight) (10f * safeScale).dp else (16f * safeScale).dp
         val heroIconSize = if (isTight) {
-            58.dp
+            (58f * safeScale.coerceIn(0.8f, 1.15f)).dp
         } else {
             (maxWidth * 0.30f).coerceIn(84.dp, 112.dp)
         }
-        val forecastIconSize = if (isTight) 22.dp else (30f * safeScale).dp
+        val forecastIconSize = ((if (isTight) 22f else 30f) * safeScale.coerceAtMost(1.22f)).dp
 
-        val tempFontSp = if (isTight) 30f else 46f * safeScale
-        val unitFontSp = if (isTight) 14f else 21f * safeScale
-        val conditionFontSp = if (isTight) 12f else 15f * safeScale
-        val cityFontSp = if (isTight) 10.5f else 12.5f * safeScale
-        val badgeFontSp = if (isTight) 10f else 11.5f * safeScale
+        val tempFontSp = (if (isTight) 30f else 46f) * safeScale
+        val unitFontSp = (if (isTight) 14f else 21f) * safeScale
+        val conditionFontSp = (if (isTight) 12f else 15f) * safeScale
+        val cityFontSp = (if (isTight) 10.5f else 12.5f) * safeScale
+        val badgeFontSp = (if (isTight) 10f else 11.5f) * safeScale
 
         val unitSuffix = if (useFahrenheit) "F" else "C"
         val tempDisplayAnnotated = remember(
@@ -360,7 +368,7 @@ fun WeatherAndFourDayForecastWidget(
                         text = tempDisplayAnnotated,
                         style = MaterialTheme.typography.displayMedium.copy(
                             fontFamily = primaryFont,
-                            lineHeight = (tempFontSp * 1.04f).sp,
+                            lineHeight = (tempFontSp * 1.08f).sp,
                             letterSpacing = (-1.2).sp,
                             shadow = primaryShadow,
                             platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -370,7 +378,7 @@ fun WeatherAndFourDayForecastWidget(
                         modifier = Modifier.testTag("weather_four_day_current_temp"),
                     )
 
-                    Spacer(modifier = Modifier.height(if (isTight) 2.dp else 4.dp))
+                    Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4.5f) * safeScale.coerceAtLeast(0.85f)).dp))
 
                     Text(
                         text = conditionLabel,
@@ -378,7 +386,7 @@ fun WeatherAndFourDayForecastWidget(
                             fontFamily = secondaryFont,
                             fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold),
                             fontSize = conditionFontSp.sp,
-                            lineHeight = (conditionFontSp * 1.2f).sp,
+                            lineHeight = (conditionFontSp * 1.24f).sp,
                             shadow = primaryShadow,
                             platformStyle = PlatformTextStyle(includeFontPadding = false),
                         ),
@@ -388,7 +396,7 @@ fun WeatherAndFourDayForecastWidget(
                         modifier = Modifier.testTag("weather_four_day_condition"),
                     )
 
-                    Spacer(modifier = Modifier.height(if (isTight) 3.dp else 5.dp))
+                    Spacer(modifier = Modifier.height(((if (isTight) 3f else 5f) * safeScale.coerceAtLeast(0.85f)).dp))
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -398,7 +406,7 @@ fun WeatherAndFourDayForecastWidget(
                             imageVector = Icons.Rounded.LocationOn,
                             contentDescription = null,
                             tint = secondaryInk,
-                            iconSize = (if (isTight) 11.5f else 13.5f * safeScale).dp,
+                            iconSize = ((if (isTight) 11.5f else 13.5f) * safeScale).dp,
                             dropShadowEnabled = tokens.isTransparentBacked,
                             shadowColor = tokens.iconDropShadowColor,
                         )
@@ -409,7 +417,7 @@ fun WeatherAndFourDayForecastWidget(
                                 fontFamily = secondaryFont,
                                 fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.Medium),
                                 fontSize = cityFontSp.sp,
-                                lineHeight = (cityFontSp * 1.2f).sp,
+                                lineHeight = (cityFontSp * 1.24f).sp,
                                 shadow = secondaryShadow,
                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                             ),
@@ -493,7 +501,8 @@ fun WeatherAndFourDayForecastWidget(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
                         fontWeight = resolveSmartDesktopFontWeight(mutedInk, FontWeight.SemiBold),
-                        fontSize = (if (isTight) 8.5f else 10f * safeScale).sp,
+                        fontSize = ((if (isTight) 8.5f else 10f) * safeScale).sp,
+                        lineHeight = ((if (isTight) 8.5f else 10f) * safeScale * 1.24f).sp,
                         letterSpacing = 1.2.sp,
                         shadow = mutedShadow,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -537,12 +546,16 @@ fun WeatherAndFourDayForecastWidget(
                             .weight(1f)
                             .testTag("weather_four_day_column_$idx"),
                     ) {
+                        val dayAbbrSp = (if (isTight) 9f else 11f) * safeScale
+                        val dayHighSp = (if (isTight) 10.5f else 13f) * safeScale
+                        val dayLowSp = (if (isTight) 9f else 11f) * safeScale
                         Text(
                             text = dayAbbr,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = secondaryFont,
                                 fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.SemiBold),
-                                fontSize = (if (isTight) 9f else 11f * safeScale).sp,
+                                fontSize = dayAbbrSp.sp,
+                                lineHeight = (dayAbbrSp * 1.24f).sp,
                                 letterSpacing = 0.6.sp,
                                 shadow = secondaryShadow,
                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -566,7 +579,8 @@ fun WeatherAndFourDayForecastWidget(
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontFamily = secondaryFont,
                                 fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold),
-                                fontSize = (if (isTight) 10.5f else 13f * safeScale).sp,
+                                fontSize = dayHighSp.sp,
+                                lineHeight = (dayHighSp * 1.22f).sp,
                                 shadow = primaryShadow,
                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                             ),
@@ -574,13 +588,14 @@ fun WeatherAndFourDayForecastWidget(
                             maxLines = 1,
                             softWrap = false,
                         )
-                        Spacer(modifier = Modifier.height(1.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = dayLow,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = secondaryFont,
                                 fontWeight = resolveSmartDesktopFontWeight(mutedInk, FontWeight.Medium),
-                                fontSize = (if (isTight) 9f else 11f * safeScale).sp,
+                                fontSize = dayLowSp.sp,
+                                lineHeight = (dayLowSp * 1.22f).sp,
                                 shadow = mutedShadow,
                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                             ),

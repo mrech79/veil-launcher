@@ -195,6 +195,24 @@ fun VeilWidgetsGalleryDialog(
     val weatherItems = remember {
         listOf(
             VeilGalleryWidgetItem(
+                key = "builtin_${BuiltInWidgetId.COMPACT_WEATHER_HERO}",
+                builtInId = BuiltInWidgetId.COMPACT_WEATHER_HERO,
+                titleRes = R.string.widget_builtin_weather_focus,
+                fullSpan = true,
+            ),
+            VeilGalleryWidgetItem(
+                key = "builtin_${BuiltInWidgetId.COMPACT_DAY_HERO}",
+                builtInId = BuiltInWidgetId.COMPACT_DAY_HERO,
+                titleRes = R.string.widget_builtin_day_focus,
+                fullSpan = true,
+            ),
+            VeilGalleryWidgetItem(
+                key = "builtin_${BuiltInWidgetId.COMPACT_TIME_HERO}",
+                builtInId = BuiltInWidgetId.COMPACT_TIME_HERO,
+                titleRes = R.string.widget_builtin_time_focus,
+                fullSpan = true,
+            ),
+            VeilGalleryWidgetItem(
                 key = "builtin_${BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST}",
                 builtInId = BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST,
                 titleRes = R.string.widget_builtin_weather_four_day,
@@ -526,7 +544,13 @@ internal fun VeilWidgetLivePreviewContent(
     secondaryFontFamily: String,
     textAlignment: String,
     previewScale: Float,
+    fontScale: Float = ClockWidgetDefaults.DEFAULT_FONT_SCALE,
 ) {
+    val clampedFontScale = fontScale.coerceIn(
+        ClockWidgetDefaults.MIN_FONT_SCALE,
+        ClockWidgetDefaults.MAX_FONT_SCALE,
+    )
+    val effectiveScale = previewScale * clampedFontScale
     val primaryFont = resolveClockFontFamily(primaryFontFamily, OutfitFontFamily)
     val secondaryFont = resolveClockFontFamily(secondaryFontFamily, PlusJakartaFontFamily)
     val previewShadow = Shadow(
@@ -540,6 +564,80 @@ internal fun VeilWidgetLivePreviewContent(
         LocalMasterAccentColor provides null,
     ) {
         when (builtInId) {
+            BuiltInWidgetId.COMPACT_WEATHER_HERO -> {
+                CompactWeatherHeroWidget(
+                    weatherState = previewWeather,
+                    useFahrenheit = previewData.useFahrenheit,
+                    timeText = previewData.timeText,
+                    dateText = previewData.dateText,
+                    weekdayShortText = previewData.weekdayShortText,
+                    shortDateText = previewData.shortDateText,
+                    batteryPercent = previewData.batteryPercent,
+                    isCharging = previewData.isCharging,
+                    primaryFont = primaryFont,
+                    secondaryFont = secondaryFont,
+                    scale = effectiveScale.coerceIn(0.55f, 1.25f),
+                    glassOpacity = glassOpacity,
+                    backgroundMode = backgroundMode,
+                    compact = false,
+                    forceDarkPreviewCard = true,
+                    onRequestWeatherPermission = {},
+                    onOpenWeatherApp = {},
+                    interactive = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            BuiltInWidgetId.COMPACT_DAY_HERO -> {
+                CompactDayHeroWidget(
+                    weatherState = previewWeather,
+                    useFahrenheit = previewData.useFahrenheit,
+                    timeText = previewData.timeText,
+                    dateText = previewData.dateText,
+                    weekdayShortText = previewData.weekdayShortText,
+                    shortDateText = previewData.shortDateText,
+                    batteryPercent = previewData.batteryPercent,
+                    isCharging = previewData.isCharging,
+                    primaryFont = primaryFont,
+                    secondaryFont = secondaryFont,
+                    scale = effectiveScale.coerceIn(0.55f, 1.25f),
+                    glassOpacity = glassOpacity,
+                    backgroundMode = backgroundMode,
+                    compact = false,
+                    forceDarkPreviewCard = true,
+                    onClockClick = {},
+                    onRequestWeatherPermission = {},
+                    onOpenWeatherApp = {},
+                    interactive = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            BuiltInWidgetId.COMPACT_TIME_HERO -> {
+                CompactTimeHeroWidget(
+                    weatherState = previewWeather,
+                    useFahrenheit = previewData.useFahrenheit,
+                    timeText = previewData.timeText,
+                    dateText = previewData.dateText,
+                    weekdayFullText = previewData.weekdayFullText,
+                    shortDateText = previewData.shortDateText,
+                    batteryPercent = previewData.batteryPercent,
+                    isCharging = previewData.isCharging,
+                    primaryFont = primaryFont,
+                    secondaryFont = secondaryFont,
+                    scale = effectiveScale.coerceIn(0.55f, 1.25f),
+                    glassOpacity = glassOpacity,
+                    backgroundMode = backgroundMode,
+                    compact = false,
+                    forceDarkPreviewCard = true,
+                    onClockClick = {},
+                    onRequestWeatherPermission = {},
+                    onOpenWeatherApp = {},
+                    interactive = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> {
                 WeatherAndFourDayForecastWidget(
                     weatherState = previewWeather,
@@ -547,13 +645,14 @@ internal fun VeilWidgetLivePreviewContent(
                     dateText = previewData.dateText,
                     primaryFont = primaryFont,
                     secondaryFont = secondaryFont,
-                    scale = previewScale.coerceIn(0.65f, 0.92f),
+                    scale = effectiveScale.coerceIn(0.55f, 1.25f),
                     glassOpacity = glassOpacity,
                     backgroundMode = backgroundMode,
                     compact = false,
                     forceDarkPreviewCard = true,
                     onRequestWeatherPermission = {},
                     onOpenWeatherApp = {},
+                    interactive = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -563,12 +662,13 @@ internal fun VeilWidgetLivePreviewContent(
                     weatherState = previewWeather,
                     useFahrenheit = previewData.useFahrenheit,
                     secondaryFont = secondaryFont,
-                    scale = previewScale.coerceIn(0.68f, 0.94f),
+                    scale = effectiveScale.coerceIn(0.50f, 1.25f),
                     glassOpacity = glassOpacity,
                     backgroundMode = backgroundMode,
                     compact = false,
                     forceDarkPreviewCard = true,
                     onOpenWeatherApp = {},
+                    interactive = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -584,18 +684,20 @@ internal fun VeilWidgetLivePreviewContent(
                     ClockTextAlignment.RIGHT -> Arrangement.End
                     else -> Arrangement.Center
                 }
+                val tempSp = 16f * clampedFontScale
+                val summarySp = 11f * clampedFontScale
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = horizontalArrangement,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                        .padding(horizontal = 6.dp, vertical = (10f * clampedFontScale).dp),
                 ) {
                     Icon(
                         imageVector = widgetWeatherIconForCode(previewWeather.weatherCode),
                         contentDescription = stringResource(R.string.cd_weather_icon),
                         tint = PreviewCardInkPrimary,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size((22f * clampedFontScale).dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
@@ -604,6 +706,8 @@ internal fun VeilWidgetLivePreviewContent(
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = secondaryFont,
                                 fontWeight = FontWeight.SemiBold,
+                                fontSize = tempSp.sp,
+                                lineHeight = (tempSp * 1.2f).sp,
                                 shadow = previewShadow,
                             ),
                             color = PreviewCardInkPrimary,
@@ -613,6 +717,8 @@ internal fun VeilWidgetLivePreviewContent(
                             text = previewWeather.summary,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = secondaryFont,
+                                fontSize = summarySp.sp,
+                                lineHeight = (summarySp * 1.24f).sp,
                                 shadow = previewShadow,
                             ),
                             color = PreviewCardInkSecondary,
@@ -624,23 +730,28 @@ internal fun VeilWidgetLivePreviewContent(
             }
 
             BuiltInWidgetId.BATTERY_DATE -> {
+                val dateSp = 14f * clampedFontScale
+                val batterySp = 12f * clampedFontScale
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = (10f * clampedFontScale).dp),
                 ) {
                     Text(
                         text = previewData.dateText,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontFamily = secondaryFont,
                             fontWeight = FontWeight.Medium,
+                            fontSize = dateSp.sp,
+                            lineHeight = (dateSp * 1.24f).sp,
                             shadow = previewShadow,
                         ),
                         color = PreviewCardInkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Icon(
@@ -655,14 +766,15 @@ internal fun VeilWidgetLivePreviewContent(
                             stringResource(R.string.cd_battery_level)
                         },
                         tint = if (previewData.isCharging) VeilIceCyan else PreviewCardInkSecondary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size((16f * clampedFontScale).dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "${previewData.batteryPercent}%",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFamily = secondaryFont,
-                            fontSize = 12.sp,
+                            fontSize = batterySp.sp,
+                            lineHeight = (batterySp * 1.24f).sp,
                             fontWeight = FontWeight.SemiBold,
                             shadow = previewShadow,
                         ),
@@ -686,7 +798,7 @@ internal fun VeilWidgetLivePreviewContent(
                     showBattery = true,
                     batteryPercent = previewData.batteryPercent,
                     isCharging = previewData.isCharging,
-                    scale = previewScale,
+                    scale = effectiveScale,
                     clockPrimaryFontFamily = primaryFontFamily,
                     clockSecondaryFontFamily = secondaryFontFamily,
                     clockTextAlignment = textAlignment,
@@ -702,6 +814,7 @@ internal fun VeilWidgetLivePreviewContent(
                     onClick = {},
                     isOverWallpaper = false,
                     forceLightPreviewInk = true,
+                    interactive = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -721,7 +834,7 @@ internal fun VeilWidgetLivePreviewContent(
                     showBattery = true,
                     batteryPercent = previewData.batteryPercent,
                     isCharging = previewData.isCharging,
-                    scale = previewScale,
+                    scale = effectiveScale,
                     clockPrimaryFontFamily = primaryFontFamily,
                     clockSecondaryFontFamily = secondaryFontFamily,
                     clockTextAlignment = textAlignment,
@@ -737,6 +850,7 @@ internal fun VeilWidgetLivePreviewContent(
                     onClick = {},
                     isOverWallpaper = false,
                     forceLightPreviewInk = true,
+                    interactive = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

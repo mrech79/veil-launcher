@@ -352,7 +352,8 @@ class LauncherPreferencesRepository(
             useFilledColorIcons = prefs[Keys.USE_FILLED_COLOR_ICONS] ?: false,
             iconPackPackage = prefs[Keys.ICON_PACK_PACKAGE]?.takeIf { it.isNotBlank() },
             showSystemBars = prefs[Keys.SHOW_SYSTEM_BARS] ?: false,
-            headerFontScale = (prefs[Keys.HEADER_FONT_SCALE] ?: 1.0f).coerceIn(0.75f, 1.45f),
+            headerFontScale = (prefs[Keys.HEADER_FONT_SCALE] ?: ClockWidgetDefaults.DEFAULT_FONT_SCALE)
+                .coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE),
             primaryButtonAppKey = prefs[Keys.PRIMARY_BUTTON_KEY]?.takeIf { it.isNotBlank() },
             secondaryButtonAppKey = prefs[Keys.SECONDARY_BUTTON_KEY]?.takeIf { it.isNotBlank() },
             buttonSwipeLeftAppKey = prefs[Keys.BUTTON_SWIPE_LEFT_KEY]?.takeIf { it.isNotBlank() },
@@ -818,7 +819,10 @@ class LauncherPreferencesRepository(
             if (parsed.iconPackPackage.isNullOrBlank()) prefs.remove(Keys.ICON_PACK_PACKAGE)
             else prefs[Keys.ICON_PACK_PACKAGE] = parsed.iconPackPackage
             prefs[Keys.SHOW_SYSTEM_BARS] = parsed.showSystemBars
-            prefs[Keys.HEADER_FONT_SCALE] = parsed.headerFontScale.coerceIn(0.75f, 1.45f)
+            prefs[Keys.HEADER_FONT_SCALE] = parsed.headerFontScale.coerceIn(
+                ClockWidgetDefaults.MIN_FONT_SCALE,
+                ClockWidgetDefaults.MAX_FONT_SCALE,
+            )
             if (parsed.primaryButtonAppKey.isNullOrBlank()) prefs.remove(Keys.PRIMARY_BUTTON_KEY)
             else prefs[Keys.PRIMARY_BUTTON_KEY] = parsed.primaryButtonAppKey
             if (parsed.secondaryButtonAppKey.isNullOrBlank()) prefs.remove(Keys.SECONDARY_BUTTON_KEY)
@@ -1117,6 +1121,20 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun setHeaderFontScale(fontScale: Float) {
+        val clamped = fontScale.coerceIn(
+            ClockWidgetDefaults.MIN_FONT_SCALE,
+            ClockWidgetDefaults.MAX_FONT_SCALE,
+        )
+        val snapped = ((clamped * 20f).roundToInt() / 20f).coerceIn(
+            ClockWidgetDefaults.MIN_FONT_SCALE,
+            ClockWidgetDefaults.MAX_FONT_SCALE,
+        )
+        context.launcherDataStore.edit {
+            it[Keys.HEADER_FONT_SCALE] = snapped
+        }
+    }
+
     private fun applyStylePatch(
         page: StackedWidgetPage,
         clockStyleId: String? = null,
@@ -1125,6 +1143,7 @@ class LauncherPreferencesRepository(
         primaryFontFamily: String? = null,
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
+        fontScale: Float? = null,
     ): StackedWidgetPage {
         val safeStyle = clockStyleId?.let { ClockStyleId.resolveActiveStyleId(it) }
         val safeBg = backgroundMode?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
@@ -1138,6 +1157,13 @@ class LauncherPreferencesRepository(
         val safePrimary = primaryFontFamily?.takeIf { it in ClockFontFamilyId.allIds }
         val safeSecondary = secondaryFontFamily?.takeIf { it in ClockFontFamilyId.allIds }
         val safeAlign = textAlignment?.takeIf { it in ClockTextAlignment.allModes }
+        val safeFontScale = fontScale?.let {
+            val clamped = it.coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE)
+            ((clamped * 20f).roundToInt() / 20f).coerceIn(
+                ClockWidgetDefaults.MIN_FONT_SCALE,
+                ClockWidgetDefaults.MAX_FONT_SCALE,
+            )
+        }
         return page.copy(
             clockStyleId = safeStyle ?: page.clockStyleId,
             backgroundMode = safeBg ?: page.backgroundMode,
@@ -1145,6 +1171,7 @@ class LauncherPreferencesRepository(
             primaryFontFamily = safePrimary ?: page.primaryFontFamily,
             secondaryFontFamily = safeSecondary ?: page.secondaryFontFamily,
             textAlignment = safeAlign ?: page.textAlignment,
+            fontScale = safeFontScale ?: page.fontScale,
         )
     }
 
@@ -1157,6 +1184,7 @@ class LauncherPreferencesRepository(
         primaryFontFamily: String? = null,
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
+        fontScale: Float? = null,
     ): WidgetSlotConfig {
         val pages = slot.resolvedPages()
         val targetIndex = if (pageId != null) {
@@ -1174,6 +1202,7 @@ class LauncherPreferencesRepository(
                     primaryFontFamily = primaryFontFamily,
                     secondaryFontFamily = secondaryFontFamily,
                     textAlignment = textAlignment,
+                    fontScale = fontScale,
                 )
             } else {
                 p
@@ -1187,6 +1216,7 @@ class LauncherPreferencesRepository(
             primaryFontFamily = head.primaryFontFamily,
             secondaryFontFamily = head.secondaryFontFamily,
             textAlignment = head.textAlignment,
+            fontScale = head.fontScale,
             stackedItems = if (slot.stackedItems.isNotEmpty()) updatedPages else emptyList(),
         )
     }
@@ -1200,6 +1230,7 @@ class LauncherPreferencesRepository(
         primaryFontFamily: String? = null,
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
+        fontScale: Float? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
@@ -1215,6 +1246,7 @@ class LauncherPreferencesRepository(
                         primaryFontFamily = primaryFontFamily,
                         secondaryFontFamily = secondaryFontFamily,
                         textAlignment = textAlignment,
+                        fontScale = fontScale,
                     )
                 } else {
                     slot
@@ -1232,6 +1264,7 @@ class LauncherPreferencesRepository(
         primaryFontFamily: String? = null,
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
+        fontScale: Float? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let {
@@ -1246,6 +1279,7 @@ class LauncherPreferencesRepository(
                         primaryFontFamily = primaryFontFamily,
                         secondaryFontFamily = secondaryFontFamily,
                         textAlignment = textAlignment,
+                        fontScale = fontScale,
                     )
                 } else {
                     page
@@ -1264,6 +1298,7 @@ class LauncherPreferencesRepository(
         primaryFontFamily: String? = null,
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
+        fontScale: Float? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.FOLDERS_JSON]?.let {
@@ -1281,6 +1316,7 @@ class LauncherPreferencesRepository(
                             primaryFontFamily = primaryFontFamily,
                             secondaryFontFamily = secondaryFontFamily,
                             textAlignment = textAlignment,
+                            fontScale = fontScale,
                         ),
                     )
                 } else {
@@ -1334,7 +1370,10 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit {
             it[Keys.HEADER_TOP_OFFSET_DP] = topOffsetDp.coerceIn(-160f, 960f)
             it[Keys.BUILTIN_HEADER_OFFSET_X_DP] = offsetXDp.coerceIn(-400f, 520f)
-            it[Keys.HEADER_FONT_SCALE] = fontScale.coerceIn(0.75f, 1.45f)
+            it[Keys.HEADER_FONT_SCALE] = fontScale.coerceIn(
+                ClockWidgetDefaults.MIN_FONT_SCALE,
+                ClockWidgetDefaults.MAX_FONT_SCALE,
+            )
             it[Keys.BUILTIN_HEADER_WIDTH_FRACTION] = widthFraction.coerceIn(0.45f, 1.0f)
         }
     }
