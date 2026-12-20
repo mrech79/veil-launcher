@@ -90,8 +90,12 @@ data class WidgetSlotConfig(
 
     fun effectiveHeightDp(): Int {
         val base = customHeightDp ?: resolvedPages().maxOfOrNull { page ->
-            if (page.type == TYPE_BUILTIN && page.builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST) {
-                maxOf(page.minHeightDp, 118)
+            if (page.type == TYPE_BUILTIN) {
+                when (page.builtInId) {
+                    BuiltInWidgetId.FOUR_DAY_FORECAST -> maxOf(page.minHeightDp, 118)
+                    BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> maxOf(page.minHeightDp, 224)
+                    else -> page.minHeightDp
+                }
             } else {
                 page.minHeightDp
             }
@@ -131,9 +135,17 @@ object BuiltInWidgetId {
     const val WEATHER = "weather"
     const val CLOCK_WEATHER = "clock_weather"
     const val FOUR_DAY_FORECAST = "four_day_forecast"
+    const val WEATHER_FOUR_DAY_FORECAST = "weather_four_day_forecast"
     const val BATTERY_DATE = "battery_date"
 
-    val allIds = listOf(CLOCK_WEATHER, FOUR_DAY_FORECAST, CLOCK, WEATHER, BATTERY_DATE)
+    val allIds = listOf(
+        CLOCK_WEATHER,
+        WEATHER_FOUR_DAY_FORECAST,
+        FOUR_DAY_FORECAST,
+        CLOCK,
+        WEATHER,
+        BATTERY_DATE,
+    )
 }
 
 object ClockStyleId {

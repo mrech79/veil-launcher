@@ -112,6 +112,7 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalSurfaceStyle
+import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
@@ -1288,6 +1289,7 @@ private fun BuiltInMinimalWidgetCard(
 ) {
     val density = LocalDensity.current
     val scale = if (compact) 0.9f else fontScale.coerceIn(0.75f, 1.35f)
+    val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
     val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
     val secondaryScale = scale * 1.0f
     val horizontalAlign = resolveClockHorizontalAlignment(clockTextAlignment)
@@ -1350,7 +1352,11 @@ private fun BuiltInMinimalWidgetCard(
     val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
         clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
         clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
-    val isFullBleedGlassCard = !compact && (isForecastCardStyle || builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST)
+    val isFullBleedGlassCard = !compact && (
+        isForecastCardStyle ||
+            builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST ||
+            builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST
+        )
 
     // Header widgets (compact == false) are 100% transparent and unclipped so protruding weather artwork isn't sliced;
     // folder widgets inside dark folder card keep a barely-visible tint for contrast.
@@ -1358,8 +1364,11 @@ private fun BuiltInMinimalWidgetCard(
         .fillMaxWidth()
         .then(
             if (explicitHeightDp != null) {
-                if (isForecastCardStyle && !compact) Modifier.heightIn(min = explicitHeightDp.dp)
-                else Modifier.height(explicitHeightDp.dp)
+                if ((isForecastCardStyle || builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST) && !compact) {
+                    Modifier.heightIn(min = explicitHeightDp.dp)
+                } else {
+                    Modifier.height(explicitHeightDp.dp)
+                }
             } else {
                 Modifier
             },
@@ -1433,6 +1442,22 @@ private fun BuiltInMinimalWidgetCard(
                         scale = if (compact) 0.85f else scale * 0.85f,
                         glassOpacity = clockGlassOpacity,
                         compact = compact,
+                        onOpenWeatherApp = onOpenWeatherApp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> {
+                    WeatherAndFourDayForecastWidget(
+                        weatherState = weatherState,
+                        useFahrenheit = useFahrenheit,
+                        dateText = dateText,
+                        primaryFont = primaryFont,
+                        secondaryFont = secondaryFont,
+                        scale = if (compact) 0.85f else scale,
+                        glassOpacity = clockGlassOpacity,
+                        compact = compact,
+                        onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
                         modifier = Modifier.fillMaxWidth(),
                     )
