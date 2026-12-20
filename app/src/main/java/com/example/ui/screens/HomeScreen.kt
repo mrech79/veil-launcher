@@ -117,6 +117,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -170,8 +171,10 @@ import com.example.ui.components.FloatingMenuAction
 import com.example.ui.components.FolderVectorGlyph
 import com.example.ui.components.HealthEdgePillOverlay
 import com.example.ui.components.MonochromeAppIcon
+import com.example.service.VeilNotificationListener
 import com.example.ui.components.NotificationBoxSelection
 import com.example.ui.components.QuickReplyContactBubblesOverlay
+import com.example.ui.components.RADIAL_ADAPTIVE_NOTIF_SLOT_ID
 import com.example.ui.components.RADIAL_BUTTON_SETTINGS_ID
 import com.example.ui.components.RadialArcSafeInsets
 import com.example.ui.components.RadialArcTarget
@@ -394,9 +397,11 @@ fun HomeScreen(
     val restingBoundsByItem = remember { mutableStateMapOf<String, Rect>() }
     val itemLayoutCandidates = remember { mutableStateMapOf<String, HomeNotificationLayoutCandidate>() }
 
+    val homeContext = LocalContext.current
     var emptySpaceMenuExpanded by remember { mutableStateOf(false) }
     var emptySpaceMenuTouchRootPx by remember { mutableStateOf(Offset.Zero) }
     var isRadialMenuOpen by remember { mutableStateOf(false) }
+    var isRadialNotificationBoxInteractive by remember { mutableStateOf(false) }
     var radialOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var radialGestureState by remember { mutableStateOf(RadialFanGestureState()) }
     var radialClearAllPillBounds by remember { mutableStateOf<Rect?>(null) }
@@ -524,6 +529,7 @@ fun HomeScreen(
             emptySpaceMenuExpanded = false
             isHealthPillExpanded = false
             isRadialMenuOpen = false
+            isRadialNotificationBoxInteractive = false
             radialGestureState = RadialFanGestureState()
             isBedtimeRadialMenuOpen = false
             isBedtimeRadialTapMode = false
@@ -1842,6 +1848,31 @@ fun HomeScreen(
                 }
             }
 
+            LaunchedEffect(
+                isRadialMenuOpen,
+                isRadialNotificationBoxInteractive,
+                radialGestureState.activeSlotId,
+                radialGestureState.activeSubSlotId,
+                subArcModelsByFolderId,
+            ) {
+                if (isRadialMenuOpen && isRadialNotificationBoxInteractive) {
+                    val activeFolderId = radialGestureState.activeSlotId
+                        ?.takeIf { it.startsWith("folder_") }
+                        ?.removePrefix("folder_")
+                    val activeSubModel = activeFolderId?.let { subArcModelsByFolderId[it] }
+                    val boxModel = resolveSubSlotNotificationBoxModel(
+                        subArcModel = activeSubModel,
+                        subSlotId = radialGestureState.activeSubSlotId,
+                    )
+                    if (boxModel == null || boxModel.displayedNotifications.isEmpty()) {
+                        isRadialMenuOpen = false
+                        isRadialNotificationBoxInteractive = false
+                        radialGestureState = RadialFanGestureState()
+                        radialClearAllPillBounds = null
+                    }
+                }
+            }
+
             RadialFolderMenuOverlay(
                 visible = isRadialMenuOpen,
                 originInRootPx = radialOriginInRoot,
@@ -1864,6 +1895,7 @@ fun HomeScreen(
                 subArcModelsByFolderId = subArcModelsByFolderId,
                 activeSubSlotId = radialGestureState.activeSubSlotId,
                 isNotificationBoxOpen = radialGestureState.isNotificationBoxOpen,
+                isInteractiveNotificationBox = isRadialNotificationBoxInteractive,
                 notificationBoxSelection = radialGestureState.notificationBoxSelection,
                 isClearAutoPreSelected = radialGestureState.isClearAutoPreSelected,
                 clearPreSelectEnteredAtMs = radialGestureState.clearPreSelectEnteredAtMs,
@@ -1877,6 +1909,7 @@ fun HomeScreen(
                 onClearAllPillBoundsChanged = { radialClearAllPillBounds = it },
                 onClearAllNotifications = {
                     isRadialMenuOpen = false
+                    isRadialNotificationBoxInteractive = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
                     if (state.preferences.actionButtonHapticEnabled) {
@@ -1886,6 +1919,7 @@ fun HomeScreen(
                 },
                 onOpenNotification = { item ->
                     isRadialMenuOpen = false
+                    isRadialNotificationBoxInteractive = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
                     if (state.preferences.actionButtonHapticEnabled) {
@@ -1895,6 +1929,7 @@ fun HomeScreen(
                 },
                 onLaunchPinnedApp = { app ->
                     isRadialMenuOpen = false
+                    isRadialNotificationBoxInteractive = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
                     if (state.preferences.actionButtonHapticEnabled) {
@@ -1904,6 +1939,7 @@ fun HomeScreen(
                 },
                 onOpenPinnedContactQuickReply = { quickSlot ->
                     isRadialMenuOpen = false
+                    isRadialNotificationBoxInteractive = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
                     if (state.preferences.actionButtonHapticEnabled) {
@@ -1913,12 +1949,45 @@ fun HomeScreen(
                 },
                 onClearRadialAlertItems = { items ->
                     isRadialMenuOpen = false
+                    isRadialNotificationBoxInteractive = false
                     radialGestureState = RadialFanGestureState()
                     radialClearAllPillBounds = null
                     if (state.preferences.actionButtonHapticEnabled) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
                     onClearRadialFanAlertItems(items)
+                },
+                onDismissNotificationItems = { items ->
+                    if (state.preferences.actionButtonHapticEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    onClearRadialFanAlertItems(items)
+                },
+                onOpenAdaptiveNotificationBubble = { _ ->
+                    val activeFolderId = radialGestureState.activeSlotId
+                        ?.takeIf { it.startsWith("folder_") }
+                        ?.removePrefix("folder_")
+                    val activeSubModel = activeFolderId?.let { subArcModelsByFolderId[it] }
+                    val boxModel = resolveSubSlotNotificationBoxModel(
+                        subArcModel = activeSubModel,
+                        subSlotId = RADIAL_ADAPTIVE_NOTIF_SLOT_ID,
+                    )
+                    if (boxModel != null && boxModel.displayedNotifications.isNotEmpty()) {
+                        isRadialNotificationBoxInteractive = true
+                        radialGestureState = radialGestureState.copy(
+                            tier = RadialFanTier.LEVEL_3_NOTIFICATION_BOX,
+                            activeSubSlotId = RADIAL_ADAPTIVE_NOTIF_SLOT_ID,
+                            isNotificationBoxOpen = true,
+                            notificationBoxSelection = boxModel.defaultSelection,
+                            isClearAutoPreSelected = false,
+                        )
+                    }
+                },
+                onDismissInteractiveNotificationBox = {
+                    isRadialMenuOpen = false
+                    isRadialNotificationBoxInteractive = false
+                    radialGestureState = RadialFanGestureState()
+                    radialClearAllPillBounds = null
                 },
                 safeInsets = radialSafeInsets,
             )
@@ -1994,6 +2063,7 @@ fun HomeScreen(
                             isButtonSettingsMenuExpanded = false
                             emptySpaceMenuExpanded = false
                             isRadialMenuOpen = false
+                            isRadialNotificationBoxInteractive = false
                             radialGestureState = RadialFanGestureState()
                             radialClearAllPillBounds = null
                             bedtimeRadialOriginInRoot = if (originPx != Offset.Zero) {
@@ -2153,10 +2223,12 @@ fun HomeScreen(
                     onSwipeDownLaunch = onSwipeDownButton,
                     onSwipeRightLaunch = onSwipeRightButton,
                     onRadialStart = { originPx ->
+                        VeilNotificationListener.ensureBoundAndSynced(homeContext)
                         isButtonSettingsMenuExpanded = false
                         emptySpaceMenuExpanded = false
                         isBedtimeRadialMenuOpen = false
                         isBedtimeRadialTapMode = false
+                        isRadialNotificationBoxInteractive = false
                         radialOriginInRoot = if (originPx != Offset.Zero) originPx else dualButtonBoundsInRoot.center
                         radialGestureState = RadialFanGestureState()
                         radialClearAllPillBounds = null
@@ -2215,17 +2287,65 @@ fun HomeScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                     },
-                    onRadialEnd = { committed ->
+                    onRadialEnd = radialEnd@{ committed ->
                         val finalGesture = radialGestureState
                         val commitNowMs = SystemClock.uptimeMillis()
+                        val activeFolderId = finalGesture.activeSlotId
+                            ?.takeIf { it.startsWith("folder_") }
+                            ?.removePrefix("folder_")
+                        val activeSubModel = activeFolderId?.let { subArcModelsByFolderId[it] }
+
+                        // Keep the notification box open in interactive thumb-scroll / tap / swipe mode
+                        // when the user opens the 5th notification bubble or releases before clear-grace lock-in.
+                        val releasedOnAdaptiveBubble = committed &&
+                            finalGesture.tier != RadialFanTier.CANCELLED &&
+                            !finalGesture.isNotificationBoxOpen &&
+                            finalGesture.activeSubSlotId == RADIAL_ADAPTIVE_NOTIF_SLOT_ID &&
+                            activeSubModel?.adaptiveNotificationSlot?.notifications?.isNotEmpty() == true
+                        val releasedInBoxBeforeClearGrace = committed &&
+                            finalGesture.tier != RadialFanTier.CANCELLED &&
+                            finalGesture.isNotificationBoxOpen &&
+                            activeSubModel != null &&
+                            finalGesture.notificationBoxSelection == NotificationBoxSelection.ClearAllButton &&
+                            !canCommitClearNotifications(finalGesture, commitNowMs)
+
+                        if (releasedOnAdaptiveBubble && activeSubModel != null) {
+                            val folderName = radialFanFolders
+                                .firstOrNull { it.folder.id == activeFolderId }
+                                ?.folder?.name.orEmpty()
+                            val boxModel = resolveSubSlotNotificationBoxModel(
+                                subArcModel = activeSubModel,
+                                subSlotId = RADIAL_ADAPTIVE_NOTIF_SLOT_ID,
+                                folderName = folderName,
+                            )
+                            if (boxModel != null && boxModel.displayedNotifications.isNotEmpty()) {
+                                isRadialMenuOpen = true
+                                isRadialNotificationBoxInteractive = true
+                                radialGestureState = finalGesture.copy(
+                                    tier = RadialFanTier.LEVEL_3_NOTIFICATION_BOX,
+                                    activeSubSlotId = RADIAL_ADAPTIVE_NOTIF_SLOT_ID,
+                                    isNotificationBoxOpen = true,
+                                    notificationBoxSelection = boxModel.defaultSelection,
+                                    isClearAutoPreSelected = false,
+                                )
+                                radialClearAllPillBounds = null
+                                return@radialEnd
+                            }
+                        } else if (releasedInBoxBeforeClearGrace) {
+                            isRadialMenuOpen = true
+                            isRadialNotificationBoxInteractive = true
+                            radialGestureState = finalGesture.copy(
+                                isClearAutoPreSelected = false,
+                            )
+                            radialClearAllPillBounds = null
+                            return@radialEnd
+                        }
+
                         isRadialMenuOpen = false
+                        isRadialNotificationBoxInteractive = false
                         radialGestureState = RadialFanGestureState()
                         radialClearAllPillBounds = null
                         if (committed && finalGesture.tier != RadialFanTier.CANCELLED) {
-                            val activeFolderId = finalGesture.activeSlotId
-                                ?.takeIf { it.startsWith("folder_") }
-                                ?.removePrefix("folder_")
-                            val activeSubModel = activeFolderId?.let { subArcModelsByFolderId[it] }
                             when {
                                 finalGesture.isNotificationBoxOpen && activeSubModel != null -> {
                                     val folderName = radialFanFolders

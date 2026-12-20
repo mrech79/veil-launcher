@@ -108,6 +108,7 @@ fun ActionButtonSettingsContent(
     actionButtonVerticalBias: Float,
     actionButtonHapticEnabled: Boolean = true,
     radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
+    radialFanClearSystemShade: Boolean = false,
     homeFolders: List<HomeFolderUi>,
     folderPackIcons: Map<String, ImageBitmap>,
     fanFoldersTitle: String,
@@ -123,6 +124,7 @@ fun ActionButtonSettingsContent(
     onMoveActionButtonOnHome: () -> Unit,
     onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
+    onSetRadialFanClearSystemShade: (Boolean) -> Unit = {},
     onCreateFanFolder: () -> Unit,
     onEditFanFolder: (AppFolder) -> Unit,
     onMoveFolderToDesktop: (String) -> Unit,
@@ -442,6 +444,45 @@ fun ActionButtonSettingsContent(
                     color = VeilMutedSilver,
                 )
             }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    VeilCard(
+        tier = VeilSurfaceTier.SUBTLE,
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isAdaptiveNightActive,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("setting_radial_clear_system_shade_card"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.settings_radial_clear_system_shade_title),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = VeilSilver,
+                )
+                Text(
+                    text = stringResource(R.string.settings_radial_clear_system_shade_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VeilMutedSilver,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            VeilSwitch(
+                checked = radialFanClearSystemShade,
+                onCheckedChange = onSetRadialFanClearSystemShade,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isAdaptiveNightActive,
+                modifier = Modifier.testTag("setting_radial_clear_system_shade_switch"),
+            )
         }
     }
 

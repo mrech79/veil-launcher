@@ -2,6 +2,7 @@ package com.example.service
 
 import android.app.ActivityOptions
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
 import android.app.RemoteInput
@@ -164,6 +165,13 @@ class VeilNotificationListener : NotificationListenerService() {
         fun hasNotificationAccess(context: Context): Boolean {
             val appContext = context.applicationContext
             val target = componentName(appContext)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                val grantedByManager = runCatching {
+                    nm?.isNotificationListenerAccessGranted(target)
+                }.getOrNull()
+                if (grantedByManager == true) return true
+            }
             val targetFull = target.flattenToString()
             val targetShort = target.flattenToShortString()
             val enabled = runCatching {
@@ -181,18 +189,118 @@ class VeilNotificationListener : NotificationListenerService() {
             }
         }
 
+        fun isListenerBound(): Boolean = activeInstance != null
+
         fun requestRebindIfNeeded(context: Context) {
+            ensureBoundAndSynced(context)
+        }
+
+        fun ensureBoundAndSynced(context: Context): Boolean {
             val appContext = context.applicationContext
-            if (!hasNotificationAccess(appContext)) return
-            if (activeInstance == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            if (!hasNotificationAccess(appContext)) return false
+            val instance = activeInstance
+            if (instance != null) {
+                instance.syncFromActiveNotifications(preserveIfUnavailable = true)
+                return true
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 runCatching {
                     requestRebind(componentName(appContext))
                 }
             }
+            return false
         }
 
         fun refreshActiveNotifications() {
             activeInstance?.syncFromActiveNotifications(preserveIfUnavailable = true)
+        }
+
+        /**
+         * Clears specific notification keys from the Veil hub immediately.
+         * Only cancels them from Android's system pull-down shade when [clearSystemShade] is true.
+         */
+        fun dismissKeysInVeilHub(
+            sbnKeys: Collection<String>,
+            clearSystemShade: Boolean = false,
+        ): List<String> {
+            val normalizedKeys = sbnKeys
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            if (normalizedKeys.isEmpty()) return emptyList()
+            synchronized(lock) {
+                locallyDismissedKeys.addAll(normalizedKeys)
+                if (clearSystemShade) {
+                    normalizedKeys.forEach { key ->
+                        activeEntriesByKey.remove(key)
+                        activeReplyableByKey.remove(key)
+                        activeRawPackagesByKey.remove(key)
+                    }
+                }
+                publishSnapshotLocked(isConnected = activeInstance != null)
+            }
+            if (clearSystemShade) {
+                cancelOnService(normalizedKeys)
+            }
+            return normalizedKeys
+        }
+
+        /**
+         * Clears alerts belonging ONLY to [packageName] (and matching [groupKey] within that
+         * package, or [fallbackSbnKey]) from the Veil hub without touching unrelated apps.
+         * Only cancels from the Android system pull-down shade when [clearSystemShade] is true.
+         */
+        fun clearPackageAlertsInVeilHub(
+            packageName: String,
+            userSerial: Long? = null,
+            groupKey: String? = null,
+            fallbackSbnKey: String? = null,
+            clearSystemShade: Boolean = false,
+        ): List<String> {
+            if (clearSystemShade) {
+                return cancelAllNotificationsForPackage(
+                    packageName = packageName,
+                    userSerial = userSerial,
+                    groupKey = groupKey,
+                    fallbackSbnKey = fallbackSbnKey,
+                )
+            }
+            val pkg = packageName.trim()
+            val normalizedGroupKey = groupKey?.trim()?.takeIf { it.isNotEmpty() }
+            val normalizedFallbackKey = fallbackSbnKey?.trim()?.takeIf { it.isNotEmpty() }
+            if (pkg.isEmpty() && normalizedGroupKey == null && normalizedFallbackKey == null) {
+                return emptyList()
+            }
+            val keysToDismiss = linkedSetOf<String>()
+            if (normalizedFallbackKey != null) {
+                keysToDismiss.add(normalizedFallbackKey)
+            }
+            synchronized(lock) {
+                activeEntriesByKey.values.forEach { entry ->
+                    val pkgMatch = pkg.isNotEmpty() &&
+                        entry.packageName == pkg &&
+                        (userSerial == null || entry.userSerial == userSerial)
+                    val groupMatch = normalizedGroupKey != null &&
+                        entry.groupKey == normalizedGroupKey &&
+                        (pkg.isEmpty() || entry.packageName == pkg)
+                    if (pkgMatch || groupMatch || entry.sbnKey == normalizedFallbackKey) {
+                        keysToDismiss.add(entry.sbnKey)
+                    }
+                }
+                activeReplyableByKey.values.forEach { entry ->
+                    val pkgMatch = pkg.isNotEmpty() &&
+                        entry.packageName == pkg &&
+                        (userSerial == null || entry.userSerial == userSerial)
+                    if (pkgMatch || entry.sbnKey == normalizedFallbackKey) {
+                        keysToDismiss.add(entry.sbnKey)
+                    }
+                }
+                if (keysToDismiss.isNotEmpty()) {
+                    locallyDismissedKeys.addAll(keysToDismiss)
+                    publishSnapshotLocked(isConnected = activeInstance != null)
+                }
+            }
+            return keysToDismiss.toList()
         }
 
         fun dismissForBadgeKey(badgeKey: String) {
@@ -265,7 +373,9 @@ class VeilNotificationListener : NotificationListenerService() {
                     val pkgMatch = pkg.isNotEmpty() &&
                         entry.packageName == pkg &&
                         (userSerial == null || entry.userSerial == userSerial)
-                    val groupMatch = normalizedGroupKey != null && entry.groupKey == normalizedGroupKey
+                    val groupMatch = normalizedGroupKey != null &&
+                        entry.groupKey == normalizedGroupKey &&
+                        (pkg.isEmpty() || entry.packageName == pkg)
                     if (pkgMatch || groupMatch || entry.sbnKey == normalizedFallbackKey) {
                         keysToCancel.add(entry.sbnKey)
                         entry.groupKey?.takeIf { it.isNotBlank() }?.let { matchedGroupKeys.add(it) }
@@ -285,7 +395,9 @@ class VeilNotificationListener : NotificationListenerService() {
                         val sbnPkg = sbn.packageName?.trim().orEmpty()
                         val sbnGroup = sbn.groupKey?.trim().orEmpty()
                         val matchesPackage = pkg.isNotEmpty() && sbnPkg == pkg
-                        val matchesGroup = sbnGroup.isNotEmpty() && sbnGroup in matchedGroupKeys
+                        val matchesGroup = sbnGroup.isNotEmpty() &&
+                            sbnGroup in matchedGroupKeys &&
+                            (pkg.isEmpty() || sbnPkg == pkg)
                         if (!matchesPackage && !matchesGroup && sbnKey != normalizedFallbackKey) {
                             return@forEach
                         }
@@ -1402,6 +1514,9 @@ class VeilNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
+        if (activeInstance == null) {
+            activeInstance = this
+        }
         if (sbn != null) {
             val key = sbn.key
             val pkg = sbn.packageName
@@ -1436,6 +1551,9 @@ class VeilNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         super.onNotificationRemoved(sbn)
+        if (activeInstance == null) {
+            activeInstance = this
+        }
         if (sbn != null) {
             val key = sbn.key
             synchronized(lock) {

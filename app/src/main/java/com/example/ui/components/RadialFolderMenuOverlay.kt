@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -21,6 +23,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,18 +35,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClearAll
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,6 +123,7 @@ import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -628,7 +642,12 @@ sealed interface SubArcSlot {
         val display: AdaptiveBubbleDisplay,
         val notifications: List<RadialFanNotificationItem>,
         val distinctAppCount: Int,
-    ) : SubArcSlot
+        val stackedApps: List<AppItem> = emptyList(),
+    ) : SubArcSlot {
+        val totalNotificationCount: Int get() = notifications.size
+        val latestNotification: RadialFanNotificationItem? get() = notifications.firstOrNull()
+        val showCountBadge: Boolean get() = distinctAppCount >= 2 || notifications.size >= 2
+    }
 }
 
 @Immutable
@@ -678,6 +697,7 @@ data class ExpandedNotificationBoxModel(
     val defaultSelection: NotificationBoxSelection,
     val requiresClearGrace: Boolean,
     val isSingleAppMode: Boolean,
+    val groupedAlertsBySbnKey: Map<String, List<RadialFanNotificationItem>> = emptyMap(),
 )
 
 /**
@@ -806,6 +826,7 @@ fun resolveFolderSubArcModel(
             display = display,
             notifications = nonFavoriteAlerts,
             distinctAppCount = appsByRecency.size,
+            stackedApps = appsByRecency,
         )
     }
 
@@ -1017,10 +1038,10 @@ fun hitTestRadialSubArcSlot(
 }
 
 /**
- * Builds the grouped notification box model and default one-thumb auto pre-selection:
- * - 1 app with 1+ alerts: displays ALL notifications for that app (latest first) and
- *   auto pre-selects the latest notification (row 0).
- * - 2+ apps with alerts: displays ONLY the latest notification per app (latest first) and
+ * Builds the grouped notification box model (deduplicated per chat/app) and default one-thumb auto pre-selection:
+ * - 1 app with 1+ alerts: deduplicates per chat/conversation (latest first) while preserving distinct alerts
+ *   and auto pre-selects the latest notification (row 0).
+ * - 2+ apps with alerts: deduplicates to the latest notification per app (latest first) and
  *   auto pre-selects the brighter orange "Clear Notifications" button with a short lock-in grace period.
  */
 fun buildExpandedNotificationBoxModel(
@@ -1028,7 +1049,9 @@ fun buildExpandedNotificationBoxModel(
     headerTitle: String,
     notifications: List<RadialFanNotificationItem>,
 ): ExpandedNotificationBoxModel {
-    val sortedDesc = notifications.sortedByDescending { it.timestampMs }
+    val sortedDesc = notifications
+        .sortedByDescending { it.timestampMs }
+        .distinctBy { it.sbnKey }
     val groupedByApp = linkedMapOf<String, MutableList<RadialFanNotificationItem>>()
     sortedDesc.forEach { item ->
         val appKey = item.app.componentKey.ifBlank { item.badgeKey }
@@ -1036,10 +1059,29 @@ fun buildExpandedNotificationBoxModel(
     }
 
     val isSingleApp = groupedByApp.size <= 1
+    val groupedAlertsBySbnKey = linkedMapOf<String, List<RadialFanNotificationItem>>()
     val displayed = if (isSingleApp) {
-        sortedDesc
+        val groupedByChat = linkedMapOf<String, MutableList<RadialFanNotificationItem>>()
+        sortedDesc.forEach { item ->
+            val chatKey = item.conversationId
+                ?.trim()
+                ?.lowercase()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { "conv:$it" }
+                ?: "sbn:${item.sbnKey}"
+            groupedByChat.getOrPut(chatKey) { mutableListOf() }.add(item)
+        }
+        groupedByChat.values.map { chatItems ->
+            val latest = chatItems.first()
+            groupedAlertsBySbnKey[latest.sbnKey] = chatItems
+            latest
+        }
     } else {
-        groupedByApp.values.map { it.first() }
+        groupedByApp.values.map { appItems ->
+            val latest = appItems.first()
+            groupedAlertsBySbnKey[latest.sbnKey] = appItems
+            latest
+        }
     }
     val defaultSelection = if (isSingleApp && displayed.isNotEmpty()) {
         NotificationBoxSelection.NotificationRow(0)
@@ -1054,6 +1096,7 @@ fun buildExpandedNotificationBoxModel(
         defaultSelection = defaultSelection,
         requiresClearGrace = !isSingleApp,
         isSingleAppMode = isSingleApp,
+        groupedAlertsBySbnKey = groupedAlertsBySbnKey,
     )
 }
 
@@ -1983,6 +2026,7 @@ fun RadialFolderMenuOverlay(
     subArcModelsByFolderId: Map<String, FolderSubArcModel> = emptyMap(),
     activeSubSlotId: String? = null,
     isNotificationBoxOpen: Boolean = false,
+    isInteractiveNotificationBox: Boolean = false,
     notificationBoxSelection: NotificationBoxSelection? = null,
     isClearAutoPreSelected: Boolean = false,
     clearPreSelectEnteredAtMs: Long = 0L,
@@ -1995,6 +2039,9 @@ fun RadialFolderMenuOverlay(
     onLaunchPinnedApp: (AppItem) -> Unit = {},
     onOpenPinnedContactQuickReply: (FolderQuickSlot) -> Unit = {},
     onClearRadialAlertItems: (List<RadialFanNotificationItem>) -> Unit = {},
+    onDismissNotificationItems: (List<RadialFanNotificationItem>) -> Unit = onClearRadialAlertItems,
+    onOpenAdaptiveNotificationBubble: (SubArcSlot.AdaptiveNotificationBubble) -> Unit = {},
+    onDismissInteractiveNotificationBox: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val veilTheme = LocalVeilTheme.current
@@ -2091,6 +2138,10 @@ fun RadialFolderMenuOverlay(
     val targetedIconTint = iconStyle.targetedIconTint
     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 9f), 0f) }
 
+    BackHandler(enabled = visible && isInteractiveNotificationBox) {
+        onDismissInteractiveNotificationBox()
+    }
+
     AnimatedVisibility(
         visible = visible && originInRootPx != Offset.Zero,
         enter = fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) + scaleIn(
@@ -2105,7 +2156,16 @@ fun RadialFolderMenuOverlay(
             .fillMaxSize()
             .testTag("radial_folder_menu_overlay"),
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        val scrimDismissModifier = if (isInteractiveNotificationBox) {
+            Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismissInteractiveNotificationBox,
+            )
+        } else {
+            Modifier
+        }
+        Box(modifier = Modifier.fillMaxSize().then(scrimDismissModifier)) {
             val haloScale = clampedIconScale.coerceIn(0.95f, 1.30f)
             // Soft frosted circular backdrop + spotlight cone + shimmering target halo
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -2654,6 +2714,7 @@ fun RadialFolderMenuOverlay(
                         useMonochromeIcons = useMonochromeIcons,
                         onLaunchPinnedApp = onLaunchPinnedApp,
                         onOpenPinnedContactQuickReply = onOpenPinnedContactQuickReply,
+                        onOpenAdaptiveNotificationBubble = onOpenAdaptiveNotificationBubble,
                     )
 
                     val activeBoxModel = remember(activeSubArcModel, activeSubSlotId, activeFolderUi.folder.name) {
@@ -2714,13 +2775,15 @@ fun RadialFolderMenuOverlay(
                             model = activeBoxModel,
                             boundsPx = boxBounds,
                             selection = notificationBoxSelection ?: activeBoxModel.defaultSelection,
-                            isClearAutoPreSelected = isClearAutoPreSelected,
-                            isClearLockInReady = isClearLockInReady,
+                            isInteractiveMode = isInteractiveNotificationBox,
+                            isClearAutoPreSelected = isClearAutoPreSelected && !isInteractiveNotificationBox,
+                            isClearLockInReady = if (isInteractiveNotificationBox) true else isClearLockInReady,
                             accentColor = accentColor,
                             notificationPreviewPrivacy = notificationPreviewPrivacy,
                             appPackIcons = appPackIcons,
                             useMonochromeIcons = useMonochromeIcons,
                             onOpenNotification = onOpenNotification,
+                            onDismissNotificationItems = onDismissNotificationItems,
                             onClearNotifications = {
                                 onClearRadialAlertItems(activeBoxModel.allAlertsToClear)
                             },
@@ -3233,6 +3296,9 @@ private fun RadialNotificationStackRow(
     appPackIcon: ImageBitmap?,
     useMonochromeIcons: Boolean,
     onClick: () -> Unit,
+    groupedCount: Int = 1,
+    showPerAppClearAction: Boolean = false,
+    onClearRow: (() -> Unit)? = null,
 ) {
     val rowScale by animateFloatAsState(
         targetValue = if (isSelected) 1.03f else 1.0f,
@@ -3300,7 +3366,12 @@ private fun RadialNotificationStackRow(
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(
+                    start = 10.dp,
+                    end = if (showPerAppClearAction && onClearRow != null) 2.dp else 10.dp,
+                    top = 7.dp,
+                    bottom = 7.dp,
+                ),
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -3334,16 +3405,42 @@ private fun RadialNotificationStackRow(
                 verticalArrangement = Arrangement.spacedBy(1.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                Text(
-                    text = displayTitle,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 12.5.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                    ),
-                    color = primaryInkColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        ),
+                        color = primaryInkColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (groupedCount > 1) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .widthIn(min = 18.dp)
+                                .height(16.dp)
+                                .clip(CircleShape)
+                                .background(UnreadFolderOrange.copy(alpha = 0.90f))
+                                .padding(horizontal = 4.dp)
+                                .testTag("radial_notif_row_count_${item.sbnKey}"),
+                        ) {
+                            Text(
+                                text = if (groupedCount > 99) "99+" else groupedCount.toString(),
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = displayBody,
                     style = MaterialTheme.typography.bodySmall.copy(
@@ -3354,6 +3451,20 @@ private fun RadialNotificationStackRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (showPerAppClearAction && onClearRow != null) {
+                val clearCd = stringResource(R.string.radial_notif_clear_app_cd, item.app.label)
+                IconButton(
+                    onClick = onClearRow,
+                    modifier = Modifier.testTag("radial_notif_clear_row_${item.sbnKey}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = clearCd,
+                        tint = primaryInkColor.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
     }
@@ -3518,6 +3629,7 @@ private fun RadialFolderSubArcLayer(
     useMonochromeIcons: Boolean,
     onLaunchPinnedApp: (AppItem) -> Unit,
     onOpenPinnedContactQuickReply: (FolderQuickSlot) -> Unit,
+    onOpenAdaptiveNotificationBubble: (SubArcSlot.AdaptiveNotificationBubble) -> Unit = {},
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
     val density = LocalDensity.current
@@ -3748,7 +3860,9 @@ private fun RadialFolderSubArcLayer(
                 }
 
                 is SubArcSlot.AdaptiveNotificationBubble -> {
-                    val bubbleCd = "${stringResource(R.string.radial_notif_bubble_cd)} (${slot.notifications.size})"
+                    val totalCount = slot.notifications.size
+                    val countBadgeText = if (totalCount > 99) "99+" else totalCount.toString()
+                    val bubbleCd = "${stringResource(R.string.radial_notif_bubble_cd)} ($totalCount)"
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -3769,6 +3883,7 @@ private fun RadialFolderSubArcLayer(
                                 )
                             }
                             .semantics { contentDescription = bubbleCd }
+                            .clickable { onOpenAdaptiveNotificationBubble(slot) }
                             .testTag("radial_sub_slot_adaptive_notifications"),
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -3789,57 +3904,38 @@ private fun RadialFolderSubArcLayer(
                                     packBitmap = appPackIcons[display.app.componentKey],
                                     monochrome = false,
                                 )
-                            }
-                            is AdaptiveBubbleDisplay.DualApps -> {
-                                Box(modifier = Modifier.size(34.dp)) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
+                                if (totalCount >= 2) {
+                                    SubArcOrangeCountBadge(
+                                        text = countBadgeText,
                                         modifier = Modifier
-                                            .align(Alignment.TopStart)
-                                            .size(20.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.Black.copy(alpha = 0.24f)),
-                                    ) {
-                                        MonochromeAppIcon(
-                                            app = display.firstApp,
-                                            size = 16.dp,
-                                            tint = Color.White,
-                                            showGlassBackdrop = false,
-                                            packBitmap = appPackIcons[display.firstApp.componentKey],
-                                            monochrome = false,
-                                        )
-                                    }
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .size(20.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.Black.copy(alpha = 0.28f))
-                                            .border(0.75.dp, Color.White.copy(alpha = 0.50f), CircleShape),
-                                    ) {
-                                        MonochromeAppIcon(
-                                            app = display.secondApp,
-                                            size = 16.dp,
-                                            tint = Color.White,
-                                            showGlassBackdrop = false,
-                                            packBitmap = appPackIcons[display.secondApp.componentKey],
-                                            monochrome = false,
-                                        )
-                                    }
+                                            .align(Alignment.TopEnd)
+                                            .testTag("radial_adaptive_count_badge"),
+                                    )
                                 }
                             }
-                            is AdaptiveBubbleDisplay.OverflowApps -> {
-                                MonochromeAppIcon(
-                                    app = display.mostRecentApp,
-                                    size = 24.dp,
-                                    tint = Color.White,
-                                    showGlassBackdrop = false,
-                                    packBitmap = appPackIcons[display.mostRecentApp.componentKey],
-                                    monochrome = false,
+                            is AdaptiveBubbleDisplay.DualApps -> {
+                                AdaptiveStackedAppIcons(
+                                    primaryApp = display.firstApp,
+                                    secondaryApp = display.secondApp,
+                                    tertiaryApp = null,
+                                    appPackIcons = appPackIcons,
                                 )
                                 SubArcOrangeCountBadge(
-                                    text = "+${display.additionalAppCount}",
+                                    text = countBadgeText,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .testTag("radial_adaptive_count_badge"),
+                                )
+                            }
+                            is AdaptiveBubbleDisplay.OverflowApps -> {
+                                AdaptiveStackedAppIcons(
+                                    primaryApp = display.mostRecentApp,
+                                    secondaryApp = slot.stackedApps.getOrNull(1),
+                                    tertiaryApp = slot.stackedApps.getOrNull(2),
+                                    appPackIcons = appPackIcons,
+                                )
+                                SubArcOrangeCountBadge(
+                                    text = countBadgeText,
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .testTag("radial_adaptive_overflow_badge"),
@@ -3849,6 +3945,81 @@ private fun RadialFolderSubArcLayer(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Stacked multi-app icons inside the 5th notification bubble, keeping the most recent app
+ * prominent in the foreground while tucking secondary app icons behind it.
+ */
+@Composable
+private fun AdaptiveStackedAppIcons(
+    primaryApp: AppItem,
+    secondaryApp: AppItem?,
+    tertiaryApp: AppItem?,
+    appPackIcons: Map<String, ImageBitmap>,
+) {
+    Box(modifier = Modifier.size(36.dp)) {
+        if (tertiaryApp != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .size(15.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.28f))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.36f), CircleShape),
+            ) {
+                MonochromeAppIcon(
+                    app = tertiaryApp,
+                    size = 11.dp,
+                    tint = Color.White,
+                    showGlassBackdrop = false,
+                    packBitmap = appPackIcons[tertiaryApp.componentKey],
+                    monochrome = false,
+                )
+            }
+        }
+        if (secondaryApp != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .size(19.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.30f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.48f), CircleShape),
+            ) {
+                MonochromeAppIcon(
+                    app = secondaryApp,
+                    size = 14.dp,
+                    tint = Color.White,
+                    showGlassBackdrop = false,
+                    packBitmap = appPackIcons[secondaryApp.componentKey],
+                    monochrome = false,
+                )
+            }
+        }
+        // Most recent app sits prominently in the foreground
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .zIndex(1f)
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF1A0900).copy(alpha = 0.34f))
+                .border(1.25.dp, Color.White.copy(alpha = 0.90f), CircleShape),
+        ) {
+            MonochromeAppIcon(
+                app = primaryApp,
+                size = 19.dp,
+                tint = Color.White,
+                showGlassBackdrop = false,
+                packBitmap = appPackIcons[primaryApp.componentKey],
+                monochrome = false,
+            )
         }
     }
 }
@@ -3880,10 +4051,134 @@ private fun SubArcOrangeCountBadge(
 }
 
 @Composable
+private fun SwipeableRadialNotificationRow(
+    item: RadialFanNotificationItem,
+    isSelected: Boolean,
+    isSwipeEnabled: Boolean,
+    groupedCount: Int,
+    primaryInkColor: Color,
+    accentColor: Color,
+    notificationPreviewPrivacy: String,
+    appPackIcon: ImageBitmap?,
+    useMonochromeIcons: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val dismissThresholdPx = with(density) { 86.dp.toPx() }
+    val offsetX = remember(item.sbnKey) { Animatable(0f) }
+
+    val dragProgress = (abs(offsetX.value) / dismissThresholdPx).coerceIn(0f, 1f)
+    val swipeModifier = if (isSwipeEnabled) {
+        Modifier.draggable(
+            orientation = Orientation.Horizontal,
+            state = rememberDraggableState { delta ->
+                scope.launch {
+                    offsetX.snapTo(offsetX.value + delta)
+                }
+            },
+            onDragStopped = { velocity ->
+                val shouldDismiss = abs(offsetX.value) >= dismissThresholdPx || abs(velocity) >= 950f
+                if (shouldDismiss) {
+                    val direction = when {
+                        offsetX.value > 0f -> 1f
+                        offsetX.value < 0f -> -1f
+                        velocity >= 0f -> 1f
+                        else -> -1f
+                    }
+                    scope.launch {
+                        offsetX.animateTo(
+                            targetValue = direction * dismissThresholdPx * 2.4f,
+                            animationSpec = tween(durationMillis = 150),
+                        )
+                        onDismiss()
+                    }
+                } else {
+                    scope.launch {
+                        offsetX.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                        )
+                    }
+                }
+            },
+        )
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(swipeModifier),
+    ) {
+        if (dragProgress > 0.02f) {
+            val alignEnd = offsetX.value < 0f
+            Box(
+                contentAlignment = if (alignEnd) Alignment.CenterEnd else Alignment.CenterStart,
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(UnreadFolderOrange.copy(alpha = (0.35f + 0.55f * dragProgress).coerceAtMost(0.90f)))
+                    .padding(horizontal = 14.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ClearAll,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.radial_notif_dismiss_label),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationX = offsetX.value
+                    alpha = (1f - dragProgress * 0.25f).coerceIn(0.65f, 1f)
+                },
+        ) {
+            RadialNotificationStackRow(
+                item = item,
+                isSelected = isSelected,
+                primaryInkColor = primaryInkColor,
+                accentColor = accentColor,
+                notificationPreviewPrivacy = notificationPreviewPrivacy,
+                appPackIcon = appPackIcon,
+                useMonochromeIcons = useMonochromeIcons,
+                onClick = onOpen,
+                groupedCount = groupedCount,
+                showPerAppClearAction = isSwipeEnabled,
+                onClearRow = if (isSwipeEnabled) onDismiss else null,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ExpandedRadialNotificationBox(
     model: ExpandedNotificationBoxModel,
     boundsPx: Rect,
     selection: NotificationBoxSelection,
+    isInteractiveMode: Boolean = false,
     isClearAutoPreSelected: Boolean,
     isClearLockInReady: Boolean,
     accentColor: Color,
@@ -3891,6 +4186,7 @@ private fun ExpandedRadialNotificationBox(
     appPackIcons: Map<String, ImageBitmap>,
     useMonochromeIcons: Boolean,
     onOpenNotification: (RadialFanNotificationItem) -> Unit,
+    onDismissNotificationItems: (List<RadialFanNotificationItem>) -> Unit = {},
     onClearNotifications: () -> Unit,
 ) {
     val veilTheme = LocalVeilTheme.current
@@ -3910,19 +4206,18 @@ private fun ExpandedRadialNotificationBox(
     val primaryInk = surfaceVisuals.effectiveContentColor
     val mutedInk = primaryInk.copy(alpha = 0.72f)
 
-    // Sliding window of up to 4 rows (latest first at index 0 -> top)
     val notifications = model.displayedNotifications
+    val listState = rememberLazyListState()
     val activeRowIdx = (selection as? NotificationBoxSelection.NotificationRow)?.index ?: 0
-    val maxVisible = 4
-    val windowStart = if (notifications.size <= maxVisible) {
-        0
-    } else {
-        (activeRowIdx - 1).coerceIn(0, notifications.size - maxVisible)
-    }
-    val windowEnd = minOf(notifications.size, windowStart + maxVisible)
-    val visibleIndices = (windowStart until windowEnd).toList()
 
-    val isClearSelected = selection == NotificationBoxSelection.ClearAllButton
+    // Keep the scrubbed row smoothly scrolled into view during one-thumb gesture navigation
+    LaunchedEffect(activeRowIdx, isInteractiveMode, notifications.size) {
+        if (!isInteractiveMode && activeRowIdx in notifications.indices) {
+            listState.animateScrollToItem(activeRowIdx)
+        }
+    }
+
+    val isClearSelected = !isInteractiveMode && selection == NotificationBoxSelection.ClearAllButton
     val clearButtonScale by animateFloatAsState(
         targetValue = if (isClearSelected) 1.03f else 1.0f,
         animationSpec = spring(
@@ -3974,6 +4269,11 @@ private fun ExpandedRadialNotificationBox(
         modifier = Modifier
             .offset { IntOffset(boundsPx.left.roundToInt(), boundsPx.top.roundToInt()) }
             .width(widthDp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
             .veilSurface(
                 tier = VeilSurfaceTier.OVERLAY,
                 componentKey = VeilComponentKeys.NOTIFICATIONS,
@@ -4013,7 +4313,11 @@ private fun ExpandedRadialNotificationBox(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = stringResource(R.string.radial_notif_scrub_hint),
+                    text = if (isInteractiveMode) {
+                        stringResource(R.string.radial_notif_interactive_hint)
+                    } else {
+                        stringResource(R.string.radial_notif_scrub_hint)
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
@@ -4023,22 +4327,35 @@ private fun ExpandedRadialNotificationBox(
                 )
             }
 
-            Column(
+            // Thumb-scrollable deduplicated notification stack (with swipe-to-dismiss & per-app clear)
+            LazyColumn(
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth(),
+                userScrollEnabled = isInteractiveMode,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 252.dp)
+                    .testTag("radial_expanded_notification_list"),
             ) {
-                visibleIndices.forEach { idx ->
-                    val item = notifications[idx]
-                    val isRowSelected = selection == NotificationBoxSelection.NotificationRow(idx)
-                    RadialNotificationStackRow(
+                itemsIndexed(
+                    items = notifications,
+                    key = { _, item -> item.sbnKey },
+                ) { idx, item ->
+                    val isRowSelected = !isInteractiveMode && selection == NotificationBoxSelection.NotificationRow(idx)
+                    val groupedForRow = model.groupedAlertsBySbnKey[item.sbnKey].orEmpty()
+                        .ifEmpty { listOf(item) }
+                    SwipeableRadialNotificationRow(
                         item = item,
                         isSelected = isRowSelected,
+                        isSwipeEnabled = isInteractiveMode,
+                        groupedCount = groupedForRow.size,
                         primaryInkColor = primaryInk,
                         accentColor = accentColor,
                         notificationPreviewPrivacy = notificationPreviewPrivacy,
                         appPackIcon = appPackIcons[item.app.componentKey],
                         useMonochromeIcons = useMonochromeIcons,
-                        onClick = { onOpenNotification(item) },
+                        onOpen = { onOpenNotification(item) },
+                        onDismiss = { onDismissNotificationItems(groupedForRow) },
                     )
                 }
             }

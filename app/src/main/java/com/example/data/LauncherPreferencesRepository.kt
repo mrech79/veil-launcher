@@ -147,6 +147,7 @@ class LauncherPreferencesRepository(
         val ACTION_BUTTON_VERTICAL_BIAS = floatPreferencesKey("action_button_vertical_bias")
         val ACTION_BUTTON_HAPTIC_ENABLED = booleanPreferencesKey("action_button_haptic_enabled")
         val RADIAL_TIER_SLIDE_DISTANCE_DP = floatPreferencesKey("radial_tier_slide_distance_dp")
+        val RADIAL_FAN_CLEAR_SYSTEM_SHADE = booleanPreferencesKey("radial_fan_clear_system_shade")
         val ACTION_BUTTON_DYNAMIC_COLOR = booleanPreferencesKey("action_button_dynamic_color")
         val ACTION_BUTTON_COLOR_ARGB = longPreferencesKey("action_button_color_argb")
         val ACTION_BUTTON_ICON_COLOR_ARGB = longPreferencesKey("action_button_icon_color_argb")
@@ -369,6 +370,7 @@ class LauncherPreferencesRepository(
                 RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
                 RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
             ),
+            radialFanClearSystemShade = prefs[Keys.RADIAL_FAN_CLEAR_SYSTEM_SHADE] ?: false,
             actionButtonDynamicColor = prefs[Keys.ACTION_BUTTON_DYNAMIC_COLOR] ?: false,
             actionButtonColorArgb = prefs[Keys.ACTION_BUTTON_COLOR_ARGB],
             actionButtonIconColorArgb = prefs[Keys.ACTION_BUTTON_ICON_COLOR_ARGB],
@@ -688,6 +690,7 @@ class LauncherPreferencesRepository(
             actionButtonVerticalBias = current.actionButtonVerticalBias,
             actionButtonHapticEnabled = current.actionButtonHapticEnabled,
             radialTierSlideDistanceDp = current.radialTierSlideDistanceDp,
+            radialFanClearSystemShade = current.radialFanClearSystemShade,
             actionButtonDynamicColor = current.actionButtonDynamicColor,
             actionButtonColorArgb = current.actionButtonColorArgb,
             actionButtonIconColorArgb = current.actionButtonIconColorArgb,
@@ -841,6 +844,7 @@ class LauncherPreferencesRepository(
                 RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
                 RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
             )
+            prefs[Keys.RADIAL_FAN_CLEAR_SYSTEM_SHADE] = parsed.radialFanClearSystemShade
             prefs[Keys.ACTION_BUTTON_DYNAMIC_COLOR] = parsed.actionButtonDynamicColor
             if (parsed.actionButtonColorArgb == null) prefs.remove(Keys.ACTION_BUTTON_COLOR_ARGB)
             else prefs[Keys.ACTION_BUTTON_COLOR_ARGB] = parsed.actionButtonColorArgb
@@ -2002,6 +2006,12 @@ class LauncherPreferencesRepository(
         )
         context.launcherDataStore.edit {
             it[Keys.RADIAL_TIER_SLIDE_DISTANCE_DP] = clamped
+        }
+    }
+
+    suspend fun setRadialFanClearSystemShade(enabled: Boolean) {
+        context.launcherDataStore.edit {
+            it[Keys.RADIAL_FAN_CLEAR_SYSTEM_SHADE] = enabled
         }
     }
 

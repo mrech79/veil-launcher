@@ -767,10 +767,15 @@
     <string name="folder_quick_slot_remove_cd">Remove quick-drag slot</string>
     <string name="folder_quick_slot_add_cd">Add quick-drag slot %1$d</string>
     <string name="radial_notif_clear_one">Clear Notification</string>
-    <string name="radial_notif_clear_many">Clear Notifications</string>
+    <string name="radial_notif_clear_many">Clear Notifications (%1$d)</string>
     <string name="radial_notif_clear_hold_hint">Hold briefly to arm…</string>
     <string name="radial_notif_scrub_hint">Slide ↑↓ · Release</string>
+    <string name="radial_notif_interactive_hint">Tap to open · Swipe to clear</string>
+    <string name="radial_notif_clear_app_cd">Clear alerts for %1$s</string>
+    <string name="radial_notif_dismiss_label">Dismiss</string>
     <string name="radial_notif_bubble_cd">Folder notifications</string>
+    <string name="settings_radial_clear_system_shade_title">Also clear system shade</string>
+    <string name="settings_radial_clear_system_shade_desc">When off, opening or clearing fan alerts clears only the Veil hub and keeps system pull-down notifications</string>
     <string name="radial_menu_release_to_cancel">Release to Cancel</string>
     <string name="radial_menu_slide_up_shortcuts">Slide ↑ for Shortcuts</string>
     <string name="radial_menu_level2_scrub_hint">Slide ←→ · ↓ Back</string>

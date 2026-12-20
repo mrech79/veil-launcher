@@ -894,6 +894,12 @@ class LauncherViewModel(
                 IntentFilter(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED),
             )
         }
+        VeilNotificationListener.ensureBoundAndSynced(appContext)
+        viewModelScope.launch {
+            VeilNotificationListener.listenerConnectionTick.collect {
+                hasNotificationAccessFlow.value = VeilNotificationListener.hasNotificationAccess(appContext)
+            }
+        }
         viewModelScope.launch {
             installedAppsFlow.collect { apps ->
                 if (apps.isNotEmpty()) {
@@ -1063,7 +1069,7 @@ class LauncherViewModel(
         val granted = VeilNotificationListener.hasNotificationAccess(appContext)
         hasNotificationAccessFlow.value = granted
         if (granted) {
-            VeilNotificationListener.requestRebindIfNeeded(appContext)
+            VeilNotificationListener.ensureBoundAndSynced(appContext)
             interactionStateFlow.update {
                 if (it.isNotificationAccessPromptDismissed) {
                     it.copy(isNotificationAccessPromptDismissed = false)
@@ -3005,12 +3011,23 @@ class LauncherViewModel(
     }
 
     /**
-     * Clears active notifications from the 5-way radial fan ONLY without canceling
-     * them from the Android system notification shade.
+     * Clears active notifications from the 5-way radial fan hub.
+     * Respects [LauncherPreferences.radialFanClearSystemShade] so the Android system
+     * pull-down shade is untouched unless explicitly configured.
      */
     fun clearRadialFanNotifications() {
+        val clearSystemShade = uiState.value.preferences.radialFanClearSystemShade
         val snapshotEntries = VeilNotificationListener.snapshotFlow.value.notifications
         val visibleItems = uiState.value.radialFanNotificationsByFolderId.values.flatten()
+        val allKeys = (snapshotEntries.map { it.sbnKey } + visibleItems.map { it.sbnKey }).distinct()
+        if (clearSystemShade) {
+            VeilNotificationListener.dismissAll()
+        } else if (allKeys.isNotEmpty()) {
+            VeilNotificationListener.dismissKeysInVeilHub(
+                sbnKeys = allKeys,
+                clearSystemShade = false,
+            )
+        }
         interactionStateFlow.update { current ->
             val nextDismissed = current.dismissedRadialFanNotificationTimestamps.toMutableMap()
             snapshotEntries.forEach { entry ->
@@ -3026,21 +3043,18 @@ class LauncherViewModel(
     }
 
     /**
-     * Clears a targeted list of radial notification items (from the 5th adaptive bubble
-     * or a pinned favorite app's expanded notification box).
+     * Clears a targeted list of radial notification items (from swiping a row, per-app clear,
+     * or the box Clear Notifications action) without affecting unrelated apps.
+     * Respects [LauncherPreferences.radialFanClearSystemShade] before canceling on the system shade.
      */
     fun clearRadialFanAlertItems(items: List<RadialFanNotificationItem>) {
         if (items.isEmpty()) return
-        val badgeKeys = items.map { it.badgeKey }.toSet()
-        if (badgeKeys.isNotEmpty()) {
-            VeilNotificationListener.dismissBatch(badgeKeys)
-        }
-        val distinctPackages = items.map { it.packageName }.distinct()
-        distinctPackages.forEach { pkg ->
-            val fallbackKey = items.firstOrNull { it.packageName == pkg }?.sbnKey.orEmpty()
-            VeilNotificationListener.cancelAllNotificationsForPackage(
-                packageName = pkg,
-                fallbackSbnKey = fallbackKey,
+        val clearSystemShade = uiState.value.preferences.radialFanClearSystemShade
+        val targetKeys = items.map { it.sbnKey }.filter { it.isNotBlank() }.distinct()
+        if (targetKeys.isNotEmpty()) {
+            VeilNotificationListener.dismissKeysInVeilHub(
+                sbnKeys = targetKeys,
+                clearSystemShade = clearSystemShade,
             )
         }
         interactionStateFlow.update { current ->
@@ -3064,36 +3078,34 @@ class LauncherViewModel(
             launchApp(item.app)
         }
 
+        val clearSystemShade = uiState.value.preferences.radialFanClearSystemShade
         val matchingSnapshotEntries = VeilNotificationListener.snapshotFlow.value.notifications
             .filter { entry ->
-                entry.packageName == item.packageName ||
+                entry.sbnKey == item.sbnKey ||
                     entry.badgeKey == item.badgeKey ||
-                    entry.sbnKey == item.sbnKey ||
-                    (!item.groupKey.isNullOrBlank() && entry.groupKey == item.groupKey)
+                    (entry.packageName == item.packageName && entry.userSerial == item.app.userSerialNumber) ||
+                    (!item.groupKey.isNullOrBlank() &&
+                        entry.groupKey == item.groupKey &&
+                        entry.packageName == item.packageName)
             }
         val matchingVisibleItems = uiState.value.radialFanNotificationsByFolderId.values
             .flatten()
             .filter { candidate ->
-                candidate.packageName == item.packageName ||
+                candidate.sbnKey == item.sbnKey ||
                     candidate.badgeKey == item.badgeKey ||
-                    candidate.sbnKey == item.sbnKey ||
-                    (!item.groupKey.isNullOrBlank() && candidate.groupKey == item.groupKey)
+                    (candidate.packageName == item.packageName && candidate.app.userSerialNumber == item.app.userSerialNumber) ||
+                    (!item.groupKey.isNullOrBlank() &&
+                        candidate.groupKey == item.groupKey &&
+                        candidate.packageName == item.packageName)
             }
 
-        val canceledKeys = if (!item.groupKey.isNullOrBlank()) {
-            VeilNotificationListener.cancelGroup(
-                packageName = item.packageName,
-                groupKey = item.groupKey,
-                fallbackSbnKey = item.sbnKey,
-            )
-        } else {
-            VeilNotificationListener.cancelAllNotificationsForPackage(
-                packageName = item.packageName,
-                userSerial = item.app.userSerialNumber,
-                groupKey = item.groupKey,
-                fallbackSbnKey = item.sbnKey,
-            )
-        }
+        val clearedKeys = VeilNotificationListener.clearPackageAlertsInVeilHub(
+            packageName = item.packageName,
+            userSerial = item.app.userSerialNumber,
+            groupKey = item.groupKey,
+            fallbackSbnKey = item.sbnKey,
+            clearSystemShade = clearSystemShade,
+        )
 
         val maxObservedTs = maxOf(
             item.timestampMs,
@@ -3112,7 +3124,7 @@ class LauncherViewModel(
                 val prev = nextDismissed[visible.sbnKey] ?: Long.MIN_VALUE
                 nextDismissed[visible.sbnKey] = maxOf(prev, visible.timestampMs)
             }
-            canceledKeys.forEach { key ->
+            clearedKeys.forEach { key ->
                 val prev = nextDismissed[key] ?: Long.MIN_VALUE
                 nextDismissed[key] = maxOf(prev, maxObservedTs)
             }
@@ -3231,6 +3243,12 @@ class LauncherViewModel(
     fun setRadialTierSlideDistanceDp(distanceDp: Float) {
         viewModelScope.launch {
             prefsRepository.setRadialTierSlideDistanceDp(distanceDp)
+        }
+    }
+
+    fun setRadialFanClearSystemShade(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setRadialFanClearSystemShade(enabled)
         }
     }
 
