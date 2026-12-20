@@ -4,6 +4,8 @@ import android.graphics.Color as AndroidColor
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import androidx.compose.animation.core.Animatable
@@ -58,6 +60,9 @@ enum class WeatherVisualProfile {
     CLEAR_NIGHT,
 }
 
+internal const val SKY_CLOUD_MAX_Y_NORM = 0.48f
+internal const val SKY_HORIZON_FADE_START = 0.34f
+internal const val SKY_HORIZON_FADE_END = 0.54f
 internal const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.58f
 internal const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = 0.78f
 
@@ -623,9 +628,9 @@ private fun DrawScope.drawOvercast(
         drawRadialEllipse(
             nativeCanvas = native,
             cx = w * 0.68f,
-            cy = h * 0.19f,
+            cy = h * 0.18f,
             rx = sunRadius * 1.15f,
-            ry = sunRadius * 0.92f,
+            ry = min(sunRadius * 0.92f, h * 0.24f),
             angleDeg = 0f,
             shader = res.mutedSunShader,
             paint = res.shaderPaint,
@@ -633,7 +638,7 @@ private fun DrawScope.drawOvercast(
             alpha = sunBreath * masterAlpha,
         )
 
-        // 3 distinct parallax layers of sculpted cumulus/stratus cloud formations in the upper half of the screen.
+        // 3 distinct parallax layers of sculpted cumulus/stratus cloud formations in the upper sky with horizon fade.
         drawCloudFormations(
             nativeCanvas = native,
             width = w,
@@ -643,8 +648,7 @@ private fun DrawScope.drawOvercast(
             bodyShaders = res.overcastCloudBodyShaders,
             highlightShaders = res.overcastCloudHighlightShaders,
             shadowShaders = res.overcastCloudShadowShaders,
-            paint = res.shaderPaint,
-            matrix = res.matrix,
+            res = res,
             masterAlpha = masterAlpha,
         )
     }
@@ -661,7 +665,7 @@ private fun DrawScope.drawFog(
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // Ground-hugging atmospheric mist veil concentrated in the lower-to-mid screen (upper sky stays clearer).
+        // Upper-sky atmospheric mist veil fading cleanly to 0% by the horizon so lower wallpaper stays sharp.
         drawFullVerticalGradient(
             nativeCanvas = native,
             width = w,
@@ -672,64 +676,66 @@ private fun DrawScope.drawFog(
             alpha = masterAlpha,
         )
 
-        // Slow-rolling, ground-hugging mist banks in lower-to-mid screen with horizontal drift and soft opacity waves.
-        for (i in res.fogBanks.indices) {
-            val bank = res.fogBanks[i]
-            val rx = w * bank.rxNorm
-            val ry = h * bank.ryNorm
-            val spanX = w + rx * 2.4f
-            val uX = wrap01(bank.phaseX + bank.speedX * t)
-            val cx = -rx * 1.2f + uX * spanX
-            val bobY = sin((2.0 * PI * t / bank.bobPeriodSec) + bank.breathPhase).toFloat() * h * 0.014f
-            val cy = h * bank.yNorm + bobY
+        // Slow-drifting upper-sky mist banks masked smoothly to 0% opacity by the horizon.
+        drawWithHorizonFadeMask(native, w, h, res) {
+            for (i in res.fogBanks.indices) {
+                val bank = res.fogBanks[i]
+                val rx = w * bank.rxNorm
+                val ry = h * bank.ryNorm
+                val spanX = w + rx * 2.4f
+                val uX = wrap01(bank.phaseX + bank.speedX * t)
+                val cx = -rx * 1.2f + uX * spanX
+                val bobY = sin((2.0 * PI * t / bank.bobPeriodSec) + bank.breathPhase).toFloat() * h * 0.008f
+                val cy = (h * bank.yNorm + bobY).coerceAtMost((h * SKY_CLOUD_MAX_Y_NORM - ry).coerceAtLeast(0f))
 
-            // Soft dual-harmonic opacity wave so mist banks thicken and thin organically as they drift.
-            val primaryWave = 0.5f + 0.5f * sin((2.0 * PI * t / bank.breathPeriodSec) + bank.breathPhase).toFloat()
-            val rippleWave = 0.5f + 0.5f * cos((2.0 * PI * t / (bank.breathPeriodSec * 0.57)) + uX * 4.2).toFloat()
-            val opacityWave = primaryWave * 0.72f + rippleWave * 0.28f
-            val bankAlpha = (bank.minAlpha + (bank.maxAlpha - bank.minAlpha) * opacityWave) * masterAlpha
-            val shader = res.fogBankShaders[bank.shaderIndex]
+                // Soft dual-harmonic opacity wave so mist banks thicken and thin organically as they drift.
+                val primaryWave = 0.5f + 0.5f * sin((2.0 * PI * t / bank.breathPeriodSec) + bank.breathPhase).toFloat()
+                val rippleWave = 0.5f + 0.5f * cos((2.0 * PI * t / (bank.breathPeriodSec * 0.57)) + uX * 4.2).toFloat()
+                val opacityWave = primaryWave * 0.72f + rippleWave * 0.28f
+                val bankAlpha = (bank.minAlpha + (bank.maxAlpha - bank.minAlpha) * opacityWave) * masterAlpha
+                val shader = res.fogBankShaders[bank.shaderIndex]
 
-            // Main low-lying rolling mist belly
-            drawRadialEllipse(
-                nativeCanvas = native,
-                cx = cx,
-                cy = cy,
-                rx = rx,
-                ry = ry,
-                angleDeg = 0f,
-                shader = shader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = bankAlpha,
-            )
+                // Main upper-sky rolling mist belly
+                drawRadialEllipse(
+                    nativeCanvas = native,
+                    cx = cx,
+                    cy = cy,
+                    rx = rx,
+                    ry = ry,
+                    angleDeg = 0f,
+                    shader = shader,
+                    paint = res.shaderPaint,
+                    matrix = res.matrix,
+                    alpha = bankAlpha,
+                )
 
-            // Trailing & leading wispy mist shoulders for layered rolling bank silhouette
-            val wispShift = sin((2.0 * PI * t / (bank.bobPeriodSec * 1.15)) + bank.breathPhase * 1.4).toFloat() * rx * 0.08f
-            drawRadialEllipse(
-                nativeCanvas = native,
-                cx = cx - rx * 0.44f + wispShift,
-                cy = cy - ry * 0.20f,
-                rx = rx * 0.72f,
-                ry = ry * 0.76f,
-                angleDeg = 0f,
-                shader = shader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = bankAlpha * 0.68f,
-            )
-            drawRadialEllipse(
-                nativeCanvas = native,
-                cx = cx + rx * 0.42f - wispShift,
-                cy = cy + ry * 0.14f,
-                rx = rx * 0.68f,
-                ry = ry * 0.72f,
-                angleDeg = 0f,
-                shader = shader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = bankAlpha * 0.62f,
-            )
+                // Trailing & leading wispy mist shoulders for layered rolling bank silhouette
+                val wispShift = sin((2.0 * PI * t / (bank.bobPeriodSec * 1.15)) + bank.breathPhase * 1.4).toFloat() * rx * 0.08f
+                drawRadialEllipse(
+                    nativeCanvas = native,
+                    cx = cx - rx * 0.44f + wispShift,
+                    cy = cy - ry * 0.20f,
+                    rx = rx * 0.72f,
+                    ry = ry * 0.76f,
+                    angleDeg = 0f,
+                    shader = shader,
+                    paint = res.shaderPaint,
+                    matrix = res.matrix,
+                    alpha = bankAlpha * 0.68f,
+                )
+                drawRadialEllipse(
+                    nativeCanvas = native,
+                    cx = cx + rx * 0.42f - wispShift,
+                    cy = cy + ry * 0.14f,
+                    rx = rx * 0.68f,
+                    ry = ry * 0.72f,
+                    angleDeg = 0f,
+                    shader = shader,
+                    paint = res.shaderPaint,
+                    matrix = res.matrix,
+                    alpha = bankAlpha * 0.62f,
+                )
+            }
         }
     }
 }
@@ -798,7 +804,7 @@ private fun DrawScope.drawPreStormOvercast(
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // 1. Heavy, brooding dark-grey atmospheric canopy wash across upper 60-70% with lighter horizon break.
+        // 1. Brooding dark-grey atmospheric canopy wash confined to upper sky, fading to 0% by horizon.
         drawFullVerticalGradient(
             nativeCanvas = native,
             width = w,
@@ -809,22 +815,24 @@ private fun DrawScope.drawPreStormOvercast(
             alpha = masterAlpha,
         )
 
-        // 2. Slightly lighter pale slate break near the horizon under the storm shelf.
+        // 2. Subtle pale slate break along the upper-sky horizon rim beneath the storm shelf (masked to 0% at horizon).
         val breakBreath = 0.88f + 0.12f * sin((2.0 * PI * t / 14.0)).toFloat()
-        drawRadialEllipse(
-            nativeCanvas = native,
-            cx = w * 0.50f,
-            cy = h * 0.78f,
-            rx = w * 1.10f,
-            ry = h * 0.16f,
-            angleDeg = 0f,
-            shader = res.preStormHorizonBreakShader,
-            paint = res.shaderPaint,
-            matrix = res.matrix,
-            alpha = 0.42f * breakBreath * masterAlpha,
-        )
+        drawWithHorizonFadeMask(native, w, h, res) {
+            drawRadialEllipse(
+                nativeCanvas = native,
+                cx = w * 0.50f,
+                cy = h * 0.43f,
+                rx = w * 1.05f,
+                ry = h * 0.085f,
+                angleDeg = 0f,
+                shader = res.preStormHorizonBreakShader,
+                paint = res.shaderPaint,
+                matrix = res.matrix,
+                alpha = 0.24f * breakBreath * masterAlpha,
+            )
+        }
 
-        // 3. Multi-layered brooding dark-grey cloud canopy spanning the upper 60-70% of the screen.
+        // 3. Multi-layered brooding dark-grey cloud canopy strictly in the upper sky with soft horizon fade.
         drawCloudLayers(
             nativeCanvas = native,
             width = w,
@@ -832,8 +840,7 @@ private fun DrawScope.drawPreStormOvercast(
             t = t,
             layers = res.preStormClouds,
             shaders = res.preStormCloudShaders,
-            paint = res.shaderPaint,
-            matrix = res.matrix,
+            res = res,
             masterAlpha = masterAlpha,
         )
     }
@@ -908,44 +915,47 @@ private fun DrawScope.drawDuskDawn(
             native.drawCircle(star.xNorm * w, star.yNorm * h, star.radiusDp.dp.toPx(), res.fillPaint)
         }
 
-        // 4. Soft twilight cloud deck with gentle muted apricot undersides beneath slate dusk cloud tops.
-        for (i in res.duskDawnClouds.indices) {
-            val puff = res.duskDawnClouds[i]
-            val rx = w * puff.rxNorm
-            val ry = h * puff.ryNorm
-            val spanX = w + rx * 2.2f
-            val uX = wrap01(puff.phaseX + puff.speedX * t)
-            val cx = -rx * 1.1f + uX * spanX
-            val undulateY = sin((2.0 * PI * t / puff.bobPeriodSec) + puff.bobPhase).toFloat() * h * 0.009f
-            val cy = h * puff.yNorm + undulateY
+        // 4. Soft twilight cloud deck confined to upper sky with soft horizon fade-out.
+        drawWithHorizonFadeMask(native, w, h, res) {
+            for (i in res.duskDawnClouds.indices) {
+                val puff = res.duskDawnClouds[i]
+                val rx = w * puff.rxNorm
+                val ry = h * puff.ryNorm
+                val spanX = w + rx * 2.2f
+                val uX = wrap01(puff.phaseX + puff.speedX * t)
+                val cx = -rx * 1.1f + uX * spanX
+                val undulateY = sin((2.0 * PI * t / puff.bobPeriodSec) + puff.bobPhase).toFloat() * h * 0.007f
+                val maxCenterY = (h * SKY_CLOUD_MAX_Y_NORM - ry * 1.05f).coerceAtLeast(0f)
+                val cy = (h * puff.yNorm + undulateY).coerceAtMost(maxCenterY)
 
-            // Soft backlit cloud underside.
-            drawRadialEllipse(
-                nativeCanvas = native,
-                cx = cx,
-                cy = cy + ry * 0.30f,
-                rx = rx * 0.96f,
-                ry = ry * 0.72f,
-                angleDeg = 0f,
-                shader = res.duskCloudUndersideShaders[puff.shaderIndex],
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = (puff.alpha * 0.44f).coerceAtMost(0.26f) * effectiveAlpha,
-            )
+                // Soft backlit cloud underside.
+                drawRadialEllipse(
+                    nativeCanvas = native,
+                    cx = cx,
+                    cy = cy + ry * 0.30f,
+                    rx = rx * 0.96f,
+                    ry = ry * 0.72f,
+                    angleDeg = 0f,
+                    shader = res.duskCloudUndersideShaders[puff.shaderIndex],
+                    paint = res.shaderPaint,
+                    matrix = res.matrix,
+                    alpha = (puff.alpha * 0.44f).coerceAtMost(0.26f) * effectiveAlpha,
+                )
 
-            // Soft slate-indigo cloud body slightly above the glowing underside.
-            drawRadialEllipse(
-                nativeCanvas = native,
-                cx = cx,
-                cy = cy - ry * 0.12f,
-                rx = rx,
-                ry = ry * 0.86f,
-                angleDeg = 0f,
-                shader = res.duskCloudTopShaders[puff.shaderIndex],
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = (puff.alpha * 0.48f).coerceAtMost(0.28f) * effectiveAlpha,
-            )
+                // Soft slate-indigo cloud body slightly above the glowing underside.
+                drawRadialEllipse(
+                    nativeCanvas = native,
+                    cx = cx,
+                    cy = cy - ry * 0.12f,
+                    rx = rx,
+                    ry = ry * 0.86f,
+                    angleDeg = 0f,
+                    shader = res.duskCloudTopShaders[puff.shaderIndex],
+                    paint = res.shaderPaint,
+                    matrix = res.matrix,
+                    alpha = (puff.alpha * 0.48f).coerceAtMost(0.28f) * effectiveAlpha,
+                )
+            }
         }
     }
 }
@@ -1080,24 +1090,26 @@ private fun DrawScope.drawHeavyStorm(
             alpha = masterAlpha,
         )
 
-        // Occasional subtle radial sheet-lightning glow illuminating the storm sky.
+        // Occasional subtle radial sheet-lightning glow illuminating the upper storm sky.
         if (lightning.alpha > 0.001f) {
-            val glowRadius = max(w, h) * 0.82f
-            drawRadialEllipse(
-                nativeCanvas = native,
-                cx = w * lightning.centerXNorm,
-                cy = h * lightning.centerYNorm,
-                rx = glowRadius * 1.18f,
-                ry = glowRadius * 0.74f,
-                angleDeg = 0f,
-                shader = res.lightningShader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = lightning.alpha * masterAlpha,
-            )
+            val glowRadius = max(w, h) * 0.74f
+            drawWithHorizonFadeMask(native, w, h, res) {
+                drawRadialEllipse(
+                    nativeCanvas = native,
+                    cx = w * lightning.centerXNorm,
+                    cy = h * lightning.centerYNorm,
+                    rx = glowRadius * 1.12f,
+                    ry = min(glowRadius * 0.46f, h * 0.36f),
+                    angleDeg = 0f,
+                    shader = res.lightningShader,
+                    paint = res.shaderPaint,
+                    matrix = res.matrix,
+                    alpha = lightning.alpha * masterAlpha,
+                )
+            }
         }
 
-        // Dark brooding multi-layered storm cloud canopy packed across the top of the screen.
+        // Dark brooding multi-layered storm cloud canopy packed across the upper sky with soft horizon fade.
         drawCloudFormations(
             nativeCanvas = native,
             width = w,
@@ -1107,8 +1119,7 @@ private fun DrawScope.drawHeavyStorm(
             bodyShaders = res.stormCloudBodyShaders,
             highlightShaders = res.stormCloudHighlightShaders,
             shadowShaders = res.stormCloudShadowShaders,
-            paint = res.shaderPaint,
-            matrix = res.matrix,
+            res = res,
             masterAlpha = masterAlpha,
             lightningBoost = lightning.alpha * 1.4f,
         )
@@ -1395,6 +1406,27 @@ private fun drawGlassBead(
     nativeCanvas.drawCircle(cx - rx * 0.30f, cy - ry * 0.32f, max(0.8f, min(rx, ry) * 0.24f), res.fillPaint)
 }
 
+private inline fun drawWithHorizonFadeMask(
+    nativeCanvas: android.graphics.Canvas,
+    width: Float,
+    height: Float,
+    res: WeatherOverlayResources,
+    drawContent: () -> Unit,
+) {
+    val maskBottom = (height * SKY_HORIZON_FADE_END).coerceAtLeast(1f)
+    val saveCount = nativeCanvas.saveLayer(0f, 0f, width, maskBottom, null)
+    try {
+        drawContent()
+        res.matrix.reset()
+        res.matrix.setScale(1f, height)
+        res.horizonMaskShader.setLocalMatrix(res.matrix)
+        res.horizonMaskPaint.shader = res.horizonMaskShader
+        nativeCanvas.drawRect(0f, 0f, width, maskBottom, res.horizonMaskPaint)
+    } finally {
+        nativeCanvas.restoreToCount(saveCount)
+    }
+}
+
 private fun drawCloudFormations(
     nativeCanvas: android.graphics.Canvas,
     width: Float,
@@ -1404,73 +1436,77 @@ private fun drawCloudFormations(
     bodyShaders: Array<RadialGradient>,
     highlightShaders: Array<RadialGradient>,
     shadowShaders: Array<RadialGradient>,
-    paint: Paint,
-    matrix: Matrix,
+    res: WeatherOverlayResources,
     masterAlpha: Float,
     lightningBoost: Float = 0f,
 ) {
-    for (i in formations.indices) {
-        val cloud = formations[i]
-        val baseRx = width * cloud.widthNorm
-        val baseRy = height * cloud.heightNorm
-        val spanX = width + baseRx * 2.5f
-        val uX = wrap01(cloud.phaseX + cloud.speedX * t)
-        val cx = -baseRx * 1.25f + uX * spanX
-        val bobY = sin((2.0 * PI * t / cloud.bobPeriodSec) + cloud.bobPhase).toFloat() * height * 0.008f
-        val cy = height * cloud.yNorm + bobY
-        val cloudAlpha = cloud.alpha * masterAlpha
+    val paint = res.shaderPaint
+    val matrix = res.matrix
+    drawWithHorizonFadeMask(nativeCanvas, width, height, res) {
+        for (i in formations.indices) {
+            val cloud = formations[i]
+            val baseRx = width * cloud.widthNorm
+            val baseRy = height * cloud.heightNorm
+            val spanX = width + baseRx * 2.5f
+            val uX = wrap01(cloud.phaseX + cloud.speedX * t)
+            val cx = -baseRx * 1.25f + uX * spanX
+            val bobY = sin((2.0 * PI * t / cloud.bobPeriodSec) + cloud.bobPhase).toFloat() * height * 0.006f
+            val maxCenterY = (height * SKY_CLOUD_MAX_Y_NORM - baseRy * 0.84f).coerceAtLeast(0f)
+            val cy = (height * cloud.yNorm + bobY).coerceAtMost(maxCenterY)
+            val cloudAlpha = cloud.alpha * masterAlpha
 
-        val bodyShader = bodyShaders[cloud.layerIndex.coerceIn(0, bodyShaders.lastIndex)]
-        val highlightShader = highlightShaders[cloud.layerIndex.coerceIn(0, highlightShaders.lastIndex)]
-        val shadowShader = shadowShaders[cloud.layerIndex.coerceIn(0, shadowShaders.lastIndex)]
+            val bodyShader = bodyShaders[cloud.layerIndex.coerceIn(0, bodyShaders.lastIndex)]
+            val highlightShader = highlightShaders[cloud.layerIndex.coerceIn(0, highlightShaders.lastIndex)]
+            val shadowShader = shadowShaders[cloud.layerIndex.coerceIn(0, shadowShaders.lastIndex)]
 
-        // Pass 1: Cool flat-ish cloud base / shadow underside for depth.
-        drawRadialEllipse(
-            nativeCanvas = nativeCanvas,
-            cx = cx,
-            cy = cy + baseRy * 0.28f,
-            rx = baseRx * 0.92f,
-            ry = baseRy * 0.56f,
-            angleDeg = 0f,
-            shader = shadowShader,
-            paint = paint,
-            matrix = matrix,
-            alpha = cloudAlpha * 0.90f,
-        )
-
-        // Pass 2: Distinct overlapping cumulus/stratus domes forming the sculpted cloud body.
-        for (j in cloud.lobes.indices) {
-            val lobe = cloud.lobes[j]
-            val lx = cx + baseRx * lobe.dxNorm
-            val ly = cy + baseRy * lobe.dyNorm
-            val lrx = baseRx * lobe.rxScale
-            val lry = baseRy * lobe.ryScale
+            // Pass 1: Cool flat-ish cloud base / shadow underside for depth.
             drawRadialEllipse(
                 nativeCanvas = nativeCanvas,
-                cx = lx,
-                cy = ly,
-                rx = lrx,
-                ry = lry,
+                cx = cx,
+                cy = cy + baseRy * 0.28f,
+                rx = baseRx * 0.92f,
+                ry = baseRy * 0.56f,
                 angleDeg = 0f,
-                shader = if (lobe.isHighlight) highlightShader else bodyShader,
+                shader = shadowShader,
                 paint = paint,
                 matrix = matrix,
-                alpha = (cloudAlpha * lobe.alphaScale).coerceAtMost(0.95f),
+                alpha = cloudAlpha * 0.90f,
             )
-            // Subtle rim illumination on storm clouds during a lightning flash.
-            if (lightningBoost > 0.01f && lobe.isHighlight) {
+
+            // Pass 2: Distinct overlapping cumulus/stratus domes forming the sculpted cloud body.
+            for (j in cloud.lobes.indices) {
+                val lobe = cloud.lobes[j]
+                val lx = cx + baseRx * lobe.dxNorm
+                val ly = cy + baseRy * lobe.dyNorm
+                val lrx = baseRx * lobe.rxScale
+                val lry = baseRy * lobe.ryScale
                 drawRadialEllipse(
                     nativeCanvas = nativeCanvas,
                     cx = lx,
-                    cy = ly - lry * 0.12f,
-                    rx = lrx * 0.95f,
-                    ry = lry * 0.85f,
+                    cy = ly,
+                    rx = lrx,
+                    ry = lry,
                     angleDeg = 0f,
-                    shader = highlightShader,
+                    shader = if (lobe.isHighlight) highlightShader else bodyShader,
                     paint = paint,
                     matrix = matrix,
-                    alpha = (lightningBoost * 0.55f * masterAlpha).coerceAtMost(0.45f),
+                    alpha = (cloudAlpha * lobe.alphaScale).coerceAtMost(0.95f),
                 )
+                // Subtle rim illumination on storm clouds during a lightning flash.
+                if (lightningBoost > 0.01f && lobe.isHighlight) {
+                    drawRadialEllipse(
+                        nativeCanvas = nativeCanvas,
+                        cx = lx,
+                        cy = ly - lry * 0.12f,
+                        rx = lrx * 0.95f,
+                        ry = lry * 0.85f,
+                        angleDeg = 0f,
+                        shader = highlightShader,
+                        paint = paint,
+                        matrix = matrix,
+                        alpha = (lightningBoost * 0.55f * masterAlpha).coerceAtMost(0.45f),
+                    )
+                }
             }
         }
     }
@@ -1483,32 +1519,36 @@ private fun drawCloudLayers(
     t: Double,
     layers: List<CloudPuffSpec>,
     shaders: Array<RadialGradient>,
-    paint: Paint,
-    matrix: Matrix,
+    res: WeatherOverlayResources,
     masterAlpha: Float,
 ) {
-    for (i in layers.indices) {
-        val puff = layers[i]
-        val rx = width * puff.rxNorm
-        val ry = height * puff.ryNorm
-        val spanX = width + rx * 2.2f
-        val uX = wrap01(puff.phaseX + puff.speedX * t)
-        val cx = -rx * 1.1f + uX * spanX
-        val undulateY = sin((2.0 * PI * t / puff.bobPeriodSec) + puff.bobPhase).toFloat() * height * 0.010f
-        val cy = height * puff.yNorm + undulateY
+    val paint = res.shaderPaint
+    val matrix = res.matrix
+    drawWithHorizonFadeMask(nativeCanvas, width, height, res) {
+        for (i in layers.indices) {
+            val puff = layers[i]
+            val rx = width * puff.rxNorm
+            val ry = height * puff.ryNorm
+            val spanX = width + rx * 2.2f
+            val uX = wrap01(puff.phaseX + puff.speedX * t)
+            val cx = -rx * 1.1f + uX * spanX
+            val undulateY = sin((2.0 * PI * t / puff.bobPeriodSec) + puff.bobPhase).toFloat() * height * 0.007f
+            val maxCenterY = (height * SKY_CLOUD_MAX_Y_NORM - ry).coerceAtLeast(0f)
+            val cy = (height * puff.yNorm + undulateY).coerceAtMost(maxCenterY)
 
-        drawRadialEllipse(
-            nativeCanvas = nativeCanvas,
-            cx = cx,
-            cy = cy,
-            rx = rx,
-            ry = ry,
-            angleDeg = 0f,
-            shader = shaders[puff.shaderIndex],
-            paint = paint,
-            matrix = matrix,
-            alpha = puff.alpha * masterAlpha,
-        )
+            drawRadialEllipse(
+                nativeCanvas = nativeCanvas,
+                cx = cx,
+                cy = cy,
+                rx = rx,
+                ry = ry,
+                angleDeg = 0f,
+                shader = shaders[puff.shaderIndex],
+                paint = paint,
+                matrix = matrix,
+                alpha = puff.alpha * masterAlpha,
+            )
+        }
     }
 }
 
@@ -1942,6 +1982,24 @@ private class WeatherOverlayResources {
         strokeCap = Paint.Cap.ROUND
     }
 
+    val horizonMaskShader = LinearGradient(
+        0f, 0f, 0f, 1f,
+        intArrayOf(
+            0xFFFFFFFF.toInt(),
+            0xFFFFFFFF.toInt(),
+            0xC8FFFFFF.toInt(),
+            0x58FFFFFF,
+            0x00FFFFFF,
+        ),
+        floatArrayOf(0f, SKY_HORIZON_FADE_START, 0.42f, 0.48f, SKY_HORIZON_FADE_END),
+        Shader.TileMode.CLAMP,
+    )
+
+    val horizonMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        isDither = true
+    }
+
     // Extended ultra-feathered sun ray shaders that reach 0% alpha well before the geometry boundary.
     val sunRayShader = RadialGradient(
         0f, 0f, 1f,
@@ -2029,11 +2087,11 @@ private class WeatherOverlayResources {
         Shader.TileMode.CLAMP,
     )
 
-    // OVERCAST shaders — light upper-sky atmospheric tint + distinct multi-layer cumulus/stratus cloud palettes
+    // OVERCAST shaders — light upper-sky atmospheric tint fading smoothly to 0% by horizon
     val overcastWashShader = LinearGradient(
         0f, 0f, 0f, 1f,
-        intArrayOf(0x2864778E, 0x16788BA2, 0x006A7C92, 0x005F6F82),
-        floatArrayOf(0f, 0.32f, 0.58f, 1f),
+        intArrayOf(0x2864778E, 0x16788BA2, 0x066A7C92, 0x006A7C92, 0x005F6F82),
+        floatArrayOf(0f, 0.26f, 0.42f, 0.52f, 1f),
         Shader.TileMode.CLAMP,
     )
 
@@ -2062,11 +2120,11 @@ private class WeatherOverlayResources {
         makeCloudShader(0xFF516379.toInt()),
     )
 
-    // FOG shaders — upper sky stays clearer, mist builds densely from mid-to-ground
+    // FOG shaders — upper-sky atmospheric mist fading cleanly to 0% by the horizon so lower photo stays sharp
     val fogWashShader = LinearGradient(
         0f, 0f, 0f, 1f,
-        intArrayOf(0x00CFD7DF, 0x00D4DCE4, 0x24D0D9E2, 0x4CC9D3DC, 0x68C0CAD4),
-        floatArrayOf(0f, 0.34f, 0.56f, 0.78f, 1f),
+        intArrayOf(0x4CCFD7DF, 0x36D4DCE4, 0x18D0D9E2, 0x00C9D3DC, 0x00C0CAD4),
+        floatArrayOf(0f, 0.24f, 0.40f, 0.54f, 1f),
         Shader.TileMode.CLAMP,
     )
 
@@ -2076,11 +2134,11 @@ private class WeatherOverlayResources {
         makeFogShader(0xFFCED7E0.toInt()),
     )
 
-    // LIGHT_RAIN wash & realistic glass droplet shaders
+    // LIGHT_RAIN wash & realistic glass droplet shaders (fades to 0% by horizon)
     val lightRainWashShader = LinearGradient(
         0f, 0f, 0f, 1f,
-        intArrayOf(0x20475A6E, 0x0E485A6C, 0x00404E5C),
-        floatArrayOf(0f, 0.42f, 1f),
+        intArrayOf(0x22475A6E, 0x10485A6C, 0x00404E5C, 0x00404E5C),
+        floatArrayOf(0f, 0.30f, 0.52f, 1f),
         Shader.TileMode.CLAMP,
     )
 
@@ -2105,17 +2163,18 @@ private class WeatherOverlayResources {
         Shader.TileMode.CLAMP,
     )
 
-    // PRE_STORM_OVERCAST shaders — brooding dark grey upper 60-70% canopy + lighter horizon break
+    // PRE_STORM_OVERCAST shaders — brooding dark grey upper-sky canopy fading to 0% opacity by the horizon
     val preStormWashShader = LinearGradient(
         0f, 0f, 0f, 1f,
         intArrayOf(
-            0xD612171F.toInt(),
-            0xC21B222C.toInt(),
-            0x9E29323E.toInt(),
-            0x4C6D7C8B,
-            0x5E1F2731,
+            0xBE12171F.toInt(),
+            0x921B222C.toInt(),
+            0x4829323E,
+            0x14455260,
+            0x001F2731,
+            0x001F2731,
         ),
-        floatArrayOf(0f, 0.34f, 0.64f, 0.83f, 1f),
+        floatArrayOf(0f, 0.22f, 0.36f, 0.47f, 0.54f, 1f),
         Shader.TileMode.CLAMP,
     )
 
@@ -2174,11 +2233,11 @@ private class WeatherOverlayResources {
         Shader.TileMode.CLAMP,
     )
 
-    // HEAVY_STORM shaders — brooding dark top canopy + subtle sheet lightning
+    // HEAVY_STORM shaders — brooding dark upper-sky canopy fading to 0% by horizon + subtle sheet lightning
     val heavyStormWashShader = LinearGradient(
         0f, 0f, 0f, 1f,
-        intArrayOf(0xA40D131C.toInt(), 0x62151E2A, 0x2E16202C, 0x20141D28),
-        floatArrayOf(0f, 0.28f, 0.62f, 1f),
+        intArrayOf(0xA40D131C.toInt(), 0x64151E2A, 0x2216202C, 0x00141D28, 0x00141D28),
+        floatArrayOf(0f, 0.24f, 0.42f, 0.54f, 1f),
         Shader.TileMode.CLAMP,
     )
 
@@ -2396,23 +2455,23 @@ private class WeatherOverlayResources {
         }
     }
 
-    // 3 distinct parallax layers of cumulus/stratus cloud formations in the upper half of the screen.
+    // 3 distinct parallax layers of cumulus/stratus cloud formations strictly in the upper sky.
     val overcastCloudFormations: List<CloudFormationSpec> = buildCloudFormations(
         seed = 1109,
         layerConfigs = listOf(
             // Back high stratus / distant cumulus layer (slowest)
-            CloudLayerConfig(count = 4, yBase = 0.11f, yJitter = 0.03f, wMin = 0.34f, wMax = 0.46f, hMin = 0.055f, hMax = 0.078f, speed = 0.012, alpha = 0.46f, layerIdx = 0, isStratus = true),
+            CloudLayerConfig(count = 4, yBase = 0.08f, yJitter = 0.024f, wMin = 0.32f, wMax = 0.44f, hMin = 0.048f, hMax = 0.066f, speed = 0.012, alpha = 0.46f, layerIdx = 0, isStratus = true),
             // Mid billowing cumulus layer (medium speed)
-            CloudLayerConfig(count = 4, yBase = 0.23f, yJitter = 0.045f, wMin = 0.28f, wMax = 0.40f, hMin = 0.068f, hMax = 0.095f, speed = 0.024, alpha = 0.62f, layerIdx = 1, isStratus = false),
-            // Foreground lower-upper stratocumulus puffs (fastest parallax)
-            CloudLayerConfig(count = 4, yBase = 0.37f, yJitter = 0.045f, wMin = 0.24f, wMax = 0.35f, hMin = 0.058f, hMax = 0.082f, speed = 0.040, alpha = 0.56f, layerIdx = 2, isStratus = false),
+            CloudLayerConfig(count = 4, yBase = 0.19f, yJitter = 0.030f, wMin = 0.26f, wMax = 0.38f, hMin = 0.054f, hMax = 0.076f, speed = 0.024, alpha = 0.62f, layerIdx = 1, isStratus = false),
+            // Foreground lower-sky stratocumulus puffs (fastest parallax, constrained above horizon)
+            CloudLayerConfig(count = 4, yBase = 0.30f, yJitter = 0.030f, wMin = 0.22f, wMax = 0.33f, hMin = 0.046f, hMax = 0.064f, speed = 0.040, alpha = 0.56f, layerIdx = 2, isStratus = false),
         ),
     )
 
-    // Ground-hugging rolling mist banks confined to lower-to-mid screen (upper sky stays clearer).
+    // Upper-sky drifting mist banks fading cleanly to 0% by the horizon so lower foreground remains crisp.
     val fogBanks: List<FogBankSpec> = buildList {
         val rng = Random(2053)
-        val ySlots = listOf(0.52f, 0.58f, 0.64f, 0.70f, 0.75f, 0.80f, 0.85f, 0.90f, 0.94f, 0.98f)
+        val ySlots = listOf(0.08f, 0.13f, 0.18f, 0.22f, 0.26f, 0.30f, 0.34f, 0.37f)
         for (i in ySlots.indices) {
             val depthFrac = i.toFloat() / (ySlots.size - 1).coerceAtLeast(1)
             val dir = if (i % 4 == 1) -1.0 else 1.0
@@ -2420,11 +2479,11 @@ private class WeatherOverlayResources {
                 FogBankSpec(
                     phaseX = (i / ySlots.size.toDouble()) + rng.nextDouble() * 0.14,
                     speedX = dir * (0.011 + depthFrac * 0.014 + rng.nextDouble() * 0.005),
-                    yNorm = ySlots[i] + (rng.nextFloat() - 0.5f) * 0.025f,
-                    rxNorm = 0.42f + rng.nextFloat() * 0.24f,
-                    ryNorm = 0.10f + depthFrac * 0.06f + rng.nextFloat() * 0.04f,
-                    minAlpha = 0.20f + depthFrac * 0.14f,
-                    maxAlpha = 0.38f + depthFrac * 0.22f,
+                    yNorm = ySlots[i] + (rng.nextFloat() - 0.5f) * 0.016f,
+                    rxNorm = 0.38f + rng.nextFloat() * 0.22f,
+                    ryNorm = 0.052f + depthFrac * 0.024f + rng.nextFloat() * 0.014f,
+                    minAlpha = 0.18f + depthFrac * 0.10f,
+                    maxAlpha = 0.32f + depthFrac * 0.16f,
                     shaderIndex = i % 3,
                     breathPeriodSec = 7.5 + rng.nextDouble() * 6.0,
                     bobPeriodSec = 8.0 + rng.nextDouble() * 5.5,
@@ -2481,20 +2540,20 @@ private class WeatherOverlayResources {
     val preStormClouds: List<CloudPuffSpec> = buildCloudPuffs(
         seed = 4407,
         bandConfigs = listOf(
-            BandConfig(count = 7, yBase = 0.05f, yJitter = 0.03f, rxMin = 0.36f, rxMax = 0.54f, ryMin = 0.14f, ryMax = 0.20f, speed = 0.011, alpha = 0.78f, shaderIdx = 2),
-            BandConfig(count = 7, yBase = 0.18f, yJitter = 0.035f, rxMin = 0.34f, rxMax = 0.52f, ryMin = 0.14f, ryMax = 0.20f, speed = 0.016, alpha = 0.74f, shaderIdx = 2),
-            BandConfig(count = 7, yBase = 0.32f, yJitter = 0.04f, rxMin = 0.34f, rxMax = 0.50f, ryMin = 0.13f, ryMax = 0.19f, speed = 0.022, alpha = 0.68f, shaderIdx = 1),
-            BandConfig(count = 6, yBase = 0.46f, yJitter = 0.035f, rxMin = 0.32f, rxMax = 0.48f, ryMin = 0.12f, ryMax = 0.17f, speed = 0.027, alpha = 0.60f, shaderIdx = 1),
-            BandConfig(count = 6, yBase = 0.58f, yJitter = 0.03f, rxMin = 0.30f, rxMax = 0.46f, ryMin = 0.10f, ryMax = 0.14f, speed = 0.033, alpha = 0.46f, shaderIdx = 0),
+            BandConfig(count = 7, yBase = 0.04f, yJitter = 0.020f, rxMin = 0.34f, rxMax = 0.50f, ryMin = 0.070f, ryMax = 0.100f, speed = 0.011, alpha = 0.76f, shaderIdx = 2),
+            BandConfig(count = 7, yBase = 0.12f, yJitter = 0.022f, rxMin = 0.32f, rxMax = 0.48f, ryMin = 0.065f, ryMax = 0.095f, speed = 0.016, alpha = 0.72f, shaderIdx = 2),
+            BandConfig(count = 7, yBase = 0.20f, yJitter = 0.024f, rxMin = 0.30f, rxMax = 0.46f, ryMin = 0.060f, ryMax = 0.088f, speed = 0.022, alpha = 0.64f, shaderIdx = 1),
+            BandConfig(count = 6, yBase = 0.28f, yJitter = 0.024f, rxMin = 0.28f, rxMax = 0.44f, ryMin = 0.052f, ryMax = 0.076f, speed = 0.027, alpha = 0.52f, shaderIdx = 1),
+            BandConfig(count = 6, yBase = 0.35f, yJitter = 0.020f, rxMin = 0.26f, rxMax = 0.40f, ryMin = 0.046f, ryMax = 0.066f, speed = 0.033, alpha = 0.38f, shaderIdx = 0),
         ),
     )
 
     val duskDawnClouds: List<CloudPuffSpec> = buildCloudPuffs(
         seed = 4813,
         bandConfigs = listOf(
-            BandConfig(count = 5, yBase = 0.20f, yJitter = 0.03f, rxMin = 0.28f, rxMax = 0.42f, ryMin = 0.08f, ryMax = 0.12f, speed = 0.008, alpha = 0.52f, shaderIdx = 2),
-            BandConfig(count = 6, yBase = 0.35f, yJitter = 0.035f, rxMin = 0.30f, rxMax = 0.46f, ryMin = 0.09f, ryMax = 0.13f, speed = 0.013, alpha = 0.58f, shaderIdx = 1),
-            BandConfig(count = 5, yBase = 0.50f, yJitter = 0.035f, rxMin = 0.28f, rxMax = 0.44f, ryMin = 0.08f, ryMax = 0.12f, speed = 0.017, alpha = 0.54f, shaderIdx = 0),
+            BandConfig(count = 5, yBase = 0.12f, yJitter = 0.024f, rxMin = 0.26f, rxMax = 0.40f, ryMin = 0.050f, ryMax = 0.075f, speed = 0.008, alpha = 0.52f, shaderIdx = 2),
+            BandConfig(count = 6, yBase = 0.22f, yJitter = 0.026f, rxMin = 0.28f, rxMax = 0.42f, ryMin = 0.054f, ryMax = 0.080f, speed = 0.013, alpha = 0.58f, shaderIdx = 1),
+            BandConfig(count = 5, yBase = 0.32f, yJitter = 0.026f, rxMin = 0.26f, rxMax = 0.40f, ryMin = 0.048f, ryMax = 0.070f, speed = 0.017, alpha = 0.50f, shaderIdx = 0),
         ),
     )
 
@@ -2514,13 +2573,13 @@ private class WeatherOverlayResources {
         }
     }
 
-    // Dark brooding storm cloud canopy packed densely across the upper third of the screen.
+    // Dark brooding storm cloud canopy packed densely across the upper sky.
     val heavyStormCloudFormations: List<CloudFormationSpec> = buildCloudFormations(
         seed = 5507,
         layerConfigs = listOf(
-            CloudLayerConfig(count = 5, yBase = 0.04f, yJitter = 0.025f, wMin = 0.36f, wMax = 0.50f, hMin = 0.075f, hMax = 0.105f, speed = 0.024, alpha = 0.84f, layerIdx = 2, isStratus = true),
-            CloudLayerConfig(count = 5, yBase = 0.13f, yJitter = 0.030f, wMin = 0.32f, wMax = 0.46f, hMin = 0.075f, hMax = 0.105f, speed = 0.036, alpha = 0.78f, layerIdx = 1, isStratus = false),
-            CloudLayerConfig(count = 5, yBase = 0.23f, yJitter = 0.030f, wMin = 0.28f, wMax = 0.40f, hMin = 0.062f, hMax = 0.088f, speed = 0.050, alpha = 0.66f, layerIdx = 0, isStratus = false),
+            CloudLayerConfig(count = 5, yBase = 0.04f, yJitter = 0.020f, wMin = 0.34f, wMax = 0.48f, hMin = 0.065f, hMax = 0.090f, speed = 0.024, alpha = 0.84f, layerIdx = 2, isStratus = true),
+            CloudLayerConfig(count = 5, yBase = 0.13f, yJitter = 0.024f, wMin = 0.30f, wMax = 0.44f, hMin = 0.062f, hMax = 0.086f, speed = 0.036, alpha = 0.78f, layerIdx = 1, isStratus = false),
+            CloudLayerConfig(count = 5, yBase = 0.23f, yJitter = 0.024f, wMin = 0.26f, wMax = 0.38f, hMin = 0.050f, hMax = 0.072f, speed = 0.050, alpha = 0.66f, layerIdx = 0, isStratus = false),
         ),
     )
 
