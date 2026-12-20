@@ -3,11 +3,13 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -53,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -79,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.AppItem
 import com.example.model.ContactBubbleThread
@@ -3230,11 +3234,29 @@ private fun RadialNotificationStackRow(
     useMonochromeIcons: Boolean,
     onClick: () -> Unit,
 ) {
-    val veilTheme = LocalVeilTheme.current
     val rowScale by animateFloatAsState(
-        targetValue = if (isSelected) 1.02f else 1.0f,
-        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+        targetValue = if (isSelected) 1.03f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMedium,
+        ),
         label = "radial_notif_row_scale_${item.sbnKey}",
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (isSelected) RADIAL_LEVEL3_ICON_SELECTED_SCALE else 1.0f,
+        animationSpec = spring(
+            dampingRatio = 0.66f,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "radial_notif_row_icon_scale_${item.sbnKey}",
+    )
+    val selectionProgress by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "radial_notif_row_pop_${item.sbnKey}",
     )
     val rowBg = if (isSelected) {
         Color.White.copy(alpha = 0.22f)
@@ -3262,7 +3284,9 @@ private fun RadialNotificationStackRow(
         shape = RoundedCornerShape(14.dp),
         color = rowBg,
         border = BorderStroke(if (isSelected) 1.35.dp else 0.75.dp, rowBorder),
+        shadowElevation = if (isSelected) 6.dp else 0.dp,
         modifier = Modifier
+            .zIndex(if (isSelected) 1f else 0f)
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = rowScale
@@ -3278,14 +3302,34 @@ private fun RadialNotificationStackRow(
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 7.dp),
         ) {
-            MonochromeAppIcon(
-                app = item.app,
-                size = 26.dp,
-                tint = if (isSelected) Color.White else accentColor,
-                showGlassBackdrop = false,
-                packBitmap = appPackIcon,
-                monochrome = useMonochromeIcons,
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .zIndex(if (isSelected) 1f else 0f)
+                    .size(26.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                        clip = false
+                    }
+                    .drawBehind {
+                        drawSubArcSelectionPop(
+                            selectionProgress = selectionProgress,
+                            glowColor = UnreadFolderOrange,
+                            ringColor = Color(0xFFFFF3DF),
+                            ringRadiusFraction = 0.58f,
+                        )
+                    },
+            ) {
+                MonochromeAppIcon(
+                    app = item.app,
+                    size = 26.dp,
+                    tint = if (isSelected) Color.White else accentColor,
+                    showGlassBackdrop = false,
+                    packBitmap = appPackIcon,
+                    monochrome = useMonochromeIcons,
+                )
+            }
             Column(
                 verticalArrangement = Arrangement.spacedBy(1.dp),
                 modifier = Modifier.weight(1f),
@@ -3406,6 +3450,63 @@ private fun DrawScope.drawOpticalOrangeGlassBubble(
     )
 }
 
+private const val RADIAL_SUB_ARC_SELECTED_SCALE = 1.34f
+private const val RADIAL_LEVEL3_ICON_SELECTED_SCALE = 1.32f
+private const val RADIAL_SUB_ARC_SELECTED_Z_INDEX = 2f
+
+private fun DrawScope.drawSubArcSelectionPop(
+    selectionProgress: Float,
+    glowColor: Color,
+    ringColor: Color,
+    ringRadiusFraction: Float = 0.51f,
+) {
+    if (selectionProgress <= 0.01f) return
+    val center = Offset(size.width * 0.5f, size.height * 0.5f)
+    val baseRadius = size.minDimension * 0.5f
+
+    // 1) Soft grounded drop shadow so the elevated icon visually lifts off adjacent slots
+    val shadowCenter = Offset(center.x, center.y + 3.dp.toPx())
+    val shadowRadius = baseRadius * 1.24f
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to Color.Black.copy(alpha = 0.34f * selectionProgress),
+                0.55f to Color.Black.copy(alpha = 0.16f * selectionProgress),
+                1.00f to Color.Transparent,
+            ),
+            center = shadowCenter,
+            radius = shadowRadius,
+        ),
+        radius = shadowRadius,
+        center = shadowCenter,
+    )
+
+    // 2) Subtle outer ambient halo glow
+    val glowRadius = baseRadius * 1.48f
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.00f to glowColor.copy(alpha = 0.42f * selectionProgress),
+                0.52f to glowColor.copy(alpha = 0.20f * selectionProgress),
+                1.00f to Color.Transparent,
+            ),
+            center = center,
+            radius = glowRadius,
+        ),
+        radius = glowRadius,
+        center = center,
+    )
+
+    // 3) Crisp outer focus ring
+    val ringRadius = size.minDimension * ringRadiusFraction
+    drawCircle(
+        color = ringColor.copy(alpha = 0.90f * selectionProgress),
+        radius = ringRadius,
+        center = center,
+        style = Stroke(width = 1.6.dp.toPx()),
+    )
+}
+
 @Composable
 private fun RadialFolderSubArcLayer(
     subArcModel: FolderSubArcModel,
@@ -3418,285 +3519,332 @@ private fun RadialFolderSubArcLayer(
     onLaunchPinnedApp: (AppItem) -> Unit,
     onOpenPinnedContactQuickReply: (FolderQuickSlot) -> Unit,
 ) {
-    val veilTheme = LocalVeilTheme.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val density = LocalDensity.current
     val bubbleSizeDp = 48.dp
     val bubblePx = with(density) { bubbleSizeDp.toPx() }
     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
 
-    // Subtle radial tether connectors from spotlighted folder to each sub-slot
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val anchor = subArcLayout.anchorCenterPx
-        subArcLayout.slots.forEach { slotLayout ->
-            val isTargeted = isLevel2Locked && slotLayout.slotId == activeSubSlotId
-            val isAdaptive = slotLayout.slotId == RADIAL_ADAPTIVE_NOTIF_SLOT_ID
-            val dx = slotLayout.centerPx.x - anchor.x
-            val dy = slotLayout.centerPx.y - anchor.y
-            val dist = hypot(dx, dy).coerceAtLeast(1f)
-            val ux = dx / dist
-            val uy = dy / dist
-            val start = Offset(anchor.x + ux * 24.dp.toPx(), anchor.y + uy * 24.dp.toPx())
-            val end = Offset(slotLayout.centerPx.x - ux * 24.dp.toPx(), slotLayout.centerPx.y - uy * 24.dp.toPx())
-            if (hypot(end.x - start.x, end.y - start.y) > 4f) {
-                drawLine(
-                    color = when {
-                        isAdaptive -> UnreadFolderOrange.copy(alpha = if (isTargeted) 0.94f else if (isLevel2Locked) 0.56f else 0.40f)
-                        isTargeted -> Color.White.copy(alpha = 0.92f)
-                        isLevel2Locked -> Color.White.copy(alpha = 0.34f)
-                        else -> Color.White.copy(alpha = 0.24f)
-                    },
-                    start = start,
-                    end = end,
-                    strokeWidth = if (isTargeted) 1.9.dp.toPx() else 1.1.dp.toPx(),
-                    pathEffect = if (isTargeted) null else dashEffect,
-                    cap = StrokeCap.Round,
-                )
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Subtle radial tether connectors from spotlighted folder to each sub-slot
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val anchor = subArcLayout.anchorCenterPx
+            subArcLayout.slots.forEach { slotLayout ->
+                val isTargeted = isLevel2Locked && slotLayout.slotId == activeSubSlotId
+                val isAdaptive = slotLayout.slotId == RADIAL_ADAPTIVE_NOTIF_SLOT_ID
+                val dx = slotLayout.centerPx.x - anchor.x
+                val dy = slotLayout.centerPx.y - anchor.y
+                val dist = hypot(dx, dy).coerceAtLeast(1f)
+                val ux = dx / dist
+                val uy = dy / dist
+                val start = Offset(anchor.x + ux * 24.dp.toPx(), anchor.y + uy * 24.dp.toPx())
+                val end = Offset(slotLayout.centerPx.x - ux * 24.dp.toPx(), slotLayout.centerPx.y - uy * 24.dp.toPx())
+                if (hypot(end.x - start.x, end.y - start.y) > 4f) {
+                    drawLine(
+                        color = when {
+                            isAdaptive -> UnreadFolderOrange.copy(alpha = if (isTargeted) 0.94f else if (isLevel2Locked) 0.56f else 0.40f)
+                            isTargeted -> Color.White.copy(alpha = 0.92f)
+                            isLevel2Locked -> Color.White.copy(alpha = 0.34f)
+                            else -> Color.White.copy(alpha = 0.24f)
+                        },
+                        start = start,
+                        end = end,
+                        strokeWidth = if (isTargeted) 1.9.dp.toPx() else 1.1.dp.toPx(),
+                        pathEffect = if (isTargeted) null else dashEffect,
+                        cap = StrokeCap.Round,
+                    )
+                }
             }
         }
-    }
 
-    subArcLayout.slots.forEach { slotLayout ->
-        val slot = subArcModel.findSlot(slotLayout.slotId) ?: return@forEach
-        val isTargeted = slot.slotId == activeSubSlotId
-        val scale by animateFloatAsState(
-            targetValue = if (isTargeted) 1.22f else 1.0f,
-            animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-            label = "radial_sub_slot_scale_${slot.slotId}",
-        )
-        val x = (slotLayout.centerPx.x - bubblePx / 2f).roundToInt()
-        val y = (slotLayout.centerPx.y - bubblePx / 2f).roundToInt()
+        subArcLayout.slots.forEach { slotLayout ->
+            val slot = subArcModel.findSlot(slotLayout.slotId) ?: return@forEach
+            val isTargeted = slot.slotId == activeSubSlotId
+            val scale by animateFloatAsState(
+                targetValue = if (isTargeted) RADIAL_SUB_ARC_SELECTED_SCALE else 1.0f,
+                animationSpec = spring(
+                    dampingRatio = 0.66f,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+                label = "radial_sub_slot_scale_${slot.slotId}",
+            )
+            val selectionProgress by animateFloatAsState(
+                targetValue = if (isTargeted) 1f else 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+                label = "radial_sub_slot_pop_${slot.slotId}",
+            )
+            val slotZIndex = when {
+                isTargeted -> RADIAL_SUB_ARC_SELECTED_Z_INDEX
+                selectionProgress > 0.05f -> 1f
+                else -> 0f
+            }
+            val x = (slotLayout.centerPx.x - bubblePx / 2f).roundToInt()
+            val y = (slotLayout.centerPx.y - bubblePx / 2f).roundToInt()
 
-        when (slot) {
-            is SubArcSlot.PinnedApp -> {
-                val appLabel = slot.app?.label ?: slot.quickSlot.appLabel.orEmpty()
-                val hasAlert = slot.hasActiveAlert
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .offset { IntOffset(x, y) }
-                        .size(bubbleSizeDp)
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                        .semantics { contentDescription = appLabel }
-                        .clickable {
-                            slot.app?.let(onLaunchPinnedApp)
-                        }
-                        .testTag("radial_sub_slot_app_${slot.slotId}"),
-                ) {
-                    if (hasAlert) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawOpticalOrangeGlassBubble(
-                                center = Offset(size.width * 0.5f, size.height * 0.5f),
-                                radius = (size.minDimension * 0.46f),
-                                isHighlighted = isTargeted,
+            when (slot) {
+                is SubArcSlot.PinnedApp -> {
+                    val appLabel = slot.app?.label ?: slot.quickSlot.appLabel.orEmpty()
+                    val hasAlert = slot.hasActiveAlert
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .zIndex(slotZIndex)
+                            .offset { IntOffset(x, y) }
+                            .size(bubbleSizeDp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                clip = false
+                            }
+                            .drawBehind {
+                                drawSubArcSelectionPop(
+                                    selectionProgress = selectionProgress,
+                                    glowColor = if (hasAlert) UnreadFolderOrange else accentColor,
+                                    ringColor = if (hasAlert) Color(0xFFFFF3DF) else Color.White,
+                                    ringRadiusFraction = if (hasAlert) 0.53f else 0.51f,
+                                )
+                            }
+                            .semantics { contentDescription = appLabel }
+                            .clickable {
+                                slot.app?.let(onLaunchPinnedApp)
+                            }
+                            .testTag("radial_sub_slot_app_${slot.slotId}"),
+                    ) {
+                        if (hasAlert) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawOpticalOrangeGlassBubble(
+                                    center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                    radius = (size.minDimension * 0.46f),
+                                    isHighlighted = isTargeted,
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .veilSurface(
+                                        tier = VeilSurfaceTier.OVERLAY,
+                                        componentKey = VeilComponentKeys.RADIAL_FAN,
+                                        shape = CircleShape,
+                                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                                    )
+                                    .border(
+                                        width = if (isTargeted) 1.8.dp else 1.dp,
+                                        color = if (isTargeted) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.28f),
+                                        shape = CircleShape,
+                                    ),
                             )
                         }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .veilSurface(
-                                    tier = VeilSurfaceTier.OVERLAY,
-                                    componentKey = VeilComponentKeys.RADIAL_FAN,
-                                    shape = CircleShape,
-                                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
-                                    isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
-                                )
-                                .border(
-                                    width = if (isTargeted) 1.8.dp else 1.dp,
-                                    color = if (isTargeted) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.28f),
-                                    shape = CircleShape,
-                                ),
-                        )
-                    }
 
-                    if (slot.app != null) {
-                        MonochromeAppIcon(
-                            app = slot.app,
-                            size = 26.dp,
-                            tint = if (hasAlert || isTargeted) Color.White else accentColor,
-                            showGlassBackdrop = false,
-                            packBitmap = appPackIcons[slot.app.componentKey],
-                            monochrome = useMonochromeIcons && !hasAlert,
-                        )
-                    } else {
-                        Text(
-                            text = appLabel.take(2).uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-
-                    if (hasAlert) {
-                        SubArcOrangeCountBadge(
-                            text = if (slot.activeNotifications.size > 9) "9+" else slot.activeNotifications.size.toString(),
-                            modifier = Modifier.align(Alignment.TopEnd),
-                        )
-                    }
-                }
-            }
-
-            is SubArcSlot.PinnedContact -> {
-                val displayName = slot.contact?.displayName ?: slot.quickSlot.contactDisplayName.orEmpty()
-                val initials = slot.activeThread?.initials
-                    ?: slot.quickSlot.contactInitials?.takeIf { it.isNotBlank() }
-                    ?: displayName.take(2).uppercase()
-                val photoBitmap = slot.activeThread?.photoBitmap ?: slot.contact?.photoBitmap
-                val hasAlert = slot.hasActiveAlert
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .offset { IntOffset(x, y) }
-                        .size(bubbleSizeDp)
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                        .semantics { contentDescription = displayName }
-                        .clickable { onOpenPinnedContactQuickReply(slot.quickSlot) }
-                        .testTag("radial_sub_slot_contact_${slot.slotId}"),
-                ) {
-                    if (hasAlert) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawOpticalOrangeGlassBubble(
-                                center = Offset(size.width * 0.5f, size.height * 0.5f),
-                                radius = size.minDimension * 0.48f,
-                                isHighlighted = isTargeted,
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .veilSurface(
-                                    tier = VeilSurfaceTier.OVERLAY,
-                                    componentKey = VeilComponentKeys.RADIAL_FAN,
-                                    shape = CircleShape,
-                                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
-                                    isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
-                                )
-                                .border(
-                                    width = if (isTargeted) 1.8.dp else 1.dp,
-                                    color = if (isTargeted) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.30f),
-                                    shape = CircleShape,
-                                ),
-                        )
-                    }
-
-                    val avatarAccent = if (hasAlert) UnreadFolderOrange else accentColor
-                    ContactAvatarCircle(
-                        name = displayName,
-                        initials = initials,
-                        photoBitmap = photoBitmap,
-                        size = 36.dp,
-                        ringColor = avatarAccent.copy(alpha = 0.85f),
-                        fallbackContainerColor = avatarAccent.copy(alpha = 0.24f),
-                        fallbackTextColor = Color.White,
-                    )
-
-                    if (hasAlert) {
-                        val unread = slot.activeThread?.unreadCount ?: 1
-                        SubArcOrangeCountBadge(
-                            text = if (unread > 9) "9+" else unread.toString(),
-                            modifier = Modifier.align(Alignment.TopEnd),
-                        )
-                    }
-                }
-            }
-
-            is SubArcSlot.AdaptiveNotificationBubble -> {
-                val bubbleCd = "${stringResource(R.string.radial_notif_bubble_cd)} (${slot.notifications.size})"
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .offset { IntOffset(x, y) }
-                        .size(bubbleSizeDp)
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                        .semantics { contentDescription = bubbleCd }
-                        .testTag("radial_sub_slot_adaptive_notifications"),
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawOpticalOrangeGlassBubble(
-                            center = Offset(size.width * 0.5f, size.height * 0.5f),
-                            radius = size.minDimension * 0.47f,
-                            isHighlighted = isTargeted,
-                        )
-                    }
-
-                    when (val display = slot.display) {
-                        is AdaptiveBubbleDisplay.SingleApp -> {
+                        if (slot.app != null) {
                             MonochromeAppIcon(
-                                app = display.app,
-                                size = 25.dp,
-                                tint = Color.White,
+                                app = slot.app,
+                                size = 26.dp,
+                                tint = if (hasAlert || isTargeted) Color.White else accentColor,
                                 showGlassBackdrop = false,
-                                packBitmap = appPackIcons[display.app.componentKey],
-                                monochrome = false,
+                                packBitmap = appPackIcons[slot.app.componentKey],
+                                monochrome = useMonochromeIcons && !hasAlert,
+                            )
+                        } else {
+                            Text(
+                                text = appLabel.take(2).uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
-                        is AdaptiveBubbleDisplay.DualApps -> {
-                            Box(modifier = Modifier.size(34.dp)) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.24f)),
-                                ) {
-                                    MonochromeAppIcon(
-                                        app = display.firstApp,
-                                        size = 16.dp,
-                                        tint = Color.White,
-                                        showGlassBackdrop = false,
-                                        packBitmap = appPackIcons[display.firstApp.componentKey],
-                                        monochrome = false,
+
+                        if (hasAlert) {
+                            SubArcOrangeCountBadge(
+                                text = if (slot.activeNotifications.size > 9) "9+" else slot.activeNotifications.size.toString(),
+                                modifier = Modifier.align(Alignment.TopEnd),
+                            )
+                        }
+                    }
+                }
+
+                is SubArcSlot.PinnedContact -> {
+                    val displayName = slot.contact?.displayName ?: slot.quickSlot.contactDisplayName.orEmpty()
+                    val initials = slot.activeThread?.initials
+                        ?: slot.quickSlot.contactInitials?.takeIf { it.isNotBlank() }
+                        ?: displayName.take(2).uppercase()
+                    val photoBitmap = slot.activeThread?.photoBitmap ?: slot.contact?.photoBitmap
+                    val hasAlert = slot.hasActiveAlert
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .zIndex(slotZIndex)
+                            .offset { IntOffset(x, y) }
+                            .size(bubbleSizeDp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                clip = false
+                            }
+                            .drawBehind {
+                                drawSubArcSelectionPop(
+                                    selectionProgress = selectionProgress,
+                                    glowColor = if (hasAlert) UnreadFolderOrange else accentColor,
+                                    ringColor = if (hasAlert) Color(0xFFFFF3DF) else Color.White,
+                                    ringRadiusFraction = if (hasAlert) 0.53f else 0.51f,
+                                )
+                            }
+                            .semantics { contentDescription = displayName }
+                            .clickable { onOpenPinnedContactQuickReply(slot.quickSlot) }
+                            .testTag("radial_sub_slot_contact_${slot.slotId}"),
+                    ) {
+                        if (hasAlert) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawOpticalOrangeGlassBubble(
+                                    center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                    radius = size.minDimension * 0.48f,
+                                    isHighlighted = isTargeted,
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .veilSurface(
+                                        tier = VeilSurfaceTier.OVERLAY,
+                                        componentKey = VeilComponentKeys.RADIAL_FAN,
+                                        shape = CircleShape,
+                                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
                                     )
-                                }
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.28f))
-                                        .border(0.75.dp, Color.White.copy(alpha = 0.50f), CircleShape),
-                                ) {
-                                    MonochromeAppIcon(
-                                        app = display.secondApp,
-                                        size = 16.dp,
-                                        tint = Color.White,
-                                        showGlassBackdrop = false,
-                                        packBitmap = appPackIcons[display.secondApp.componentKey],
-                                        monochrome = false,
-                                    )
+                                    .border(
+                                        width = if (isTargeted) 1.8.dp else 1.dp,
+                                        color = if (isTargeted) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.30f),
+                                        shape = CircleShape,
+                                    ),
+                            )
+                        }
+
+                        val avatarAccent = if (hasAlert) UnreadFolderOrange else accentColor
+                        ContactAvatarCircle(
+                            name = displayName,
+                            initials = initials,
+                            photoBitmap = photoBitmap,
+                            size = 36.dp,
+                            ringColor = avatarAccent.copy(alpha = 0.85f),
+                            fallbackContainerColor = avatarAccent.copy(alpha = 0.24f),
+                            fallbackTextColor = Color.White,
+                        )
+
+                        if (hasAlert) {
+                            val unread = slot.activeThread?.unreadCount ?: 1
+                            SubArcOrangeCountBadge(
+                                text = if (unread > 9) "9+" else unread.toString(),
+                                modifier = Modifier.align(Alignment.TopEnd),
+                            )
+                        }
+                    }
+                }
+
+                is SubArcSlot.AdaptiveNotificationBubble -> {
+                    val bubbleCd = "${stringResource(R.string.radial_notif_bubble_cd)} (${slot.notifications.size})"
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .zIndex(slotZIndex)
+                            .offset { IntOffset(x, y) }
+                            .size(bubbleSizeDp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                clip = false
+                            }
+                            .drawBehind {
+                                drawSubArcSelectionPop(
+                                    selectionProgress = selectionProgress,
+                                    glowColor = UnreadFolderOrange,
+                                    ringColor = Color(0xFFFFF3DF),
+                                    ringRadiusFraction = 0.53f,
+                                )
+                            }
+                            .semantics { contentDescription = bubbleCd }
+                            .testTag("radial_sub_slot_adaptive_notifications"),
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawOpticalOrangeGlassBubble(
+                                center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                radius = size.minDimension * 0.47f,
+                                isHighlighted = isTargeted,
+                            )
+                        }
+
+                        when (val display = slot.display) {
+                            is AdaptiveBubbleDisplay.SingleApp -> {
+                                MonochromeAppIcon(
+                                    app = display.app,
+                                    size = 25.dp,
+                                    tint = Color.White,
+                                    showGlassBackdrop = false,
+                                    packBitmap = appPackIcons[display.app.componentKey],
+                                    monochrome = false,
+                                )
+                            }
+                            is AdaptiveBubbleDisplay.DualApps -> {
+                                Box(modifier = Modifier.size(34.dp)) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.24f)),
+                                    ) {
+                                        MonochromeAppIcon(
+                                            app = display.firstApp,
+                                            size = 16.dp,
+                                            tint = Color.White,
+                                            showGlassBackdrop = false,
+                                            packBitmap = appPackIcons[display.firstApp.componentKey],
+                                            monochrome = false,
+                                        )
+                                    }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.28f))
+                                            .border(0.75.dp, Color.White.copy(alpha = 0.50f), CircleShape),
+                                    ) {
+                                        MonochromeAppIcon(
+                                            app = display.secondApp,
+                                            size = 16.dp,
+                                            tint = Color.White,
+                                            showGlassBackdrop = false,
+                                            packBitmap = appPackIcons[display.secondApp.componentKey],
+                                            monochrome = false,
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        is AdaptiveBubbleDisplay.OverflowApps -> {
-                            MonochromeAppIcon(
-                                app = display.mostRecentApp,
-                                size = 24.dp,
-                                tint = Color.White,
-                                showGlassBackdrop = false,
-                                packBitmap = appPackIcons[display.mostRecentApp.componentKey],
-                                monochrome = false,
-                            )
-                            SubArcOrangeCountBadge(
-                                text = "+${display.additionalAppCount}",
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .testTag("radial_adaptive_overflow_badge"),
-                            )
+                            is AdaptiveBubbleDisplay.OverflowApps -> {
+                                MonochromeAppIcon(
+                                    app = display.mostRecentApp,
+                                    size = 24.dp,
+                                    tint = Color.White,
+                                    showGlassBackdrop = false,
+                                    packBitmap = appPackIcons[display.mostRecentApp.componentKey],
+                                    monochrome = false,
+                                )
+                                SubArcOrangeCountBadge(
+                                    text = "+${display.additionalAppCount}",
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .testTag("radial_adaptive_overflow_badge"),
+                                )
+                            }
                         }
                     }
                 }
@@ -3777,8 +3925,27 @@ private fun ExpandedRadialNotificationBox(
     val isClearSelected = selection == NotificationBoxSelection.ClearAllButton
     val clearButtonScale by animateFloatAsState(
         targetValue = if (isClearSelected) 1.03f else 1.0f,
-        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMedium,
+        ),
         label = "radial_expanded_clear_scale",
+    )
+    val clearIconScale by animateFloatAsState(
+        targetValue = if (isClearSelected) RADIAL_LEVEL3_ICON_SELECTED_SCALE else 1.0f,
+        animationSpec = spring(
+            dampingRatio = 0.66f,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "radial_expanded_clear_icon_scale",
+    )
+    val clearSelectionProgress by animateFloatAsState(
+        targetValue = if (isClearSelected) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "radial_expanded_clear_pop",
     )
     val clearButtonBg = when {
         isClearSelected && isClearLockInReady -> Color(0xFFFF7A1A)
@@ -3883,6 +4050,7 @@ private fun ExpandedRadialNotificationBox(
                 border = BorderStroke(if (isClearSelected) 1.6.dp else 1.dp, clearButtonBorder),
                 shadowElevation = if (isClearSelected) 8.dp else 2.dp,
                 modifier = Modifier
+                    .zIndex(if (isClearSelected) 1f else 0f)
                     .fillMaxWidth()
                     .minimumInteractiveComponentSize()
                     .graphicsLayer {
@@ -3899,13 +4067,32 @@ private fun ExpandedRadialNotificationBox(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 11.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ClearAll,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .graphicsLayer {
+                                scaleX = clearIconScale
+                                scaleY = clearIconScale
+                                clip = false
+                            }
+                            .drawBehind {
+                                drawSubArcSelectionPop(
+                                    selectionProgress = clearSelectionProgress,
+                                    glowColor = Color(0xFFFFE5B8),
+                                    ringColor = Color.White,
+                                    ringRadiusFraction = 0.62f,
+                                )
+                            },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ClearAll,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = clearButtonLabel,
                         style = MaterialTheme.typography.labelLarge.copy(
