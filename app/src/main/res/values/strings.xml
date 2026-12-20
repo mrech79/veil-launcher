@@ -64,7 +64,14 @@
     <string name="picker_folder_category_label">Folder icon</string>
     <string name="picker_folder_top_widget_label">Top widget when opened</string>
     <string name="picker_widget_title">Choose Widget</string>
-    <string name="picker_widget_builtin_section">Veil Minimal Widgets</string>
+    <string name="picker_widget_veil_card_title">Veil Widgets</string>
+    <string name="picker_widget_veil_card_desc">Browse visual previews of clocks, weather &amp; forecasts</string>
+    <string name="veil_widgets_gallery_title">Veil Widgets</string>
+    <string name="veil_widgets_gallery_subtitle">Tap any widget to add it</string>
+    <string name="veil_widgets_section_clocks">Clock Widgets</string>
+    <string name="veil_widgets_section_weather">Weather &amp; Forecast</string>
+    <string name="veil_widgets_section_essentials">Essentials</string>
+    <string name="cd_back">Back</string>
     <string name="picker_widget_system_section">Android App Widgets</string>
     <string name="picker_widget_no_system">No system app widgets available on this device</string>
     <string name="picker_widget_search_placeholder">Search widgets…</string>
@@ -88,12 +95,12 @@
     <string name="weather_high_badge">H %1$s</string>
     <string name="weather_low_badge">L %1$s</string>
     <string name="weather_location_fallback">Current Location</string>
-    <string name="weather_widget_settings_title">Weather Widget Settings</string>
-    <string name="weather_widget_bg_style_label">Weather &amp; 4-Day Forecast Background</string>
-    <string name="weather_widget_bg_style_desc">Switch between a frosted glass card or a transparent adaptive overlay</string>
+    <string name="widget_settings_title">Widget Settings</string>
+    <string name="widget_bg_style_label">Background Style</string>
+    <string name="widget_bg_style_desc">Switch between a frosted glass card or a transparent overlay</string>
     <string name="weather_widget_bg_glass">Glass</string>
     <string name="weather_widget_bg_transparent">Transparent</string>
-    <string name="weather_widget_glass_opacity_desc">Adjust frosted glass backing tint when Glass mode is selected</string>
+    <string name="widget_glass_opacity_desc">Adjust frosted glass backing tint</string>
     <string name="widget_builtin_battery_date">Date &amp; Battery</string>
     <string name="widget_builtin_battery_date_desc">Compact status line</string>
     <string name="widget_unavailable_placeholder">Widget unavailable</string>
@@ -162,14 +169,7 @@
     <string name="clock_style_bold_block">Bold Block</string>
     <string name="clock_style_handwritten">Brush Script</string>
     <string name="clock_style_minimal">Clean Minimal</string>
-    <string name="clock_setting_show_alarm">Show active alarm</string>
-    <string name="clock_setting_show_alarm_desc">Display your next scheduled alarm in the clock status line</string>
-    <string name="clock_setting_show_battery">Show battery percent</string>
-    <string name="clock_setting_show_battery_desc">Display current battery percentage in the clock status line</string>
-    <string name="clock_setting_show_weather">Show weather</string>
-    <string name="clock_setting_show_weather_desc">Display local weather summary below the clock</string>
     <string name="clock_setting_glass_opacity">Glass Opacity</string>
-    <string name="clock_setting_glass_opacity_desc">Adjust frosted glass backing tint for Flip Forecast &amp; Convex Flip Glass</string>
     <string name="clock_open_system_alarms">Open Clock &amp; Alarms</string>
     <string name="cd_active_alarm">Next active alarm</string>
 

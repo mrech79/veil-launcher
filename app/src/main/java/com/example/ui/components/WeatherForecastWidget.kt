@@ -98,6 +98,7 @@ fun WeatherAndFourDayForecastWidget(
     glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     compact: Boolean = false,
+    forceDarkPreviewCard: Boolean = false,
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -108,7 +109,7 @@ fun WeatherAndFourDayForecastWidget(
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
-    val inheritTheme = veilTheme.widgetsInheritTheme
+    val inheritTheme = veilTheme.widgetsInheritTheme && !forceDarkPreviewCard
     val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
 
     var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
@@ -174,6 +175,7 @@ fun WeatherAndFourDayForecastWidget(
     )
 
     val primaryInkTarget = when {
+        forceDarkPreviewCard -> Color(0xFFF6F9FE)
         isTransparent && !compact -> unifiedAdaptive.foregroundColor
         isTransparent -> Color(0xFFF6F9FE)
         else -> widgetVisuals?.effectiveContentColor ?: Color(0xFFF6F9FE)
@@ -184,6 +186,7 @@ fun WeatherAndFourDayForecastWidget(
         label = "weather_four_day_primary_ink",
     )
     val secondaryInkTarget = when {
+        forceDarkPreviewCard -> Color(0xFFD8E4F2)
         isTransparent && !compact -> unifiedAdaptive.secondaryForegroundColor
         isTransparent -> Color(0xFFF6F9FE).copy(alpha = 0.86f)
         else -> primaryInkTarget.copy(alpha = 0.80f)

@@ -159,6 +159,7 @@ class LauncherPreferencesRepository(
         val CLOCK_WIDGET_COLOR_ARGB = longPreferencesKey("clock_widget_color_argb")
         val WIDGET_APPEARANCE_MODE = stringPreferencesKey("widget_appearance_mode")
         val CLOCK_GLASS_OPACITY = floatPreferencesKey("clock_glass_opacity")
+        val BUILTIN_HEADER_BACKGROUND_MODE = stringPreferencesKey("builtin_header_background_mode")
         val WEATHER_FOUR_DAY_BACKGROUND_MODE = stringPreferencesKey("weather_four_day_background_mode")
         val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
@@ -380,6 +381,9 @@ class LauncherPreferencesRepository(
             widgetAppearanceMode = widgetAppearanceMode,
             clockGlassOpacity = (prefs[Keys.CLOCK_GLASS_OPACITY] ?: ClockWidgetDefaults.DEFAULT_GLASS_OPACITY)
                 .coerceIn(ClockWidgetDefaults.MIN_GLASS_OPACITY, ClockWidgetDefaults.MAX_GLASS_OPACITY),
+            builtInHeaderBackgroundMode = prefs[Keys.BUILTIN_HEADER_BACKGROUND_MODE]
+                ?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
+                ?: WeatherWidgetBackgroundMode.GLASS,
             weatherFourDayBackgroundMode = prefs[Keys.WEATHER_FOUR_DAY_BACKGROUND_MODE]
                 ?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
                 ?: WeatherWidgetBackgroundMode.GLASS,
@@ -695,6 +699,7 @@ class LauncherPreferencesRepository(
             clockWidgetColorArgb = current.clockWidgetColorArgb,
             widgetAppearanceMode = current.widgetAppearanceMode,
             clockGlassOpacity = current.clockGlassOpacity,
+            builtInHeaderBackgroundMode = current.builtInHeaderBackgroundMode,
             weatherFourDayBackgroundMode = current.weatherFourDayBackgroundMode,
             useFahrenheit = current.useFahrenheit,
             showNotificationDots = current.showNotificationDots,
@@ -858,6 +863,9 @@ class LauncherPreferencesRepository(
             else prefs[Keys.CLOCK_WIDGET_COLOR_ARGB] = parsed.clockWidgetColorArgb
             prefs[Keys.CLOCK_GLASS_OPACITY] = parsed.clockGlassOpacity
                 .coerceIn(ClockWidgetDefaults.MIN_GLASS_OPACITY, ClockWidgetDefaults.MAX_GLASS_OPACITY)
+            prefs[Keys.BUILTIN_HEADER_BACKGROUND_MODE] = parsed.builtInHeaderBackgroundMode
+                .takeIf { it in WeatherWidgetBackgroundMode.allModes }
+                ?: WeatherWidgetBackgroundMode.GLASS
             prefs[Keys.WEATHER_FOUR_DAY_BACKGROUND_MODE] = parsed.weatherFourDayBackgroundMode
                 .takeIf { it in WeatherWidgetBackgroundMode.allModes }
                 ?: WeatherWidgetBackgroundMode.GLASS
@@ -1093,11 +1101,193 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun setBuiltInHeaderBackgroundMode(mode: String) {
+        val safe = mode.takeIf { it in WeatherWidgetBackgroundMode.allModes }
+            ?: WeatherWidgetBackgroundMode.GLASS
+        context.launcherDataStore.edit {
+            it[Keys.BUILTIN_HEADER_BACKGROUND_MODE] = safe
+        }
+    }
+
     suspend fun setWeatherFourDayBackgroundMode(mode: String) {
         val safe = mode.takeIf { it in WeatherWidgetBackgroundMode.allModes }
             ?: WeatherWidgetBackgroundMode.GLASS
         context.launcherDataStore.edit {
             it[Keys.WEATHER_FOUR_DAY_BACKGROUND_MODE] = safe
+        }
+    }
+
+    private fun applyStylePatch(
+        page: StackedWidgetPage,
+        clockStyleId: String? = null,
+        backgroundMode: String? = null,
+        glassOpacity: Float? = null,
+        primaryFontFamily: String? = null,
+        secondaryFontFamily: String? = null,
+        textAlignment: String? = null,
+    ): StackedWidgetPage {
+        val safeStyle = clockStyleId?.let { ClockStyleId.resolveActiveStyleId(it) }
+        val safeBg = backgroundMode?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
+        val safeOpacity = glassOpacity?.let {
+            val clamped = it.coerceIn(ClockWidgetDefaults.MIN_GLASS_OPACITY, ClockWidgetDefaults.MAX_GLASS_OPACITY)
+            ((clamped * 20f).roundToInt() / 20f).coerceIn(
+                ClockWidgetDefaults.MIN_GLASS_OPACITY,
+                ClockWidgetDefaults.MAX_GLASS_OPACITY,
+            )
+        }
+        val safePrimary = primaryFontFamily?.takeIf { it in ClockFontFamilyId.allIds }
+        val safeSecondary = secondaryFontFamily?.takeIf { it in ClockFontFamilyId.allIds }
+        val safeAlign = textAlignment?.takeIf { it in ClockTextAlignment.allModes }
+        return page.copy(
+            clockStyleId = safeStyle ?: page.clockStyleId,
+            backgroundMode = safeBg ?: page.backgroundMode,
+            glassOpacity = safeOpacity ?: page.glassOpacity,
+            primaryFontFamily = safePrimary ?: page.primaryFontFamily,
+            secondaryFontFamily = safeSecondary ?: page.secondaryFontFamily,
+            textAlignment = safeAlign ?: page.textAlignment,
+        )
+    }
+
+    private fun applyStylePatchToSlot(
+        slot: WidgetSlotConfig,
+        pageId: String?,
+        clockStyleId: String? = null,
+        backgroundMode: String? = null,
+        glassOpacity: Float? = null,
+        primaryFontFamily: String? = null,
+        secondaryFontFamily: String? = null,
+        textAlignment: String? = null,
+    ): WidgetSlotConfig {
+        val pages = slot.resolvedPages()
+        val targetIndex = if (pageId != null) {
+            pages.indexOfFirst { it.id == pageId }.takeIf { it >= 0 } ?: 0
+        } else {
+            0
+        }
+        val updatedPages = pages.mapIndexed { idx, p ->
+            if (idx == targetIndex) {
+                applyStylePatch(
+                    page = p,
+                    clockStyleId = clockStyleId,
+                    backgroundMode = backgroundMode,
+                    glassOpacity = glassOpacity,
+                    primaryFontFamily = primaryFontFamily,
+                    secondaryFontFamily = secondaryFontFamily,
+                    textAlignment = textAlignment,
+                )
+            } else {
+                p
+            }
+        }
+        val head = updatedPages.first()
+        return slot.copy(
+            clockStyleId = head.clockStyleId,
+            backgroundMode = head.backgroundMode,
+            glassOpacity = head.glassOpacity,
+            primaryFontFamily = head.primaryFontFamily,
+            secondaryFontFamily = head.secondaryFontFamily,
+            textAlignment = head.textAlignment,
+            stackedItems = if (slot.stackedItems.isNotEmpty()) updatedPages else emptyList(),
+        )
+    }
+
+    suspend fun updateHeaderWidgetStyle(
+        slotId: String,
+        pageId: String? = null,
+        clockStyleId: String? = null,
+        backgroundMode: String? = null,
+        glassOpacity: Float? = null,
+        primaryFontFamily: String? = null,
+        secondaryFontFamily: String? = null,
+        textAlignment: String? = null,
+    ) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
+                runCatching { widgetListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { slot ->
+                if (slot.id == slotId) {
+                    applyStylePatchToSlot(
+                        slot = slot,
+                        pageId = pageId,
+                        clockStyleId = clockStyleId,
+                        backgroundMode = backgroundMode,
+                        glassOpacity = glassOpacity,
+                        primaryFontFamily = primaryFontFamily,
+                        secondaryFontFamily = secondaryFontFamily,
+                        textAlignment = textAlignment,
+                    )
+                } else {
+                    slot
+                }
+            }
+            prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun updateBuiltInHeaderStackPageStyle(
+        pageId: String,
+        clockStyleId: String? = null,
+        backgroundMode: String? = null,
+        glassOpacity: Float? = null,
+        primaryFontFamily: String? = null,
+        secondaryFontFamily: String? = null,
+        textAlignment: String? = null,
+    ) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let {
+                runCatching { stackedPageListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { page ->
+                if (page.id == pageId) {
+                    applyStylePatch(
+                        page = page,
+                        clockStyleId = clockStyleId,
+                        backgroundMode = backgroundMode,
+                        glassOpacity = glassOpacity,
+                        primaryFontFamily = primaryFontFamily,
+                        secondaryFontFamily = secondaryFontFamily,
+                        textAlignment = textAlignment,
+                    )
+                } else {
+                    page
+                }
+            }
+            prefs[Keys.BUILTIN_HEADER_STACK_JSON] = stackedPageListAdapter.toJson(current)
+        }
+    }
+
+    suspend fun updateFolderWidgetStyle(
+        folderId: String,
+        pageId: String? = null,
+        clockStyleId: String? = null,
+        backgroundMode: String? = null,
+        glassOpacity: Float? = null,
+        primaryFontFamily: String? = null,
+        secondaryFontFamily: String? = null,
+        textAlignment: String? = null,
+    ) {
+        context.launcherDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLDERS_JSON]?.let {
+                runCatching { folderListAdapter.fromJson(it) }.getOrNull()
+            }.orEmpty().map { folder ->
+                val top = folder.topWidget
+                if (folder.id == folderId && top != null) {
+                    folder.copy(
+                        topWidget = applyStylePatchToSlot(
+                            slot = top,
+                            pageId = pageId,
+                            clockStyleId = clockStyleId,
+                            backgroundMode = backgroundMode,
+                            glassOpacity = glassOpacity,
+                            primaryFontFamily = primaryFontFamily,
+                            secondaryFontFamily = secondaryFontFamily,
+                            textAlignment = textAlignment,
+                        ),
+                    )
+                } else {
+                    folder
+                }
+            }
+            prefs[Keys.FOLDERS_JSON] = folderListAdapter.toJson(current)
         }
     }
 

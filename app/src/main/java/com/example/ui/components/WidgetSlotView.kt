@@ -218,6 +218,7 @@ fun WidgetSlotView(
     onDragDroppedAtCenter: (Offset) -> Boolean = { false },
     onOpenClockSettings: () -> Unit = {},
     onOpenWeatherWidgetSettings: () -> Unit = {},
+    onOpenPageSettings: (pageId: String?) -> Unit = { onOpenClockSettings() },
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -505,9 +506,6 @@ fun WidgetSlotView(
                     ),
             ) {
                 val suppressContentClicks = isEditing || isActivelyDragging || showHoldMenu || suppressChildClicks
-                val guardedOpenClockSettings = {
-                    if (!suppressContentClicks) onOpenClockSettings()
-                }
                 val guardedRequestWeatherPermission = {
                     if (!suppressContentClicks) onRequestWeatherPermission()
                 }
@@ -549,8 +547,8 @@ fun WidgetSlotView(
                                 weatherFourDayBackgroundMode = weatherFourDayBackgroundMode,
                                 clockWidgetColorArgb = clockWidgetColorArgb,
                                 labelFontColorArgb = labelFontColorArgb,
-                                showClockAlarm = showClockAlarm,
-                                showClockBattery = showClockBattery,
+                                showClockAlarm = true,
+                                showClockBattery = true,
                                 batteryPercent = batteryPercent,
                                 isCharging = isCharging,
                                 weatherState = weatherState,
@@ -559,7 +557,9 @@ fun WidgetSlotView(
                                 clockPrimaryFontScale = clockPrimaryFontScale,
                                 clockSecondaryFontScale = clockSecondaryFontScale,
                                 compact = compact,
-                                onOpenClockSettings = guardedOpenClockSettings,
+                                onOpenClockSettings = {
+                                    if (!suppressContentClicks) onOpenPageSettings(page.id)
+                                },
                                 onRequestWeatherPermission = guardedRequestWeatherPermission,
                                 onOpenWeatherApp = guardedOpenWeatherApp,
                             )
@@ -591,8 +591,8 @@ fun WidgetSlotView(
                             weatherFourDayBackgroundMode = weatherFourDayBackgroundMode,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = labelFontColorArgb,
-                            showClockAlarm = showClockAlarm,
-                            showClockBattery = showClockBattery,
+                            showClockAlarm = true,
+                            showClockBattery = true,
                             batteryPercent = batteryPercent,
                             isCharging = isCharging,
                             weatherState = weatherState,
@@ -601,7 +601,9 @@ fun WidgetSlotView(
                             clockPrimaryFontScale = clockPrimaryFontScale,
                             clockSecondaryFontScale = clockSecondaryFontScale,
                             compact = compact,
-                            onOpenClockSettings = guardedOpenClockSettings,
+                            onOpenClockSettings = {
+                                if (!suppressContentClicks) onOpenPageSettings(singlePage.id)
+                            },
                             onRequestWeatherPermission = guardedRequestWeatherPermission,
                             onOpenWeatherApp = guardedOpenWeatherApp,
                         )
@@ -655,30 +657,16 @@ fun WidgetSlotView(
                 }
 
                 // Long-press contextual menu (dismisses automatically if user starts dragging)
-                val visibleIsClock = currentVisiblePage?.type == WidgetSlotConfig.TYPE_BUILTIN &&
-                    (currentVisiblePage.builtInId == BuiltInWidgetId.CLOCK ||
-                        currentVisiblePage.builtInId == BuiltInWidgetId.CLOCK_WEATHER)
-                val visibleIsWeatherFourDay = currentVisiblePage?.type == WidgetSlotConfig.TYPE_BUILTIN &&
-                    currentVisiblePage.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST
+                val visibleIsBuiltIn = currentVisiblePage?.type == WidgetSlotConfig.TYPE_BUILTIN
                 val widgetMenuActions = buildList {
-                    if (visibleIsClock) {
+                    if (visibleIsBuiltIn) {
                         add(
                             FloatingMenuAction(
                                 id = "customize",
                                 label = stringResource(R.string.widget_action_customize),
                                 icon = Icons.Outlined.Tune,
                                 testTag = "widget_menu_customize_$widgetKey",
-                                onClick = onOpenClockSettings,
-                            ),
-                        )
-                    } else if (visibleIsWeatherFourDay) {
-                        add(
-                            FloatingMenuAction(
-                                id = "customize_weather",
-                                label = stringResource(R.string.widget_action_customize),
-                                icon = Icons.Outlined.Tune,
-                                testTag = "widget_menu_customize_$widgetKey",
-                                onClick = onOpenWeatherWidgetSettings,
+                                onClick = { onOpenPageSettings(currentVisiblePage?.id) },
                             ),
                         )
                     }
@@ -1099,8 +1087,14 @@ fun SingleWidgetPageContent(
             clockWidgetColorArgb = clockWidgetColorArgb,
         )
     } else {
+        val pageBuiltInId = page.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
+        val resolvedBackgroundMode = page.backgroundMode ?: if (pageBuiltInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST) {
+            weatherFourDayBackgroundMode
+        } else {
+            WeatherWidgetBackgroundMode.GLASS
+        }
         BuiltInMinimalWidgetCard(
-            builtInId = page.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER,
+            builtInId = pageBuiltInId,
             timeText = timeText,
             dateText = dateText,
             weekdayShortText = weekdayShortText,
@@ -1109,17 +1103,17 @@ fun SingleWidgetPageContent(
             ordinalDateText = ordinalDateText,
             nextAlarmText = nextAlarmText,
             clockStyleId = page.clockStyleId ?: clockStyleId,
-            clockPrimaryFontFamily = clockPrimaryFontFamily,
-            clockSecondaryFontFamily = clockSecondaryFontFamily,
-            clockTextAlignment = clockTextAlignment,
+            clockPrimaryFontFamily = page.primaryFontFamily ?: clockPrimaryFontFamily,
+            clockSecondaryFontFamily = page.secondaryFontFamily ?: clockSecondaryFontFamily,
+            clockTextAlignment = page.textAlignment ?: clockTextAlignment,
             clockDarkTranslucent = clockDarkTranslucent,
             widgetAppearanceMode = widgetAppearanceMode,
-            clockGlassOpacity = clockGlassOpacity,
-            weatherFourDayBackgroundMode = weatherFourDayBackgroundMode,
+            clockGlassOpacity = page.glassOpacity ?: clockGlassOpacity,
+            backgroundMode = resolvedBackgroundMode,
             clockWidgetColorArgb = clockWidgetColorArgb,
             labelFontColorArgb = labelFontColorArgb,
-            showClockAlarm = showClockAlarm,
-            showClockBattery = showClockBattery,
+            showClockAlarm = true,
+            showClockBattery = true,
             batteryPercent = batteryPercent,
             isCharging = isCharging,
             weatherState = weatherState,
@@ -1288,7 +1282,7 @@ private fun BuiltInMinimalWidgetCard(
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
-    weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
+    backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean,
@@ -1426,8 +1420,8 @@ private fun BuiltInMinimalWidgetCard(
                         shortDateText = shortDateText,
                         ordinalDateText = ordinalDateText,
                         nextAlarmText = nextAlarmText,
-                        showAlarm = showClockAlarm,
-                        showBattery = showClockBattery,
+                        showAlarm = true,
+                        showBattery = true,
                         batteryPercent = batteryPercent,
                         isCharging = isCharging,
                         scale = scale * 0.85f,
@@ -1439,6 +1433,7 @@ private fun BuiltInMinimalWidgetCard(
                         clockDarkTranslucent = clockDarkTranslucent && !compact,
                         widgetAppearanceMode = widgetAppearanceMode,
                         clockGlassOpacity = clockGlassOpacity,
+                        backgroundMode = backgroundMode,
                         clockWidgetColorArgb = clockWidgetColorArgb,
                         labelFontColorArgb = if (compact) null else labelFontColorArgb,
                         weatherState = weatherState,
@@ -1461,6 +1456,7 @@ private fun BuiltInMinimalWidgetCard(
                         secondaryFont = secondaryFont,
                         scale = if (compact) 0.85f else scale * 0.85f,
                         glassOpacity = clockGlassOpacity,
+                        backgroundMode = backgroundMode,
                         compact = compact,
                         onOpenWeatherApp = onOpenWeatherApp,
                         modifier = Modifier.fillMaxWidth(),
@@ -1476,7 +1472,7 @@ private fun BuiltInMinimalWidgetCard(
                         secondaryFont = secondaryFont,
                         scale = if (compact) 0.85f else scale,
                         glassOpacity = clockGlassOpacity,
-                        backgroundMode = weatherFourDayBackgroundMode,
+                        backgroundMode = backgroundMode,
                         compact = compact,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
@@ -1540,8 +1536,8 @@ private fun BuiltInMinimalWidgetCard(
                             shortDateText = shortDateText,
                             ordinalDateText = ordinalDateText,
                             nextAlarmText = nextAlarmText,
-                            showAlarm = showClockAlarm,
-                            showBattery = showClockBattery,
+                            showAlarm = true,
+                            showBattery = true,
                             batteryPercent = batteryPercent,
                             isCharging = isCharging,
                             scale = scale * 0.85f,
@@ -1553,6 +1549,7 @@ private fun BuiltInMinimalWidgetCard(
                             clockDarkTranslucent = clockDarkTranslucent && !compact,
                             widgetAppearanceMode = widgetAppearanceMode,
                             clockGlassOpacity = clockGlassOpacity,
+                            backgroundMode = backgroundMode,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = if (compact) null else labelFontColorArgb,
                             weatherState = weatherState,

@@ -26,9 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.outlined.BatteryStd
-import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
@@ -51,7 +48,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -60,7 +56,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SystemWidgetProviderUi
-import com.example.model.BuiltInWidgetId
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilDialog
@@ -84,59 +79,53 @@ private data class AppWidgetGroup(
 fun WidgetPickerDialog(
     systemProviders: List<SystemWidgetProviderUi>,
     allowClear: Boolean,
-    onSelectBuiltIn: (builtInId: String, label: String) -> Unit,
+    previewData: VeilWidgetPreviewData = VeilWidgetPreviewData(),
+    onSelectBuiltIn: (builtInId: String, label: String, clockStyleId: String?) -> Unit,
     onSelectSystemProvider: (SystemWidgetProviderUi) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var search by remember { mutableStateOf("") }
-    var veilGroupExpanded by remember { mutableStateOf(true) }
+    var showVeilGallery by remember { mutableStateOf(false) }
     val expandedSystemGroups = remember { mutableStateMapOf<String, Boolean>() }
 
-    val builtInItems = listOf(
-        Triple(
-            BuiltInWidgetId.CLOCK_WEATHER,
-            stringResource(R.string.widget_builtin_clock_weather),
-            stringResource(R.string.widget_builtin_clock_weather_desc),
-        ),
-        Triple(
-            BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST,
-            stringResource(R.string.widget_builtin_weather_four_day),
-            stringResource(R.string.widget_builtin_weather_four_day_desc),
-        ),
-        Triple(
-            BuiltInWidgetId.FOUR_DAY_FORECAST,
-            stringResource(R.string.widget_builtin_four_day_forecast),
-            stringResource(R.string.widget_builtin_four_day_forecast_desc),
-        ),
-        Triple(
-            BuiltInWidgetId.CLOCK,
-            stringResource(R.string.widget_builtin_clock),
-            stringResource(R.string.widget_builtin_clock_desc),
-        ),
-        Triple(
-            BuiltInWidgetId.WEATHER,
-            stringResource(R.string.widget_builtin_weather),
-            stringResource(R.string.widget_builtin_weather_desc),
-        ),
-        Triple(
-            BuiltInWidgetId.BATTERY_DATE,
-            stringResource(R.string.widget_builtin_battery_date),
-            stringResource(R.string.widget_builtin_battery_date_desc),
-        ),
-    )
+    if (showVeilGallery) {
+        VeilWidgetsGalleryDialog(
+            previewData = previewData,
+            onSelectWidget = { builtInId, label, clockStyleId ->
+                showVeilGallery = false
+                onSelectBuiltIn(builtInId, label, clockStyleId)
+            },
+            onBack = { showVeilGallery = false },
+            onDismiss = onDismiss,
+        )
+        return
+    }
 
-    val filteredBuiltIn = remember(builtInItems, search) {
+    val veilSearchKeywords = remember {
+        listOf(
+            "veil",
+            "clock",
+            "weather",
+            "forecast",
+            "4-day",
+            "battery",
+            "date",
+            "analog",
+            "flip",
+            "convex",
+            "stacked",
+            "silver",
+            "cursive",
+            "bold",
+            "brush",
+            "minimal",
+        )
+    }
+
+    val showVeilEntryCard = remember(search) {
         val q = search.trim().lowercase()
-        if (q.isEmpty()) {
-            builtInItems
-        } else {
-            builtInItems.filter {
-                it.second.lowercase().contains(q) ||
-                    it.third.lowercase().contains(q) ||
-                    "veil".contains(q)
-            }
-        }
+        q.isEmpty() || veilSearchKeywords.any { it.contains(q) || q.contains(it) }
     }
 
     val groupedSystemApps = remember(systemProviders, search) {
@@ -181,367 +170,294 @@ fun WidgetPickerDialog(
             .heightIn(max = 680.dp)
             .testTag("widget_picker_dialog"),
     ) {
-                Text(
-                    text = stringResource(R.string.picker_widget_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = VeilSilver,
+        Text(
+            text = stringResource(R.string.picker_widget_title),
+            style = MaterialTheme.typography.headlineMedium,
+            color = VeilSilver,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            placeholder = { Text(stringResource(R.string.picker_widget_search_placeholder)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = VeilMutedSilver,
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = VeilIceCyan,
+                unfocusedBorderColor = VeilHairlineStrong,
+                focusedTextColor = VeilSilver,
+                unfocusedTextColor = VeilSilver,
+                focusedPlaceholderColor = VeilMutedSilver,
+                unfocusedPlaceholderColor = VeilMutedSilver,
+                cursorColor = VeilIceCyan,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("widget_picker_search_input"),
+        )
 
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    placeholder = { Text(stringResource(R.string.picker_widget_search_placeholder)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = VeilMutedSilver,
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = VeilIceCyan,
-                        unfocusedBorderColor = VeilHairlineStrong,
-                        focusedTextColor = VeilSilver,
-                        unfocusedTextColor = VeilSilver,
-                        focusedPlaceholderColor = VeilMutedSilver,
-                        unfocusedPlaceholderColor = VeilMutedSilver,
-                        cursorColor = VeilIceCyan,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        Spacer(modifier = Modifier.height(12.dp))
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .heightIn(max = 440.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (filteredBuiltIn.isNotEmpty()) {
-                        val isVeilExpanded = isSearching || veilGroupExpanded
-                        item(key = "group_veil_builtin") {
-                            val groupShape = RoundedCornerShape(16.dp)
-                            VeilCard(
-                                tier = VeilSurfaceTier.ELEVATED,
-                                shape = groupShape,
-                                contentPadding = PaddingValues(0.dp),
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .heightIn(max = 440.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (showVeilEntryCard) {
+                item(key = "veil_widgets_gallery_entry") {
+                    val cardShape = RoundedCornerShape(16.dp)
+                    VeilCard(
+                        tier = VeilSurfaceTier.ELEVATED,
+                        shape = cardShape,
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, VeilIceCyan.copy(alpha = 0.45f), cardShape)
+                            .clip(cardShape)
+                            .clickable { showVeilGallery = true }
+                            .testTag("widget_open_veil_gallery_card"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 64.dp)
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                        ) {
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .then(
-                                        if (isVeilExpanded) {
-                                            Modifier.border(1.dp, VeilIceCyan.copy(alpha = 0.45f), groupShape)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    .testTag("widget_app_group_veil"),
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(VeilIceCyan.copy(alpha = 0.16f))
+                                    .border(
+                                        0.75.dp,
+                                        VeilIceCyan.copy(alpha = 0.35f),
+                                        RoundedCornerShape(11.dp),
+                                    ),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { veilGroupExpanded = !veilGroupExpanded }
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(VeilIceCyan.copy(alpha = 0.16f))
-                                                .border(
-                                                    0.75.dp,
-                                                    VeilIceCyan.copy(alpha = 0.35f),
-                                                    RoundedCornerShape(10.dp),
-                                                ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Widgets,
-                                                contentDescription = null,
-                                                tint = VeilIceCyan,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = stringResource(R.string.picker_widget_builtin_section),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = VeilSilver,
-                                            )
-                                            Text(
-                                                text = widgetCountLabel(filteredBuiltIn.size),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = VeilMutedSilver,
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = if (isVeilExpanded) {
-                                                Icons.Rounded.KeyboardArrowDown
-                                            } else {
-                                                Icons.Rounded.KeyboardArrowRight
-                                            },
-                                            contentDescription = if (isVeilExpanded) {
-                                                stringResource(
-                                                    R.string.cd_collapse_widget_group,
-                                                    stringResource(R.string.picker_widget_builtin_section),
-                                                )
-                                            } else {
-                                                stringResource(
-                                                    R.string.cd_expand_widget_group,
-                                                    stringResource(R.string.picker_widget_builtin_section),
-                                                )
-                                            },
-                                            tint = if (isVeilExpanded) VeilIceCyan else VeilMutedSilver,
-                                        )
-                                    }
-
-                                    AnimatedVisibility(
-                                        visible = isVeilExpanded,
-                                        enter = expandVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
-                                            fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
-                                        exit = shrinkVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
-                                            fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            HorizontalDivider(color = VeilHairline)
-                                            filteredBuiltIn.forEach { (id, title, desc) ->
-                                                Surface(
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    color = Color.White.copy(alpha = 0.05f),
-                                                    border = BorderStroke(0.75.dp, VeilHairline),
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .clickable { onSelectBuiltIn(id, title) }
-                                                        .testTag("widget_pick_builtin_$id"),
-                                                ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                                    ) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(34.dp)
-                                                                .clip(RoundedCornerShape(9.dp))
-                                                                .background(VeilIceCyan.copy(alpha = 0.14f)),
-                                                            contentAlignment = Alignment.Center,
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = builtInWidgetIcon(id),
-                                                                contentDescription = null,
-                                                                tint = VeilIceCyan,
-                                                                modifier = Modifier.size(18.dp),
-                                                            )
-                                                        }
-                                                        Spacer(modifier = Modifier.width(12.dp))
-                                                        Column(modifier = Modifier.weight(1f)) {
-                                                            Text(
-                                                                text = title,
-                                                                style = MaterialTheme.typography.bodyLarge,
-                                                                color = VeilSilver,
-                                                            )
-                                                            Text(
-                                                                text = desc,
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                color = VeilMutedSilver,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Widgets,
+                                    contentDescription = null,
+                                    tint = VeilIceCyan,
+                                    modifier = Modifier.size(21.dp),
+                                )
                             }
-                        }
-                    }
-
-                    item(key = "section_system") {
-                        Text(
-                            text = stringResource(R.string.picker_widget_system_section).uppercase(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = VeilIceCyan,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                        )
-                    }
-
-                    if (groupedSystemApps.isEmpty()) {
-                        item(key = "empty_system") {
-                            Text(
-                                text = stringResource(R.string.picker_widget_no_system),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = VeilMutedSilver,
-                                modifier = Modifier.padding(vertical = 8.dp),
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.picker_widget_veil_card_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = VeilSilver,
+                                )
+                                Text(
+                                    text = stringResource(R.string.picker_widget_veil_card_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VeilMutedSilver,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowRight,
+                                contentDescription = stringResource(R.string.picker_widget_veil_card_title),
+                                tint = VeilIceCyan,
                             )
                         }
-                    } else {
-                        items(
-                            items = groupedSystemApps,
-                            key = { "app_group_${it.groupKey}" },
-                        ) { group ->
-                            val isExpanded = isSearching || (expandedSystemGroups[group.groupKey] == true)
-                            val head = group.providers.first()
+                    }
+                }
+            }
 
-                            val groupShape = RoundedCornerShape(16.dp)
-                            VeilCard(
-                                tier = VeilSurfaceTier.ELEVATED,
-                                shape = groupShape,
-                                contentPadding = PaddingValues(0.dp),
+            item(key = "section_system") {
+                Text(
+                    text = stringResource(R.string.picker_widget_system_section).uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VeilIceCyan,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                )
+            }
+
+            if (groupedSystemApps.isEmpty()) {
+                item(key = "empty_system") {
+                    Text(
+                        text = stringResource(R.string.picker_widget_no_system),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VeilMutedSilver,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+            } else {
+                items(
+                    items = groupedSystemApps,
+                    key = { "app_group_${it.groupKey}" },
+                ) { group ->
+                    val isExpanded = isSearching || (expandedSystemGroups[group.groupKey] == true)
+                    val head = group.providers.first()
+
+                    val groupShape = RoundedCornerShape(16.dp)
+                    VeilCard(
+                        tier = VeilSurfaceTier.ELEVATED,
+                        shape = groupShape,
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isExpanded) {
+                                    Modifier.border(1.dp, VeilIceCyan.copy(alpha = 0.45f), groupShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .testTag("widget_app_group_${group.packageName}"),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .then(
-                                        if (isExpanded) {
-                                            Modifier.border(1.dp, VeilIceCyan.copy(alpha = 0.45f), groupShape)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    .testTag("widget_app_group_${group.packageName}"),
+                                    .heightIn(min = 56.dp)
+                                    .clickable {
+                                        val currently = expandedSystemGroups[group.groupKey] == true
+                                        expandedSystemGroups[group.groupKey] = !currently
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                             ) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                val currently = expandedSystemGroups[group.groupKey] == true
-                                                expandedSystemGroups[group.groupKey] = !currently
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(Color.White.copy(alpha = 0.08f))
-                                                .padding(4.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            val iconBmp = head.appIconBitmap ?: head.previewBitmap
-                                            if (iconBmp != null) {
-                                                Image(
-                                                    bitmap = iconBmp,
-                                                    contentDescription = group.appName,
-                                                    contentScale = ContentScale.Fit,
-                                                    modifier = Modifier.size(30.dp),
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Widgets,
-                                                    contentDescription = null,
-                                                    tint = VeilSilver,
-                                                    modifier = Modifier.size(22.dp),
-                                                )
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.width(12.dp))
-
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Text(
-                                                    text = group.appName,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = VeilSilver,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                )
-                                                if (group.isWorkProfile) {
-                                                    Surface(
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        color = VeilIceCyan.copy(alpha = 0.16f),
-                                                    ) {
-                                                        Text(
-                                                            text = stringResource(R.string.picker_widget_work_badge),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = VeilIceCyan,
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Text(
-                                                text = widgetCountLabel(group.providers.size),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = VeilMutedSilver,
-                                            )
-                                        }
-
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .padding(4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    val iconBmp = head.appIconBitmap ?: head.previewBitmap
+                                    if (iconBmp != null) {
+                                        Image(
+                                            bitmap = iconBmp,
+                                            contentDescription = group.appName,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(30.dp),
+                                        )
+                                    } else {
                                         Icon(
-                                            imageVector = if (isExpanded) {
-                                                Icons.Rounded.KeyboardArrowDown
-                                            } else {
-                                                Icons.Rounded.KeyboardArrowRight
-                                            },
-                                            contentDescription = if (isExpanded) {
-                                                stringResource(R.string.cd_collapse_widget_group, group.appName)
-                                            } else {
-                                                stringResource(R.string.cd_expand_widget_group, group.appName)
-                                            },
-                                            tint = if (isExpanded) VeilIceCyan else VeilMutedSilver,
+                                            imageVector = Icons.Outlined.Widgets,
+                                            contentDescription = null,
+                                            tint = VeilSilver,
+                                            modifier = Modifier.size(22.dp),
                                         )
                                     }
+                                }
 
-                                    AnimatedVisibility(
-                                        visible = isExpanded,
-                                        enter = expandVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
-                                            fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
-                                        exit = shrinkVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
-                                            fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+                                Spacer(modifier = Modifier.width(12.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            HorizontalDivider(color = VeilHairline)
-                                            group.providers.forEach { provider ->
-                                                SystemWidgetOptionCard(
-                                                    provider = provider,
-                                                    onClick = { onSelectSystemProvider(provider) },
+                                        Text(
+                                            text = group.appName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = VeilSilver,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (group.isWorkProfile) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = VeilIceCyan.copy(alpha = 0.16f),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.picker_widget_work_badge),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = VeilIceCyan,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                 )
                                             }
                                         }
+                                    }
+                                    Text(
+                                        text = widgetCountLabel(group.providers.size),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VeilMutedSilver,
+                                    )
+                                }
+
+                                Icon(
+                                    imageVector = if (isExpanded) {
+                                        Icons.Rounded.KeyboardArrowDown
+                                    } else {
+                                        Icons.Rounded.KeyboardArrowRight
+                                    },
+                                    contentDescription = if (isExpanded) {
+                                        stringResource(R.string.cd_collapse_widget_group, group.appName)
+                                    } else {
+                                        stringResource(R.string.cd_expand_widget_group, group.appName)
+                                    },
+                                    tint = if (isExpanded) VeilIceCyan else VeilMutedSilver,
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = isExpanded,
+                                enter = expandVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                                    fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+                                exit = shrinkVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
+                                    fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    HorizontalDivider(color = VeilHairline)
+                                    group.providers.forEach { provider ->
+                                        SystemWidgetOptionCard(
+                                            provider = provider,
+                                            onClick = { onSelectSystemProvider(provider) },
+                                        )
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
 
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    horizontalArrangement = if (allowClear) Arrangement.SpaceBetween else Arrangement.End,
-                    modifier = Modifier.fillMaxWidth(),
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(
+            horizontalArrangement = if (allowClear) Arrangement.SpaceBetween else Arrangement.End,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (allowClear) {
+                VeilPillButton(
+                    onClick = onClear,
+                    tier = VeilSurfaceTier.SUBTLE,
+                    modifier = Modifier.testTag("widget_picker_clear_btn"),
                 ) {
-                    if (allowClear) {
-                        VeilPillButton(
-                            onClick = onClear,
-                            tier = VeilSurfaceTier.SUBTLE,
-                        ) {
-                            Text(stringResource(R.string.picker_clear), color = VeilMutedSilver)
-                        }
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.picker_cancel), color = VeilSilver)
-                    }
+                    Text(stringResource(R.string.picker_clear), color = VeilMutedSilver)
                 }
+            }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("widget_picker_cancel_btn"),
+            ) {
+                Text(stringResource(R.string.picker_cancel), color = VeilSilver)
+            }
+        }
     }
 }
 
@@ -632,13 +548,4 @@ private fun widgetCountLabel(count: Int): String = if (count == 1) {
     stringResource(R.string.picker_widget_count_single)
 } else {
     stringResource(R.string.picker_widget_count_plural, count)
-}
-
-private fun builtInWidgetIcon(id: String): ImageVector = when (id) {
-    BuiltInWidgetId.CLOCK -> Icons.Outlined.AccessTime
-    BuiltInWidgetId.WEATHER,
-    BuiltInWidgetId.FOUR_DAY_FORECAST,
-    BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> Icons.Outlined.WbSunny
-    BuiltInWidgetId.BATTERY_DATE -> Icons.Outlined.BatteryStd
-    else -> Icons.Outlined.Widgets
 }

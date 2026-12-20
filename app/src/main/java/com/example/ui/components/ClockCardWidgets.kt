@@ -63,6 +63,7 @@ import com.example.model.ClockWidgetDefaults
 import com.example.model.SurfaceStyleId
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherState
+import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
@@ -570,6 +571,9 @@ fun ForecastCardClockWidget(
     secondaryFont: FontFamily,
     scale: Float,
     animateSeconds: Boolean,
+    backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
+    glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    forceDarkPreviewCard: Boolean = false,
     onClockClick: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
@@ -577,12 +581,18 @@ fun ForecastCardClockWidget(
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
     val nightGlassActive = adaptiveContrast.isOverrideActive
+    val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
+    val glassFraction = glassOpacity.coerceIn(
+        ClockWidgetDefaults.MIN_GLASS_OPACITY,
+        ClockWidgetDefaults.MAX_GLASS_OPACITY,
+    )
     val cardBgLuma = palette.cardBackground.luminance()
     val resolvedCardForeground by animateColorAsState(
-        targetValue = if (nightGlassActive) {
-            Color.White
-        } else {
-            resolveAdaptiveColor(
+        targetValue = when {
+            forceDarkPreviewCard -> Color(0xFFF6F9FE)
+            nightGlassActive -> Color.White
+            isTransparent -> palette.openTextForeground
+            else -> resolveAdaptiveColor(
                 baseColor = palette.cardForeground,
                 backgroundLuminance = cardBgLuma,
                 adaptive = adaptiveContrast,
@@ -596,24 +606,44 @@ fun ForecastCardClockWidget(
     val safeScale = scale.coerceIn(0.60f, 1.25f)
     val cornerRadius = (28f * safeScale).dp
     val cardShape = RoundedCornerShape(cornerRadius)
+    val effectiveAlphaScale = (0.28f + 0.72f * glassFraction).coerceIn(0.20f, 1.0f)
     val cardSurfaceBrush = remember(
         palette.cardHighlightTop,
         palette.cardBackground,
         palette.isDarkTranslucent,
         nightGlassActive,
+        effectiveAlphaScale,
+        forceDarkPreviewCard,
     ) {
-        val bottomTint = when {
-            nightGlassActive -> Color.White.copy(alpha = 0.16f)
-            palette.isDarkTranslucent -> Color(0xA604080F)
-            else -> lerp(palette.cardBackground, Color.Black, 0.20f)
+        if (forceDarkPreviewCard) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF141C2B).copy(alpha = (0.42f + 0.50f * glassFraction).coerceIn(0.24f, 0.94f)),
+                    Color(0xFF0A0F1A).copy(alpha = (0.50f + 0.46f * glassFraction).coerceIn(0.30f, 0.96f)),
+                ),
+            )
+        } else {
+            val topScaled = palette.cardHighlightTop.copy(
+                alpha = (palette.cardHighlightTop.alpha * effectiveAlphaScale).coerceIn(0.14f, 0.96f),
+            )
+            val midScaled = palette.cardBackground.copy(
+                alpha = (palette.cardBackground.alpha * effectiveAlphaScale).coerceIn(0.18f, 0.96f),
+            )
+            val bottomTint = when {
+                nightGlassActive -> Color.White.copy(alpha = 0.16f * effectiveAlphaScale)
+                palette.isDarkTranslucent -> Color(0xA604080F).copy(alpha = (0.65f * effectiveAlphaScale).coerceIn(0.18f, 0.95f))
+                else -> lerp(palette.cardBackground, Color.Black, 0.20f).copy(
+                    alpha = (palette.cardBackground.alpha * effectiveAlphaScale).coerceIn(0.20f, 0.96f),
+                )
+            }
+            Brush.verticalGradient(
+                colors = listOf(
+                    topScaled,
+                    midScaled,
+                    bottomTint,
+                ),
+            )
         }
-        Brush.verticalGradient(
-            colors = listOf(
-                palette.cardHighlightTop,
-                palette.cardBackground,
-                bottomTint,
-            ),
-        )
     }
     val cardBevelBorderBrush = remember(
         palette.cardHighlightRim,
@@ -638,9 +668,10 @@ fun ForecastCardClockWidget(
         tomorrow to dayAfter
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
+    val containerSurfaceModifier = if (isTransparent) {
+        Modifier.clip(cardShape)
+    } else {
+        Modifier
             .drawBehind {
                 val radiusPx = cornerRadius.toPx()
                 // Elevated 3-D ambient + drop shadow under the pill card
@@ -668,7 +699,7 @@ fun ForecastCardClockWidget(
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (palette.isLightCard) 0.52f else 0.32f),
+                            Color.White.copy(alpha = if (palette.isLightCard && !forceDarkPreviewCard) 0.52f else 0.32f),
                             Color.Transparent,
                             Color.Black.copy(alpha = 0.26f),
                         ),
@@ -682,6 +713,12 @@ fun ForecastCardClockWidget(
                     style = Stroke(width = 1.2.dp.toPx()),
                 )
             }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(containerSurfaceModifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

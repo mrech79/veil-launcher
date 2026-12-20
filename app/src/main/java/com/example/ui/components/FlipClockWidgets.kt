@@ -76,6 +76,7 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.ClockWidgetDefaults
 import com.example.model.WeatherState
+import com.example.model.WeatherWidgetBackgroundMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilTheme
@@ -250,6 +251,8 @@ fun FlipForecastClockWidget(
     scale: Float,
     isPreview: Boolean = false,
     glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
+    forceDarkPreviewCard: Boolean = false,
     showBattery: Boolean = false,
     batteryPercent: Int = 100,
     isCharging: Boolean = false,
@@ -266,7 +269,8 @@ fun FlipForecastClockWidget(
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
-    val inheritTheme = veilTheme.widgetsInheritTheme
+    val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
+    val inheritTheme = veilTheme.widgetsInheritTheme && !forceDarkPreviewCard && !isTransparent
     val widgetVisuals = remember(
         veilTheme,
         inheritTheme,
@@ -512,43 +516,45 @@ Box(
                         .padding(bottom = bottomProtrusion),
                 ) {
                     val unifiedGlassShape = RoundedCornerShape(glassCorner)
-                    if (inheritTheme) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .padding(top = tileHeight * 0.45f)
-                                .veilSurface(
-                                    tier = VeilSurfaceTier.ELEVATED,
-                                    componentKey = VeilComponentKeys.CLOCK_WIDGETS,
-                                    shape = unifiedGlassShape,
-                                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
-                                    isAdaptiveNightActive = isNightMode,
-                                ),
-                        )
-                    } else {
-                        val unifiedGlassBrush = Brush.verticalGradient(colors = listOf(glassTop, glassBottom))
-                        val unifiedGlassBorder = if (isNightMode) {
-                            Color.White.copy(alpha = 0.16f)
+                    if (!isTransparent) {
+                        if (inheritTheme) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .padding(top = tileHeight * 0.45f)
+                                    .veilSurface(
+                                        tier = VeilSurfaceTier.ELEVATED,
+                                        componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+                                        shape = unifiedGlassShape,
+                                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                        isAdaptiveNightActive = isNightMode,
+                                    ),
+                            )
                         } else {
-                            Color.White.copy(alpha = 0.30f)
-                        }
+                            val unifiedGlassBrush = Brush.verticalGradient(colors = listOf(glassTop, glassBottom))
+                            val unifiedGlassBorder = if (isNightMode) {
+                                Color.White.copy(alpha = 0.16f)
+                            } else {
+                                Color.White.copy(alpha = 0.30f)
+                            }
 
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .padding(top = tileHeight * 0.45f)
-                                .clip(unifiedGlassShape)
-                                .background(unifiedGlassBrush)
-                                .border(width = 1.dp, color = unifiedGlassBorder, shape = unifiedGlassShape)
-                                .drawBehind {
-                                    drawLine(
-                                        color = Color.White.copy(alpha = if (isNightMode) 0.14f else 0.34f),
-                                        start = Offset(glassCorner.toPx() * 0.45f, 1.dp.toPx()),
-                                        end = Offset(size.width - glassCorner.toPx() * 0.45f, 1.dp.toPx()),
-                                        strokeWidth = 1.dp.toPx(),
-                                    )
-                                },
-                        )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .padding(top = tileHeight * 0.45f)
+                                    .clip(unifiedGlassShape)
+                                    .background(unifiedGlassBrush)
+                                    .border(width = 1.dp, color = unifiedGlassBorder, shape = unifiedGlassShape)
+                                    .drawBehind {
+                                        drawLine(
+                                            color = Color.White.copy(alpha = if (isNightMode) 0.14f else 0.34f),
+                                            start = Offset(glassCorner.toPx() * 0.45f, 1.dp.toPx()),
+                                            end = Offset(size.width - glassCorner.toPx() * 0.45f, 1.dp.toPx()),
+                                            strokeWidth = 1.dp.toPx(),
+                                        )
+                                    },
+                            )
+                        }
                     }
 
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -786,7 +792,9 @@ fun FlipFourDayForecastWidget(
     secondaryFont: FontFamily,
     scale: Float,
     glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     compact: Boolean = false,
+    forceDarkPreviewCard: Boolean = false,
     onOpenWeatherApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -795,7 +803,8 @@ fun FlipFourDayForecastWidget(
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
-    val inheritTheme = veilTheme.widgetsInheritTheme
+    val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
+    val inheritTheme = veilTheme.widgetsInheritTheme && !forceDarkPreviewCard && !isTransparent
     val widgetVisuals = remember(
         veilTheme,
         inheritTheme,
@@ -900,16 +909,16 @@ fun FlipFourDayForecastWidget(
             }
             val precipText = precip?.let { "$it%" } ?: "--%"
 
-            val cardSurfaceModifier = if (inheritTheme) {
-                Modifier.veilSurface(
+            val cardSurfaceModifier = when {
+                isTransparent -> Modifier.clip(cardShape)
+                inheritTheme -> Modifier.veilSurface(
                     tier = VeilSurfaceTier.ELEVATED,
                     componentKey = VeilComponentKeys.CLOCK_WIDGETS,
                     shape = cardShape,
                     wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
                     isAdaptiveNightActive = isNightMode,
                 )
-            } else {
-                Modifier
+                else -> Modifier
                     .clip(cardShape)
                     .background(cardBrush)
                     .border(0.85.dp, borderColor, cardShape)
@@ -1017,6 +1026,8 @@ fun ConvexFlipGlassClockWidget(
     scale: Float,
     isPreview: Boolean = false,
     glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
+    forceDarkPreviewCard: Boolean = false,
     showBattery: Boolean = false,
     batteryPercent: Int = 100,
     isCharging: Boolean = false,
@@ -1033,7 +1044,8 @@ fun ConvexFlipGlassClockWidget(
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
-    val inheritTheme = veilTheme.widgetsInheritTheme
+    val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
+    val inheritTheme = veilTheme.widgetsInheritTheme && !forceDarkPreviewCard && !isTransparent
     val widgetVisuals = remember(
         veilTheme,
         inheritTheme,
@@ -1235,28 +1247,35 @@ Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = topCardInset)
-                        .drawBehind {
-                            val radiusPx = smokedCorner.toPx()
-                            val shadowInset = if (compact) 3.dp.toPx() else 7.dp.toPx()
-                            val shadowDrop = if (compact) 3.dp.toPx() else 6.dp.toPx()
-                            val shadowW = (size.width - shadowInset * 2f).coerceAtLeast(2f)
-                            drawRoundRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.08f),
-                                        Color.Black.copy(alpha = 0.42f),
-                                    ),
-                                    startY = size.height * 0.45f,
-                                    endY = size.height + shadowDrop,
-                                ),
-                                topLeft = Offset(shadowInset, shadowDrop),
-                                size = Size(shadowW, size.height),
-                                cornerRadius = CornerRadius(radiusPx, radiusPx),
-                            )
-                        },
+                        .then(
+                            if (isTransparent) {
+                                Modifier
+                            } else {
+                                Modifier.drawBehind {
+                                    val radiusPx = smokedCorner.toPx()
+                                    val shadowInset = if (compact) 3.dp.toPx() else 7.dp.toPx()
+                                    val shadowDrop = if (compact) 3.dp.toPx() else 6.dp.toPx()
+                                    val shadowW = (size.width - shadowInset * 2f).coerceAtLeast(2f)
+                                    drawRoundRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Black.copy(alpha = 0.08f),
+                                                Color.Black.copy(alpha = 0.42f),
+                                            ),
+                                            startY = size.height * 0.45f,
+                                            endY = size.height + shadowDrop,
+                                        ),
+                                        topLeft = Offset(shadowInset, shadowDrop),
+                                        size = Size(shadowW, size.height),
+                                        cornerRadius = CornerRadius(radiusPx, radiusPx),
+                                    )
+                                }
+                            },
+                        ),
                 ) {
-                    val backingModifier = if (inheritTheme) {
-                        Modifier
+                    val backingModifier = when {
+                        isTransparent -> Modifier.fillMaxWidth()
+                        inheritTheme -> Modifier
                             .fillMaxWidth()
                             .veilSurface(
                                 tier = VeilSurfaceTier.ELEVATED,
@@ -1265,8 +1284,7 @@ Box(
                                 wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
                                 isAdaptiveNightActive = isNightMode,
                             )
-                    } else {
-                        Modifier
+                        else -> Modifier
                             .fillMaxWidth()
                             .clip(smokedShape)
                             .background(smokedBrush)
@@ -1283,7 +1301,7 @@ Box(
                     Surface(
                         shape = smokedShape,
                         color = Color.Transparent,
-                        border = if (inheritTheme) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                        border = if (inheritTheme || isTransparent) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
                         modifier = backingModifier,
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {

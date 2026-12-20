@@ -125,6 +125,7 @@ import com.example.model.StackedWidgetPage
 import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
+import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.CaveatFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -275,6 +276,7 @@ fun BuiltInHeaderCard(
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    builtInHeaderBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
@@ -321,6 +323,7 @@ fun BuiltInHeaderCard(
     onRemoveDisplayedBuiltInHeaderPage: (StackedWidgetPage?) -> Unit,
     onOpenClockSettings: () -> Unit,
     onOpenWeatherWidgetSettings: () -> Unit = {},
+    onOpenWidgetSettings: (WidgetSettingsTarget) -> Unit = { onOpenClockSettings() },
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -645,8 +648,8 @@ fun BuiltInHeaderCard(
                             shortDateText = shortDateText,
                             ordinalDateText = ordinalDateText,
                             nextAlarmText = nextAlarmText,
-                            showAlarm = showClockAlarm,
-                            showBattery = showClockBattery,
+                            showAlarm = true,
+                            showBattery = true,
                             batteryPercent = batteryPercent,
                             isCharging = isCharging,
                             scale = clampedScale,
@@ -658,6 +661,7 @@ fun BuiltInHeaderCard(
                             clockDarkTranslucent = clockDarkTranslucent,
                             widgetAppearanceMode = widgetAppearanceMode,
                             clockGlassOpacity = clockGlassOpacity,
+                            backgroundMode = builtInHeaderBackgroundMode,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = labelFontColorArgb,
                             weatherState = weatherState,
@@ -666,7 +670,9 @@ fun BuiltInHeaderCard(
                             animateSeconds = true,
                             textShadow = effectiveTextShadow,
                             onClick = {
-                                if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onOpenClockSettings()
+                                if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) {
+                                    onOpenWidgetSettings(WidgetSettingsTarget.BuiltInHeader)
+                                }
                             },
                             onRequestWeatherPermission = {
                                 if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onRequestWeatherPermission()
@@ -824,7 +830,9 @@ fun BuiltInHeaderCard(
                             compact = false,
                             suppressChildTouches = isBuiltInEditing || isBuiltInDragging || showHoldMenu || suppressChildClicks,
                             onOpenClockSettings = {
-                                if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onOpenClockSettings()
+                                if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) {
+                                    onOpenWidgetSettings(WidgetSettingsTarget.BuiltInHeaderStackPage(extraPage.id))
+                                }
                             },
                             onRequestWeatherPermission = {
                                 if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onRequestWeatherPermission()
@@ -869,18 +877,27 @@ fun BuiltInHeaderCard(
         }
 
         // Long-press action menu (disappears automatically if drag starts)
-        val isVisibleWeatherFourDay = currentExtraPage?.type == WidgetSlotConfig.TYPE_BUILTIN &&
-            currentExtraPage.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST
+        val canCustomizeCurrentPage = currentExtraPage == null ||
+            currentExtraPage.type == WidgetSlotConfig.TYPE_BUILTIN
         val menuActions = buildList {
-            add(
-                FloatingMenuAction(
-                    id = "customize",
-                    label = stringResource(R.string.widget_action_customize),
-                    icon = Icons.Outlined.Tune,
-                    testTag = "builtin_header_menu_customize",
-                    onClick = if (isVisibleWeatherFourDay) onOpenWeatherWidgetSettings else onOpenClockSettings,
-                ),
-            )
+            if (canCustomizeCurrentPage) {
+                add(
+                    FloatingMenuAction(
+                        id = "customize",
+                        label = stringResource(R.string.widget_action_customize),
+                        icon = Icons.Outlined.Tune,
+                        testTag = "builtin_header_menu_customize",
+                        onClick = {
+                            val target = if (currentExtraPage != null) {
+                                WidgetSettingsTarget.BuiltInHeaderStackPage(currentExtraPage.id)
+                            } else {
+                                WidgetSettingsTarget.BuiltInHeader
+                            }
+                            onOpenWidgetSettings(target)
+                        },
+                    ),
+                )
+            }
             add(
                 FloatingMenuAction(
                     id = "resize",
@@ -1189,6 +1206,7 @@ fun StyledClockContent(
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     weatherState: WeatherState = WeatherState.Unavailable,
@@ -1200,6 +1218,7 @@ fun StyledClockContent(
     onRequestWeatherPermission: () -> Unit = {},
     onOpenWeatherApp: () -> Unit = {},
     isOverWallpaper: Boolean = true,
+    forceLightPreviewInk: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val safeWeekday = weekdayShortText.ifBlank { dateText.take(3) }
@@ -1218,8 +1237,8 @@ fun StyledClockContent(
     val density = LocalDensity.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val surfaceStyle = LocalSurfaceStyle.current
-    val isLightWallpaper = LocalIsLightWallpaper.current
-    val masterAccent = LocalMasterAccentColor.current
+    val isLightWallpaper = if (forceLightPreviewInk) false else LocalIsLightWallpaper.current
+    val masterAccent = if (forceLightPreviewInk) null else LocalMasterAccentColor.current
     val masterAccentArgb = masterAccent?.toArgb()?.toLong()?.and(0xFFFFFFFFL)
     val palette = remember(
         clockDarkTranslucent,
@@ -1230,11 +1249,12 @@ fun StyledClockContent(
         surfaceStyle,
         masterAccentArgb,
         isLightWallpaper,
+        forceLightPreviewInk,
     ) {
         resolveClockPalette(
-            clockDarkTranslucent = clockDarkTranslucent,
-            clockWidgetColorArgb = clockWidgetColorArgb,
-            labelFontColorArgb = labelFontColorArgb,
+            clockDarkTranslucent = if (forceLightPreviewInk) false else clockDarkTranslucent,
+            clockWidgetColorArgb = if (forceLightPreviewInk) null else clockWidgetColorArgb,
+            labelFontColorArgb = if (forceLightPreviewInk) null else labelFontColorArgb,
             adaptiveContrast = adaptiveContrast,
             widgetAppearanceMode = widgetAppearanceMode,
             surfaceStyle = surfaceStyle,
@@ -1244,13 +1264,18 @@ fun StyledClockContent(
     }
     var clockBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     val unifiedClockContrast = rememberAnimatedUnifiedAdaptiveContrast(clockBoundsInRoot)
-    val useAdaptiveOverWallpaper = isOverWallpaper
-    val matchedOpenColor = if (useAdaptiveOverWallpaper) {
-        unifiedClockContrast.foregroundColor
-    } else {
-        palette.openTextForeground
+    val useAdaptiveOverWallpaper = isOverWallpaper && !forceLightPreviewInk
+    val matchedOpenColor = when {
+        forceLightPreviewInk -> Color(0xFFF6F9FE)
+        useAdaptiveOverWallpaper -> unifiedClockContrast.foregroundColor
+        else -> palette.openTextForeground
     }
     val effectiveShadow = when {
+        forceLightPreviewInk -> Shadow(
+            color = Color.Black.copy(alpha = 0.55f),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 6f,
+        )
         useAdaptiveOverWallpaper -> resolveSmartDesktopTextShadow(matchedOpenColor)
         textShadow != null -> resolveSmartDesktopTextShadow(matchedOpenColor)
         else -> null
@@ -1289,6 +1314,9 @@ fun StyledClockContent(
                     secondaryFont = secondaryFont,
                     scale = scale,
                     animateSeconds = animateSeconds,
+                    backgroundMode = backgroundMode,
+                    glassOpacity = clockGlassOpacity,
+                    forceDarkPreviewCard = forceLightPreviewInk,
                     onClockClick = onClick,
                     onRequestWeatherPermission = onRequestWeatherPermission,
                     onOpenWeatherApp = onOpenWeatherApp,
@@ -1304,6 +1332,8 @@ fun StyledClockContent(
                     weatherState = weatherState,
                     useFahrenheit = useFahrenheit,
                     glassOpacity = clockGlassOpacity,
+                    backgroundMode = backgroundMode,
+                    forceDarkPreviewCard = forceLightPreviewInk,
                     showBattery = showBattery,
                     batteryPercent = batteryPercent,
                     isCharging = isCharging,
@@ -1325,6 +1355,8 @@ fun StyledClockContent(
                     weatherState = weatherState,
                     useFahrenheit = useFahrenheit,
                     glassOpacity = clockGlassOpacity,
+                    backgroundMode = backgroundMode,
+                    forceDarkPreviewCard = forceLightPreviewInk,
                     showBattery = showBattery,
                     batteryPercent = batteryPercent,
                     isCharging = isCharging,
@@ -1344,10 +1376,10 @@ fun StyledClockContent(
                 var statusBarHeightPx by remember { mutableFloatStateOf(0f) }
                 val cutPaddingPx = with(density) { (2f * secondaryScale).dp.toPx() }
                 val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
-                val stackedColor = if (!clockDarkTranslucent) {
-                    matchedOpenColor.copy(alpha = 0.80f)
-                } else {
-                    matchedOpenColor
+                val stackedColor = when {
+                    forceLightPreviewInk -> Color(0xFFF6F9FE)
+                    !clockDarkTranslucent -> matchedOpenColor.copy(alpha = 0.80f)
+                    else -> matchedOpenColor
                 }
 
                 Box(
@@ -1410,6 +1442,7 @@ fun StyledClockContent(
                         itemSpacingDp = (13f * secondaryScale).coerceAtLeast(5f),
                         fontSizeScale = 0.80f,
                         foregroundColor = stackedColor,
+                        forceLightPreviewInk = forceLightPreviewInk,
                         modifier = Modifier
                             .onSizeChanged { statusBarHeightPx = it.height.toFloat() }
                             .padding(horizontal = (6f * secondaryScale).dp, vertical = (1f * secondaryScale).dp),
@@ -1445,6 +1478,7 @@ fun StyledClockContent(
                     textShadow = effectiveShadow,
                     uppercase = false,
                     foregroundColor = matchedOpenColor,
+                    forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
 
@@ -1477,6 +1511,7 @@ fun StyledClockContent(
                     textShadow = effectiveShadow,
                     uppercase = false,
                     foregroundColor = matchedOpenColor,
+                    forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
 
@@ -1509,6 +1544,7 @@ fun StyledClockContent(
                     textShadow = effectiveShadow,
                     uppercase = false,
                     foregroundColor = matchedOpenColor,
+                    forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
 
@@ -1541,6 +1577,7 @@ fun StyledClockContent(
                     textShadow = effectiveShadow,
                     uppercase = true,
                     foregroundColor = matchedOpenColor,
+                    forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
         }
@@ -1565,17 +1602,22 @@ internal fun ClockStatusRow(
     itemSpacingDp: Float = 8f,
     fontSizeScale: Float = 1f,
     foregroundColor: Color = VeilSilver,
+    forceLightPreviewInk: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val isLightWallpaper = LocalIsLightWallpaper.current
+    val isLightWallpaper = if (forceLightPreviewInk) false else LocalIsLightWallpaper.current
     val resolvedForegroundColor by animateColorAsState(
-        targetValue = resolveAdaptiveColor(
-            baseColor = foregroundColor,
-            backgroundLuminance = if (isLightWallpaper) 0.78f else 0.25f,
-            adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = false,
-        ),
+        targetValue = if (forceLightPreviewInk) {
+            Color(0xFFEAF0FA)
+        } else {
+            resolveAdaptiveColor(
+                baseColor = foregroundColor,
+                backgroundLuminance = if (isLightWallpaper) 0.78f else 0.25f,
+                adaptive = adaptiveContrast,
+                allowLightSurfaceDeepening = false,
+            )
+        },
         animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
         label = "clock_status_row_adaptive_color",
     )
@@ -1702,7 +1744,7 @@ internal fun ClockStatusRow(
 }
 
 @Composable
-private fun ClockFontFamilyPickerRow(
+internal fun ClockFontFamilyPickerRow(
     title: String,
     selectedFontId: String,
     accentColor: Color,
@@ -1762,548 +1804,6 @@ private fun ClockFontFamilyPickerRow(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-fun ClockSettingsDialog(
-    visible: Boolean = true,
-    selectedStyleId: String,
-    showAlarm: Boolean,
-    showBattery: Boolean,
-    showWeather: Boolean,
-    darkTranslucent: Boolean,
-    widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
-    glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
-    weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
-    cardColorArgb: Long?,
-    labelFontColorArgb: Long?,
-    primaryFontFamily: String,
-    secondaryFontFamily: String,
-    textAlignment: String,
-    timeText: String,
-    dateText: String,
-    weekdayShortText: String,
-    weekdayFullText: String = weekdayShortText,
-    shortDateText: String,
-    ordinalDateText: String = shortDateText,
-    weatherState: WeatherState = WeatherState.Unavailable,
-    useFahrenheit: Boolean = true,
-    nextAlarmText: String?,
-    batteryPercent: Int,
-    isCharging: Boolean,
-    onSelectStyle: (String) -> Unit,
-    onSetShowAlarm: (Boolean) -> Unit,
-    onSetShowBattery: (Boolean) -> Unit,
-    onSetShowWeather: (Boolean) -> Unit,
-    onSetDarkTranslucent: (Boolean) -> Unit,
-    onSetWidgetAppearanceMode: (String) -> Unit = { mode ->
-        onSetDarkTranslucent(mode == WidgetAppearanceMode.TRANSLUCENT_GLASS)
-    },
-    onSetGlassOpacity: (Float) -> Unit = {},
-    onSetWeatherFourDayBackgroundMode: (String) -> Unit = {},
-    onSetCardColorArgb: (Long?) -> Unit,
-    onSetFontFamilies: (primaryFont: String, secondaryFont: String) -> Unit,
-    onSetTextAlignment: (String) -> Unit,
-    isPendingWidgetInsert: Boolean = false,
-    onConfirmPendingInsert: () -> Unit = {},
-    onCancelPendingInsert: () -> Unit = {},
-    onDismiss: () -> Unit,
-) {
-    val accentColor = LocalVeilAccent.current
-    val veilTheme = LocalVeilTheme.current
-    val context = LocalContext.current
-    val styles = listOf(
-        ClockStyleId.ANALOG_FORECAST_CARD to stringResource(R.string.clock_style_analog_forecast),
-        ClockStyleId.FLIP_FORECAST_CARD to stringResource(R.string.clock_style_flip_forecast),
-        ClockStyleId.CONVEX_FLIP_GLASS_CARD to stringResource(R.string.clock_style_convex_flip_glass),
-        ClockStyleId.STACKED_SOFT to stringResource(R.string.clock_style_stacked_soft),
-        ClockStyleId.CURSIVE to stringResource(R.string.clock_style_cursive),
-        ClockStyleId.BOLD_BLOCK to stringResource(R.string.clock_style_bold_block),
-        ClockStyleId.HANDWRITTEN to stringResource(R.string.clock_style_handwritten),
-        ClockStyleId.MINIMAL to stringResource(R.string.clock_style_minimal),
-    )
-
-    var displayPendingInsert by remember { mutableStateOf(isPendingWidgetInsert) }
-    if (visible) {
-        displayPendingInsert = isPendingWidgetInsert
-    }
-
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
-        exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
-        modifier = Modifier
-            .fillMaxSize()
-            .zIndex(40f),
-    ) {
-        BackHandler(enabled = visible) {
-            if (isPendingWidgetInsert) onCancelPendingInsert() else onDismiss()
-        }
-
-        val dialogShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.56f))
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {
-                        if (isPendingWidgetInsert) onCancelPendingInsert() else onDismiss()
-                    },
-                ),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.93f)
-                    .heightIn(max = 780.dp)
-                    .veilSurface(
-                        tier = VeilSurfaceTier.OVERLAY,
-                        shape = dialogShape,
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    )
-                    .testTag("clock_settings_dialog"),
-            ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 20.dp),
-                ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AccessTime,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = stringResource(R.string.clock_settings_title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = VeilSilver,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.picker_done),
-                            tint = VeilMutedSilver,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = stringResource(R.string.clock_settings_styles_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = accentColor,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp),
-                ) {
-                    gridItems(styles, key = { it.first }) { (styleId, label) ->
-                        val isSelected = styleId == selectedStyleId
-                        val tileBrush = Brush.linearGradient(
-                            colors = listOf(VeilDarkGlassDeep, accentColor.copy(alpha = 0.22f)),
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color.Transparent,
-                            border = BorderStroke(
-                                width = if (isSelected) 2.5.dp else 1.dp,
-                                color = if (isSelected) accentColor else VeilHairlineStrong,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(116.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(tileBrush)
-                                .clickable { onSelectStyle(styleId) }
-                                .testTag("clock_style_option_$styleId"),
-                        ) {
-                            val isStackedPreview = styleId == ClockStyleId.STACKED_SOFT
-                            val isCardPreview = styleId == ClockStyleId.ANALOG_FORECAST_CARD ||
-                                styleId == ClockStyleId.FLIP_FORECAST_CARD ||
-                                styleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(
-                                            when {
-                                                isCardPreview -> Alignment.BottomCenter
-                                                isStackedPreview -> Alignment.Center
-                                                else -> Alignment.CenterStart
-                                            },
-                                        )
-                                        .padding(top = if (isCardPreview) 16.dp else 0.dp),
-                                ) {
-                                    StyledClockContent(
-                                        clockStyleId = styleId,
-                                        timeText = timeText,
-                                        dateText = dateText,
-                                        weekdayShortText = weekdayShortText,
-                                        weekdayFullText = weekdayFullText,
-                                        shortDateText = shortDateText,
-                                        ordinalDateText = ordinalDateText,
-                                        nextAlarmText = if (showAlarm) nextAlarmText else null,
-                                        showAlarm = showAlarm,
-                                        showBattery = showBattery,
-                                        batteryPercent = batteryPercent,
-                                        isCharging = isCharging,
-                                        scale = when {
-                                            isCardPreview -> 0.44f
-                                            isStackedPreview -> 0.48f
-                                            else -> 0.54f
-                                        },
-                                        clockPrimaryFontFamily = ClockFontFamilyId.PRESET,
-                                        clockSecondaryFontFamily = ClockFontFamilyId.PRESET,
-                                        clockTextAlignment = if (isStackedPreview) ClockTextAlignment.CENTER else ClockTextAlignment.LEFT,
-                                        clockDarkTranslucent = darkTranslucent,
-                                        widgetAppearanceMode = widgetAppearanceMode,
-                                        clockGlassOpacity = glassOpacity,
-                                        clockWidgetColorArgb = cardColorArgb,
-                                        labelFontColorArgb = labelFontColorArgb,
-                                        weatherState = weatherState,
-                                        useFahrenheit = useFahrenheit,
-                                        showWeather = showWeather,
-                                        animateSeconds = false,
-                                        textShadow = null,
-                                        isOverWallpaper = false,
-                                        onClick = { onSelectStyle(styleId) },
-                                    )
-                                }
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.92f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.align(Alignment.TopEnd),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
-
-                // Unified Left / Center / Right alignment for primary, secondary, and weather text
-                Text(
-                    text = stringResource(R.string.clock_alignment_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = accentColor,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    val alignments = listOf(
-                        Triple(ClockTextAlignment.LEFT, stringResource(R.string.clock_alignment_left), Icons.Outlined.FormatAlignLeft),
-                        Triple(ClockTextAlignment.CENTER, stringResource(R.string.clock_alignment_center), Icons.Outlined.FormatAlignCenter),
-                        Triple(ClockTextAlignment.RIGHT, stringResource(R.string.clock_alignment_right), Icons.Outlined.FormatAlignRight),
-                    )
-                    alignments.forEach { (mode, label, icon) ->
-                        val selected = textAlignment == mode
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) accentColor.copy(alpha = 0.20f) else VeilCardGlass,
-                            border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) accentColor else VeilHairlineStrong,
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSetTextAlignment(mode) }
-                                .testTag("clock_alignment_$mode"),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = label,
-                                    tint = if (selected) accentColor else VeilMutedSilver,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) accentColor else VeilSilver,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
-
-                // Primary and secondary font family pickers
-                ClockFontFamilyPickerRow(
-                    title = stringResource(R.string.clock_font_primary_family_label),
-                    selectedFontId = primaryFontFamily,
-                    accentColor = accentColor,
-                    tagPrefix = "clock_primary_font_family",
-                    onSelect = { nextFont -> onSetFontFamilies(nextFont, secondaryFontFamily) },
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                ClockFontFamilyPickerRow(
-                    title = stringResource(R.string.clock_font_secondary_family_label),
-                    selectedFontId = secondaryFontFamily,
-                    accentColor = accentColor,
-                    tagPrefix = "clock_secondary_font_family",
-                    onSelect = { nextFont -> onSetFontFamilies(primaryFontFamily, nextFont) },
-                )
-
-                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
-
-                // Glass Opacity slider (0%..100%, step 5%, default 45%) for Flip Forecast & Convex Flip Glass
-                val clampedGlassOpacity = glassOpacity.coerceIn(
-                    ClockWidgetDefaults.MIN_GLASS_OPACITY,
-                    ClockWidgetDefaults.MAX_GLASS_OPACITY,
-                )
-                val opacityPercent = (clampedGlassOpacity * 100f).roundToInt()
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.clock_setting_glass_opacity),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = VeilSilver,
-                            )
-                            Text(
-                                text = stringResource(R.string.clock_setting_glass_opacity_desc),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = VeilMutedSilver,
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "$opacityPercent%",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = accentColor,
-                            modifier = Modifier.testTag("clock_setting_glass_opacity_value"),
-                        )
-                    }
-                    VeilSlider(
-                        value = clampedGlassOpacity,
-                        onValueChange = { raw ->
-                            val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f).coerceIn(0f, 1f)
-                            onSetGlassOpacity(snapped)
-                        },
-                        valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
-                        steps = 19,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("clock_setting_glass_opacity_slider"),
-                    )
-                }
-
-                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
-
-                WeatherBackgroundStyleSelector(
-                    selectedMode = weatherFourDayBackgroundMode,
-                    onSelectMode = onSetWeatherFourDayBackgroundMode,
-                )
-
-                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
-
-                // Active alarm toggle
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSetShowAlarm(!showAlarm) }
-                        .padding(vertical = 6.dp)
-                        .testTag("clock_setting_alarm_toggle"),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.clock_setting_show_alarm),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = VeilSilver,
-                        )
-                        Text(
-                            text = stringResource(R.string.clock_setting_show_alarm_desc),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = VeilMutedSilver,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    VeilSwitch(
-                        checked = showAlarm,
-                        onCheckedChange = onSetShowAlarm,
-                    )
-                }
-
-                // Battery percentage toggle
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSetShowBattery(!showBattery) }
-                        .padding(vertical = 6.dp)
-                        .testTag("clock_setting_battery_toggle"),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.clock_setting_show_battery),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = VeilSilver,
-                        )
-                        Text(
-                            text = stringResource(R.string.clock_setting_show_battery_desc),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = VeilMutedSilver,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    VeilSwitch(
-                        checked = showBattery,
-                        onCheckedChange = onSetShowBattery,
-                    )
-                }
-
-                // Weather toggle
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSetShowWeather(!showWeather) }
-                        .padding(vertical = 6.dp)
-                        .testTag("clock_setting_weather_toggle"),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.clock_setting_show_weather),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = VeilSilver,
-                        )
-                        Text(
-                            text = stringResource(R.string.clock_setting_show_weather_desc),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = VeilMutedSilver,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    VeilSwitch(
-                        checked = showWeather,
-                        onCheckedChange = onSetShowWeather,
-                    )
-                }
-                }
-
-                HorizontalDivider(color = VeilHairline)
-
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                ) {
-                    if (displayPendingInsert) {
-                        VeilPillButton(
-                            onClick = onCancelPendingInsert,
-                            tier = VeilSurfaceTier.SUBTLE,
-                            modifier = Modifier.testTag("clock_settings_cancel_btn"),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.picker_cancel),
-                                color = VeilSilver,
-                            )
-                        }
-                        VeilPillButton(
-                            onClick = onConfirmPendingInsert,
-                            selected = true,
-                            tier = VeilSurfaceTier.ELEVATED,
-                            modifier = Modifier.testTag("clock_settings_apply_btn"),
-                        ) {
-                            Text(stringResource(R.string.action_apply))
-                        }
-                    } else {
-                        VeilPillButton(
-                            onClick = {
-                                val alarmIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                runCatching { context.startActivity(alarmIntent) }
-                                    .onFailure {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(AlarmClock.ACTION_SET_ALARM).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                            )
-                                        }
-                                    }
-                            },
-                            tier = VeilSurfaceTier.SUBTLE,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Alarm,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.clock_open_system_alarms),
-                                color = VeilSilver,
-                            )
-                        }
-                        VeilPillButton(
-                            onClick = onDismiss,
-                            selected = true,
-                            tier = VeilSurfaceTier.ELEVATED,
-                            modifier = Modifier.testTag("clock_settings_done_btn"),
-                        ) {
-                            Text(stringResource(R.string.picker_done))
-                        }
-                    }
-                }
-            }
             }
         }
     }

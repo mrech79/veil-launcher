@@ -48,6 +48,11 @@ data class StackedWidgetPage(
     val label: String = "",
     val minHeightDp: Int = 96,
     val clockStyleId: String? = null,
+    val backgroundMode: String? = null,
+    val glassOpacity: Float? = null,
+    val primaryFontFamily: String? = null,
+    val secondaryFontFamily: String? = null,
+    val textAlignment: String? = null,
 )
 
 @Immutable
@@ -60,6 +65,11 @@ data class WidgetSlotConfig(
     val label: String = "",
     val minHeightDp: Int = 96,
     val clockStyleId: String? = null,
+    val backgroundMode: String? = null,
+    val glassOpacity: Float? = null,
+    val primaryFontFamily: String? = null,
+    val secondaryFontFamily: String? = null,
+    val textAlignment: String? = null,
     val stackedItems: List<StackedWidgetPage> = emptyList(),
     val isStackable: Boolean = false,
     val widthFraction: Float = 1.0f,
@@ -82,6 +92,11 @@ data class WidgetSlotConfig(
         label = label,
         minHeightDp = minHeightDp,
         clockStyleId = clockStyleId,
+        backgroundMode = backgroundMode,
+        glassOpacity = glassOpacity,
+        primaryFontFamily = primaryFontFamily,
+        secondaryFontFamily = secondaryFontFamily,
+        textAlignment = textAlignment,
     )
 
     fun resolvedPages(): List<StackedWidgetPage> {
@@ -124,6 +139,12 @@ data class WidgetSlotConfig(
             appWidgetId = head.appWidgetId,
             label = head.label,
             minHeightDp = head.minHeightDp,
+            clockStyleId = head.clockStyleId,
+            backgroundMode = head.backgroundMode,
+            glassOpacity = head.glassOpacity,
+            primaryFontFamily = head.primaryFontFamily,
+            secondaryFontFamily = head.secondaryFontFamily,
+            textAlignment = head.textAlignment,
             stackedItems = remaining,
             isStackable = isStackable && remaining.size > 1 || isStackable,
         )
@@ -938,6 +959,7 @@ data class LauncherPreferences(
     val clockWidgetColorArgb: Long? = null,
     val widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     val clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    val builtInHeaderBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     val weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
@@ -1057,6 +1079,7 @@ data class LauncherBackupSnapshot(
     val clockWidgetColorArgb: Long? = null,
     val widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     val clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    val builtInHeaderBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     val weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
@@ -1217,6 +1240,14 @@ data class PendingClockWidgetInsert(
 )
 
 @Immutable
+sealed interface WidgetSettingsTarget {
+    data object BuiltInHeader : WidgetSettingsTarget
+    data class BuiltInHeaderStackPage(val pageId: String) : WidgetSettingsTarget
+    data class HeaderWidget(val slotId: String, val pageId: String? = null) : WidgetSettingsTarget
+    data class FolderWidget(val folderId: String, val pageId: String? = null) : WidgetSettingsTarget
+}
+
+@Immutable
 data class LauncherUiState(
     val timeText: String = "",
     val dateText: String = "",
@@ -1260,6 +1291,7 @@ data class LauncherUiState(
     val settingsTargetGroupId: String? = null,
     val isClockSettingsOpen: Boolean = false,
     val isWeatherWidgetSettingsOpen: Boolean = false,
+    val editingWidgetSettingsTarget: WidgetSettingsTarget? = null,
     val editingClockWidgetSlotId: String? = null,
     val isPendingClockWidgetInsert: Boolean = false,
     val isWallpaperStyleOpen: Boolean = false,

@@ -213,6 +213,7 @@ data class PendingFolderWidgetReplace(
     val folderId: String,
     val builtInId: String? = null,
     val builtInLabel: String? = null,
+    val clockStyleId: String? = null,
     val provider: SystemWidgetProviderUi? = null,
 )
 

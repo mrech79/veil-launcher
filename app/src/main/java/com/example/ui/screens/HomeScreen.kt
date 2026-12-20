@@ -151,6 +151,7 @@ import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WallpaperKind
 import com.example.model.WeatherState
+import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
 import com.example.ui.components.BUILTIN_HEADER_WIDGET_KEY
 import com.example.ui.components.BedtimeSpotifyButton
@@ -236,6 +237,7 @@ fun HomeScreen(
     onOpenButtonSettings: () -> Unit = onOpenSettings,
     onOpenClockSettings: (String?) -> Unit,
     onOpenWeatherWidgetSettings: () -> Unit = {},
+    onOpenWidgetSettings: (WidgetSettingsTarget) -> Unit = { onOpenClockSettings(null) },
     onOpenAddWidgetAtPosition: (Float, Float) -> Unit,
     onOpenAddAppAtPosition: (Float, Float) -> Unit,
     onOpenAddFolderAtPosition: (Float, Float) -> Unit,
@@ -1323,6 +1325,7 @@ fun HomeScreen(
                     clockDarkTranslucent = state.preferences.clockDarkTranslucent,
                     widgetAppearanceMode = state.preferences.widgetAppearanceMode,
                     clockGlassOpacity = state.preferences.clockGlassOpacity,
+                    builtInHeaderBackgroundMode = state.preferences.builtInHeaderBackgroundMode,
                     weatherFourDayBackgroundMode = state.preferences.weatherFourDayBackgroundMode,
                     clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
                     labelFontColorArgb = state.preferences.labelFontColorArgb,
@@ -1358,6 +1361,7 @@ fun HomeScreen(
                     onRemoveDisplayedBuiltInHeaderPage = onRemoveDisplayedBuiltInHeaderPage,
                     onOpenClockSettings = { onOpenClockSettings(null) },
                     onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
+                    onOpenWidgetSettings = onOpenWidgetSettings,
                     onRequestWeatherPermission = onRequestWeatherPermission,
                     onOpenWeatherApp = onOpenWeatherApp,
                 )
@@ -1456,6 +1460,9 @@ fun HomeScreen(
                         },
                         onOpenClockSettings = { onOpenClockSettings(slot.id) },
                         onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
+                        onOpenPageSettings = { pageId ->
+                            onOpenWidgetSettings(WidgetSettingsTarget.HeaderWidget(slot.id, pageId))
+                        },
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
                     )
@@ -2640,6 +2647,11 @@ fun HomeScreen(
                 onDeleteFolder = { onDeleteFolder(activePopupFolder.folder.id) },
                 onOpenClockSettings = { onOpenClockSettings(null) },
                 onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
+                onOpenFolderWidgetSettings = { pageId ->
+                    onOpenWidgetSettings(
+                        WidgetSettingsTarget.FolderWidget(activePopupFolder.folder.id, pageId),
+                    )
+                },
                 onEnterWidgetEditMode = onEnterWidgetEditMode,
                 onExitWidgetEditMode = onExitWidgetEditMode,
                 onUpdateFolderWidgetLayout = { wf, ch, ox, oy ->

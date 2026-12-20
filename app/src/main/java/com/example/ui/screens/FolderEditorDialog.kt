@@ -1096,13 +1096,14 @@ fun FolderEditorDialog(
         WidgetPickerDialog(
             systemProviders = providers,
             allowClear = topWidget != null,
-            onSelectBuiltIn = { builtInId, label ->
+            onSelectBuiltIn = { builtInId, label, clockStyleId ->
                 showWidgetPicker = false
                 if (hasWidgetConflictOnHome(builtInId, null) || isStackFull) {
                     pendingDraftReplace = PendingFolderWidgetReplace(
                         folderId = existing?.id.orEmpty(),
                         builtInId = builtInId,
                         builtInLabel = label,
+                        clockStyleId = clockStyleId,
                     )
                 } else {
                     val newSlot = WidgetSlotConfig(
@@ -1110,6 +1111,7 @@ fun FolderEditorDialog(
                         type = WidgetSlotConfig.TYPE_BUILTIN,
                         builtInId = builtInId,
                         label = label,
+                        clockStyleId = clockStyleId,
                     )
                     topWidget = topWidget?.withAddedPage(
                         newSlot.toRootPage(),
@@ -1153,6 +1155,7 @@ fun FolderEditorDialog(
                         type = WidgetSlotConfig.TYPE_BUILTIN,
                         builtInId = draftReplace.builtInId,
                         label = draftReplace.builtInLabel.orEmpty(),
+                        clockStyleId = draftReplace.clockStyleId,
                     )
                 } else if (draftReplace.provider != null) {
                     onClearHomeWidgetConflicts(null, draftReplace.provider.provider)

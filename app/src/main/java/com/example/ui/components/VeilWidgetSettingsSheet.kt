@@ -1,0 +1,685 @@
+package com.example.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FormatAlignCenter
+import androidx.compose.material.icons.outlined.FormatAlignLeft
+import androidx.compose.material.icons.outlined.FormatAlignRight
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.example.R
+import com.example.model.BuiltInWidgetId
+import com.example.model.ClockStyleId
+import com.example.model.ClockTextAlignment
+import com.example.model.ClockWidgetDefaults
+import com.example.model.LauncherPreferences
+import com.example.model.LauncherUiState
+import com.example.model.WeatherWidgetBackgroundMode
+import com.example.model.WidgetSettingsTarget
+import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilCardGlass
+import com.example.ui.theme.VeilDarkGlassDeep
+import com.example.ui.theme.VeilHairline
+import com.example.ui.theme.VeilHairlineStrong
+import com.example.ui.theme.VeilMutedSilver
+import com.example.ui.theme.VeilPillButton
+import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSlider
+import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.veilSurface
+import kotlin.math.roundToInt
+
+private data class ResolvedWidgetStyleState(
+    val builtInId: String,
+    val clockStyleId: String,
+    val backgroundMode: String,
+    val glassOpacity: Float,
+    val primaryFontFamily: String,
+    val secondaryFontFamily: String,
+    val textAlignment: String,
+)
+
+private fun defaultBackgroundModeFor(
+    builtInId: String,
+    prefs: LauncherPreferences,
+): String = when (builtInId) {
+    BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> prefs.weatherFourDayBackgroundMode
+    else -> WeatherWidgetBackgroundMode.GLASS
+}
+
+private fun resolveTargetWidgetStyleState(
+    target: WidgetSettingsTarget,
+    prefs: LauncherPreferences,
+): ResolvedWidgetStyleState? = when (target) {
+    WidgetSettingsTarget.BuiltInHeader -> ResolvedWidgetStyleState(
+        builtInId = BuiltInWidgetId.CLOCK_WEATHER,
+        clockStyleId = ClockStyleId.resolveActiveStyleId(prefs.clockStyleId),
+        backgroundMode = prefs.builtInHeaderBackgroundMode,
+        glassOpacity = prefs.clockGlassOpacity,
+        primaryFontFamily = prefs.clockPrimaryFontFamily,
+        secondaryFontFamily = prefs.clockSecondaryFontFamily,
+        textAlignment = prefs.clockTextAlignment,
+    )
+
+    is WidgetSettingsTarget.BuiltInHeaderStackPage -> {
+        val page = prefs.builtInHeaderStackedPages.firstOrNull { it.id == target.pageId }
+            ?: return null
+        val builtInId = page.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
+        ResolvedWidgetStyleState(
+            builtInId = builtInId,
+            clockStyleId = ClockStyleId.resolveActiveStyleId(page.clockStyleId ?: prefs.clockStyleId),
+            backgroundMode = page.backgroundMode ?: defaultBackgroundModeFor(builtInId, prefs),
+            glassOpacity = page.glassOpacity ?: prefs.clockGlassOpacity,
+            primaryFontFamily = page.primaryFontFamily ?: prefs.clockPrimaryFontFamily,
+            secondaryFontFamily = page.secondaryFontFamily ?: prefs.clockSecondaryFontFamily,
+            textAlignment = page.textAlignment ?: prefs.clockTextAlignment,
+        )
+    }
+
+    is WidgetSettingsTarget.HeaderWidget -> {
+        val slot = prefs.headerWidgets.firstOrNull { it.id == target.slotId } ?: return null
+        val pages = slot.resolvedPages()
+        val page = if (target.pageId != null) {
+            pages.firstOrNull { it.id == target.pageId } ?: pages.firstOrNull()
+        } else {
+            pages.firstOrNull()
+        } ?: return null
+        val builtInId = page.builtInId ?: slot.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
+        ResolvedWidgetStyleState(
+            builtInId = builtInId,
+            clockStyleId = ClockStyleId.resolveActiveStyleId(
+                page.clockStyleId ?: slot.clockStyleId ?: prefs.clockStyleId,
+            ),
+            backgroundMode = page.backgroundMode
+                ?: slot.backgroundMode
+                ?: defaultBackgroundModeFor(builtInId, prefs),
+            glassOpacity = page.glassOpacity ?: slot.glassOpacity ?: prefs.clockGlassOpacity,
+            primaryFontFamily = page.primaryFontFamily
+                ?: slot.primaryFontFamily
+                ?: prefs.clockPrimaryFontFamily,
+            secondaryFontFamily = page.secondaryFontFamily
+                ?: slot.secondaryFontFamily
+                ?: prefs.clockSecondaryFontFamily,
+            textAlignment = page.textAlignment
+                ?: slot.textAlignment
+                ?: prefs.clockTextAlignment,
+        )
+    }
+
+    is WidgetSettingsTarget.FolderWidget -> {
+        val folder = prefs.folders.firstOrNull { it.id == target.folderId } ?: return null
+        val slot = folder.topWidget ?: return null
+        val pages = slot.resolvedPages()
+        val page = if (target.pageId != null) {
+            pages.firstOrNull { it.id == target.pageId } ?: pages.firstOrNull()
+        } else {
+            pages.firstOrNull()
+        } ?: return null
+        val builtInId = page.builtInId ?: slot.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
+        ResolvedWidgetStyleState(
+            builtInId = builtInId,
+            clockStyleId = ClockStyleId.resolveActiveStyleId(
+                page.clockStyleId ?: slot.clockStyleId ?: prefs.clockStyleId,
+            ),
+            backgroundMode = page.backgroundMode
+                ?: slot.backgroundMode
+                ?: defaultBackgroundModeFor(builtInId, prefs),
+            glassOpacity = page.glassOpacity ?: slot.glassOpacity ?: prefs.clockGlassOpacity,
+            primaryFontFamily = page.primaryFontFamily
+                ?: slot.primaryFontFamily
+                ?: prefs.clockPrimaryFontFamily,
+            secondaryFontFamily = page.secondaryFontFamily
+                ?: slot.secondaryFontFamily
+                ?: prefs.clockSecondaryFontFamily,
+            textAlignment = page.textAlignment
+                ?: slot.textAlignment
+                ?: prefs.clockTextAlignment,
+        )
+    }
+}
+
+@Composable
+private fun widgetTitleFor(builtInId: String, clockStyleId: String): String = when (builtInId) {
+    BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> stringResource(R.string.widget_builtin_weather_four_day)
+    BuiltInWidgetId.FOUR_DAY_FORECAST -> stringResource(R.string.widget_builtin_four_day_forecast)
+    BuiltInWidgetId.WEATHER -> stringResource(R.string.widget_builtin_weather)
+    BuiltInWidgetId.BATTERY_DATE -> stringResource(R.string.widget_builtin_battery_date)
+    BuiltInWidgetId.CLOCK -> stringResource(R.string.widget_builtin_clock)
+    else -> when (ClockStyleId.resolveActiveStyleId(clockStyleId)) {
+        ClockStyleId.ANALOG_FORECAST_CARD -> stringResource(R.string.clock_style_analog_forecast)
+        ClockStyleId.FLIP_FORECAST_CARD -> stringResource(R.string.clock_style_flip_forecast)
+        ClockStyleId.CONVEX_FLIP_GLASS_CARD -> stringResource(R.string.clock_style_convex_flip_glass)
+        ClockStyleId.STACKED_SOFT -> stringResource(R.string.clock_style_stacked_soft)
+        ClockStyleId.CURSIVE -> stringResource(R.string.clock_style_cursive)
+        ClockStyleId.BOLD_BLOCK -> stringResource(R.string.clock_style_bold_block)
+        ClockStyleId.HANDWRITTEN -> stringResource(R.string.clock_style_handwritten)
+        else -> stringResource(R.string.clock_style_minimal)
+    }
+}
+
+@Composable
+fun VeilWidgetSettingsSheet(
+    target: WidgetSettingsTarget?,
+    state: LauncherUiState,
+    onUpdateStyle: (
+        target: WidgetSettingsTarget,
+        clockStyleId: String?,
+        backgroundMode: String?,
+        glassOpacity: Float?,
+        primaryFontFamily: String?,
+        secondaryFontFamily: String?,
+        textAlignment: String?,
+    ) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val accentColor = LocalVeilAccent.current
+    val veilTheme = LocalVeilTheme.current
+    val resolved = remember(target, state.preferences) {
+        target?.let { resolveTargetWidgetStyleState(it, state.preferences) }
+    }
+    val visible = target != null && resolved != null
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
+        exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(40f),
+    ) {
+        val activeTarget = target ?: return@AnimatedVisibility
+        val activeStyle = resolved ?: return@AnimatedVisibility
+
+        BackHandler(enabled = true) {
+            onDismiss()
+        }
+
+        val isClockWidget = activeStyle.builtInId == BuiltInWidgetId.CLOCK_WEATHER ||
+            activeStyle.builtInId == BuiltInWidgetId.CLOCK
+        val isGlassClockStyle = isClockWidget && (
+            activeStyle.clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
+                activeStyle.clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
+                activeStyle.clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
+            )
+        val supportsGlassMode = isGlassClockStyle ||
+            activeStyle.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
+            activeStyle.builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST
+        val supportsGlassOpacity = supportsGlassMode &&
+            activeStyle.backgroundMode == WeatherWidgetBackgroundMode.GLASS
+        val supportsPrimaryFont = isClockWidget ||
+            activeStyle.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST
+        val supportsTextAlignment = (isClockWidget && !isGlassClockStyle) ||
+            activeStyle.builtInId == BuiltInWidgetId.WEATHER
+
+        val previewData = remember(
+            state.timeText,
+            state.dateText,
+            state.weekdayShortText,
+            state.weekdayFullText,
+            state.shortDateText,
+            state.ordinalDateText,
+            state.nextAlarmText,
+            state.batteryPercent,
+            state.isCharging,
+            state.weatherState,
+            state.preferences.useFahrenheit,
+        ) {
+            VeilWidgetPreviewData(
+                timeText = state.timeText,
+                dateText = state.dateText,
+                weekdayShortText = state.weekdayShortText,
+                weekdayFullText = state.weekdayFullText,
+                shortDateText = state.shortDateText,
+                ordinalDateText = state.ordinalDateText,
+                nextAlarmText = state.nextAlarmText,
+                batteryPercent = state.batteryPercent,
+                isCharging = state.isCharging,
+                weatherState = state.weatherState,
+                useFahrenheit = state.preferences.useFahrenheit,
+            )
+        }
+        val previewWeather = remember(state.weatherState) {
+            resolvePreviewWeatherState(state.weatherState)
+        }
+
+        val dialogShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.56f))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.93f)
+                    .widthIn(max = 560.dp)
+                    .heightIn(max = 740.dp)
+                    .veilSurface(
+                        tier = VeilSurfaceTier.OVERLAY,
+                        shape = dialogShape,
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .testTag("veil_widget_settings_sheet"),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = widgetTitleFor(activeStyle.builtInId, activeStyle.clockStyleId),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = VeilSilver,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(R.string.widget_settings_title),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VeilMutedSilver,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.testTag("widget_settings_close_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.picker_done),
+                                    tint = VeilMutedSilver,
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Live preview on a clean dark backdrop
+                        val previewBrush = Brush.linearGradient(
+                            colors = listOf(VeilDarkGlassDeep, Color(0xFF1A2638)),
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 96.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(previewBrush)
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                        ) {
+                            VeilWidgetLivePreviewContent(
+                                builtInId = activeStyle.builtInId,
+                                clockStyleId = activeStyle.clockStyleId,
+                                previewData = previewData,
+                                previewWeather = previewWeather,
+                                backgroundMode = activeStyle.backgroundMode,
+                                glassOpacity = activeStyle.glassOpacity,
+                                primaryFontFamily = activeStyle.primaryFontFamily,
+                                secondaryFontFamily = activeStyle.secondaryFontFamily,
+                                textAlignment = activeStyle.textAlignment,
+                                previewScale = if (isClockWidget) 0.72f else 0.86f,
+                            )
+                        }
+
+                        if (supportsGlassMode) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            WidgetBackgroundStyleSelector(
+                                selectedMode = activeStyle.backgroundMode,
+                                onSelectMode = { mode ->
+                                    onUpdateStyle(activeTarget, null, mode, null, null, null, null)
+                                },
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = supportsGlassOpacity,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically(),
+                        ) {
+                            val clampedOpacity = activeStyle.glassOpacity.coerceIn(
+                                ClockWidgetDefaults.MIN_GLASS_OPACITY,
+                                ClockWidgetDefaults.MAX_GLASS_OPACITY,
+                            )
+                            val opacityPercent = (clampedOpacity * 100f).roundToInt()
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                HorizontalDivider(
+                                    color = VeilHairline,
+                                    modifier = Modifier.padding(vertical = 14.dp),
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.clock_setting_glass_opacity),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = VeilSilver,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.widget_glass_opacity_desc),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = VeilMutedSilver,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = "$opacityPercent%",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = accentColor,
+                                        modifier = Modifier.testTag("widget_glass_opacity_value"),
+                                    )
+                                }
+                                VeilSlider(
+                                    value = clampedOpacity,
+                                    onValueChange = { raw ->
+                                        val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
+                                            .coerceIn(0f, 1f)
+                                        onUpdateStyle(activeTarget, null, null, snapped, null, null, null)
+                                    },
+                                    valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
+                                    steps = 19,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("widget_glass_opacity_slider"),
+                                )
+                            }
+                        }
+
+                        if (supportsTextAlignment) {
+                            HorizontalDivider(
+                                color = VeilHairline,
+                                modifier = Modifier.padding(vertical = 14.dp),
+                            )
+                            WidgetTextAlignmentSelector(
+                                selectedAlignment = activeStyle.textAlignment,
+                                accentColor = accentColor,
+                                onSelectAlignment = { alignment ->
+                                    onUpdateStyle(activeTarget, null, null, null, null, null, alignment)
+                                },
+                            )
+                        }
+
+                        if (supportsPrimaryFont) {
+                            HorizontalDivider(
+                                color = VeilHairline,
+                                modifier = Modifier.padding(vertical = 14.dp),
+                            )
+                            ClockFontFamilyPickerRow(
+                                title = stringResource(R.string.clock_font_primary_family_label),
+                                selectedFontId = activeStyle.primaryFontFamily,
+                                accentColor = accentColor,
+                                tagPrefix = "widget_primary_font",
+                                onSelect = { fontId ->
+                                    onUpdateStyle(activeTarget, null, null, null, fontId, null, null)
+                                },
+                            )
+                        }
+
+                        HorizontalDivider(
+                            color = VeilHairline,
+                            modifier = Modifier.padding(vertical = 14.dp),
+                        )
+                        ClockFontFamilyPickerRow(
+                            title = stringResource(R.string.clock_font_secondary_family_label),
+                            selectedFontId = activeStyle.secondaryFontFamily,
+                            accentColor = accentColor,
+                            tagPrefix = "widget_secondary_font",
+                            onSelect = { fontId ->
+                                onUpdateStyle(activeTarget, null, null, null, null, fontId, null)
+                            },
+                        )
+                    }
+
+                    HorizontalDivider(color = VeilHairline)
+
+                    Row(
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                    ) {
+                        VeilPillButton(
+                            onClick = onDismiss,
+                            selected = true,
+                            tier = VeilSurfaceTier.ELEVATED,
+                            modifier = Modifier.testTag("widget_settings_done_btn"),
+                        ) {
+                            Text(stringResource(R.string.picker_done))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetBackgroundStyleSelector(
+    selectedMode: String,
+    onSelectMode: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accentColor = LocalVeilAccent.current
+    val options = listOf(
+        Triple(
+            WeatherWidgetBackgroundMode.GLASS,
+            stringResource(R.string.weather_widget_bg_glass),
+            Icons.Outlined.Layers,
+        ),
+        Triple(
+            WeatherWidgetBackgroundMode.TRANSPARENT,
+            stringResource(R.string.weather_widget_bg_transparent),
+            Icons.Outlined.Wallpaper,
+        ),
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.widget_bg_style_label),
+            style = MaterialTheme.typography.bodyLarge,
+            color = VeilSilver,
+        )
+        Text(
+            text = stringResource(R.string.widget_bg_style_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = VeilMutedSilver,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            options.forEach { (mode, label, icon) ->
+                val selected = selectedMode == mode
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) accentColor.copy(alpha = 0.20f) else VeilCardGlass,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) accentColor else VeilHairlineStrong,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectMode(mode) }
+                        .testTag("widget_bg_mode_$mode"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) accentColor else VeilMutedSilver,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) accentColor else VeilSilver,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetTextAlignmentSelector(
+    selectedAlignment: String,
+    accentColor: Color,
+    onSelectAlignment: (String) -> Unit,
+) {
+    val options = listOf(
+        Triple(
+            ClockTextAlignment.LEFT,
+            stringResource(R.string.clock_alignment_left),
+            Icons.Outlined.FormatAlignLeft,
+        ),
+        Triple(
+            ClockTextAlignment.CENTER,
+            stringResource(R.string.clock_alignment_center),
+            Icons.Outlined.FormatAlignCenter,
+        ),
+        Triple(
+            ClockTextAlignment.RIGHT,
+            stringResource(R.string.clock_alignment_right),
+            Icons.Outlined.FormatAlignRight,
+        ),
+    )
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.clock_alignment_label),
+            style = MaterialTheme.typography.bodyMedium,
+            color = VeilSilver,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            options.forEach { (alignmentId, label, icon) ->
+                val selected = selectedAlignment == alignmentId
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) accentColor.copy(alpha = 0.20f) else VeilCardGlass,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) accentColor else VeilHairlineStrong,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectAlignment(alignmentId) }
+                        .testTag("widget_text_alignment_$alignmentId"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) accentColor else VeilMutedSilver,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) accentColor else VeilSilver,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

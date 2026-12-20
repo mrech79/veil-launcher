@@ -79,6 +79,7 @@ import com.example.model.HomeDoubleTapAction
 import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
 import com.example.model.SeasonalWallpaperConfig
+import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
 import com.example.service.EdgePanelOverlayService
 import com.example.service.VeilAccessibilityService
@@ -86,11 +87,11 @@ import com.example.service.VeilNotificationListener
 import com.example.service.WakeUpAlarmScheduler
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.BedtimeSpotifySettingsDialog
-import com.example.ui.components.ClockSettingsDialog
 import com.example.ui.components.QuickControlsDropdown
 import com.example.ui.components.SeasonalWallpaperStudioDialog
+import com.example.ui.components.VeilWidgetPreviewData
+import com.example.ui.components.VeilWidgetSettingsSheet
 import com.example.ui.components.WallpaperStyleDialog
-import com.example.ui.components.WeatherWidgetSettingsDialog
 import com.example.ui.components.WidgetPickerDialog
 import com.example.ui.components.resolveClockFontFamily
 import com.example.wallpaper.WallpaperMediaManager
@@ -890,6 +891,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenClockSettings = viewModel::openClockSettings,
                             onOpenWeatherWidgetSettings = viewModel::openWeatherWidgetSettings,
+                            onOpenWidgetSettings = viewModel::openWidgetSettings,
                             onOpenAddWidgetAtPosition = { x, y ->
                                 pendingHomeInsertPosDp = x to y
                                 showAddWidgetToHomePicker = true
@@ -1425,19 +1427,49 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        val veilWidgetPreviewData = remember(
+            state.timeText,
+            state.dateText,
+            state.weekdayShortText,
+            state.weekdayFullText,
+            state.shortDateText,
+            state.ordinalDateText,
+            state.nextAlarmText,
+            state.batteryPercent,
+            state.isCharging,
+            state.weatherState,
+            state.preferences.useFahrenheit,
+        ) {
+            VeilWidgetPreviewData(
+                timeText = state.timeText,
+                dateText = state.dateText,
+                weekdayShortText = state.weekdayShortText,
+                weekdayFullText = state.weekdayFullText,
+                shortDateText = state.shortDateText,
+                ordinalDateText = state.ordinalDateText,
+                nextAlarmText = state.nextAlarmText,
+                batteryPercent = state.batteryPercent,
+                isCharging = state.isCharging,
+                weatherState = state.weatherState,
+                useFahrenheit = state.preferences.useFahrenheit,
+            )
+        }
+
         when (val target = homeStackPickerTarget) {
             HomeStackPickerTarget.BuiltInHeader -> {
                 val providers = remember { viewModel.loadSystemWidgetProviders() }
                 WidgetPickerDialog(
                     systemProviders = providers,
                     allowClear = false,
-                    onSelectBuiltIn = { builtInId, label ->
+                    previewData = veilWidgetPreviewData,
+                    onSelectBuiltIn = { builtInId, label, clockStyleId ->
                         viewModel.addPageToBuiltInHeader(
                             WidgetSlotConfig(
                                 id = "bihs_${UUID.randomUUID()}",
                                 type = WidgetSlotConfig.TYPE_BUILTIN,
                                 builtInId = builtInId,
                                 label = label,
+                                clockStyleId = clockStyleId,
                             ),
                         )
                         onHomeStackPickerTargetChange(null)
@@ -1458,7 +1490,8 @@ class MainActivity : ComponentActivity() {
                 WidgetPickerDialog(
                     systemProviders = providers,
                     allowClear = false,
-                    onSelectBuiltIn = { builtInId, label ->
+                    previewData = veilWidgetPreviewData,
+                    onSelectBuiltIn = { builtInId, label, clockStyleId ->
                         viewModel.addPageToHeaderWidget(
                             target.widgetId,
                             WidgetSlotConfig(
@@ -1466,6 +1499,7 @@ class MainActivity : ComponentActivity() {
                                 type = WidgetSlotConfig.TYPE_BUILTIN,
                                 builtInId = builtInId,
                                 label = label,
+                                clockStyleId = clockStyleId,
                             ),
                         )
                         onHomeStackPickerTargetChange(null)
@@ -1490,7 +1524,8 @@ class MainActivity : ComponentActivity() {
                 WidgetPickerDialog(
                     systemProviders = providers,
                     allowClear = false,
-                    onSelectBuiltIn = { builtInId, label ->
+                    previewData = veilWidgetPreviewData,
+                    onSelectBuiltIn = { builtInId, label, clockStyleId ->
                         onHomeStackPickerTargetChange(null)
                         if (viewModel.hasWidgetConflictOnHome(builtInId, null) || isStackFull) {
                             onPendingHomeFolderReplaceChange(
@@ -1498,6 +1533,7 @@ class MainActivity : ComponentActivity() {
                                     folderId = target.folderId,
                                     builtInId = builtInId,
                                     builtInLabel = label,
+                                    clockStyleId = clockStyleId,
                                 ),
                             )
                         } else {
@@ -1508,6 +1544,7 @@ class MainActivity : ComponentActivity() {
                                     type = WidgetSlotConfig.TYPE_BUILTIN,
                                     builtInId = builtInId,
                                     label = label,
+                                    clockStyleId = clockStyleId,
                                 ),
                             )
                         }
@@ -1539,7 +1576,8 @@ class MainActivity : ComponentActivity() {
                 WidgetPickerDialog(
                     systemProviders = providers,
                     allowClear = existingFolder?.topWidget != null,
-                    onSelectBuiltIn = { builtInId, label ->
+                    previewData = veilWidgetPreviewData,
+                    onSelectBuiltIn = { builtInId, label, clockStyleId ->
                         onHomeStackPickerTargetChange(null)
                         if (viewModel.hasWidgetConflictOnHome(builtInId, null)) {
                             onPendingHomeFolderReplaceChange(
@@ -1547,6 +1585,7 @@ class MainActivity : ComponentActivity() {
                                     folderId = target.folderId,
                                     builtInId = builtInId,
                                     builtInLabel = label,
+                                    clockStyleId = clockStyleId,
                                 ),
                             )
                         } else {
@@ -1557,6 +1596,7 @@ class MainActivity : ComponentActivity() {
                                     type = WidgetSlotConfig.TYPE_BUILTIN,
                                     builtInId = builtInId,
                                     label = label,
+                                    clockStyleId = clockStyleId,
                                 ),
                             )
                         }
@@ -1591,7 +1631,8 @@ class MainActivity : ComponentActivity() {
                 WidgetPickerDialog(
                     systemProviders = providers,
                     allowClear = existingFolder?.topWidget != null,
-                    onSelectBuiltIn = { builtInId, label ->
+                    previewData = veilWidgetPreviewData,
+                    onSelectBuiltIn = { builtInId, label, clockStyleId ->
                         viewModel.replaceHomeConflictsAndSetFolderWidget(
                             folderId = target.folderId,
                             newWidget = WidgetSlotConfig(
@@ -1599,6 +1640,7 @@ class MainActivity : ComponentActivity() {
                                 type = WidgetSlotConfig.TYPE_BUILTIN,
                                 builtInId = builtInId,
                                 label = label,
+                                clockStyleId = clockStyleId,
                             ),
                             builtInId = builtInId,
                             providerComponent = null,
@@ -1628,83 +1670,11 @@ class MainActivity : ComponentActivity() {
             null -> Unit
         }
 
-        val editingClockSlot = state.editingClockWidgetSlotId?.let { id ->
-            state.preferences.headerWidgets.firstOrNull { it.id == id }
-        }
-        val activeClockStyleId = editingClockSlot?.clockStyleId ?: state.preferences.clockStyleId
-        ClockSettingsDialog(
-            visible = state.isClockSettingsOpen,
-            selectedStyleId = activeClockStyleId,
-            showAlarm = state.preferences.showClockAlarm,
-            showBattery = state.preferences.showClockBattery,
-            showWeather = state.preferences.showBuiltInWeather,
-            darkTranslucent = state.preferences.clockDarkTranslucent,
-            widgetAppearanceMode = state.preferences.widgetAppearanceMode,
-            glassOpacity = state.preferences.clockGlassOpacity,
-            weatherFourDayBackgroundMode = state.preferences.weatherFourDayBackgroundMode,
-            cardColorArgb = state.preferences.clockWidgetColorArgb,
-            labelFontColorArgb = state.preferences.labelFontColorArgb,
-            primaryFontFamily = state.preferences.clockPrimaryFontFamily,
-            secondaryFontFamily = state.preferences.clockSecondaryFontFamily,
-            textAlignment = state.preferences.clockTextAlignment,
-            timeText = state.timeText,
-            dateText = state.dateText,
-            weekdayShortText = state.weekdayShortText,
-            weekdayFullText = state.weekdayFullText,
-            shortDateText = state.shortDateText,
-            ordinalDateText = state.ordinalDateText,
-            weatherState = state.weatherState,
-            useFahrenheit = state.preferences.useFahrenheit,
-            nextAlarmText = state.nextAlarmText,
-            batteryPercent = state.batteryPercent,
-            isCharging = state.isCharging,
-            onSelectStyle = { styleId ->
-                viewModel.setClockSettings(
-                    clockStyleId = styleId,
-                    showAlarm = state.preferences.showClockAlarm,
-                    showBattery = state.preferences.showClockBattery,
-                )
-            },
-            onSetShowAlarm = { show ->
-                viewModel.setClockSettings(
-                    clockStyleId = activeClockStyleId,
-                    showAlarm = show,
-                    showBattery = state.preferences.showClockBattery,
-                )
-            },
-            onSetShowBattery = { show ->
-                viewModel.setClockSettings(
-                    clockStyleId = activeClockStyleId,
-                    showAlarm = state.preferences.showClockAlarm,
-                    showBattery = show,
-                )
-            },
-            onSetShowWeather = viewModel::setShowBuiltInWeather,
-            onSetDarkTranslucent = viewModel::setClockDarkTranslucent,
-            onSetWidgetAppearanceMode = viewModel::setWidgetAppearanceMode,
-            onSetGlassOpacity = viewModel::setClockGlassOpacity,
-            onSetWeatherFourDayBackgroundMode = viewModel::setWeatherFourDayBackgroundMode,
-            onSetCardColorArgb = viewModel::setClockWidgetColorArgb,
-            onSetFontFamilies = viewModel::setClockFontFamilies,
-            onSetTextAlignment = viewModel::setClockTextAlignment,
-            isPendingWidgetInsert = state.isPendingClockWidgetInsert,
-            onConfirmPendingInsert = viewModel::confirmPendingClockWidgetInsert,
-            onCancelPendingInsert = viewModel::cancelPendingClockWidgetInsert,
-            onDismiss = viewModel::closeClockSettings,
-        )
-
-        WeatherWidgetSettingsDialog(
-            visible = state.isWeatherWidgetSettingsOpen,
-            backgroundMode = state.preferences.weatherFourDayBackgroundMode,
-            glassOpacity = state.preferences.clockGlassOpacity,
-            weatherState = state.weatherState,
-            useFahrenheit = state.preferences.useFahrenheit,
-            dateText = state.dateText,
-            primaryFont = resolveClockFontFamily(state.preferences.clockPrimaryFontFamily, OutfitFontFamily),
-            secondaryFont = resolveClockFontFamily(state.preferences.clockSecondaryFontFamily, PlusJakartaFontFamily),
-            onSelectBackgroundMode = viewModel::setWeatherFourDayBackgroundMode,
-            onSetGlassOpacity = viewModel::setClockGlassOpacity,
-            onDismiss = viewModel::closeWeatherWidgetSettings,
+        VeilWidgetSettingsSheet(
+            target = state.editingWidgetSettingsTarget,
+            state = state,
+            onUpdateStyle = viewModel::updateEditingWidgetStyle,
+            onDismiss = viewModel::closeWidgetSettings,
         )
 
         if (showAddWidgetToHomePicker) {
@@ -1713,23 +1683,16 @@ class MainActivity : ComponentActivity() {
             WidgetPickerDialog(
                 systemProviders = providers,
                 allowClear = false,
-                onSelectBuiltIn = { builtInId, label ->
+                previewData = veilWidgetPreviewData,
+                onSelectBuiltIn = { builtInId, label, clockStyleId ->
                     onShowAddWidgetToHomePickerChange(false)
-                    if (builtInId == BuiltInWidgetId.CLOCK_WEATHER || builtInId == BuiltInWidgetId.CLOCK) {
-                        viewModel.openClockSettingsForNewWidget(
-                            builtInId = builtInId,
-                            label = label,
-                            offsetXdp = ox,
-                            offsetYdp = oy,
-                        )
-                    } else {
-                        viewModel.addHeaderBuiltInWidget(
-                            builtInId = builtInId,
-                            label = label,
-                            offsetXdp = ox,
-                            offsetYdp = oy,
-                        )
-                    }
+                    viewModel.addHeaderBuiltInWidget(
+                        builtInId = builtInId,
+                        label = label,
+                        offsetXdp = ox,
+                        offsetYdp = oy,
+                        clockStyleId = clockStyleId,
+                    )
                 },
                 onSelectSystemProvider = { provider ->
                     onShowAddWidgetToHomePickerChange(false)
@@ -1761,6 +1724,7 @@ class MainActivity : ComponentActivity() {
                                 type = WidgetSlotConfig.TYPE_BUILTIN,
                                 builtInId = pendingReplace.builtInId,
                                 label = pendingReplace.builtInLabel.orEmpty(),
+                                clockStyleId = pendingReplace.clockStyleId,
                             ),
                             builtInId = pendingReplace.builtInId,
                             providerComponent = null,

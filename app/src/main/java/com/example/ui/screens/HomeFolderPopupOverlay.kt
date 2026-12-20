@@ -257,6 +257,7 @@ internal fun PinnedOpenFolderOverlay(
     onDeleteFolder: () -> Unit,
     onOpenClockSettings: () -> Unit,
     onOpenWeatherWidgetSettings: () -> Unit = {},
+    onOpenFolderWidgetSettings: (pageId: String?) -> Unit = { onOpenClockSettings() },
     onEnterWidgetEditMode: (String) -> Unit,
     onExitWidgetEditMode: () -> Unit,
     onUpdateFolderWidgetLayout: (
@@ -872,6 +873,7 @@ internal fun PinnedOpenFolderOverlay(
                             onDeleteWidget = onClearFolderWidget,
                             onOpenClockSettings = onOpenClockSettings,
                             onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
+                            onOpenPageSettings = onOpenFolderWidgetSettings,
                             onRequestWeatherPermission = onRequestWeatherPermission,
                             onOpenWeatherApp = onOpenWeatherApp,
                             modifier = Modifier
