@@ -235,6 +235,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenButtonSettings: () -> Unit = onOpenSettings,
     onOpenClockSettings: (String?) -> Unit,
+    onOpenWeatherWidgetSettings: () -> Unit = {},
     onOpenAddWidgetAtPosition: (Float, Float) -> Unit,
     onOpenAddAppAtPosition: (Float, Float) -> Unit,
     onOpenAddFolderAtPosition: (Float, Float) -> Unit,
@@ -499,6 +500,7 @@ fun HomeScreen(
         state.isDrawerOpen,
         state.isSettingsOpen,
         state.isClockSettingsOpen,
+        state.isWeatherWidgetSettingsOpen,
         state.isWallpaperStyleOpen,
         state.isSeasonalStudioOpen,
         hasExpandedFolder,
@@ -510,6 +512,7 @@ fun HomeScreen(
         if (state.isDrawerOpen ||
             state.isSettingsOpen ||
             state.isClockSettingsOpen ||
+            state.isWeatherWidgetSettingsOpen ||
             state.isWallpaperStyleOpen ||
             state.isSeasonalStudioOpen ||
             hasExpandedFolder ||
@@ -679,6 +682,7 @@ fun HomeScreen(
                 state.isDrawerOpen,
                 state.isSettingsOpen,
                 state.isClockSettingsOpen,
+                state.isWeatherWidgetSettingsOpen,
                 state.isWallpaperStyleOpen,
                 state.isSeasonalStudioOpen,
                 state.shadeStage,
@@ -742,6 +746,7 @@ fun HomeScreen(
                                 state.isDrawerOpen ||
                                 state.isSettingsOpen ||
                                 state.isClockSettingsOpen ||
+                                state.isWeatherWidgetSettingsOpen ||
                                 state.isWallpaperStyleOpen ||
                                 state.isSeasonalStudioOpen ||
                                 state.shadeStage > 0
@@ -1318,6 +1323,7 @@ fun HomeScreen(
                     clockDarkTranslucent = state.preferences.clockDarkTranslucent,
                     widgetAppearanceMode = state.preferences.widgetAppearanceMode,
                     clockGlassOpacity = state.preferences.clockGlassOpacity,
+                    weatherFourDayBackgroundMode = state.preferences.weatherFourDayBackgroundMode,
                     clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
                     labelFontColorArgb = state.preferences.labelFontColorArgb,
                     showClockAlarm = state.preferences.showClockAlarm,
@@ -1351,6 +1357,7 @@ fun HomeScreen(
                     onRequestAddBuiltInStackPage = onRequestAddBuiltInStackPage,
                     onRemoveDisplayedBuiltInHeaderPage = onRemoveDisplayedBuiltInHeaderPage,
                     onOpenClockSettings = { onOpenClockSettings(null) },
+                    onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
                     onRequestWeatherPermission = onRequestWeatherPermission,
                     onOpenWeatherApp = onOpenWeatherApp,
                 )
@@ -1375,6 +1382,7 @@ fun HomeScreen(
                         clockDarkTranslucent = state.preferences.clockDarkTranslucent,
                         widgetAppearanceMode = state.preferences.widgetAppearanceMode,
                         clockGlassOpacity = state.preferences.clockGlassOpacity,
+                        weatherFourDayBackgroundMode = state.preferences.weatherFourDayBackgroundMode,
                         clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
                         labelFontColorArgb = state.preferences.labelFontColorArgb,
                         showClockAlarm = state.preferences.showClockAlarm,
@@ -1447,6 +1455,7 @@ fun HomeScreen(
                             }
                         },
                         onOpenClockSettings = { onOpenClockSettings(slot.id) },
+                        onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
                     )
@@ -2446,6 +2455,7 @@ fun HomeScreen(
                 !state.isDrawerOpen &&
                 !state.isSettingsOpen &&
                 !state.isClockSettingsOpen &&
+                !state.isWeatherWidgetSettingsOpen &&
                 !state.isWallpaperStyleOpen &&
                 !state.isSeasonalStudioOpen &&
                 !hasExpandedFolder &&
@@ -2629,6 +2639,7 @@ fun HomeScreen(
                 onMoveToRadialFan = { onAbsorbFolderToRadialFan(activePopupFolder.folder.id) },
                 onDeleteFolder = { onDeleteFolder(activePopupFolder.folder.id) },
                 onOpenClockSettings = { onOpenClockSettings(null) },
+                onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
                 onEnterWidgetEditMode = onEnterWidgetEditMode,
                 onExitWidgetEditMode = onExitWidgetEditMode,
                 onUpdateFolderWidgetLayout = { wf, ch, ox, oy ->
@@ -2656,6 +2667,7 @@ fun HomeScreen(
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
+            !state.isWeatherWidgetSettingsOpen &&
             !state.isWallpaperStyleOpen &&
             !state.isSeasonalStudioOpen &&
             !hasExpandedFolder &&
@@ -2691,6 +2703,7 @@ fun HomeScreen(
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
+            !state.isWeatherWidgetSettingsOpen &&
             !state.isWallpaperStyleOpen &&
             !state.isSeasonalStudioOpen &&
             !hasExpandedFolder &&
@@ -2726,6 +2739,7 @@ fun HomeScreen(
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
+            !state.isWeatherWidgetSettingsOpen &&
             !hasExpandedFolder &&
             state.shadeStage == 0 &&
             !state.isEdgePanelOpen

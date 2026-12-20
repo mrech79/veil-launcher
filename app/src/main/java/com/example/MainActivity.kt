@@ -90,7 +90,9 @@ import com.example.ui.components.ClockSettingsDialog
 import com.example.ui.components.QuickControlsDropdown
 import com.example.ui.components.SeasonalWallpaperStudioDialog
 import com.example.ui.components.WallpaperStyleDialog
+import com.example.ui.components.WeatherWidgetSettingsDialog
 import com.example.ui.components.WidgetPickerDialog
+import com.example.ui.components.resolveClockFontFamily
 import com.example.wallpaper.WallpaperMediaManager
 import com.example.ui.screens.AllAppsDrawer
 import com.example.ui.screens.FolderEditorDialog
@@ -108,6 +110,8 @@ import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilHairlineStrong
@@ -341,6 +345,7 @@ class MainActivity : ComponentActivity() {
                 snapshot.isWallpaperStyleOpen ||
                 snapshot.isSeasonalStudioOpen ||
                 snapshot.isClockSettingsOpen ||
+                snapshot.isWeatherWidgetSettingsOpen ||
                 snapshot.isEdgePanelOpen ||
                 snapshot.isBedtimeSpotifySettingsOpen ||
                 snapshot.homeFolders.any { it.isExpanded } ||
@@ -830,6 +835,7 @@ class MainActivity : ComponentActivity() {
                 val hasDarkSurfaceAtBottom = state.isDrawerOpen ||
                     state.isSettingsOpen ||
                     state.isClockSettingsOpen ||
+                    state.isWeatherWidgetSettingsOpen ||
                     state.isWallpaperStyleOpen ||
                     state.isSeasonalStudioOpen ||
                     state.isEdgePanelOpen ||
@@ -883,6 +889,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel.openSettings(com.example.ui.screens.SettingsGroupId.ACTION_BUTTON)
                             },
                             onOpenClockSettings = viewModel::openClockSettings,
+                            onOpenWeatherWidgetSettings = viewModel::openWeatherWidgetSettings,
                             onOpenAddWidgetAtPosition = { x, y ->
                                 pendingHomeInsertPosDp = x to y
                                 showAddWidgetToHomePicker = true
@@ -1634,6 +1641,7 @@ class MainActivity : ComponentActivity() {
             darkTranslucent = state.preferences.clockDarkTranslucent,
             widgetAppearanceMode = state.preferences.widgetAppearanceMode,
             glassOpacity = state.preferences.clockGlassOpacity,
+            weatherFourDayBackgroundMode = state.preferences.weatherFourDayBackgroundMode,
             cardColorArgb = state.preferences.clockWidgetColorArgb,
             labelFontColorArgb = state.preferences.labelFontColorArgb,
             primaryFontFamily = state.preferences.clockPrimaryFontFamily,
@@ -1675,6 +1683,7 @@ class MainActivity : ComponentActivity() {
             onSetDarkTranslucent = viewModel::setClockDarkTranslucent,
             onSetWidgetAppearanceMode = viewModel::setWidgetAppearanceMode,
             onSetGlassOpacity = viewModel::setClockGlassOpacity,
+            onSetWeatherFourDayBackgroundMode = viewModel::setWeatherFourDayBackgroundMode,
             onSetCardColorArgb = viewModel::setClockWidgetColorArgb,
             onSetFontFamilies = viewModel::setClockFontFamilies,
             onSetTextAlignment = viewModel::setClockTextAlignment,
@@ -1682,6 +1691,20 @@ class MainActivity : ComponentActivity() {
             onConfirmPendingInsert = viewModel::confirmPendingClockWidgetInsert,
             onCancelPendingInsert = viewModel::cancelPendingClockWidgetInsert,
             onDismiss = viewModel::closeClockSettings,
+        )
+
+        WeatherWidgetSettingsDialog(
+            visible = state.isWeatherWidgetSettingsOpen,
+            backgroundMode = state.preferences.weatherFourDayBackgroundMode,
+            glassOpacity = state.preferences.clockGlassOpacity,
+            weatherState = state.weatherState,
+            useFahrenheit = state.preferences.useFahrenheit,
+            dateText = state.dateText,
+            primaryFont = resolveClockFontFamily(state.preferences.clockPrimaryFontFamily, OutfitFontFamily),
+            secondaryFont = resolveClockFontFamily(state.preferences.clockSecondaryFontFamily, PlusJakartaFontFamily),
+            onSelectBackgroundMode = viewModel::setWeatherFourDayBackgroundMode,
+            onSetGlassOpacity = viewModel::setClockGlassOpacity,
+            onDismiss = viewModel::closeWeatherWidgetSettings,
         )
 
         if (showAddWidgetToHomePicker) {

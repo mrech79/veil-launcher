@@ -256,6 +256,7 @@ internal fun PinnedOpenFolderOverlay(
     onMoveToRadialFan: () -> Unit = {},
     onDeleteFolder: () -> Unit,
     onOpenClockSettings: () -> Unit,
+    onOpenWeatherWidgetSettings: () -> Unit = {},
     onEnterWidgetEditMode: (String) -> Unit,
     onExitWidgetEditMode: () -> Unit,
     onUpdateFolderWidgetLayout: (
@@ -846,6 +847,7 @@ internal fun PinnedOpenFolderOverlay(
                             clockDarkTranslucent = state.preferences.clockDarkTranslucent,
                             widgetAppearanceMode = state.preferences.widgetAppearanceMode,
                             clockGlassOpacity = state.preferences.clockGlassOpacity,
+                            weatherFourDayBackgroundMode = state.preferences.weatherFourDayBackgroundMode,
                             clockWidgetColorArgb = state.preferences.clockWidgetColorArgb,
                             labelFontColorArgb = state.preferences.labelFontColorArgb,
                             showClockAlarm = state.preferences.showClockAlarm,
@@ -869,6 +871,7 @@ internal fun PinnedOpenFolderOverlay(
                             onRemoveStackPage = onRemoveFolderStackPage,
                             onDeleteWidget = onClearFolderWidget,
                             onOpenClockSettings = onOpenClockSettings,
+                            onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
                             onRequestWeatherPermission = onRequestWeatherPermission,
                             onOpenWeatherApp = onOpenWeatherApp,
                             modifier = Modifier

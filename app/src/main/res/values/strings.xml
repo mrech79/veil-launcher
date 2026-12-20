@@ -88,6 +88,12 @@
     <string name="weather_high_badge">H %1$s</string>
     <string name="weather_low_badge">L %1$s</string>
     <string name="weather_location_fallback">Current Location</string>
+    <string name="weather_widget_settings_title">Weather Widget Settings</string>
+    <string name="weather_widget_bg_style_label">Weather &amp; 4-Day Forecast Background</string>
+    <string name="weather_widget_bg_style_desc">Switch between a frosted glass card or a transparent adaptive overlay</string>
+    <string name="weather_widget_bg_glass">Glass</string>
+    <string name="weather_widget_bg_transparent">Transparent</string>
+    <string name="weather_widget_glass_opacity_desc">Adjust frosted glass backing tint when Glass mode is selected</string>
     <string name="widget_builtin_battery_date">Date &amp; Battery</string>
     <string name="widget_builtin_battery_date_desc">Compact status line</string>
     <string name="widget_unavailable_placeholder">Widget unavailable</string>

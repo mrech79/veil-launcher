@@ -36,6 +36,7 @@ import com.example.model.StackedWidgetPage
 import com.example.model.SurfaceStyleId
 import com.example.model.WallpaperHubState
 import com.example.model.WallpaperSlotSpec
+import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.VeilComponentOverride
@@ -158,6 +159,7 @@ class LauncherPreferencesRepository(
         val CLOCK_WIDGET_COLOR_ARGB = longPreferencesKey("clock_widget_color_argb")
         val WIDGET_APPEARANCE_MODE = stringPreferencesKey("widget_appearance_mode")
         val CLOCK_GLASS_OPACITY = floatPreferencesKey("clock_glass_opacity")
+        val WEATHER_FOUR_DAY_BACKGROUND_MODE = stringPreferencesKey("weather_four_day_background_mode")
         val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
         val DYNAMIC_WALLPAPER_ACCENT = booleanPreferencesKey("dynamic_wallpaper_accent")
@@ -378,6 +380,9 @@ class LauncherPreferencesRepository(
             widgetAppearanceMode = widgetAppearanceMode,
             clockGlassOpacity = (prefs[Keys.CLOCK_GLASS_OPACITY] ?: ClockWidgetDefaults.DEFAULT_GLASS_OPACITY)
                 .coerceIn(ClockWidgetDefaults.MIN_GLASS_OPACITY, ClockWidgetDefaults.MAX_GLASS_OPACITY),
+            weatherFourDayBackgroundMode = prefs[Keys.WEATHER_FOUR_DAY_BACKGROUND_MODE]
+                ?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
+                ?: WeatherWidgetBackgroundMode.GLASS,
             useFahrenheit = true,
             showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
             notificationPreviewPrivacy = privacyMode,
@@ -690,6 +695,7 @@ class LauncherPreferencesRepository(
             clockWidgetColorArgb = current.clockWidgetColorArgb,
             widgetAppearanceMode = current.widgetAppearanceMode,
             clockGlassOpacity = current.clockGlassOpacity,
+            weatherFourDayBackgroundMode = current.weatherFourDayBackgroundMode,
             useFahrenheit = current.useFahrenheit,
             showNotificationDots = current.showNotificationDots,
             notificationPreviewPrivacy = current.notificationPreviewPrivacy,
@@ -852,6 +858,9 @@ class LauncherPreferencesRepository(
             else prefs[Keys.CLOCK_WIDGET_COLOR_ARGB] = parsed.clockWidgetColorArgb
             prefs[Keys.CLOCK_GLASS_OPACITY] = parsed.clockGlassOpacity
                 .coerceIn(ClockWidgetDefaults.MIN_GLASS_OPACITY, ClockWidgetDefaults.MAX_GLASS_OPACITY)
+            prefs[Keys.WEATHER_FOUR_DAY_BACKGROUND_MODE] = parsed.weatherFourDayBackgroundMode
+                .takeIf { it in WeatherWidgetBackgroundMode.allModes }
+                ?: WeatherWidgetBackgroundMode.GLASS
             prefs[Keys.SHOW_NOTIFICATION_DOTS] = parsed.showNotificationDots
             prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY] = parsed.notificationPreviewPrivacy
                 .takeIf { it in NotificationPreviewPrivacy.allModes }
@@ -1081,6 +1090,14 @@ class LauncherPreferencesRepository(
         )
         context.launcherDataStore.edit {
             it[Keys.CLOCK_GLASS_OPACITY] = snapped
+        }
+    }
+
+    suspend fun setWeatherFourDayBackgroundMode(mode: String) {
+        val safe = mode.takeIf { it in WeatherWidgetBackgroundMode.allModes }
+            ?: WeatherWidgetBackgroundMode.GLASS
+        context.launcherDataStore.edit {
+            it[Keys.WEATHER_FOUR_DAY_BACKGROUND_MODE] = safe
         }
     }
 

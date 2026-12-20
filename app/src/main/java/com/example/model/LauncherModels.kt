@@ -223,6 +223,13 @@ object WidgetAppearanceMode {
     val allModes = listOf(FOLLOW_THEME, TRANSLUCENT_GLASS, CUSTOM_TINT)
 }
 
+object WeatherWidgetBackgroundMode {
+    const val GLASS = "glass"
+    const val TRANSPARENT = "transparent"
+
+    val allModes = listOf(GLASS, TRANSPARENT)
+}
+
 object ClockFontFamilyId {
     const val PRESET = "preset"
     const val OUTFIT = "outfit"
@@ -931,6 +938,7 @@ data class LauncherPreferences(
     val clockWidgetColorArgb: Long? = null,
     val widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     val clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    val weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
@@ -1049,6 +1057,7 @@ data class LauncherBackupSnapshot(
     val clockWidgetColorArgb: Long? = null,
     val widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     val clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    val weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
@@ -1250,6 +1259,7 @@ data class LauncherUiState(
     val isSettingsOpen: Boolean = false,
     val settingsTargetGroupId: String? = null,
     val isClockSettingsOpen: Boolean = false,
+    val isWeatherWidgetSettingsOpen: Boolean = false,
     val editingClockWidgetSlotId: String? = null,
     val isPendingClockWidgetInsert: Boolean = false,
     val isWallpaperStyleOpen: Boolean = false,

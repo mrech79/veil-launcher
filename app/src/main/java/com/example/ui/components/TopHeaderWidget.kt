@@ -116,12 +116,14 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.LauncherWidgetHost
+import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
 import com.example.model.ClockWidgetDefaults
 import com.example.model.StackedWidgetPage
 import com.example.model.WeatherState
+import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.CaveatFontFamily
@@ -273,6 +275,7 @@ fun BuiltInHeaderCard(
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean,
@@ -317,6 +320,7 @@ fun BuiltInHeaderCard(
     onRequestAddBuiltInStackPage: () -> Unit,
     onRemoveDisplayedBuiltInHeaderPage: (StackedWidgetPage?) -> Unit,
     onOpenClockSettings: () -> Unit,
+    onOpenWeatherWidgetSettings: () -> Unit = {},
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -805,6 +809,7 @@ fun BuiltInHeaderCard(
                             clockDarkTranslucent = clockDarkTranslucent,
                             widgetAppearanceMode = widgetAppearanceMode,
                             clockGlassOpacity = clockGlassOpacity,
+                            weatherFourDayBackgroundMode = weatherFourDayBackgroundMode,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = labelFontColorArgb,
                             showClockAlarm = showClockAlarm,
@@ -864,6 +869,8 @@ fun BuiltInHeaderCard(
         }
 
         // Long-press action menu (disappears automatically if drag starts)
+        val isVisibleWeatherFourDay = currentExtraPage?.type == WidgetSlotConfig.TYPE_BUILTIN &&
+            currentExtraPage.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST
         val menuActions = buildList {
             add(
                 FloatingMenuAction(
@@ -871,7 +878,7 @@ fun BuiltInHeaderCard(
                     label = stringResource(R.string.widget_action_customize),
                     icon = Icons.Outlined.Tune,
                     testTag = "builtin_header_menu_customize",
-                    onClick = onOpenClockSettings,
+                    onClick = if (isVisibleWeatherFourDay) onOpenWeatherWidgetSettings else onOpenClockSettings,
                 ),
             )
             add(
@@ -1770,6 +1777,7 @@ fun ClockSettingsDialog(
     darkTranslucent: Boolean,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     cardColorArgb: Long?,
     labelFontColorArgb: Long?,
     primaryFontFamily: String,
@@ -1795,6 +1803,7 @@ fun ClockSettingsDialog(
         onSetDarkTranslucent(mode == WidgetAppearanceMode.TRANSLUCENT_GLASS)
     },
     onSetGlassOpacity: (Float) -> Unit = {},
+    onSetWeatherFourDayBackgroundMode: (String) -> Unit = {},
     onSetCardColorArgb: (Long?) -> Unit,
     onSetFontFamilies: (primaryFont: String, secondaryFont: String) -> Unit,
     onSetTextAlignment: (String) -> Unit,
@@ -2126,6 +2135,13 @@ fun ClockSettingsDialog(
                             .testTag("clock_setting_glass_opacity_slider"),
                     )
                 }
+
+                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+
+                WeatherBackgroundStyleSelector(
+                    selectedMode = weatherFourDayBackgroundMode,
+                    onSelectMode = onSetWeatherFourDayBackgroundMode,
+                )
 
                 HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
 

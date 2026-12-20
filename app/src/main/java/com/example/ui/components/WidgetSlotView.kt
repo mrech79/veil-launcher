@@ -105,6 +105,7 @@ import com.example.model.ClockWidgetDefaults
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WeatherState
+import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
@@ -170,6 +171,7 @@ fun WidgetSlotView(
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean = true,
@@ -215,6 +217,7 @@ fun WidgetSlotView(
     onDragCenterChanged: (Offset?) -> Unit = {},
     onDragDroppedAtCenter: (Offset) -> Boolean = { false },
     onOpenClockSettings: () -> Unit = {},
+    onOpenWeatherWidgetSettings: () -> Unit = {},
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -543,6 +546,7 @@ fun WidgetSlotView(
                                 clockDarkTranslucent = clockDarkTranslucent,
                                 widgetAppearanceMode = widgetAppearanceMode,
                                 clockGlassOpacity = clockGlassOpacity,
+                                weatherFourDayBackgroundMode = weatherFourDayBackgroundMode,
                                 clockWidgetColorArgb = clockWidgetColorArgb,
                                 labelFontColorArgb = labelFontColorArgb,
                                 showClockAlarm = showClockAlarm,
@@ -584,6 +588,7 @@ fun WidgetSlotView(
                             clockDarkTranslucent = clockDarkTranslucent,
                             widgetAppearanceMode = widgetAppearanceMode,
                             clockGlassOpacity = clockGlassOpacity,
+                            weatherFourDayBackgroundMode = weatherFourDayBackgroundMode,
                             clockWidgetColorArgb = clockWidgetColorArgb,
                             labelFontColorArgb = labelFontColorArgb,
                             showClockAlarm = showClockAlarm,
@@ -653,6 +658,8 @@ fun WidgetSlotView(
                 val visibleIsClock = currentVisiblePage?.type == WidgetSlotConfig.TYPE_BUILTIN &&
                     (currentVisiblePage.builtInId == BuiltInWidgetId.CLOCK ||
                         currentVisiblePage.builtInId == BuiltInWidgetId.CLOCK_WEATHER)
+                val visibleIsWeatherFourDay = currentVisiblePage?.type == WidgetSlotConfig.TYPE_BUILTIN &&
+                    currentVisiblePage.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST
                 val widgetMenuActions = buildList {
                     if (visibleIsClock) {
                         add(
@@ -662,6 +669,16 @@ fun WidgetSlotView(
                                 icon = Icons.Outlined.Tune,
                                 testTag = "widget_menu_customize_$widgetKey",
                                 onClick = onOpenClockSettings,
+                            ),
+                        )
+                    } else if (visibleIsWeatherFourDay) {
+                        add(
+                            FloatingMenuAction(
+                                id = "customize_weather",
+                                label = stringResource(R.string.widget_action_customize),
+                                icon = Icons.Outlined.Tune,
+                                testTag = "widget_menu_customize_$widgetKey",
+                                onClick = onOpenWeatherWidgetSettings,
                             ),
                         )
                     }
@@ -1051,6 +1068,7 @@ fun SingleWidgetPageContent(
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean = true,
@@ -1097,6 +1115,7 @@ fun SingleWidgetPageContent(
             clockDarkTranslucent = clockDarkTranslucent,
             widgetAppearanceMode = widgetAppearanceMode,
             clockGlassOpacity = clockGlassOpacity,
+            weatherFourDayBackgroundMode = weatherFourDayBackgroundMode,
             clockWidgetColorArgb = clockWidgetColorArgb,
             labelFontColorArgb = labelFontColorArgb,
             showClockAlarm = showClockAlarm,
@@ -1269,6 +1288,7 @@ private fun BuiltInMinimalWidgetCard(
     clockDarkTranslucent: Boolean = false,
     widgetAppearanceMode: String = WidgetAppearanceMode.FOLLOW_THEME,
     clockGlassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+    weatherFourDayBackgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     clockWidgetColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
     showClockAlarm: Boolean,
@@ -1456,6 +1476,7 @@ private fun BuiltInMinimalWidgetCard(
                         secondaryFont = secondaryFont,
                         scale = if (compact) 0.85f else scale,
                         glassOpacity = clockGlassOpacity,
+                        backgroundMode = weatherFourDayBackgroundMode,
                         compact = compact,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,

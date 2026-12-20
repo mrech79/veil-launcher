@@ -140,6 +140,7 @@ private data class InteractionState(
     val isSettingsOpen: Boolean = false,
     val settingsTargetGroupId: String? = null,
     val isClockSettingsOpen: Boolean = false,
+    val isWeatherWidgetSettingsOpen: Boolean = false,
     val editingClockWidgetSlotId: String? = null,
     val pendingClockWidgetInsert: PendingClockWidgetInsert? = null,
     val isWallpaperStyleOpen: Boolean = false,
@@ -838,6 +839,7 @@ class LauncherViewModel(
             isSettingsOpen = ui.isSettingsOpen,
             settingsTargetGroupId = ui.settingsTargetGroupId,
             isClockSettingsOpen = ui.isClockSettingsOpen,
+            isWeatherWidgetSettingsOpen = ui.isWeatherWidgetSettingsOpen,
             editingClockWidgetSlotId = ui.editingClockWidgetSlotId,
             isPendingClockWidgetInsert = ui.pendingClockWidgetInsert != null,
             isWallpaperStyleOpen = ui.isWallpaperStyleOpen,
@@ -1571,6 +1573,7 @@ class LauncherViewModel(
                 isDrawerOpen = true,
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
+                isWeatherWidgetSettingsOpen = false,
                 editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
                 isSeasonalStudioOpen = false,
@@ -1596,6 +1599,7 @@ class LauncherViewModel(
                 isDrawerOpen = false,
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
+                isWeatherWidgetSettingsOpen = false,
                 editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
                 isSeasonalStudioOpen = false,
@@ -1619,6 +1623,7 @@ class LauncherViewModel(
                 drawerSearchQuery = "",
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
+                isWeatherWidgetSettingsOpen = false,
                 editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
                 isSeasonalStudioOpen = false,
@@ -1674,6 +1679,7 @@ class LauncherViewModel(
                 isSettingsOpen = true,
                 settingsTargetGroupId = targetGroupId,
                 isClockSettingsOpen = false,
+                isWeatherWidgetSettingsOpen = false,
                 editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
                 isSeasonalStudioOpen = false,
@@ -1698,10 +1704,29 @@ class LauncherViewModel(
         interactionStateFlow.update {
             it.copy(
                 isClockSettingsOpen = true,
+                isWeatherWidgetSettingsOpen = false,
                 editingClockWidgetSlotId = slotId,
                 pendingClockWidgetInsert = null,
                 editingWidgetKey = null,
             )
+        }
+    }
+
+    fun openWeatherWidgetSettings() {
+        interactionStateFlow.update {
+            it.copy(
+                isWeatherWidgetSettingsOpen = true,
+                isClockSettingsOpen = false,
+                editingClockWidgetSlotId = null,
+                pendingClockWidgetInsert = null,
+                editingWidgetKey = null,
+            )
+        }
+    }
+
+    fun closeWeatherWidgetSettings() {
+        interactionStateFlow.update {
+            it.copy(isWeatherWidgetSettingsOpen = false)
         }
     }
 
@@ -1809,6 +1834,7 @@ class LauncherViewModel(
                 isSettingsOpen = false,
                 isDrawerOpen = false,
                 isClockSettingsOpen = false,
+                isWeatherWidgetSettingsOpen = false,
                 editingClockWidgetSlotId = null,
                 isEdgePanelOpen = false,
                 editingWidgetKey = null,
@@ -2314,6 +2340,10 @@ class LauncherViewModel(
 
     fun setClockGlassOpacity(opacity: Float) {
         viewModelScope.launch { prefsRepository.setClockGlassOpacity(opacity) }
+    }
+
+    fun setWeatherFourDayBackgroundMode(mode: String) {
+        viewModelScope.launch { prefsRepository.setWeatherFourDayBackgroundMode(mode) }
     }
 
     fun setBuiltInHeaderStackable(stackable: Boolean) {
