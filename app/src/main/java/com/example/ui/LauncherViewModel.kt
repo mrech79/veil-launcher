@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.Application
@@ -10,6 +11,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.hardware.display.DisplayManager
 import android.net.Uri
@@ -20,6 +22,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.provider.Telephony
+import android.telephony.SmsManager
 import android.text.format.DateFormat
 import android.view.Display
 import android.widget.Toast
@@ -158,6 +161,7 @@ private data class InteractionState(
     val adHocContactBubble: ContactBubbleThread? = null,
     val adHocContactPhoneNumber: String? = null,
     val bubbleReplyDrafts: Map<String, String> = emptyMap(),
+    val bubbleReplyAttachments: Map<String, Uri> = emptyMap(),
     val isBedtimeSpotifyDismissedForSession: Boolean = false,
     val isBedtimeSpotifySettingsOpen: Boolean = false,
     val dismissedRadialFanNotificationTimestamps: Map<String, Long> = emptyMap(),
@@ -853,6 +857,7 @@ class LauncherViewModel(
             pinnedContactThreadsByKey = pinnedContactThreadsByKey,
             expandedContactBubbleId = activeExpandedBubbleId,
             bubbleReplyDrafts = ui.bubbleReplyDrafts,
+            bubbleReplyAttachments = ui.bubbleReplyAttachments,
             healthMetrics = healthMetrics,
             placePredictions = placePredictions,
             hasLocationPermission = hasLocationPermission,
@@ -3470,6 +3475,7 @@ class LauncherViewModel(
         }
         interactionStateFlow.update { current ->
             val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
+            val updatedAttachments = current.bubbleReplyAttachments.toMutableMap().apply { remove(bubble.threadId) }
             current.copy(
                 expandedContactBubbleId = if (current.expandedContactBubbleId == bubble.threadId) {
                     null
@@ -3482,6 +3488,7 @@ class LauncherViewModel(
                     current.adHocContactBubble
                 },
                 bubbleReplyDrafts = updatedDrafts,
+                bubbleReplyAttachments = updatedAttachments,
             )
         }
     }
@@ -3492,6 +3499,7 @@ class LauncherViewModel(
         }
         interactionStateFlow.update { current ->
             val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
+            val updatedAttachments = current.bubbleReplyAttachments.toMutableMap().apply { remove(bubble.threadId) }
             current.copy(
                 expandedContactBubbleId = if (current.expandedContactBubbleId == bubble.threadId) {
                     null
@@ -3504,44 +3512,173 @@ class LauncherViewModel(
                     current.adHocContactBubble
                 },
                 bubbleReplyDrafts = updatedDrafts,
+                bubbleReplyAttachments = updatedAttachments,
             )
         }
     }
 
-    fun sendContactBubbleReply(bubble: ContactBubbleThread, rawMessage: String) {
-        val trimmed = rawMessage.trim()
-        if (trimmed.isEmpty()) return
-        val hasValidRemoteInput = (bubble.latestSbnKey.isNotBlank() || bubble.sbnKeys.isNotEmpty()) &&
+    fun selectContactBubbleAttachment(threadId: String, attachmentUri: Uri) {
+        runCatching {
+            appContext.contentResolver.takePersistableUriPermission(
+                attachmentUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        interactionStateFlow.update { current ->
+            val updatedAttachments = current.bubbleReplyAttachments.toMutableMap().apply {
+                put(threadId, attachmentUri)
+            }
+            current.copy(bubbleReplyAttachments = updatedAttachments)
+        }
+    }
+
+    fun clearContactBubbleAttachment(threadId: String) {
+        interactionStateFlow.update { current ->
+            if (!current.bubbleReplyAttachments.containsKey(threadId)) return@update current
+            val updatedAttachments = current.bubbleReplyAttachments.toMutableMap().apply {
+                remove(threadId)
+            }
+            current.copy(bubbleReplyAttachments = updatedAttachments)
+        }
+    }
+
+    fun hasValidRemoteInput(bubble: ContactBubbleThread): Boolean {
+        return (bubble.latestSbnKey.isNotBlank() || bubble.sbnKeys.isNotEmpty()) &&
             VeilNotificationListener.hasValidDirectReply(
                 primarySbnKey = bubble.latestSbnKey,
                 fallbackSbnKeys = bubble.sbnKeys,
             )
-        if (!hasValidRemoteInput) {
+    }
+
+    fun hasPendingAttachment(threadId: String): Boolean {
+        return interactionStateFlow.value.bubbleReplyAttachments[threadId] != null
+    }
+
+    fun sendContactBubbleReply(bubble: ContactBubbleThread, rawMessage: String) {
+        val trimmed = rawMessage.trim()
+        val selectedAttachmentUri = interactionStateFlow.value.bubbleReplyAttachments[bubble.threadId]
+        if (trimmed.isEmpty() && selectedAttachmentUri == null) return
+
+        val hasValidRemoteInput = hasValidRemoteInput(bubble)
+        if (hasValidRemoteInput) {
+            if (selectedAttachmentUri != null) {
+                val resolvedMimeType = appContext.contentResolver.getType(selectedAttachmentUri)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "*/*"
+                val sentInline = VeilNotificationListener.sendDirectAttachmentReply(
+                    context = appContext,
+                    primarySbnKey = bubble.latestSbnKey,
+                    sbnKeysToClear = bubble.sbnKeys,
+                    attachmentUri = selectedAttachmentUri,
+                    mimeType = resolvedMimeType,
+                    replyText = trimmed,
+                )
+                if (sentInline) {
+                    clearAndCloseContactBubble(bubble.threadId)
+                    return
+                }
+                launchAttachmentShareHandoff(
+                    bubble = bubble,
+                    attachmentUri = selectedAttachmentUri,
+                    draftText = trimmed,
+                )
+                return
+            }
+
+            // Existing silent RemoteInput reply logic (including RCS) kept unchanged
+            val sent = VeilNotificationListener.sendDirectReply(
+                context = appContext,
+                primarySbnKey = bubble.latestSbnKey,
+                sbnKeysToClear = bubble.sbnKeys,
+                replyText = trimmed,
+            )
+            if (sent) {
+                clearAndCloseContactBubble(bubble.threadId)
+            } else {
+                runCatching {
+                    Toast.makeText(
+                        appContext,
+                        appContext.getString(R.string.quick_reply_send_failed),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+            return
+        }
+
+        // "Start a message" mode with an attachment URI: hand off to messaging app via ACTION_SEND
+        if (selectedAttachmentUri != null) {
+            launchAttachmentShareHandoff(
+                bubble = bubble,
+                attachmentUri = selectedAttachmentUri,
+                draftText = trimmed,
+            )
+            return
+        }
+
+        // "Start a message" mode with text only: send silently in background via SmsManager
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.SEND_SMS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
             runCatching {
                 Toast.makeText(
                     appContext,
-                    appContext.getString(R.string.quick_reply_no_remote_input),
+                    appContext.getString(R.string.quick_reply_sms_permission_denied),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
             return
         }
-        val sent = VeilNotificationListener.sendDirectReply(
-            context = appContext,
-            primarySbnKey = bubble.latestSbnKey,
-            sbnKeysToClear = bubble.sbnKeys,
-            replyText = trimmed,
-        )
-        if (sent) {
-            interactionStateFlow.update { current ->
-                val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
-                current.copy(
-                    expandedContactBubbleId = null,
-                    adHocContactBubble = null,
-                    adHocContactPhoneNumber = null,
-                    bubbleReplyDrafts = updatedDrafts,
+
+        val phoneNumber = resolvePhoneNumberForBubble(bubble)
+        if (phoneNumber.isNullOrBlank()) {
+            runCatching {
+                Toast.makeText(
+                    appContext,
+                    appContext.getString(R.string.quick_reply_no_phone_number),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            return
+        }
+
+        val sentSms = runCatching {
+            val smsManager: SmsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                appContext.getSystemService(SmsManager::class.java)
+                    ?: @Suppress("DEPRECATION") SmsManager.getDefault()
+            } else {
+                @Suppress("DEPRECATION") SmsManager.getDefault()
+            }
+            val parts = smsManager.divideMessage(trimmed)
+            if (parts != null && parts.size > 1) {
+                smsManager.sendMultipartTextMessage(
+                    phoneNumber,
+                    null,
+                    parts,
+                    null,
+                    null,
+                )
+            } else {
+                smsManager.sendTextMessage(
+                    phoneNumber,
+                    null,
+                    trimmed,
+                    null,
+                    null,
                 )
             }
+            true
+        }.getOrDefault(false)
+
+        if (sentSms) {
+            runCatching {
+                Toast.makeText(
+                    appContext,
+                    appContext.getString(R.string.quick_reply_sent),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            clearAndCloseContactBubble(bubble.threadId)
         } else {
             runCatching {
                 Toast.makeText(
@@ -3554,43 +3691,56 @@ class LauncherViewModel(
     }
 
     fun handleContactBubbleAttachment(threadId: String, attachmentUri: Uri) {
-        val currentState = uiState.value
-        val bubble = currentState.contactBubbles.firstOrNull { it.threadId == threadId }
-            ?: interactionStateFlow.value.adHocContactBubble?.takeIf { it.threadId == threadId }
-            ?: return
-        val draftText = currentState.bubbleReplyDrafts[threadId].orEmpty().trim()
+        selectContactBubbleAttachment(threadId, attachmentUri)
+    }
+
+    private fun clearAndCloseContactBubble(threadId: String) {
+        interactionStateFlow.update { current ->
+            val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(threadId) }
+            val updatedAttachments = current.bubbleReplyAttachments.toMutableMap().apply { remove(threadId) }
+            current.copy(
+                expandedContactBubbleId = null,
+                adHocContactBubble = null,
+                adHocContactPhoneNumber = null,
+                bubbleReplyDrafts = updatedDrafts,
+                bubbleReplyAttachments = updatedAttachments,
+            )
+        }
+    }
+
+    private fun resolvePhoneNumberForBubble(bubble: ContactBubbleThread): String? {
+        val interaction = interactionStateFlow.value
+        val adHocPhone = interaction.adHocContactPhoneNumber?.takeIf {
+            it.isNotBlank() &&
+                (interaction.adHocContactBubble == null || interaction.adHocContactBubble.threadId == bubble.threadId)
+        }
+        if (!adHocPhone.isNullOrBlank()) return adHocPhone
+
+        val contacts = uiState.value.deviceContacts
+        val matchedContact = contacts.firstOrNull { contact ->
+            contact.lookupKey == bubble.contactKey || contact.contactId.toString() == bubble.contactKey
+        } ?: contacts.firstOrNull { contact ->
+            contact.displayName.equals(bubble.senderName, ignoreCase = true)
+        }
+        val contactPhone = matchedContact?.phoneNumbers?.firstOrNull { it.isNotBlank() }
+        if (!contactPhone.isNullOrBlank()) return contactPhone
+
+        val candidate = bubble.senderName.trim()
+        val digitCount = candidate.count { it.isDigit() }
+        val hasLetters = candidate.any { it.isLetter() }
+        if (digitCount >= 3 && !hasLetters) return candidate
+        return null
+    }
+
+    private fun launchAttachmentShareHandoff(
+        bubble: ContactBubbleThread,
+        attachmentUri: Uri,
+        draftText: String,
+    ) {
         val resolvedMimeType = appContext.contentResolver.getType(attachmentUri)
             ?.takeIf { it.isNotBlank() }
             ?: "*/*"
-
-        if (bubble.latestSbnKey.isNotBlank()) {
-            val sentInline = VeilNotificationListener.sendDirectAttachmentReply(
-                context = appContext,
-                primarySbnKey = bubble.latestSbnKey,
-                sbnKeysToClear = bubble.sbnKeys,
-                attachmentUri = attachmentUri,
-                mimeType = resolvedMimeType,
-                replyText = draftText,
-            )
-            if (sentInline) {
-                interactionStateFlow.update { current ->
-                    val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
-                    current.copy(
-                        expandedContactBubbleId = null,
-                        adHocContactBubble = null,
-                        adHocContactPhoneNumber = null,
-                        bubbleReplyDrafts = updatedDrafts,
-                    )
-                }
-                return
-            }
-        }
-
-        val phone = interactionStateFlow.value.adHocContactPhoneNumber
-            ?: currentState.deviceContacts
-                .firstOrNull { it.lookupKey == bubble.contactKey }
-                ?.phoneNumbers
-                ?.firstOrNull()
+        val phone = resolvePhoneNumberForBubble(bubble)
         val targetPackage = bubble.packageName.takeIf { it.isNotBlank() }
             ?: runCatching { Telephony.Sms.getDefaultSmsPackage(appContext) }.getOrNull()
                 ?.takeIf { it.isNotBlank() }
@@ -3635,15 +3785,7 @@ class LauncherViewModel(
         }
 
         if (launched) {
-            interactionStateFlow.update { current ->
-                val updatedDrafts = current.bubbleReplyDrafts.toMutableMap().apply { remove(bubble.threadId) }
-                current.copy(
-                    expandedContactBubbleId = null,
-                    adHocContactBubble = null,
-                    adHocContactPhoneNumber = null,
-                    bubbleReplyDrafts = updatedDrafts,
-                )
-            }
+            clearAndCloseContactBubble(bubble.threadId)
         } else {
             showStatusMessage(appContext.getString(R.string.quick_reply_attach_failed))
         }

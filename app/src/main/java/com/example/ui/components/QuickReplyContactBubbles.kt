@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -121,6 +122,7 @@ fun QuickReplyContactBubblesOverlay(
     bubbles: List<ContactBubbleThread>,
     expandedBubbleId: String?,
     draftsByThreadId: Map<String, String>,
+    attachmentsByThreadId: Map<String, Uri> = emptyMap(),
     anchorXFraction: Float?,
     anchorYFraction: Float?,
     surfaceOpacity: Float,
@@ -131,6 +133,7 @@ fun QuickReplyContactBubblesOverlay(
     onPersistAnchorPosition: (Float, Float) -> Unit,
     onDraftChange: (String, String) -> Unit,
     onLaunchAttachmentPicker: (ContactBubbleThread) -> Unit = {},
+    onClearAttachment: (String) -> Unit = {},
     onLaunchVoiceInput: (ContactBubbleThread) -> Unit,
     onSendReply: (ContactBubbleThread, String) -> Unit,
     onOpenConversation: (ContactBubbleThread) -> Unit = {},
@@ -322,6 +325,8 @@ fun QuickReplyContactBubblesOverlay(
             val clampedCardY = (bubbleCenterY - estimatedHeightPx * 0.42f).coerceIn(topMarginPx, maxCardY)
 
             val draftText = draftsByThreadId[activeBubble.threadId].orEmpty()
+            val selectedAttachmentUri = attachmentsByThreadId[activeBubble.threadId]
+            val hasAttachment = selectedAttachmentUri != null
             var cardBounds by remember { mutableStateOf(Rect.Zero) }
             val cardVisuals = remember(veilTheme, adaptive) {
                 resolveVeilSurfaceVisuals(
@@ -370,6 +375,11 @@ fun QuickReplyContactBubblesOverlay(
                 allowLightSurfaceDeepening = !useDarkCard,
                 rescueDarkOnDarkSurface = useDarkCard,
             )
+            val activeSendBlue = if (useDarkCard) {
+                Color(0xFF4C9BFF)
+            } else {
+                Color(0xFF1A73E8)
+            }
 
             val cardScope = rememberCoroutineScope()
             val cardOffsetX = remember(activeBubble.threadId) { Animatable(0f) }
@@ -589,165 +599,224 @@ fun QuickReplyContactBubblesOverlay(
                             .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)
                             .testTag("quick_reply_input_bar_${activeBubble.threadId}"),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        val canSend = draftText.isNotBlank() || hasAttachment
+
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            // Attachment icon button (48dp minimum touch target)
-                            IconButton(
-                                onClick = { onLaunchAttachmentPicker(activeBubble) },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .size(48.dp)
-                                    .testTag("quick_reply_attach_${activeBubble.threadId}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.AttachFile,
-                                    contentDescription = stringResource(R.string.cd_quick_reply_attach),
-                                    tint = actionIconColor.copy(alpha = 0.88f),
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-
-                            val hasDirectReply = activeBubble.latestSbnKey.isNotBlank() ||
-                                activeBubble.sbnKeys.any { it.isNotBlank() }
-                            val canSend = draftText.isNotBlank() && hasDirectReply
-
-                            val inputFocusRequester = remember(activeBubble.threadId) { FocusRequester() }
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = pillBgColor,
-                                border = BorderStroke(1.dp, pillBorderColor),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 42.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = { inputFocusRequester.requestFocus() },
-                                    )
-                                    .testTag("quick_reply_input_container_${activeBubble.threadId}"),
-                            ) {
-                                BasicTextField(
-                                    value = draftText,
-                                    onValueChange = { value ->
-                                        onDraftChange(activeBubble.threadId, value)
-                                    },
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        color = primaryInk,
-                                        fontSize = 14.sp,
-                                    ),
-                                    cursorBrush = SolidColor(accentColor),
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.Sentences,
-                                        imeAction = ImeAction.Send,
-                                    ),
-                                    keyboardActions = KeyboardActions(
-                                        onSend = {
-                                            if (draftText.isNotBlank()) {
-                                                onSendReply(activeBubble, draftText)
-                                            }
-                                        },
-                                    ),
-                                    maxLines = 3,
+                            if (selectedAttachmentUri != null) {
+                                val attachmentLabel = remember(selectedAttachmentUri) {
+                                    selectedAttachmentUri.lastPathSegment
+                                        ?.substringAfterLast('/')
+                                        ?.substringAfterLast(':')
+                                        ?.takeIf { it.isNotBlank() }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = pillBgColor,
+                                    border = BorderStroke(1.dp, activeSendBlue.copy(alpha = 0.45f)),
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusRequester(inputFocusRequester)
-                                        .testTag("quick_reply_input_${activeBubble.threadId}"),
-                                    decorationBox = { innerTextField ->
-                                        Box(
-                                            contentAlignment = Alignment.CenterStart,
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 4.dp)
+                                        .testTag("quick_reply_attachment_chip_${activeBubble.threadId}"),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(start = 10.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.AttachFile,
+                                            contentDescription = null,
+                                            tint = activeSendBlue,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = attachmentLabel
+                                                ?: stringResource(R.string.quick_reply_attachment_selected),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = primaryInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        IconButton(
+                                            onClick = { onClearAttachment(activeBubble.threadId) },
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                .minimumInteractiveComponentSize()
+                                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("quick_reply_clear_attachment_${activeBubble.threadId}"),
                                         ) {
-                                            if (draftText.isEmpty()) {
-                                                Text(
-                                                    text = stringResource(R.string.quick_reply_type_message),
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                                                    color = secondaryInk.copy(alpha = 0.85f),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-                                    },
-                                )
-                            }
-
-                            // Microphone icon button (48dp minimum touch target)
-                            IconButton(
-                                onClick = { onLaunchVoiceInput(activeBubble) },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .size(48.dp)
-                                    .testTag("quick_reply_mic_${activeBubble.threadId}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Mic,
-                                    contentDescription = stringResource(R.string.cd_quick_reply_mic),
-                                    tint = actionIconColor.copy(alpha = 0.88f),
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-
-                            // Send button container: strictly consumes pointer/tap events even when
-                            // the text field is empty or Send is disabled (no valid RemoteInput)
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .pointerInput(activeBubble.threadId, canSend) {
-                                        awaitEachGesture {
-                                            val down = awaitFirstDown(
-                                                requireUnconsumed = false,
-                                                pass = PointerEventPass.Main,
+                                            Icon(
+                                                imageVector = Icons.Outlined.Close,
+                                                contentDescription = stringResource(R.string.cd_quick_reply_remove_attachment),
+                                                tint = secondaryInk,
+                                                modifier = Modifier.size(16.dp),
                                             )
-                                            if (!down.isConsumed) {
-                                                down.consume()
-                                            }
-                                            while (true) {
-                                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                                val anyPressed = event.changes.any { it.pressed }
-                                                if (!anyPressed) {
-                                                    event.changes.forEach { change ->
-                                                        if (!change.isConsumed) {
-                                                            change.consume()
-                                                        }
-                                                    }
-                                                    break
-                                                }
-                                            }
                                         }
                                     }
-                                    .testTag("quick_reply_send_container_${activeBubble.threadId}"),
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
+                                // Attachment icon button (48dp minimum touch target)
                                 IconButton(
-                                    onClick = {
-                                        if (canSend) {
-                                            onSendReply(activeBubble, draftText)
-                                        }
-                                    },
-                                    enabled = canSend,
+                                    onClick = { onLaunchAttachmentPicker(activeBubble) },
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                         .size(48.dp)
-                                        .testTag("quick_reply_send_${activeBubble.threadId}"),
+                                        .testTag("quick_reply_attach_${activeBubble.threadId}"),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.Send,
-                                        contentDescription = stringResource(R.string.cd_quick_reply_send),
-                                        tint = if (canSend) {
-                                            if (useDarkCard) accentColor else actionIconColor
+                                        imageVector = Icons.Outlined.AttachFile,
+                                        contentDescription = stringResource(R.string.cd_quick_reply_attach),
+                                        tint = if (hasAttachment) {
+                                            activeSendBlue
                                         } else {
-                                            actionIconColor.copy(alpha = 0.45f)
+                                            actionIconColor.copy(alpha = 0.88f)
                                         },
                                         modifier = Modifier.size(24.dp),
                                     )
+                                }
+
+                                val inputFocusRequester = remember(activeBubble.threadId) { FocusRequester() }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = pillBgColor,
+                                    border = BorderStroke(1.dp, pillBorderColor),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 42.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = { inputFocusRequester.requestFocus() },
+                                        )
+                                        .testTag("quick_reply_input_container_${activeBubble.threadId}"),
+                                ) {
+                                    BasicTextField(
+                                        value = draftText,
+                                        onValueChange = { value ->
+                                            onDraftChange(activeBubble.threadId, value)
+                                        },
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            color = primaryInk,
+                                            fontSize = 14.sp,
+                                        ),
+                                        cursorBrush = SolidColor(activeSendBlue),
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.Sentences,
+                                            imeAction = ImeAction.Send,
+                                        ),
+                                        keyboardActions = KeyboardActions(
+                                            onSend = {
+                                                if (canSend) {
+                                                    onSendReply(activeBubble, draftText)
+                                                }
+                                            },
+                                        ),
+                                        maxLines = 3,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(inputFocusRequester)
+                                            .testTag("quick_reply_input_${activeBubble.threadId}"),
+                                        decorationBox = { innerTextField ->
+                                            Box(
+                                                contentAlignment = Alignment.CenterStart,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            ) {
+                                                if (draftText.isEmpty()) {
+                                                    Text(
+                                                        text = stringResource(R.string.quick_reply_type_message),
+                                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                                        color = secondaryInk.copy(alpha = 0.85f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                innerTextField()
+                                            }
+                                        },
+                                    )
+                                }
+
+                                // Microphone icon button (48dp minimum touch target)
+                                IconButton(
+                                    onClick = { onLaunchVoiceInput(activeBubble) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                        .size(48.dp)
+                                        .testTag("quick_reply_mic_${activeBubble.threadId}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Mic,
+                                        contentDescription = stringResource(R.string.cd_quick_reply_mic),
+                                        tint = actionIconColor.copy(alpha = 0.88f),
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+
+                                // Send button container: strictly consumes pointer/tap events even when
+                                // the text field and attachment are empty so taps never fall through.
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .pointerInput(activeBubble.threadId, canSend) {
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(
+                                                    requireUnconsumed = false,
+                                                    pass = PointerEventPass.Main,
+                                                )
+                                                if (!down.isConsumed) {
+                                                    down.consume()
+                                                }
+                                                while (true) {
+                                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                                    val anyPressed = event.changes.any { it.pressed }
+                                                    if (!anyPressed) {
+                                                        event.changes.forEach { change ->
+                                                            if (!change.isConsumed) {
+                                                                change.consume()
+                                                            }
+                                                        }
+                                                        break
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        .testTag("quick_reply_send_container_${activeBubble.threadId}"),
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            if (canSend) {
+                                                onSendReply(activeBubble, draftText)
+                                            }
+                                        },
+                                        enabled = canSend,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                            .size(48.dp)
+                                            .testTag("quick_reply_send_${activeBubble.threadId}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.Send,
+                                            contentDescription = stringResource(R.string.cd_quick_reply_send),
+                                            tint = if (canSend) {
+                                                activeSendBlue
+                                            } else {
+                                                actionIconColor.copy(alpha = 0.45f)
+                                            },
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

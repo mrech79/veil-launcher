@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.WallpaperManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
@@ -11,6 +12,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -70,6 +72,7 @@ import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
 import com.example.model.BuiltInWidgetId
+import com.example.model.ContactBubbleThread
 import com.example.model.EdgePanelDefaults
 import com.example.model.HealthConnectAvailability
 import com.example.model.HomeDoubleTapAction
@@ -642,7 +645,26 @@ class MainActivity : ComponentActivity() {
                 val targetThreadId = pendingAttachmentThreadId
                 pendingAttachmentThreadId = null
                 if (targetThreadId != null && uri != null) {
-                    viewModel.handleContactBubbleAttachment(targetThreadId, uri)
+                    viewModel.selectContactBubbleAttachment(targetThreadId, uri)
+                }
+            }
+
+            var pendingSmsReply by remember { mutableStateOf<Pair<ContactBubbleThread, String>?>(null) }
+            val sendSmsPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                val pending = pendingSmsReply
+                pendingSmsReply = null
+                if (granted && pending != null) {
+                    viewModel.sendContactBubbleReply(pending.first, pending.second)
+                } else if (!granted) {
+                    runCatching {
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(R.string.quick_reply_sms_permission_denied),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 }
             }
 
@@ -997,6 +1019,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             },
+                            onClearContactBubbleAttachment = viewModel::clearContactBubbleAttachment,
                             onLaunchContactBubbleVoice = { bubble ->
                                 pendingSpeechThreadId = bubble.threadId
                                 val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -1018,7 +1041,22 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             },
-                            onSendContactBubbleReply = viewModel::sendContactBubbleReply,
+                            onSendContactBubbleReply = { bubble, rawMessage ->
+                                if (viewModel.hasValidRemoteInput(bubble) ||
+                                    viewModel.hasPendingAttachment(bubble.threadId)
+                                ) {
+                                    viewModel.sendContactBubbleReply(bubble, rawMessage)
+                                } else if (ContextCompat.checkSelfPermission(
+                                        this@MainActivity,
+                                        Manifest.permission.SEND_SMS,
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    viewModel.sendContactBubbleReply(bubble, rawMessage)
+                                } else {
+                                    pendingSmsReply = bubble to rawMessage
+                                    sendSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                                }
+                            },
                             onOpenContactBubbleConversation = viewModel::openContactBubbleConversation,
                             onPersistHealthEdgePillPosition = viewModel::setHealthEdgePillPosition,
                             onRefreshHealthMetrics = viewModel::refreshHealthMetrics,

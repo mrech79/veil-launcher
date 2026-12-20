@@ -1,6 +1,7 @@
 package com.example.model
 
 import android.app.PendingIntent
+import android.net.Uri
 import android.os.UserHandle
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
@@ -1256,6 +1257,7 @@ data class LauncherUiState(
     val pinnedContactThreadsByKey: Map<String, ContactBubbleThread> = emptyMap(),
     val expandedContactBubbleId: String? = null,
     val bubbleReplyDrafts: Map<String, String> = emptyMap(),
+    val bubbleReplyAttachments: Map<String, Uri> = emptyMap(),
     val healthMetrics: HealthMetricsSnapshot = HealthMetricsSnapshot(),
     val placePredictions: List<PlacePredictionItem> = emptyList(),
     val hasLocationPermission: Boolean = false,
