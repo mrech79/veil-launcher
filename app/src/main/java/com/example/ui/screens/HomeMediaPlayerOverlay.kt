@@ -8,7 +8,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +41,8 @@ import com.example.ui.theme.LocalVeilTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
+
+private const val MEDIA_PLAYER_BOTTOM_DOME_CLEARANCE_DP = 92f
 
 data class FreeformDragBounds(
     val minXdp: Float,
@@ -104,8 +106,9 @@ internal fun FreeformMusicPlayerItem(
     val swipeOffsetAnimatable = remember { Animatable(0f) }
     var scrubberBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var isScrubbing by remember { mutableStateOf(false) }
-    var measuredWidthDp by remember { mutableFloatStateOf(minOf(canvasMaxWidthDp, 320f)) }
-    var measuredHeightDp by remember { mutableFloatStateOf(72f) }
+    val targetWidthDp = canvasMaxWidthDp
+    var measuredWidthDp by remember(targetWidthDp) { mutableFloatStateOf(targetWidthDp) }
+    var measuredHeightDp by remember { mutableFloatStateOf(108f) }
     val animatedPushOffsetYdp by animateFloatAsState(
         targetValue = if (isDragging) 0f else pushOffsetYdp,
         animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
@@ -134,13 +137,20 @@ internal fun FreeformMusicPlayerItem(
         }
     }
 
-    val freeformBounds = computeFreeformMediaPlayerBounds(
-        canvasMaxWidthDp = canvasMaxWidthDp,
-        canvasMinYDp = canvasMinYDp,
-        canvasMaxHeightDp = canvasMaxHeightDp,
-        itemWidthDp = measuredWidthDp,
-        itemHeightDp = measuredHeightDp,
-    )
+    fun resolvePlayerBounds(): FreeformDragBounds {
+        val safeCanvasMaxHeightDp = (canvasMaxHeightDp - MEDIA_PLAYER_BOTTOM_DOME_CLEARANCE_DP)
+            .coerceAtLeast(canvasMinYDp + measuredHeightDp)
+        return computeFreeformMediaPlayerBounds(
+            canvasMaxWidthDp = canvasMaxWidthDp,
+            canvasMinYDp = canvasMinYDp,
+            canvasMaxHeightDp = safeCanvasMaxHeightDp,
+            itemWidthDp = measuredWidthDp,
+            itemHeightDp = measuredHeightDp,
+            horizontalMarginBleedDp = 0f,
+        )
+    }
+
+    val freeformBounds = resolvePlayerBounds()
 
     LaunchedEffect(
         liveXdp,
@@ -207,7 +217,7 @@ internal fun FreeformMusicPlayerItem(
                 shadowElevation = if (isDragging) with(density) { 18.dp.toPx() } else 0f
                 shape = RoundedCornerShape(24.dp)
             }
-            .widthIn(max = minOf(canvasMaxWidthDp, 320f).dp)
+            .width(targetWidthDp.dp)
             .zIndex(if (isDragging) 25f else 1f)
             .onSizeChanged { sz ->
                 measuredWidthDp = sz.width / density.density
@@ -365,13 +375,7 @@ internal fun FreeformMusicPlayerItem(
                         }
                     } else if (earlyExit == null && !movedBeforeTimeout && !releasedBeforeTimeout) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val startBounds = computeFreeformMediaPlayerBounds(
-                            canvasMaxWidthDp = canvasMaxWidthDp,
-                            canvasMinYDp = canvasMinYDp,
-                            canvasMaxHeightDp = canvasMaxHeightDp,
-                            itemWidthDp = measuredWidthDp,
-                            itemHeightDp = measuredHeightDp,
-                        )
+                        val startBounds = resolvePlayerBounds()
                         val originalLiveYdp = liveYdp
                         val dragStartX = liveXdp.coerceIn(startBounds.minXdp, startBounds.maxXdp)
                         val dragStartY = (liveYdp + latestPushOffset)
@@ -409,13 +413,7 @@ internal fun FreeformMusicPlayerItem(
                                 }
                             }
                             if (hasMoved) {
-                                val dragBounds = computeFreeformMediaPlayerBounds(
-                                    canvasMaxWidthDp = canvasMaxWidthDp,
-                                    canvasMinYDp = canvasMinYDp,
-                                    canvasMaxHeightDp = canvasMaxHeightDp,
-                                    itemWidthDp = measuredWidthDp,
-                                    itemHeightDp = measuredHeightDp,
-                                )
+                                val dragBounds = resolvePlayerBounds()
                                 val rawX = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
                                     .coerceIn(dragBounds.minXdp, dragBounds.maxXdp)
                                 val rawY = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)

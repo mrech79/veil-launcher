@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -23,9 +24,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,9 +50,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -58,17 +65,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -85,8 +90,89 @@ import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
 import java.util.Locale
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+
+internal enum class MediaContentKind {
+    MUSIC,
+    PODCAST,
+    AUDIOBOOK,
+}
+
+private val AUDIOBOOK_PACKAGE_TOKENS = listOf(
+    "audible",
+    "audiobook",
+    "libby",
+    "overdrive",
+    "librofm",
+    "libro.fm",
+    "storytel",
+    "chirpbooks",
+    "audiobookshelf",
+    "hoopla",
+    "scribd",
+    "everand",
+    "kindle",
+)
+
+private val PODCAST_PACKAGE_TOKENS = listOf(
+    "podcast",
+    "pocketcasts",
+    "castbox",
+    "antennapod",
+    "overcast",
+    "stitcher",
+    "podbean",
+    "playerfm",
+    "podurama",
+    "castro",
+    "acast",
+)
+
+private val AUDIOBOOK_TEXT_REGEX = Regex(
+    pattern = """\b(chapter|ch\.?\s*\d+|prologue|epilogue|foreword|afterword|audiobook|unabridged|abridged|narrated\s+by)\b""",
+    option = RegexOption.IGNORE_CASE,
+)
+
+private val PODCAST_TEXT_REGEX = Regex(
+    pattern = """(\b(podcasts?|episodes?|ep\.?\s*#?\d+|s\d{1,2}\s*e\d{1,3})\b|^#\d{1,4}\b)""",
+    option = RegexOption.IGNORE_CASE,
+)
+
+/**
+ * Lightweight heuristic classifying the active media session into Audiobook, Podcast, or default
+ * Music using package/app name and track metadata cues.
+ */
+internal fun resolveMediaContentKind(
+    playback: MusicPlaybackState,
+    musicApp: AppItem?,
+): MediaContentKind {
+    val pkg = playback.activePackageName.orEmpty().lowercase(Locale.US)
+    val appLabel = musicApp?.label.orEmpty().lowercase(Locale.US)
+    val title = playback.mediaTitle.orEmpty().trim()
+    val artist = playback.mediaArtist.orEmpty().trim()
+
+    if (AUDIOBOOK_PACKAGE_TOKENS.any { it in pkg || it in appLabel } ||
+        AUDIOBOOK_TEXT_REGEX.containsMatchIn(title) ||
+        AUDIOBOOK_TEXT_REGEX.containsMatchIn(artist)
+    ) {
+        return MediaContentKind.AUDIOBOOK
+    }
+
+    if (PODCAST_PACKAGE_TOKENS.any { it in pkg || it in appLabel } ||
+        PODCAST_TEXT_REGEX.containsMatchIn(title) ||
+        PODCAST_TEXT_REGEX.containsMatchIn(artist)
+    ) {
+        return MediaContentKind.PODCAST
+    }
+
+    return MediaContentKind.MUSIC
+}
+
+private fun MediaContentKind.vectorIcon(): ImageVector = when (this) {
+    MediaContentKind.AUDIOBOOK -> Icons.Rounded.AutoStories
+    MediaContentKind.PODCAST -> Icons.Rounded.Podcasts
+    MediaContentKind.MUSIC -> Icons.Rounded.MusicNote
+}
 
 @Composable
 fun HomeMusicPlayerCard(
@@ -112,6 +198,20 @@ fun HomeMusicPlayerCard(
             wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
             isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         )
+    }
+
+    val mediaKind = remember(
+        playback.activePackageName,
+        playback.mediaTitle,
+        playback.mediaArtist,
+        musicApp?.label,
+    ) {
+        resolveMediaContentKind(playback, musicApp)
+    }
+    val mediaKindDescription = when (mediaKind) {
+        MediaContentKind.AUDIOBOOK -> stringResource(R.string.cd_media_type_audiobook)
+        MediaContentKind.PODCAST -> stringResource(R.string.cd_media_type_podcast)
+        MediaContentKind.MUSIC -> stringResource(R.string.cd_media_type_music)
     }
 
     val canOpenPlayer = musicApp != null || !playback.activePackageName.isNullOrBlank()
@@ -188,10 +288,9 @@ fun HomeMusicPlayerCard(
             allowLightSurfaceDeepening = isLightSurface,
             rescueDarkOnDarkSurface = !isLightSurface,
         )
-        val secondaryColor = primaryColor.copy(alpha = 0.76f)
-        val mutedColor = primaryColor.copy(alpha = 0.56f)
+        val secondaryColor = primaryColor.copy(alpha = 0.74f)
         val controlTint = primaryColor.copy(alpha = 0.90f)
-        val rimBorderColor = primaryColor.copy(alpha = 0.14f)
+        val rimBorderColor = primaryColor.copy(alpha = if (isLightSurface) 0.14f else 0.16f)
 
         Surface(
             shape = cardShape,
@@ -214,15 +313,15 @@ fun HomeMusicPlayerCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = 10.dp,
-                        end = 10.dp,
-                        top = 6.dp,
-                        bottom = if (hasDuration) 2.dp else 6.dp,
+                        top = 10.dp,
+                        bottom = if (hasDuration) 6.dp else 10.dp,
                     ),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 6.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -231,44 +330,33 @@ fun HomeMusicPlayerCard(
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable(enabled = canOpenPlayer, onClick = onOpenMusicApp)
-                            .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            .padding(start = 2.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                     ) {
-                        if (musicApp?.iconBitmap != null) {
-                            MonochromeAppIcon(
-                                app = musicApp,
-                                size = 30.dp,
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(primaryColor.copy(alpha = if (isLightSurface) 0.10f else 0.13f))
+                                .border(0.75.dp, primaryColor.copy(alpha = 0.18f), CircleShape)
+                                .testTag("home_music_media_kind_icon"),
+                        ) {
+                            Icon(
+                                imageVector = mediaKind.vectorIcon(),
+                                contentDescription = musicApp?.label ?: mediaKindDescription,
                                 tint = primaryColor,
-                                showGlassBackdrop = false,
-                                monochrome = false,
-                                tightContrastShadow = false,
-                                modifier = Modifier.clip(CircleShape),
+                                modifier = Modifier.size(20.dp),
                             )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(primaryColor.copy(alpha = 0.12f))
-                                    .border(0.75.dp, primaryColor.copy(alpha = 0.16f), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.MusicNote,
-                                    contentDescription = musicApp?.label,
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
                         }
 
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = titleText,
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 16.sp,
+                                    fontSize = 14.sp,
+                                    lineHeight = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                                 ),
@@ -281,8 +369,8 @@ fun HomeMusicPlayerCard(
                                 Text(
                                     text = subtitleText,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.5.sp,
-                                        lineHeight = 14.sp,
+                                        fontSize = 12.sp,
+                                        lineHeight = 15.sp,
                                         fontWeight = FontWeight.Medium,
                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                                     ),
@@ -316,10 +404,10 @@ fun HomeMusicPlayerCard(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(primaryColor.copy(alpha = 0.14f))
-                                    .border(0.75.dp, primaryColor.copy(alpha = 0.20f), CircleShape),
+                                    .background(primaryColor.copy(alpha = if (isLightSurface) 0.12f else 0.16f))
+                                    .border(0.75.dp, primaryColor.copy(alpha = 0.22f), CircleShape),
                             ) {
                                 Icon(
                                     imageVector = if (playback.isPlaying) {
@@ -329,7 +417,7 @@ fun HomeMusicPlayerCard(
                                     },
                                     contentDescription = stringResource(R.string.cd_music_play_pause),
                                     tint = primaryColor,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(21.dp),
                                 )
                             }
                         }
@@ -348,13 +436,12 @@ fun HomeMusicPlayerCard(
                 }
 
                 if (hasDuration) {
-                    CompactMediaProgressPill(
+                    ScrubberPillWithCenteredTimestamp(
                         positionMs = displayPositionMs,
                         durationMs = playback.durationMs,
                         isScrubbing = isScrubbing,
                         primaryColor = primaryColor,
-                        secondaryColor = secondaryColor,
-                        mutedColor = mutedColor,
+                        isLightSurface = isLightSurface,
                         onScrubStart = { targetMs ->
                             if (!isScrubbing) {
                                 isScrubbing = true
@@ -377,6 +464,7 @@ fun HomeMusicPlayerCard(
                             }
                         },
                         onBoundsInRootChanged = onScrubberBoundsInRootChanged,
+                        modifier = Modifier.padding(horizontal = 14.dp),
                     )
                 }
             }
@@ -418,24 +506,24 @@ private fun Skip15Icon(
 }
 
 @Composable
-private fun CompactMediaProgressPill(
+private fun ScrubberPillWithCenteredTimestamp(
     positionMs: Long,
     durationMs: Long,
     isScrubbing: Boolean,
     primaryColor: Color,
-    secondaryColor: Color,
-    mutedColor: Color,
+    isLightSurface: Boolean,
     onScrubStart: (Long) -> Unit,
     onScrubMove: (Long) -> Unit,
     onScrubFinish: (Long) -> Unit,
     onScrubCancel: () -> Unit,
     onBoundsInRootChanged: ((Rect) -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val cdSeekSlider = stringResource(R.string.cd_music_seek_slider)
     val safeDurationMs = durationMs.coerceAtLeast(1L)
     val fraction = (positionMs.toFloat() / safeDurationMs.toFloat()).coerceIn(0f, 1f)
-    val pillShape = RoundedCornerShape(14.dp)
+    val pillShape = RoundedCornerShape(percent = 50)
 
     var outerRootLeftPx by remember { mutableFloatStateOf(0f) }
     var trackRootLeftPx by remember { mutableFloatStateOf(0f) }
@@ -447,36 +535,37 @@ private fun CompactMediaProgressPill(
     val latestOnScrubFinish by rememberUpdatedState(onScrubFinish)
     val latestOnScrubCancel by rememberUpdatedState(onScrubCancel)
 
-    val thumbDiameterDp by animateDpAsState(
-        targetValue = if (isScrubbing) 13.dp else 10.dp,
-        label = "media_scrubber_thumb_size",
+    val pillHeightDp by animateDpAsState(
+        targetValue = if (isScrubbing) 30.dp else 28.dp,
+        label = "media_scrubber_pill_height",
     )
 
-    val timeLabel = remember(positionMs, safeDurationMs, secondaryColor, mutedColor) {
-        buildAnnotatedString {
-            withStyle(
-                SpanStyle(
-                    color = secondaryColor,
-                    fontWeight = FontWeight.Medium,
-                ),
-            ) {
-                append(formatMediaDuration(positionMs))
-            }
-            withStyle(
-                SpanStyle(
-                    color = mutedColor,
-                    fontWeight = FontWeight.Normal,
-                ),
-            ) {
-                append(" / ")
-                append(formatMediaDuration(safeDurationMs))
-            }
-        }
+    val timeText = remember(positionMs, safeDurationMs) {
+        "${formatMediaDuration(positionMs)} / ${formatMediaDuration(safeDurationMs)}"
+    }
+
+    // Contrast-safe dual ink tokens: high-opacity fill with inverse ink, translucent track with surface ink.
+    val trackFillColor = primaryColor.copy(alpha = if (isLightSurface) 0.11f else 0.14f)
+    val progressFillColor = primaryColor.copy(
+        alpha = when {
+            isScrubbing -> 0.96f
+            isLightSurface -> 0.86f
+            else -> 0.90f
+        },
+    )
+    val pillBorderColor = primaryColor.copy(
+        alpha = if (isScrubbing) 0.34f else 0.18f,
+    )
+    val onTrackTextColor = primaryColor.copy(alpha = 0.92f)
+    val onFillTextColor = if (primaryColor.luminance() > 0.45f) {
+        Color(0xFF0E131D)
+    } else {
+        Color(0xFFF8FAFC)
     }
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .onGloballyPositioned { coords ->
@@ -542,6 +631,7 @@ private fun CompactMediaProgressPill(
             }
             .semantics {
                 contentDescription = cdSeekSlider
+                stateDescription = timeText
                 progressBarRangeInfo = ProgressBarRangeInfo(
                     current = fraction,
                     range = 0f..1f,
@@ -554,69 +644,79 @@ private fun CompactMediaProgressPill(
             }
             .testTag("music_progress_slider"),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp)
+                .height(pillHeightDp)
                 .clip(pillShape)
-                .background(primaryColor.copy(alpha = 0.08f), pillShape)
-                .border(0.75.dp, primaryColor.copy(alpha = 0.14f), pillShape)
-                .padding(horizontal = 12.dp),
+                .background(trackFillColor, pillShape)
+                .border(0.75.dp, pillBorderColor, pillShape)
+                .onGloballyPositioned { coords ->
+                    trackRootLeftPx = coords.positionInRoot().x
+                    trackWidthPx = coords.size.width.toFloat()
+                },
         ) {
+            // Unfilled track region + onTrack timestamp layer
             Box(
-                contentAlignment = Alignment.CenterStart,
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .weight(1f)
-                    .height(20.dp)
-                    .onGloballyPositioned { coords ->
-                        trackRootLeftPx = coords.positionInRoot().x
-                        trackWidthPx = coords.size.width.toFloat()
-                    },
+                    .fillMaxSize()
+                    .drawWithContent {
+                        val splitX = size.width * fraction
+                        clipRect(left = splitX, top = 0f, right = size.width, bottom = size.height) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }
+                    .clearAndSetSemantics {},
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(primaryColor.copy(alpha = 0.18f)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(primaryColor.copy(alpha = 0.86f)),
-                    )
-                }
-
-                val thumbDiameterPx = with(density) { thumbDiameterDp.toPx() }
-                val travelPx = (trackWidthPx - thumbDiameterPx).coerceAtLeast(0f)
-                val thumbOffsetX = (fraction * travelPx).roundToInt()
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(x = thumbOffsetX, y = 0) }
-                        .size(thumbDiameterDp)
-                        .clip(CircleShape)
-                        .background(primaryColor),
+                ScrubberTimestampLabel(
+                    text = timeText,
+                    color = onTrackTextColor,
                 )
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Text(
-                text = timeLabel,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    lineHeight = 13.sp,
-                    fontFeatureSettings = "tnum",
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                ),
-                maxLines = 1,
-                softWrap = false,
-            )
+            // Filled progress region + onFill timestamp layer clipped at the exact fill boundary
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        val splitX = size.width * fraction
+                        clipRect(left = 0f, top = 0f, right = splitX, bottom = size.height) {
+                            drawRect(color = progressFillColor)
+                            this@drawWithContent.drawContent()
+                        }
+                    }
+                    .clearAndSetSemantics {},
+            ) {
+                ScrubberTimestampLabel(
+                    text = timeText,
+                    color = onFillTextColor,
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun ScrubberTimestampLabel(
+    text: String,
+    color: Color,
+) {
+    Text(
+        text = text,
+        color = color,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 11.5.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFeatureSettings = "tnum",
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        ),
+        maxLines = 1,
+        softWrap = false,
+    )
 }
 
 private fun formatMediaDuration(ms: Long): String {

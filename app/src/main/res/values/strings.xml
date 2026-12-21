@@ -455,6 +455,9 @@
     <string name="cd_music_rewind_15">Rewind 15 seconds</string>
     <string name="cd_music_forward_15">Fast forward 15 seconds</string>
     <string name="cd_music_seek_slider">Playback progress</string>
+    <string name="cd_media_type_music">Music playback</string>
+    <string name="cd_media_type_podcast">Podcast playback</string>
+    <string name="cd_media_type_audiobook">Audiobook playback</string>
     <string name="shade_enable_notifications_hint">Enable Notification Access for live alerts &amp; media</string>
 
     <string name="settings_home_double_tap_title">Double-tap Home Screen</string>

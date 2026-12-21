@@ -1272,15 +1272,13 @@ fun HomeScreen(
                     defaultCursorY = highestWidgetBottom
                 }
 
-                val defaultMusicXdp = if (isRightAligned) {
-                    (canvasMaxWidthDp - minOf(canvasMaxWidthDp, 320f)).coerceAtLeast(0f)
-                } else {
-                    0f
-                }
+                val defaultMusicXdp = 0f
                 val resolvedMusicXdp = state.preferences.musicPlayerOffsetXdp ?: defaultMusicXdp
-                val resolvedMusicYdp = state.preferences.musicPlayerOffsetYdp ?: defaultCursorY.also {
-                    if (showMusicCard) defaultCursorY += 88f
-                }
+                val resolvedMusicYdp = state.preferences.musicPlayerOffsetYdp ?: defaultCursorY
+                    .coerceAtMost((defaultSafeBottomDp - 112f).coerceAtLeast(0f))
+                    .also {
+                        if (showMusicCard) defaultCursorY += 108f
+                    }
 
                 val favPositions = state.preferences.favoriteAppPositions
                 val defaultFavYMap = remember(state.favoriteApps, favPositions, defaultCursorY, rowStepDp, defaultSafeBottomDp) {
