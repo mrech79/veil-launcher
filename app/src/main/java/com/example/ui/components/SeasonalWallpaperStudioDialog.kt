@@ -185,6 +185,12 @@ fun SeasonalWallpaperStudioDialog(
         config.slot2.type != SeasonalWeatherType.NONE
     val isActionBusy = isEncoding || isBusy
 
+    val parentDensity = LocalDensity.current
+    val parentTopSafeInsetDp = maxOf(
+        with(parentDensity) { WindowInsets.statusBars.getTop(parentDensity).toDp() },
+        with(parentDensity) { WindowInsets.displayCutout.getTop(parentDensity).toDp() },
+    )
+
     Dialog(
         onDismissRequest = {
             if (!isActionBusy) onDismiss()
@@ -246,7 +252,7 @@ fun SeasonalWallpaperStudioDialog(
         val tappableBottomDp = with(density) { WindowInsets.tappableElement.getBottom(density).toDp() }
         val statusTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
         val cutoutTopDp = with(density) { WindowInsets.displayCutout.getTop(density).toDp() }
-        val safeTopInsetDp = maxOf(statusTopDp, cutoutTopDp, 12.dp)
+        val safeTopInsetDp = maxOf(statusTopDp, cutoutTopDp, parentTopSafeInsetDp, 12.dp)
         val safeBottomInsetDp = maxOf(navBottomDp, gestureBottomDp, tappableBottomDp, 28.dp)
         val dockBottomPadding = safeBottomInsetDp + 16.dp
 

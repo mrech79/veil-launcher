@@ -3,6 +3,7 @@ package com.example.ui.theme
 import android.os.Build
 import android.view.Gravity
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
@@ -29,7 +30,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,12 +41,16 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -750,6 +757,14 @@ fun VeilDialog(
         )
     }
 
+    val density = LocalDensity.current
+    val parentTopSafeInsetDp = with(density) {
+        WindowInsets.statusBars
+            .union(WindowInsets.displayCutout)
+            .getTop(density)
+            .toDp()
+    }
+
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = effectiveProperties,
@@ -764,6 +779,15 @@ fun VeilDialog(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 win.setGravity(Gravity.FILL)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val lp = win.attributes
+                    lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                    win.attributes = lp
+                }
                 @Suppress("DEPRECATION")
                 win.statusBarColor = android.graphics.Color.TRANSPARENT
                 @Suppress("DEPRECATION")
@@ -774,6 +798,15 @@ fun VeilDialog(
                 ViewCompat.requestApplyInsets(win.decorView)
             }
         }
+
+        val dialogDensity = LocalDensity.current
+        val dialogTopSafeInsetDp = with(dialogDensity) {
+            WindowInsets.statusBars
+                .union(WindowInsets.displayCutout)
+                .getTop(dialogDensity)
+                .toDp()
+        }
+        val fallbackExtraTopDp = (parentTopSafeInsetDp - dialogTopSafeInsetDp).coerceAtLeast(0.dp)
 
         Box(
             contentAlignment = Alignment.Center,
@@ -799,10 +832,14 @@ fun VeilDialog(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .statusBarsPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    )
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(vertical = 12.dp),
+                    .padding(top = fallbackExtraTopDp + 12.dp, bottom = 12.dp),
             ) {
                 AnimatedVisibility(
                     visibleState = visibleState,

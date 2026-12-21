@@ -19,16 +19,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -242,8 +249,13 @@ fun WallpaperStyleDialog(
                 contentAlignment = Alignment.TopCenter,
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    )
+                    .navigationBarsPadding()
+                    .padding(top = 10.dp),
             ) {
                 Column(
                     modifier = Modifier
@@ -286,7 +298,8 @@ fun WallpaperStyleDialog(
                                 },
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                 color = hubOnSurface,
-                                maxLines = 1,
+                                softWrap = true,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("wallpaper_style_header_title"),
                             )
@@ -298,7 +311,8 @@ fun WallpaperStyleDialog(
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = hubOnSurfaceMuted,
-                                maxLines = 1,
+                                softWrap = true,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -320,8 +334,8 @@ fun WallpaperStyleDialog(
                                     text = stringResource(R.string.wallpaper_system_picker_btn),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = accentColor,
-                                    maxLines = 1,
-                                    softWrap = false,
+                                    softWrap = true,
+                                    maxLines = 2,
                                 )
                             }
                         }
@@ -581,7 +595,8 @@ private fun WallpaperApplyDraftBody(
                 text = details,
                 style = MaterialTheme.typography.bodySmall,
                 color = VeilMutedSilver,
-                maxLines = 1,
+                softWrap = true,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )

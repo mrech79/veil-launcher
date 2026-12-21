@@ -474,7 +474,7 @@ internal fun PinnedOpenFolderOverlay(
                 onClick = onCollapseToHome,
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 24.dp),
+            .padding(start = 24.dp, end = 24.dp, top = 10.dp),
     ) {
         val maxCardHeight = (maxHeight - 168.dp).coerceIn(240.dp, 540.dp)
 
@@ -1981,12 +1981,15 @@ private fun AppUnreadActionMenu(
         shape = menuShape,
         containerColor = menuVisuals.baseColor,
         border = BorderStroke(1.dp, menuVisuals.borderHighlightColor),
+        modifier = Modifier.widthIn(min = 250.dp, max = 310.dp),
     ) {
         DropdownMenuItem(
             text = {
                 Text(
                     text = stringResource(R.string.action_rename_app),
                     color = VeilSilver,
+                    softWrap = true,
+                    maxLines = 2,
                 )
             },
             leadingIcon = {
@@ -2006,6 +2009,8 @@ private fun AppUnreadActionMenu(
                 Text(
                     text = stringResource(R.string.action_change_app_icon),
                     color = VeilSilver,
+                    softWrap = true,
+                    maxLines = 2,
                 )
             },
             leadingIcon = {
@@ -2026,6 +2031,8 @@ private fun AppUnreadActionMenu(
                     Text(
                         text = stringResource(R.string.action_reorder_favorites),
                         color = VeilSilver,
+                        softWrap = true,
+                        maxLines = 2,
                     )
                 },
                 leadingIcon = {
@@ -2047,6 +2054,8 @@ private fun AppUnreadActionMenu(
                     Text(
                         text = stringResource(R.string.action_move_up),
                         color = VeilSilver,
+                        softWrap = true,
+                        maxLines = 2,
                     )
                 },
                 leadingIcon = {
@@ -2068,6 +2077,8 @@ private fun AppUnreadActionMenu(
                     Text(
                         text = stringResource(R.string.action_move_down),
                         color = VeilSilver,
+                        softWrap = true,
+                        maxLines = 2,
                     )
                 },
                 leadingIcon = {
@@ -2089,6 +2100,8 @@ private fun AppUnreadActionMenu(
                     Text(
                         text = stringResource(R.string.action_dismiss_notification),
                         color = VeilSilver,
+                        softWrap = true,
+                        maxLines = 2,
                     )
                 },
                 leadingIcon = {
@@ -2110,6 +2123,8 @@ private fun AppUnreadActionMenu(
                     Text(
                         text = stringResource(R.string.folder_action_remove_app),
                         color = VeilSilver,
+                        softWrap = true,
+                        maxLines = 2,
                     )
                 },
                 leadingIcon = {
@@ -2131,6 +2146,8 @@ private fun AppUnreadActionMenu(
                 Text(
                     text = stringResource(R.string.drawer_action_app_info),
                     color = VeilSilver,
+                    softWrap = true,
+                    maxLines = 2,
                 )
             },
             leadingIcon = {
@@ -2150,6 +2167,8 @@ private fun AppUnreadActionMenu(
                 Text(
                     text = stringResource(R.string.drawer_action_uninstall),
                     color = VeilErrorSoft,
+                    softWrap = true,
+                    maxLines = 2,
                 )
             },
             leadingIcon = {

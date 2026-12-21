@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,11 +41,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -841,8 +848,12 @@ fun SettingsBottomSheet(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .widthIn(max = 600.dp)
-                .statusBarsPadding()
-                .padding(top = 24.dp),
+                .windowInsetsPadding(
+                    WindowInsets.statusBars
+                        .union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                )
+                .padding(top = 12.dp),
         ) {
             CompositionLocalProvider(LocalContentColor provides VeilSilver) {
                 Column(
@@ -916,14 +927,16 @@ fun SettingsBottomSheet(
                         text = stringResource(R.string.settings_title),
                         style = MaterialTheme.typography.headlineMedium,
                         color = VeilSilver,
-                        maxLines = 1,
+                        softWrap = true,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = stringResource(R.string.settings_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = VeilMutedSilver,
-                        maxLines = 1,
+                        softWrap = true,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -2592,7 +2605,8 @@ private fun SettingsAccordionCard(
                         text = title,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = VeilSilver,
-                        maxLines = 1,
+                        softWrap = true,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!expanded) {
@@ -2600,7 +2614,8 @@ private fun SettingsAccordionCard(
                             text = summary,
                             style = MaterialTheme.typography.bodySmall,
                             color = VeilMutedSilver,
-                            maxLines = 1,
+                            softWrap = true,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -2783,7 +2798,8 @@ private fun SettingsActionRow(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = VeilMutedSilver,
-                maxLines = 1,
+                softWrap = true,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -3617,7 +3633,8 @@ fun MultiAppPickerDialog(
                                     text = app.label,
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = if (canToggle) VeilSilver else VeilMutedSilver.copy(alpha = 0.55f),
-                                    maxLines = 1,
+                                    softWrap = true,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -3773,7 +3790,8 @@ private fun SelectedReorderRow(
             text = app.label,
             style = MaterialTheme.typography.bodyMedium,
             color = VeilSilver,
-            maxLines = 1,
+            softWrap = true,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
@@ -3877,7 +3895,8 @@ fun SingleAppPickerDialog(
                                 text = app.label,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = if (isSelected) VeilIceCyan else VeilSilver,
-                                maxLines = 1,
+                                softWrap = true,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
@@ -3988,14 +4007,16 @@ fun PackageAppPickerDialog(
                                     text = app.label,
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = if (isSelected) accentColor else VeilSilver,
-                                    maxLines = 1,
+                                    softWrap = true,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = app.packageName,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = VeilMutedSilver,
-                                    maxLines = 1,
+                                    softWrap = true,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -4151,7 +4172,8 @@ private fun IconStyleChoiceRow(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
             color = if (selected) VeilIceCyan else VeilSilver,
-            maxLines = 1,
+            softWrap = true,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )

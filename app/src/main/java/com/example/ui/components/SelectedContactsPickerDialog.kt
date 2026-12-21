@@ -223,7 +223,8 @@ fun SelectedContactsPickerDialog(
                                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                             ),
                                             color = VeilSilver,
-                                            maxLines = 1,
+                                            softWrap = true,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
@@ -242,7 +243,8 @@ fun SelectedContactsPickerDialog(
                                             ?: stringResource(R.string.picker_contacts_no_phone),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = VeilMutedSilver,
-                                        maxLines = 1,
+                                        softWrap = true,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
@@ -438,7 +440,8 @@ fun SingleContactPickerDialog(
                                         text = contact.displayName,
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = VeilSilver,
-                                        maxLines = 1,
+                                        softWrap = true,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
@@ -457,7 +460,8 @@ fun SingleContactPickerDialog(
                                         ?: stringResource(R.string.picker_contacts_no_phone),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = VeilMutedSilver,
-                                    maxLines = 1,
+                                    softWrap = true,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }

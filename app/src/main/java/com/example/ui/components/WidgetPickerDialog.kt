@@ -369,7 +369,8 @@ fun WidgetPickerDialog(
                                             text = group.appName,
                                             style = MaterialTheme.typography.titleMedium,
                                             color = VeilSilver,
-                                            maxLines = 1,
+                                            softWrap = true,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )
@@ -485,7 +486,8 @@ private fun SystemWidgetOptionCard(
                     text = provider.label,
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                     color = VeilSilver,
-                    maxLines = 1,
+                    softWrap = true,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )

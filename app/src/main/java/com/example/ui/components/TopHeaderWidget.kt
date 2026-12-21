@@ -23,18 +23,25 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -185,9 +192,54 @@ fun FloatingGlassActionMenuPopup(
     if (!expanded || actions.isEmpty()) return
     val veilTheme = LocalVeilTheme.current
     val menuShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
+    val density = LocalDensity.current
+    val topSafeInsetPx = WindowInsets.statusBars
+        .union(WindowInsets.displayCutout)
+        .getTop(density)
+    val bottomSafeInsetPx = WindowInsets.navigationBars.getBottom(density)
+    val leftSafeInsetPx = WindowInsets.displayCutout.getLeft(density, androidx.compose.ui.unit.LayoutDirection.Ltr)
+    val rightSafeInsetPx = WindowInsets.displayCutout.getRight(density, androidx.compose.ui.unit.LayoutDirection.Ltr)
+    val topBufferPx = with(density) { 10.dp.roundToPx() }
+    val edgePadPx = with(density) { 12.dp.roundToPx() }
+    val positionProvider = remember(
+        alignment,
+        offset,
+        topSafeInsetPx,
+        bottomSafeInsetPx,
+        leftSafeInsetPx,
+        rightSafeInsetPx,
+        topBufferPx,
+        edgePadPx,
+    ) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: androidx.compose.ui.unit.IntRect,
+                windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                popupContentSize: androidx.compose.ui.unit.IntSize,
+            ): IntOffset {
+                val aligned = alignment.align(
+                    size = popupContentSize,
+                    space = anchorBounds.size,
+                    layoutDirection = layoutDirection,
+                )
+                val rawX = anchorBounds.left + aligned.x + offset.x
+                val rawY = anchorBounds.top + aligned.y + offset.y
+                val minX = leftSafeInsetPx + edgePadPx
+                val maxX = (windowSize.width - rightSafeInsetPx - edgePadPx - popupContentSize.width)
+                    .coerceAtLeast(minX)
+                val minY = topSafeInsetPx + topBufferPx
+                val maxY = (windowSize.height - bottomSafeInsetPx - edgePadPx - popupContentSize.height)
+                    .coerceAtLeast(minY)
+                return IntOffset(
+                    x = rawX.coerceIn(minX, maxX),
+                    y = rawY.coerceIn(minY, maxY),
+                )
+            }
+        }
+    }
     Popup(
-        alignment = alignment,
-        offset = offset,
+        popupPositionProvider = positionProvider,
         onDismissRequest = onDismiss,
         properties = PopupProperties(
             focusable = focusable,
@@ -197,14 +249,19 @@ fun FloatingGlassActionMenuPopup(
     ) {
         Box(
             modifier = Modifier
-                .width(236.dp)
+                .widthIn(min = 250.dp, max = 310.dp)
                 .veilSurface(
                     tier = VeilSurfaceTier.OVERLAY,
                     shape = menuShape,
                 )
                 .testTag(menuTestTag),
         ) {
-            Column(modifier = Modifier.padding(vertical = 6.dp)) {
+            Column(
+                modifier = Modifier
+                    .width(IntrinsicSize.Max)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 6.dp),
+            ) {
                 actions.forEachIndexed { index, action ->
                     val contentTint = if (action.isDestructive) VeilErrorSoft else VeilSilver
                     Row(
@@ -230,8 +287,10 @@ fun FloatingGlassActionMenuPopup(
                             text = action.label,
                             style = MaterialTheme.typography.bodyMedium,
                             color = contentTint,
-                            maxLines = 1,
+                            softWrap = true,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
                     if (index < actions.lastIndex) {

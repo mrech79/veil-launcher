@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -135,7 +136,9 @@ fun VeilHubSegmentedTabBar(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         ),
                         color = if (isSelected) onSurface else onSurfaceMuted,
-                        maxLines = 1,
+                        softWrap = true,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

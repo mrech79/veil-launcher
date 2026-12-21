@@ -1529,6 +1529,7 @@ private fun DrawerAppContextMenu(
         shape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp),
         containerColor = menuVisuals.baseColor,
         border = BorderStroke(1.dp, menuVisuals.borderHighlightColor),
+        modifier = Modifier.widthIn(min = 250.dp, max = 310.dp),
     ) {
         DropdownMenuItem(
             text = {
@@ -1539,6 +1540,8 @@ private fun DrawerAppContextMenu(
                         stringResource(R.string.drawer_action_favorite)
                     },
                     color = VeilSilver,
+                    softWrap = true,
+                    maxLines = 2,
                 )
             },
             leadingIcon = {
@@ -1559,6 +1562,8 @@ private fun DrawerAppContextMenu(
                 Text(
                     text = stringResource(R.string.action_rename_app),
                     color = VeilSilver,
+                    softWrap = true,
+                    maxLines = 2,
                 )
             },
             leadingIcon = {
@@ -1579,6 +1584,8 @@ private fun DrawerAppContextMenu(
                 Text(
                     text = stringResource(R.string.action_change_app_icon),
                     color = VeilSilver,
+                    softWrap = true,
+                    maxLines = 2,
                 )
             },
             leadingIcon = {
@@ -1600,6 +1607,8 @@ private fun DrawerAppContextMenu(
                     Text(
                         text = stringResource(R.string.action_dismiss_notification),
                         color = VeilSilver,
+                        softWrap = true,
+                        maxLines = 2,
                     )
                 },
                 leadingIcon = {
@@ -1623,6 +1632,8 @@ private fun DrawerAppContextMenu(
                         Text(
                             text = "${stringResource(R.string.drawer_action_add_folder)}: ${folder.name}",
                             color = VeilSilver,
+                            softWrap = true,
+                            maxLines = 2,
                         )
                     },
                     leadingIcon = {
@@ -1645,6 +1656,8 @@ private fun DrawerAppContextMenu(
                 Text(
                     text = stringResource(R.string.drawer_action_app_info),
                     color = VeilSilver,
+                    softWrap = true,
+                    maxLines = 2,
                 )
             },
             leadingIcon = {
@@ -1665,6 +1678,8 @@ private fun DrawerAppContextMenu(
                 Text(
                     text = stringResource(R.string.drawer_action_uninstall),
                     color = VeilErrorSoft,
+                    softWrap = true,
+                    maxLines = 2,
                 )
             },
             leadingIcon = {

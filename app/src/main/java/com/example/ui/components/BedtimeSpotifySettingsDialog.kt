@@ -219,7 +219,8 @@ fun BedtimeSpotifySettingsDialog(
                                                     fontWeight = FontWeight.SemiBold,
                                                 ),
                                                 color = VeilSilver,
-                                                maxLines = 1,
+                                                softWrap = true,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false),
                                             )
@@ -241,7 +242,8 @@ fun BedtimeSpotifySettingsDialog(
                                             text = playlist.spotifyUri,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = VeilMutedSilver,
-                                            maxLines = 1,
+                                            softWrap = true,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }

@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.os.Build
 import android.view.Gravity
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -14,16 +15,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -52,10 +60,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -263,6 +273,14 @@ fun VeilWidgetsGalleryDialog(
     val dismissController = LocalVeilMenuDismissController.current
     VeilDismissAllEffect(onDismiss = onDismiss)
 
+    val parentDensity = LocalDensity.current
+    val parentTopSafeInsetDp = with(parentDensity) {
+        WindowInsets.statusBars
+            .union(WindowInsets.displayCutout)
+            .getTop(parentDensity)
+            .toDp()
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -280,6 +298,15 @@ fun VeilWidgetsGalleryDialog(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 win.setGravity(Gravity.FILL)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val lp = win.attributes
+                    lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                    win.attributes = lp
+                }
                 @Suppress("DEPRECATION")
                 win.statusBarColor = android.graphics.Color.TRANSPARENT
                 @Suppress("DEPRECATION")
@@ -290,6 +317,15 @@ fun VeilWidgetsGalleryDialog(
                 ViewCompat.requestApplyInsets(win.decorView)
             }
         }
+
+        val dialogDensity = LocalDensity.current
+        val dialogTopSafeInsetDp = with(dialogDensity) {
+            WindowInsets.statusBars
+                .union(WindowInsets.displayCutout)
+                .getTop(dialogDensity)
+                .toDp()
+        }
+        val fallbackExtraTopDp = (parentTopSafeInsetDp - dialogTopSafeInsetDp).coerceAtLeast(0.dp)
 
         BackHandler(onBack = onBack)
 
@@ -313,9 +349,13 @@ fun VeilWidgetsGalleryDialog(
         ) {
             Box(
                 modifier = Modifier
-                    .statusBarsPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    )
                     .navigationBarsPadding()
-                    .padding(vertical = 12.dp)
+                    .padding(top = fallbackExtraTopDp + 12.dp, bottom = 12.dp)
                     .fillMaxWidth(0.94f)
                     .widthIn(max = 600.dp)
                     .heightIn(max = 760.dp)
@@ -362,14 +402,16 @@ fun VeilWidgetsGalleryDialog(
                                 text = stringResource(R.string.veil_widgets_gallery_title),
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = VeilSilver,
-                                maxLines = 1,
+                                softWrap = true,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = stringResource(R.string.veil_widgets_gallery_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = VeilMutedSilver,
-                                maxLines = 1,
+                                softWrap = true,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -570,7 +612,9 @@ private fun VeilGalleryPreviewCard(
                 text = title,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = PreviewCardInkPrimary,
-                maxLines = 1,
+                softWrap = true,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,
             )
         }

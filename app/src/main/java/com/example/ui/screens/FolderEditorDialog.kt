@@ -341,7 +341,8 @@ fun FolderEditorDialog(
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (iconPackDrawable != null) VeilIceCyan else VeilSilver,
-                                maxLines = 1,
+                                softWrap = true,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
@@ -441,7 +442,8 @@ fun FolderEditorDialog(
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (topWidget != null) VeilSilver else VeilMutedSilver,
-                                maxLines = 1,
+                                softWrap = true,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
@@ -599,7 +601,8 @@ fun FolderEditorDialog(
                             text = app.label,
                             style = MaterialTheme.typography.bodyLarge,
                             color = VeilSilver,
-                            maxLines = 1,
+                            softWrap = true,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
@@ -1286,7 +1289,8 @@ private fun QuickSlotAppPickerDialog(
                             text = app.label,
                             style = MaterialTheme.typography.bodyMedium,
                             color = VeilSilver,
-                            maxLines = 1,
+                            softWrap = true,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
@@ -1327,7 +1331,8 @@ private fun QuickSlotAppPickerDialog(
                             text = app.label,
                             style = MaterialTheme.typography.bodyMedium,
                             color = VeilSilver,
-                            maxLines = 1,
+                            softWrap = true,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )

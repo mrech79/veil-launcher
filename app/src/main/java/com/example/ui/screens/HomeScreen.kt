@@ -2699,13 +2699,20 @@ fun HomeScreen(
             )
             val rootWidthPx = homeRootCoords?.size?.width ?: with(density) { 400.dp.roundToPx() }
             val rootHeightPx = homeRootCoords?.size?.height ?: with(density) { 800.dp.roundToPx() }
-            val menuWidthPx = with(density) { 236.dp.roundToPx() }
-            val menuHeightEstPx = with(density) { 270.dp.roundToPx() }
+            val menuWidthPx = with(density) { 290.dp.roundToPx() }
+            val menuHeightEstPx = with(density) { 276.dp.roundToPx() }
             val safePadPx = with(density) { 16.dp.roundToPx() }
+            val topBufferPx = with(density) { 10.dp.roundToPx() }
+            val leftSafeMenuPx = maxOf(safePadPx, radialSafeInsets.leftPx.roundToInt() + safePadPx)
+            val rightSafeMenuPx = (rootWidthPx - radialSafeInsets.rightPx.roundToInt() - menuWidthPx - safePadPx)
+                .coerceAtLeast(leftSafeMenuPx)
+            val topSafeMenuPx = maxOf(safePadPx, radialSafeInsets.topPx.roundToInt() + topBufferPx)
+            val bottomSafeMenuPx = (rootHeightPx - radialSafeInsets.bottomPx.roundToInt() - menuHeightEstPx - safePadPx)
+                .coerceAtLeast(topSafeMenuPx)
             val anchorX = (emptySpaceMenuTouchRootPx.x.roundToInt() - menuWidthPx / 2)
-                .coerceIn(safePadPx, (rootWidthPx - menuWidthPx - safePadPx).coerceAtLeast(safePadPx))
+                .coerceIn(leftSafeMenuPx, rightSafeMenuPx)
             val anchorY = (emptySpaceMenuTouchRootPx.y.roundToInt() - menuHeightEstPx / 2)
-                .coerceIn(safePadPx, (rootHeightPx - menuHeightEstPx - safePadPx).coerceAtLeast(safePadPx))
+                .coerceIn(topSafeMenuPx, bottomSafeMenuPx)
 
             FloatingGlassActionMenuPopup(
                 expanded = true,
@@ -2737,7 +2744,7 @@ fun HomeScreen(
             )
             val rootWidthPx = homeRootCoords?.size?.width ?: with(density) { 400.dp.roundToPx() }
             val rootHeightPx = homeRootCoords?.size?.height ?: with(density) { 800.dp.roundToPx() }
-            val menuWidthPx = with(density) { 216.dp.roundToPx() }
+            val menuWidthPx = with(density) { 260.dp.roundToPx() }
             val menuHeightEstPx = with(density) { 124.dp.roundToPx() }
             val safePadPx = with(density) { 16.dp.roundToPx() }
             val leftSafeMenuPx = maxOf(safePadPx, radialSafeInsets.leftPx.roundToInt() + safePadPx)
