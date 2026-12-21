@@ -1628,7 +1628,7 @@ class VeilComposeUiTest {
   }
 
   @Test
-  fun `quick reply popup expands attachment mic and send touch targets and blocks edge fallthrough`() {
+  fun `quick reply popup moves expanded avatar to header tightens composer targets and blocks edge fallthrough`() {
     val bubble = ContactBubbleThread(
       threadId = "thread_maya",
       contactKey = "maya",
@@ -1647,10 +1647,13 @@ class VeilComposeUiTest {
     var micClickedCount = 0
     var sentReplies = mutableListOf<String>()
     var openConversationCount = 0
-    var minTargetPx = 0f
+    var collapseCount = 0
+    var expectedIconWidthPx = 0f
+    var expectedIconHeightPx = 0f
 
     composeTestRule.setContent {
-      minTargetPx = with(LocalDensity.current) { 48.dp.toPx() }
+      expectedIconWidthPx = with(LocalDensity.current) { 36.dp.toPx() }
+      expectedIconHeightPx = with(LocalDensity.current) { 42.dp.toPx() }
       MyApplicationTheme {
         QuickReplyContactBubblesOverlay(
           bubbles = listOf(bubble),
@@ -1660,7 +1663,7 @@ class VeilComposeUiTest {
           anchorYFraction = 0.5f,
           surfaceOpacity = 0.9f,
           onTapBubble = {},
-          onCollapseBubble = {},
+          onCollapseBubble = { collapseCount++ },
           onSwipeLeftBubble = {},
           onSwipeRightBubble = {},
           onPersistAnchorPosition = { _, _ -> },
@@ -1675,6 +1678,14 @@ class VeilComposeUiTest {
     }
 
     composeTestRule.waitForIdle()
+
+    // Expanded contact's floating side bubble is hidden; avatar renders in card header with unread badge
+    composeTestRule.onNodeWithTag("quick_reply_bubble_${bubble.threadId}", useUnmergedTree = true)
+      .assertDoesNotExist()
+    val headerAvatarNode = composeTestRule.onNodeWithTag("quick_reply_header_avatar_${bubble.threadId}", useUnmergedTree = true)
+    headerAvatarNode.assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_reply_header_badge_${bubble.threadId}", useUnmergedTree = true)
+      .assertIsDisplayed()
 
     val attachNode = composeTestRule.onNodeWithTag("quick_reply_attach_${bubble.threadId}", useUnmergedTree = true)
     val inputNode = composeTestRule.onNodeWithTag("quick_reply_input_container_${bubble.threadId}", useUnmergedTree = true)
@@ -1692,14 +1703,14 @@ class VeilComposeUiTest {
     val micBounds = micNode.getBoundsInRoot()
     val sendBounds = sendNode.getBoundsInRoot()
 
-    // Enforce >= 48dp x 48dp touch targets for Attach, Mic, and Send
+    // Verify compact 36dp x 42dp targets for Attach, Mic, and Send
     with(composeTestRule.density) {
-      assertTrue("Attach width should be >= 48dp", (attachBounds.right - attachBounds.left).toPx() >= minTargetPx - 0.5f)
-      assertTrue("Attach height should be >= 48dp", (attachBounds.bottom - attachBounds.top).toPx() >= minTargetPx - 0.5f)
-      assertTrue("Mic width should be >= 48dp", (micBounds.right - micBounds.left).toPx() >= minTargetPx - 0.5f)
-      assertTrue("Mic height should be >= 48dp", (micBounds.bottom - micBounds.top).toPx() >= minTargetPx - 0.5f)
-      assertTrue("Send width should be >= 48dp", (sendBounds.right - sendBounds.left).toPx() >= minTargetPx - 0.5f)
-      assertTrue("Send height should be >= 48dp", (sendBounds.bottom - sendBounds.top).toPx() >= minTargetPx - 0.5f)
+      assertTrue("Attach width should be >= 36dp", (attachBounds.right - attachBounds.left).toPx() >= expectedIconWidthPx - 0.5f)
+      assertTrue("Attach height should be >= 42dp", (attachBounds.bottom - attachBounds.top).toPx() >= expectedIconHeightPx - 0.5f)
+      assertTrue("Mic width should be >= 36dp", (micBounds.right - micBounds.left).toPx() >= expectedIconWidthPx - 0.5f)
+      assertTrue("Mic height should be >= 42dp", (micBounds.bottom - micBounds.top).toPx() >= expectedIconHeightPx - 0.5f)
+      assertTrue("Send width should be >= 36dp", (sendBounds.right - sendBounds.left).toPx() >= expectedIconWidthPx - 0.5f)
+      assertTrue("Send height should be >= 42dp", (sendBounds.bottom - sendBounds.top).toPx() >= expectedIconHeightPx - 0.5f)
     }
 
     // Standard chat row layout: Attach -> Input -> Mic -> Send
@@ -1738,6 +1749,12 @@ class VeilComposeUiTest {
     }
     composeTestRule.waitForIdle()
     assertEquals(listOf("On my way!"), sentReplies)
+    assertEquals(0, openConversationCount)
+
+    // Tapping the header avatar collapses the card without opening the conversation
+    headerAvatarNode.performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1, collapseCount)
     assertEquals(0, openConversationCount)
 
     // Tapping the message body above the input bar still opens the conversation

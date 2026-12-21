@@ -55,6 +55,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -173,12 +174,13 @@ fun QuickReplyContactBubblesOverlay(
     var liveAnchorYFraction by remember(savedYFraction) { mutableFloatStateOf(savedYFraction) }
 
     val interactiveBoundsMap = remember { mutableStateMapOf<String, Rect>() }
-    LaunchedEffect(bubbles, expandedBubbleId, interactiveBoundsMap.toMap()) {
+    LaunchedEffect(bubbles, expandedBubbleId, isRepositioning, interactiveBoundsMap.toMap()) {
         val activeIds = bubbles.mapTo(mutableSetOf()) { it.threadId }
         interactiveBoundsMap.keys.toList().forEach { key ->
             val isCardKey = key.startsWith("card_")
             val cleanId = if (isCardKey) key.removePrefix("card_") else key
-            if (cleanId !in activeIds || (isCardKey && cleanId != expandedBubbleId)) {
+            val isHiddenExpandedBubble = !isCardKey && !isRepositioning && cleanId == expandedBubbleId
+            if (cleanId !in activeIds || (isCardKey && cleanId != expandedBubbleId) || isHiddenExpandedBubble) {
                 interactiveBoundsMap.remove(key)
             }
         }
@@ -227,23 +229,95 @@ fun QuickReplyContactBubblesOverlay(
             )
         }
 
-        // Stacked Contact Bubbles
+        // Compute full-width expanded card geometry and non-overlapping unopened bubble slots
         val stepPx = bubbleSizePx + stackGapPx
+        val cardHorizontalMarginDp = 12.dp
+        val cardWidthDp = (maxWidth - cardHorizontalMarginDp * 2).coerceIn(248.dp, 600.dp)
+        val cardWidthPx = with(density) { cardWidthDp.toPx() }
+        val cardXPx = ((containerWidthPx - cardWidthPx) / 2f).coerceAtLeast(edgeMarginPx)
+
+        var cardSizePx by remember(expandedBubble?.threadId) { mutableStateOf(IntSize.Zero) }
+        val estimatedCardWidthPx = if (cardSizePx.width > 0) cardSizePx.width.toFloat() else cardWidthPx
+        val estimatedCardHeightPx = if (cardSizePx.height > 0) {
+            cardSizePx.height.toFloat()
+        } else {
+            with(density) { 172.dp.toPx() }
+        }
+        val bottomSafePx = maxOf(navBottomPx, imeBottomPx) + with(density) { 14.dp.toPx() }
+        val maxBubbleBottomPx = minOf(maxAnchorYPx + bubbleSizePx, containerHeightPx - bottomSafePx)
+
+        val visibleExpandedBubble = if (!isRepositioning) expandedBubble else null
+        val showExpandedCard = visibleExpandedBubble != null
+        val expandedCardYPx = if (visibleExpandedBubble != null) {
+            val expandedIndex = bubbles.indexOfFirst { it.threadId == visibleExpandedBubble.threadId }.coerceAtLeast(0)
+            val expandedBubbleYPx = (if (stackDownward) {
+                anchorYPx + expandedIndex * stepPx
+            } else {
+                anchorYPx - expandedIndex * stepPx
+            }).coerceIn(minAnchorYPx, maxAnchorYPx)
+            val maxCardY = (containerHeightPx - bottomSafePx - estimatedCardHeightPx).coerceAtLeast(topMarginPx)
+            val initialCardY = (expandedBubbleYPx + bubbleSizePx / 2f - estimatedCardHeightPx * 0.42f)
+                .coerceIn(topMarginPx, maxCardY)
+            if (bubbles.size > 1) {
+                val spaceAbove = initialCardY - stackGapPx - minAnchorYPx
+                val spaceBelow = maxBubbleBottomPx - (initialCardY + estimatedCardHeightPx + stackGapPx)
+                if (spaceAbove < bubbleSizePx && spaceBelow < bubbleSizePx) {
+                    val shiftedDownY = minAnchorYPx + bubbleSizePx + stackGapPx
+                    if (shiftedDownY <= maxCardY) {
+                        shiftedDownY
+                    } else {
+                        (maxBubbleBottomPx - bubbleSizePx - stackGapPx - estimatedCardHeightPx)
+                            .coerceAtLeast(topMarginPx)
+                    }
+                } else {
+                    initialCardY
+                }
+            } else {
+                initialCardY
+            }
+        } else {
+            0f
+        }
+
+        val unopenedPositionsByThreadId = if (visibleExpandedBubble != null) {
+            resolveUnopenedBubblePositions(
+                bubbles = bubbles,
+                expandedThreadId = visibleExpandedBubble.threadId,
+                anchorXPx = anchorXPx,
+                anchorYPx = anchorYPx,
+                minAnchorXPx = minAnchorXPx,
+                maxAnchorXPx = maxAnchorXPx,
+                minAnchorYPx = minAnchorYPx,
+                maxAnchorYPx = maxAnchorYPx,
+                maxBubbleBottomPx = maxBubbleBottomPx,
+                bubbleSizePx = bubbleSizePx,
+                stackGapPx = stackGapPx,
+                stackDownward = stackDownward,
+                cardTopPx = expandedCardYPx,
+                cardBottomPx = expandedCardYPx + estimatedCardHeightPx,
+            )
+        } else {
+            emptyMap()
+        }
+
+        // Stacked Contact Bubbles (hide expanded contact's floating side bubble so card reclaims full width)
         bubbles.forEachIndexed { index, bubble ->
-            val rawY = if (stackDownward) {
+            val isThisExpanded = bubble.threadId == expandedBubbleId
+            if (isThisExpanded && !isRepositioning) return@forEachIndexed
+
+            val resolvedPos = unopenedPositionsByThreadId[bubble.threadId]
+            val bubbleXPx = resolvedPos?.first ?: anchorXPx
+            val bubbleYPx = resolvedPos?.second ?: (if (stackDownward) {
                 anchorYPx + index * stepPx
             } else {
                 anchorYPx - index * stepPx
-            }
-            val bubbleYPx = rawY.coerceIn(minAnchorYPx, maxAnchorYPx)
-            val isThisExpanded = bubble.threadId == expandedBubbleId
+            }).coerceIn(minAnchorYPx, maxAnchorYPx)
 
             FloatingContactBubbleItem(
                 bubble = bubble,
-                anchorXPx = anchorXPx,
+                anchorXPx = bubbleXPx,
                 bubbleYPx = bubbleYPx,
                 bubbleSizeDp = bubbleSizeDp,
-                isExpanded = isThisExpanded,
                 isRepositioning = isRepositioning,
                 accentColor = accentColor,
                 onTap = { onTapBubble(bubble) },
@@ -274,17 +348,13 @@ fun QuickReplyContactBubblesOverlay(
             )
         }
 
-        // Expanded Quick-Reply Frosted-Glass Pop-Up Card
+        // Expanded Quick-Reply Frosted-Glass Pop-Up Card (full width with expanded avatar in header)
         val veilTheme = LocalVeilTheme.current
         AnimatedVisibility(
-            visible = expandedBubble != null && !isRepositioning,
+            visible = showExpandedCard,
             enter = fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) + scaleIn(
                 initialScale = 0.92f,
-                transformOrigin = if (activeXFraction >= 0.5f) {
-                    TransformOrigin(1f, 0.5f)
-                } else {
-                    TransformOrigin(0f, 0.5f)
-                },
+                transformOrigin = TransformOrigin(activeXFraction.coerceIn(0.1f, 0.9f), 0.5f),
                 animationSpec = veilTheme.motion.settle.toAnimationSpec(),
             ),
             exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) + scaleOut(
@@ -293,37 +363,6 @@ fun QuickReplyContactBubblesOverlay(
             ),
         ) {
             val activeBubble = expandedBubble ?: return@AnimatedVisibility
-            val index = bubbles.indexOfFirst { it.threadId == activeBubble.threadId }.coerceAtLeast(0)
-            val bubbleYPx = (if (stackDownward) anchorYPx + index * stepPx else anchorYPx - index * stepPx)
-                .coerceIn(minAnchorYPx, maxAnchorYPx)
-
-            val bubbleCenterX = anchorXPx + bubbleSizePx / 2f
-            val opensToLeft = bubbleCenterX >= containerWidthPx / 2f
-
-            var cardSizePx by remember(activeBubble.threadId) { mutableStateOf(IntSize.Zero) }
-            val gapPx = with(density) { 10.dp.toPx() }
-            val maxCardWidthDp = (maxWidth - bubbleSizeDp - 34.dp).coerceIn(296.dp, 336.dp)
-            val defaultCardWidthPx = with(density) { maxCardWidthDp.toPx() }
-            val estimatedWidthPx = if (cardSizePx.width > 0) cardSizePx.width.toFloat() else defaultCardWidthPx
-            val estimatedHeightPx = if (cardSizePx.height > 0) {
-                cardSizePx.height.toFloat()
-            } else {
-                with(density) { 156.dp.toPx() }
-            }
-
-            val rawCardX = if (opensToLeft) {
-                anchorXPx - gapPx - estimatedWidthPx
-            } else {
-                anchorXPx + bubbleSizePx + gapPx
-            }
-            val maxCardX = (containerWidthPx - estimatedWidthPx - edgeMarginPx).coerceAtLeast(edgeMarginPx)
-            val clampedCardX = rawCardX.coerceIn(edgeMarginPx, maxCardX)
-
-            val bottomSafePx = maxOf(navBottomPx, imeBottomPx) + with(density) { 14.dp.toPx() }
-            val maxCardY = (containerHeightPx - bottomSafePx - estimatedHeightPx).coerceAtLeast(topMarginPx)
-            val bubbleCenterY = bubbleYPx + bubbleSizePx / 2f
-            val clampedCardY = (bubbleCenterY - estimatedHeightPx * 0.42f).coerceIn(topMarginPx, maxCardY)
-
             val draftText = draftsByThreadId[activeBubble.threadId].orEmpty()
             val selectedAttachmentUri = attachmentsByThreadId[activeBubble.threadId]
             val hasAttachment = selectedAttachmentUri != null
@@ -383,7 +422,7 @@ fun QuickReplyContactBubblesOverlay(
             val cardScope = rememberCoroutineScope()
             val cardOffsetX = remember(activeBubble.threadId) { Animatable(0f) }
             var isCardDismissing by remember(activeBubble.threadId) { mutableStateOf(false) }
-            val dismissThresholdPx = (estimatedWidthPx * 0.30f).coerceIn(
+            val dismissThresholdPx = (estimatedCardWidthPx * 0.30f).coerceIn(
                 with(density) { 84.dp.toPx() },
                 with(density) { 100.dp.toPx() },
             )
@@ -433,12 +472,12 @@ fun QuickReplyContactBubblesOverlay(
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            x = (clampedCardX + cardOffsetX.value).roundToInt(),
-                            y = clampedCardY.roundToInt(),
+                            x = (cardXPx + cardOffsetX.value).roundToInt(),
+                            y = expandedCardYPx.roundToInt(),
                         )
                     }
                     .graphicsLayer { alpha = cardDragAlpha }
-                    .widthIn(min = 248.dp, max = maxCardWidthDp)
+                    .width(cardWidthDp)
                     .veilSurface(
                         tier = VeilSurfaceTier.OVERLAY,
                         componentKey = VeilComponentKeys.NOTIFICATIONS,
@@ -521,46 +560,137 @@ fun QuickReplyContactBubblesOverlay(
                             bottom = outerBottomPaddingDp,
                         ),
                 ) {
-                    // Sender header row above the inner shaded container, aligned with its left edge
+                    // Header row: 36dp circular contact avatar (tap to collapse) + sender name · timestamp
                     val relativeTimeText = rememberRelativeTimestampLabel(activeBubble.timestampMs)
+                    val collapseBubbleLabel = stringResource(
+                        R.string.cd_quick_reply_collapse_bubble,
+                        activeBubble.senderName,
+                    )
+                    val headerAvatarFallbackBg = remember(activeBubble.senderName, accentColor) {
+                        if (accentColor.luminance() > 0.65f) {
+                            Color(0xFF2B3442)
+                        } else {
+                            accentColor.copy(alpha = 0.88f)
+                        }
+                    }
+                    val headerBadgeBgColor = if (useDarkCard) Color(0xFF1B2028) else Color(0xFF282C34)
+                    val headerBadgeBorderColor = if (useDarkCard) {
+                        Color.White.copy(alpha = 0.72f)
+                    } else {
+                        Color.White.copy(alpha = 0.90f)
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClickLabel = openConversationLabel,
-                                onClick = {
-                                    if (!isCardDismissing) {
-                                        latestOnOpenConversation(latestActiveBubble)
-                                    }
-                                },
-                            )
-                            .padding(bottom = 8.dp)
-                            .testTag("quick_reply_header_${activeBubble.threadId}"),
+                            .padding(bottom = 8.dp),
                     ) {
-                        Text(
-                            text = activeBubble.senderName,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                            ),
-                            color = primaryInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = relativeTimeText,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            color = secondaryInk,
-                            maxLines = 1,
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = ripple(bounded = false, radius = 22.dp),
+                                    onClickLabel = collapseBubbleLabel,
+                                    onClick = {
+                                        if (!isCardDismissing) {
+                                            latestOnCollapseBubble()
+                                        }
+                                    },
+                                )
+                                .semantics { contentDescription = collapseBubbleLabel }
+                                .testTag("quick_reply_header_avatar_${activeBubble.threadId}"),
+                        ) {
+                            ContactAvatarCircle(
+                                name = activeBubble.senderName,
+                                initials = activeBubble.initials,
+                                photoBitmap = activeBubble.photoBitmap,
+                                size = 36.dp,
+                                ringColor = accentColor,
+                                fallbackContainerColor = headerAvatarFallbackBg,
+                                fallbackTextColor = Color.White,
+                            )
+                            if (activeBubble.unreadCount > 0) {
+                                val badgeLabel = if (activeBubble.unreadCount > 99) {
+                                    "99+"
+                                } else {
+                                    activeBubble.unreadCount.toString()
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 3.dp, y = (-3).dp)
+                                        .widthIn(min = 16.dp)
+                                        .height(16.dp)
+                                        .clip(CircleShape)
+                                        .background(headerBadgeBgColor)
+                                        .border(1.dp, headerBadgeBorderColor, CircleShape)
+                                        .padding(horizontal = 4.dp)
+                                        .testTag("quick_reply_header_badge_${activeBubble.threadId}"),
+                                ) {
+                                    Text(
+                                        text = badgeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClickLabel = openConversationLabel,
+                                    onClick = {
+                                        if (!isCardDismissing) {
+                                            latestOnOpenConversation(latestActiveBubble)
+                                        }
+                                    },
+                                )
+                                .testTag("quick_reply_header_${activeBubble.threadId}"),
+                        ) {
+                            Text(
+                                text = activeBubble.senderName,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                ),
+                                color = primaryInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Text(
+                                text = " · ",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = secondaryInk,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = relativeTimeText,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = secondaryInk,
+                                maxLines = 1,
+                            )
+                        }
                     }
 
                     // Concentric rounded inner shaded container wrapping message preview and composer
@@ -570,10 +700,10 @@ fun QuickReplyContactBubblesOverlay(
                             .clip(innerContainerShape)
                             .background(innerContainerBgColor, innerContainerShape)
                             .border(0.75.dp, innerContainerBorderColor, innerContainerShape)
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .padding(vertical = 10.dp)
                             .testTag("quick_reply_inner_container_${activeBubble.threadId}"),
                     ) {
-                        // Incoming message preview area: ONLY header & this section open the messaging app
+                        // Incoming message preview area: ONLY header name/time & this section open the messaging app
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -587,7 +717,7 @@ fun QuickReplyContactBubblesOverlay(
                                         }
                                     },
                                 )
-                                .padding(bottom = 8.dp)
+                                .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
                                 .testTag("quick_reply_preview_area_${activeBubble.threadId}"),
                         ) {
                             Text(
@@ -654,7 +784,7 @@ fun QuickReplyContactBubblesOverlay(
                                         color = pillBgColor,
                                         border = BorderStroke(1.dp, activeSendBlue.copy(alpha = 0.45f)),
                                         modifier = Modifier
-                                            .padding(bottom = 6.dp)
+                                            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
                                             .testTag("quick_reply_attachment_chip_${activeBubble.threadId}"),
                                     ) {
                                         Row(
@@ -697,15 +827,20 @@ fun QuickReplyContactBubblesOverlay(
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp),
                                 ) {
-                                    // Attachment icon button (48dp minimum touch target)
-                                    IconButton(
-                                        onClick = { onLaunchAttachmentPicker(activeBubble) },
+                                    // Compact attachment icon target (36dp x 42dp)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                            .size(48.dp)
+                                            .size(width = 36.dp, height = 42.dp)
+                                            .clip(CircleShape)
+                                            .clickable(
+                                                onClickLabel = stringResource(R.string.cd_quick_reply_attach),
+                                                onClick = { onLaunchAttachmentPicker(activeBubble) },
+                                            )
                                             .testTag("quick_reply_attach_${activeBubble.threadId}"),
                                     ) {
                                         Icon(
@@ -716,9 +851,11 @@ fun QuickReplyContactBubblesOverlay(
                                             } else {
                                                 actionIconColor.copy(alpha = 0.88f)
                                             },
-                                            modifier = Modifier.size(22.dp),
+                                            modifier = Modifier.size(21.dp),
                                         )
                                     }
+
+                                    Spacer(modifier = Modifier.width(4.dp))
 
                                     val inputFocusRequester = remember(activeBubble.threadId) { FocusRequester() }
                                     Surface(
@@ -784,22 +921,29 @@ fun QuickReplyContactBubblesOverlay(
                                         )
                                     }
 
-                                    // Microphone icon button (48dp minimum touch target)
-                                    IconButton(
-                                        onClick = { onLaunchVoiceInput(activeBubble) },
+                                    Spacer(modifier = Modifier.width(4.dp))
+
+                                    // Compact microphone icon target (36dp x 42dp)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                            .size(48.dp)
+                                            .size(width = 36.dp, height = 42.dp)
+                                            .clip(CircleShape)
+                                            .clickable(
+                                                onClickLabel = stringResource(R.string.cd_quick_reply_mic),
+                                                onClick = { onLaunchVoiceInput(activeBubble) },
+                                            )
                                             .testTag("quick_reply_mic_${activeBubble.threadId}"),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Mic,
                                             contentDescription = stringResource(R.string.cd_quick_reply_mic),
                                             tint = actionIconColor.copy(alpha = 0.88f),
-                                            modifier = Modifier.size(22.dp),
+                                            modifier = Modifier.size(21.dp),
                                         )
                                     }
+
+                                    Spacer(modifier = Modifier.width(6.dp))
 
                                     // Send button container: strictly consumes pointer/tap events even when
                                     // the text field and attachment are empty so taps never fall through.
@@ -831,17 +975,20 @@ fun QuickReplyContactBubblesOverlay(
                                             }
                                             .testTag("quick_reply_send_container_${activeBubble.threadId}"),
                                     ) {
-                                        IconButton(
-                                            onClick = {
-                                                if (canSend) {
-                                                    onSendReply(activeBubble, draftText)
-                                                }
-                                            },
-                                            enabled = canSend,
+                                        Box(
+                                            contentAlignment = Alignment.Center,
                                             modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                                .size(48.dp)
+                                                .size(width = 36.dp, height = 42.dp)
+                                                .clip(CircleShape)
+                                                .clickable(
+                                                    enabled = canSend,
+                                                    onClickLabel = stringResource(R.string.cd_quick_reply_send),
+                                                    onClick = {
+                                                        if (canSend) {
+                                                            onSendReply(activeBubble, draftText)
+                                                        }
+                                                    },
+                                                )
                                                 .testTag("quick_reply_send_${activeBubble.threadId}"),
                                         ) {
                                             Icon(
@@ -852,7 +999,7 @@ fun QuickReplyContactBubblesOverlay(
                                                 } else {
                                                     actionIconColor.copy(alpha = 0.45f)
                                                 },
-                                                modifier = Modifier.size(22.dp),
+                                                modifier = Modifier.size(21.dp),
                                             )
                                         }
                                     }
@@ -866,13 +1013,121 @@ fun QuickReplyContactBubblesOverlay(
     }
 }
 
+private fun resolveUnopenedBubblePositions(
+    bubbles: List<ContactBubbleThread>,
+    expandedThreadId: String,
+    anchorXPx: Float,
+    anchorYPx: Float,
+    minAnchorXPx: Float,
+    maxAnchorXPx: Float,
+    minAnchorYPx: Float,
+    maxAnchorYPx: Float,
+    maxBubbleBottomPx: Float,
+    bubbleSizePx: Float,
+    stackGapPx: Float,
+    stackDownward: Boolean,
+    cardTopPx: Float,
+    cardBottomPx: Float,
+): Map<String, Pair<Float, Float>> {
+    val others = bubbles.mapIndexedNotNull { index, bubble ->
+        if (bubble.threadId == expandedThreadId) null else index to bubble
+    }
+    if (others.isEmpty()) return emptyMap()
+
+    val stepPx = bubbleSizePx + stackGapPx
+    val cardCenterY = (cardTopPx + cardBottomPx) / 2f
+
+    // Build non-overlapping vertical slots above and below the expanded card
+    val aboveSlots = mutableListOf<Float>()
+    var yAbove = cardTopPx - stackGapPx - bubbleSizePx
+    while (yAbove >= minAnchorYPx) {
+        aboveSlots.add(yAbove)
+        yAbove -= stepPx
+    }
+
+    val belowSlots = mutableListOf<Float>()
+    var yBelow = cardBottomPx + stackGapPx
+    while (yBelow + bubbleSizePx <= maxBubbleBottomPx) {
+        belowSlots.add(yBelow)
+        yBelow += stepPx
+    }
+
+    val result = LinkedHashMap<String, Pair<Float, Float>>(others.size)
+    val overflow = mutableListOf<ContactBubbleThread>()
+
+    // First assign unopened bubbles to their preferred side (above vs below the expanded card)
+    val preferredAbove = mutableListOf<ContactBubbleThread>()
+    val preferredBelow = mutableListOf<ContactBubbleThread>()
+    others.forEach { (index, bubble) ->
+        val naturalY = (if (stackDownward) {
+            anchorYPx + index * stepPx
+        } else {
+            anchorYPx - index * stepPx
+        }).coerceIn(minAnchorYPx, maxAnchorYPx)
+        if (naturalY + bubbleSizePx / 2f < cardCenterY) {
+            preferredAbove.add(bubble)
+        } else {
+            preferredBelow.add(bubble)
+        }
+    }
+
+    var aboveCursor = 0
+    var belowCursor = 0
+
+    preferredAbove.forEach { bubble ->
+        if (aboveCursor < aboveSlots.size) {
+            result[bubble.threadId] = anchorXPx to aboveSlots[aboveCursor++]
+        } else {
+            overflow.add(bubble)
+        }
+    }
+    preferredBelow.forEach { bubble ->
+        if (belowCursor < belowSlots.size) {
+            result[bubble.threadId] = anchorXPx to belowSlots[belowCursor++]
+        } else {
+            overflow.add(bubble)
+        }
+    }
+
+    // Spill any overflow to the opposite side's remaining vertical slots
+    val horizontalOverflow = mutableListOf<ContactBubbleThread>()
+    overflow.forEach { bubble ->
+        when {
+            aboveCursor < aboveSlots.size -> {
+                result[bubble.threadId] = anchorXPx to aboveSlots[aboveCursor++]
+            }
+            belowCursor < belowSlots.size -> {
+                result[bubble.threadId] = anchorXPx to belowSlots[belowCursor++]
+            }
+            else -> horizontalOverflow.add(bubble)
+        }
+    }
+
+    // If vertical slots on both sides are exhausted, lay remaining bubbles horizontally along the band with more room
+    if (horizontalOverflow.isNotEmpty()) {
+        val bandY = when {
+            aboveSlots.isNotEmpty() -> aboveSlots.first()
+            belowSlots.isNotEmpty() -> belowSlots.first()
+            else -> minAnchorYPx
+        }
+        val expandLeft = anchorXPx >= (minAnchorXPx + maxAnchorXPx) / 2f
+        val xDirection = if (expandLeft) -1f else 1f
+        horizontalOverflow.forEachIndexed { offsetIndex, bubble ->
+            val targetX = (anchorXPx + xDirection * (offsetIndex + 1) * stepPx)
+                .coerceIn(minAnchorXPx, maxAnchorXPx)
+            result[bubble.threadId] = targetX to bandY
+        }
+    }
+
+    return result
+}
+
 @Composable
 private fun FloatingContactBubbleItem(
     bubble: ContactBubbleThread,
     anchorXPx: Float,
     bubbleYPx: Float,
     bubbleSizeDp: androidx.compose.ui.unit.Dp,
-    isExpanded: Boolean,
     isRepositioning: Boolean,
     accentColor: Color,
     onTap: () -> Unit,
@@ -891,11 +1146,7 @@ private fun FloatingContactBubbleItem(
     val swipeOffsetX = remember(bubble.threadId) { Animatable(0f) }
     val swipeTriggerPx = with(density) { 64.dp.toPx() }
     val dragScale by animateFloatAsState(
-        targetValue = when {
-            isRepositioning -> 1.10f
-            isExpanded -> 1.04f
-            else -> 1.0f
-        },
+        targetValue = if (isRepositioning) 1.10f else 1.0f,
         animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "bubble_drag_scale",
     )
@@ -905,7 +1156,7 @@ private fun FloatingContactBubbleItem(
     val isLightRegion = regionContrast.isDarkForeground
     val regionLuminance = if (isLightRegion) 0.78f else 0.22f
     val adaptiveRingColor = when {
-        isRepositioning || isExpanded -> accentColor
+        isRepositioning -> accentColor
         adaptive.isOverrideActive -> resolveAdaptiveColor(
             baseColor = accentColor.copy(alpha = 0.86f),
             backgroundLuminance = regionLuminance,

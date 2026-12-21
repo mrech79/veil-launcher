@@ -515,6 +515,7 @@
     <string name="quick_reply_no_phone_number">No phone number available for this contact</string>
     <string name="quick_reply_attachment_selected">Attachment ready</string>
     <string name="cd_quick_reply_remove_attachment">Remove attachment</string>
+    <string name="cd_quick_reply_collapse_bubble">Collapse quick reply for %1$s</string>
 
     <string name="drawer_math_copied">Copied</string>
     <string name="drawer_math_tap_to_copy">Tap to copy</string>
