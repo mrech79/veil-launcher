@@ -38,8 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AspectRatio
-import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Layers
@@ -122,7 +120,6 @@ import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilIceCyan
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
@@ -489,8 +486,8 @@ fun WidgetSlotView(
                 .testTag("widget_slot_$widgetKey"),
         ) {
             val frameBorderColor = when {
-                isDropTargetHighlighted -> VeilIceCyan
-                isEditing -> VeilIceCyan.copy(alpha = 0.92f)
+                isDropTargetHighlighted -> accentColor
+                isEditing -> accentColor.copy(alpha = 0.92f)
                 else -> Color.Transparent
             }
             val frameShape = RoundedCornerShape(18.dp)
@@ -503,7 +500,7 @@ fun WidgetSlotView(
                             Modifier
                                 .border(2.dp, frameBorderColor, frameShape)
                                 .background(
-                                    if (isDropTargetHighlighted) VeilIceCyan.copy(alpha = 0.14f)
+                                    if (isDropTargetHighlighted) accentColor.copy(alpha = 0.14f)
                                     else Color.Black.copy(alpha = 0.16f),
                                     frameShape,
                                 )
@@ -617,31 +614,17 @@ fun WidgetSlotView(
                     }
 
                     if (pages.size > 1 || (slot.isStackable && isEditing)) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp, bottom = 4.dp),
-                        ) {
-                            pages.forEachIndexed { idx, _ ->
-                                val active = idx == currentPageIndex
-                                Box(
-                                    modifier = Modifier
-                                        .height(5.dp)
-                                        .width(if (active) 18.dp else 5.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (active) VeilIceCyan else VeilSilver.copy(alpha = 0.42f),
-                                        )
-                                        .clickable {
-                                            coroutineScope.launch {
-                                                pagerState.animateScrollToPage(idx)
-                                            }
-                                        },
-                                )
-                            }
-                        }
+                        VeilAdaptivePageIndicatorRow(
+                            pageCount = pages.size,
+                            currentPageIndex = currentPageIndex,
+                            onSelectPage = { idx ->
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(idx)
+                                }
+                            },
+                            boundsInScreen = currentRootBounds,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                        )
                     }
                 }
 
@@ -1081,11 +1064,12 @@ fun ResizeHandleEdge(
             },
         contentAlignment = Alignment.Center,
     ) {
+        val handleAccent = LocalVeilAccent.current
         Box(
             modifier = Modifier
                 .size(14.dp)
                 .clip(CircleShape)
-                .background(VeilIceCyan)
+                .background(handleAccent)
                 .border(2.dp, Color(0xFF0A0E14), CircleShape),
         )
     }
@@ -1638,10 +1622,11 @@ private fun BuiltInMinimalWidgetCard(
                             scale = secondaryScale,
                             secondaryFont = secondaryFont,
                             foregroundColor = effectiveOpenColor,
-                            chargingColor = widgetTokens.precipAccentColor,
+                            adaptiveAccentColor = widgetTokens.adaptiveAccentColor,
+                            sampledWallpaperLuminance = widgetTokens.sampledWallpaperLuminance,
                             textShadow = textShadow,
                             dropShadowEnabled = widgetTokens.isTransparentBacked,
-                            iconDropShadowColor = widgetTokens.iconDropShadowColor,
+                            accentDropShadowColor = widgetTokens.accentDropShadowColor,
                         )
                     }
                 }
@@ -1736,28 +1721,22 @@ private fun BatteryInlineBadge(
     scale: Float,
     secondaryFont: androidx.compose.ui.text.font.FontFamily = PlusJakartaFontFamily,
     foregroundColor: Color = VeilMutedSilver,
-    chargingColor: Color = VeilIceCyan,
+    adaptiveAccentColor: Color = LocalVeilAccent.current,
+    sampledWallpaperLuminance: Float = LocalAdaptiveContrast.current.wallpaperLuminance,
     textShadow: Shadow?,
     dropShadowEnabled: Boolean = false,
-    iconDropShadowColor: Color = Color.Black.copy(alpha = 0.62f),
+    accentDropShadowColor: Color = Color.Black.copy(alpha = 0.62f),
 ) {
-    val tint = if (isCharging) chargingColor else foregroundColor
     Row(verticalAlignment = Alignment.CenterVertically) {
-        VeilAdaptiveIcon(
-            imageVector = if (isCharging) {
-                Icons.Outlined.BatteryChargingFull
-            } else {
-                Icons.Outlined.BatteryStd
-            },
-            contentDescription = if (isCharging) {
-                stringResource(R.string.cd_battery_charging)
-            } else {
-                stringResource(R.string.cd_battery_level)
-            },
-            tint = tint,
+        VeilVerticalBatteryIcon(
+            batteryPercent = batteryPercent,
+            isCharging = isCharging,
             iconSize = (14f * scale).dp,
+            outlineColor = foregroundColor,
+            adaptiveAccentColor = adaptiveAccentColor,
+            backgroundLuminance = sampledWallpaperLuminance,
             dropShadowEnabled = dropShadowEnabled,
-            shadowColor = iconDropShadowColor,
+            shadowColor = accentDropShadowColor,
         )
         Spacer(modifier = Modifier.width(3.dp))
         Text(
@@ -1765,14 +1744,14 @@ private fun BatteryInlineBadge(
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = secondaryFont,
                 fontWeight = if (textShadow != null) {
-                    resolveSmartDesktopFontWeight(tint, FontWeight.Medium)
+                    resolveSmartDesktopFontWeight(foregroundColor, FontWeight.Medium)
                 } else {
                     FontWeight.Medium
                 },
                 fontSize = (11f * scale).sp,
                 shadow = textShadow,
             ),
-            color = tint,
+            color = foregroundColor,
         )
     }
 }

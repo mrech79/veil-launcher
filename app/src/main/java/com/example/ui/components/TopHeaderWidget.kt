@@ -55,8 +55,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
@@ -953,31 +951,17 @@ fun BuiltInHeaderCard(
             }
 
             if (builtInStackedPages.isNotEmpty() || (builtInStackable && isBuiltInEditing)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 2.dp),
-                ) {
-                    repeat(totalBuiltInPages) { idx ->
-                        val active = idx == currentPageIndex
-                        Box(
-                            modifier = Modifier
-                                .height(5.dp)
-                                .width(if (active) 18.dp else 5.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (active) accentColor else VeilSilver.copy(alpha = 0.42f),
-                                )
-                                .clickable {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(idx)
-                                    }
-                                },
-                        )
-                    }
-                }
+                VeilAdaptivePageIndicatorRow(
+                    pageCount = totalBuiltInPages,
+                    currentPageIndex = currentPageIndex,
+                    onSelectPage = { idx ->
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(idx)
+                        }
+                    },
+                    boundsInScreen = headerBoundsInRoot,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                )
             }
         }
 
@@ -1586,8 +1570,11 @@ fun StyledClockContent(
                         fontSizeScale = 0.80f,
                         foregroundColor = matchedOpenColor,
                         secondaryColor = clockTokens.secondaryColor,
+                        adaptiveAccentColor = clockTokens.adaptiveAccentColor,
+                        sampledWallpaperLuminance = clockTokens.sampledWallpaperLuminance,
                         dropShadowEnabled = clockTokens.isTransparentBacked,
                         iconDropShadowColor = clockTokens.iconDropShadowColor,
+                        accentDropShadowColor = clockTokens.accentDropShadowColor,
                         forceLightPreviewInk = forceLightPreviewInk,
                         modifier = Modifier
                             .onSizeChanged { statusBarHeightPx = it.height.toFloat() }
@@ -1625,8 +1612,11 @@ fun StyledClockContent(
                     uppercase = false,
                     foregroundColor = matchedOpenColor,
                     secondaryColor = clockTokens.secondaryColor,
+                    adaptiveAccentColor = clockTokens.adaptiveAccentColor,
+                    sampledWallpaperLuminance = clockTokens.sampledWallpaperLuminance,
                     dropShadowEnabled = clockTokens.isTransparentBacked,
                     iconDropShadowColor = clockTokens.iconDropShadowColor,
+                    accentDropShadowColor = clockTokens.accentDropShadowColor,
                     forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
@@ -1661,8 +1651,11 @@ fun StyledClockContent(
                     uppercase = false,
                     foregroundColor = matchedOpenColor,
                     secondaryColor = clockTokens.secondaryColor,
+                    adaptiveAccentColor = clockTokens.adaptiveAccentColor,
+                    sampledWallpaperLuminance = clockTokens.sampledWallpaperLuminance,
                     dropShadowEnabled = clockTokens.isTransparentBacked,
                     iconDropShadowColor = clockTokens.iconDropShadowColor,
+                    accentDropShadowColor = clockTokens.accentDropShadowColor,
                     forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
@@ -1699,8 +1692,11 @@ fun StyledClockContent(
                     uppercase = false,
                     foregroundColor = matchedOpenColor,
                     secondaryColor = clockTokens.secondaryColor,
+                    adaptiveAccentColor = clockTokens.adaptiveAccentColor,
+                    sampledWallpaperLuminance = clockTokens.sampledWallpaperLuminance,
                     dropShadowEnabled = clockTokens.isTransparentBacked,
                     iconDropShadowColor = clockTokens.iconDropShadowColor,
+                    accentDropShadowColor = clockTokens.accentDropShadowColor,
                     forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
@@ -1735,8 +1731,11 @@ fun StyledClockContent(
                     uppercase = true,
                     foregroundColor = matchedOpenColor,
                     secondaryColor = clockTokens.secondaryColor,
+                    adaptiveAccentColor = clockTokens.adaptiveAccentColor,
+                    sampledWallpaperLuminance = clockTokens.sampledWallpaperLuminance,
                     dropShadowEnabled = clockTokens.isTransparentBacked,
                     iconDropShadowColor = clockTokens.iconDropShadowColor,
+                    accentDropShadowColor = clockTokens.accentDropShadowColor,
                     forceLightPreviewInk = forceLightPreviewInk,
                 )
             }
@@ -1763,12 +1762,17 @@ internal fun ClockStatusRow(
     fontSizeScale: Float = 1f,
     foregroundColor: Color = VeilSilver,
     secondaryColor: Color = foregroundColor.copy(alpha = 0.78f),
+    adaptiveAccentColor: Color = LocalVeilAccent.current,
+    sampledWallpaperLuminance: Float = LocalAdaptiveContrast.current.wallpaperLuminance,
     dropShadowEnabled: Boolean = false,
     iconDropShadowColor: Color = Color.Black.copy(alpha = 0.62f),
+    accentDropShadowColor: Color = iconDropShadowColor,
     forceLightPreviewInk: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val resolvedForegroundColor = if (forceLightPreviewInk) Color(0xFFEAF0FA) else foregroundColor
+    val resolvedAccentColor = if (forceLightPreviewInk) com.example.ui.theme.VeilLuminousSkyBlue else adaptiveAccentColor
+    val resolvedBatteryLuma = if (forceLightPreviewInk) 0.18f else sampledWallpaperLuminance
     val resolvedDotColor = if (forceLightPreviewInk) {
         Color(0xFFEAF0FA).copy(alpha = 0.72f)
     } else {
@@ -1872,23 +1876,17 @@ internal fun ClockStatusRow(
                     .align(Alignment.CenterVertically)
                     .testTag("header_battery_row"),
             ) {
-                VeilAdaptiveIcon(
-                    imageVector = if (isCharging) {
-                        Icons.Outlined.BatteryChargingFull
-                    } else {
-                        Icons.Outlined.BatteryStd
-                    },
-                    contentDescription = if (isCharging) {
-                        stringResource(R.string.cd_battery_charging)
-                    } else {
-                        stringResource(R.string.cd_battery_level)
-                    },
-                    tint = resolvedForegroundColor,
+                VeilVerticalBatteryIcon(
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
                     iconSize = (13.5f * effectiveScale).dp,
+                    outlineColor = resolvedForegroundColor,
+                    adaptiveAccentColor = resolvedAccentColor,
+                    backgroundLuminance = resolvedBatteryLuma,
                     dropShadowEnabled = dropShadowEnabled,
-                    shadowColor = iconDropShadowColor,
+                    shadowColor = accentDropShadowColor,
                 )
-                Spacer(modifier = Modifier.width(2.dp))
+                Spacer(modifier = Modifier.width(2.5.dp))
                 Text(
                     text = "$batteryPercent%",
                     style = metaStyle,

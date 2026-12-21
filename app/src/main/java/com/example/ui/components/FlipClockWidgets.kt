@@ -765,16 +765,19 @@ Box(
                                         horizontalArrangement = Arrangement.spacedBy(batteryGapDp, Alignment.End),
                                     ) {
                                         if (showBattery) {
-                                            HorizontalBatteryBadge(
+                                            VeilVerticalBatteryBadge(
                                                 batteryPercent = batteryPercent,
                                                 isCharging = isCharging,
                                                 contentColor = stripTextPrimary,
                                                 fontFamily = secondaryFont,
                                                 fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
-                                                width = batteryWidthDp,
-                                                height = batteryHeightDp,
+                                                iconHeight = batteryHeightDp,
+                                                adaptiveAccentColor = tokens.adaptiveAccentColor,
+                                                backgroundLuminance = tokens.sampledWallpaperLuminance,
+                                                textShadow = stripPrimaryTextShadow,
                                                 dropShadowEnabled = tokens.isTransparentBacked,
-                                                shadowColor = tokens.iconDropShadowColor,
+                                                shadowColor = tokens.accentDropShadowColor,
+                                                modifier = Modifier.testTag("flip_widget_battery_badge"),
                                             )
                                         }
                                         Text(
@@ -800,8 +803,8 @@ Box(
                                             iconSize = precipIconSize,
                                             itemSpacing = precipUvSpacing,
                                             horizontalArrangement = Arrangement.End,
-                                            dropShadowEnabled = tokens.isTransparentBacked,
-                                            iconShadowColor = tokens.iconDropShadowColor,
+                                            dropShadowEnabled = true,
+                                            iconShadowColor = tokens.accentDropShadowColor,
                                         )
                                     }
                                 }
@@ -917,8 +920,8 @@ fun FlipFourDayForecastWidget(
     val forecastTextSecondary = tokens.secondaryColor
     val forecastPrimaryShadow = tokens.primaryTextShadow
     val forecastSecondaryShadow = tokens.secondaryTextShadow
-    val precipAccent = tokens.precipAccentColor
-    val precipTextShadow = tokens.secondaryTextShadow
+    val precipAccent = tokens.adaptiveAccentColor
+    val precipTextShadow = tokens.accentTextShadow
 
     val loaded = weatherState as? WeatherState.Loaded
     val heroWeatherCode = loaded?.weatherCode ?: 1
@@ -1456,36 +1459,42 @@ Box(
                                                 iconSize = precipIconSize,
                                                 itemSpacing = precipUvSpacing,
                                                 horizontalArrangement = Arrangement.Start,
-                                                dropShadowEnabled = tokens.isTransparentBacked,
-                                                iconShadowColor = tokens.iconDropShadowColor,
+                                                dropShadowEnabled = true,
+                                                iconShadowColor = tokens.accentDropShadowColor,
                                                 modifier = Modifier.weight(1f, fill = false),
                                             )
                                             if (showBattery) {
-                                                HorizontalBatteryBadge(
+                                                VeilVerticalBatteryBadge(
                                                     batteryPercent = batteryPercent,
                                                     isCharging = isCharging,
                                                     contentColor = footerPrimaryInk,
                                                     fontFamily = secondaryFont,
                                                     fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
-                                                    width = batteryWidthDp,
-                                                    height = batteryHeightDp,
+                                                    iconHeight = batteryHeightDp,
+                                                    adaptiveAccentColor = tokens.adaptiveAccentColor,
+                                                    backgroundLuminance = tokens.sampledWallpaperLuminance,
+                                                    textShadow = footerPrimaryShadow,
                                                     dropShadowEnabled = tokens.isTransparentBacked,
-                                                    shadowColor = tokens.iconDropShadowColor,
+                                                    shadowColor = tokens.accentDropShadowColor,
+                                                    modifier = Modifier.testTag("flip_widget_battery_badge"),
                                                 )
                                             }
                                         }
                                     } else if (showBattery) {
                                         Spacer(modifier = Modifier.height(if (compact) 1.dp else 2.dp))
-                                        HorizontalBatteryBadge(
+                                        VeilVerticalBatteryBadge(
                                             batteryPercent = batteryPercent,
                                             isCharging = isCharging,
                                             contentColor = footerPrimaryInk,
                                             fontFamily = secondaryFont,
                                             fontSize = (if (compact) 5f else 8.5f * safeScale).sp,
-                                            width = batteryWidthDp,
-                                            height = batteryHeightDp,
+                                            iconHeight = batteryHeightDp,
+                                            adaptiveAccentColor = tokens.adaptiveAccentColor,
+                                            backgroundLuminance = tokens.sampledWallpaperLuminance,
+                                            textShadow = footerPrimaryShadow,
                                             dropShadowEnabled = tokens.isTransparentBacked,
-                                            shadowColor = tokens.iconDropShadowColor,
+                                            shadowColor = tokens.accentDropShadowColor,
+                                            modifier = Modifier.testTag("flip_widget_battery_badge"),
                                         )
                                     }
                                 }
@@ -1727,115 +1736,6 @@ private fun ConvexBowedTimeTile(
     }
 }
 
-@Composable
-private fun HorizontalBatteryBadge(
-    batteryPercent: Int,
-    isCharging: Boolean,
-    contentColor: Color,
-    fontFamily: FontFamily,
-    fontSize: TextUnit,
-    width: Dp,
-    height: Dp,
-    dropShadowEnabled: Boolean = false,
-    shadowColor: Color = Color.Black.copy(alpha = 0.55f),
-    modifier: Modifier = Modifier,
-) {
-    val clamped = batteryPercent.coerceIn(0, 100)
-    val a11yLabel = if (isCharging) {
-        "${stringResource(R.string.cd_battery_charging)} $clamped%"
-    } else {
-        "${stringResource(R.string.cd_battery_level)} $clamped%"
-    }
-    val fillTint = contentColor
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(width = width, height = height)
-            .semantics { contentDescription = a11yLabel }
-            .testTag("flip_widget_battery_badge"),
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = (size.height * 0.085f).coerceIn(1.dp.toPx(), 1.6.dp.toPx())
-            val nubWidth = (size.width * 0.085f).coerceAtLeast(2.dp.toPx())
-            val bodyWidth = (size.width - nubWidth - strokePx * 0.5f).coerceAtLeast(4f)
-            val bodyHeight = (size.height - strokePx).coerceAtLeast(4f)
-            val corner = bodyHeight * 0.24f
-
-            if (dropShadowEnabled) {
-                val shadowSpread = 1.5.dp.toPx()
-                drawRoundRect(
-                    color = shadowColor.copy(alpha = (shadowColor.alpha * 0.45f).coerceIn(0f, 1f)),
-                    topLeft = Offset(strokePx * 0.5f - shadowSpread * 0.5f, strokePx * 0.5f + 1.dp.toPx()),
-                    size = Size(bodyWidth + shadowSpread, bodyHeight + shadowSpread * 0.6f),
-                    cornerRadius = CornerRadius(corner + shadowSpread * 0.5f, corner + shadowSpread * 0.5f),
-                )
-            }
-
-            // Subtle dark interior backing for high legibility of percentage inside
-            drawRoundRect(
-                color = Color.Black.copy(alpha = if (dropShadowEnabled) 0.52f else 0.42f),
-                topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
-                size = Size(bodyWidth, bodyHeight),
-                cornerRadius = CornerRadius(corner, corner),
-            )
-
-            // Horizontal charge fill level inside body
-            val pad = strokePx * 1.15f
-            val innerW = (bodyWidth - pad * 2f).coerceAtLeast(1f)
-            val innerH = (bodyHeight - pad * 2f).coerceAtLeast(1f)
-            val fillW = (innerW * (clamped / 100f)).coerceIn(0f, innerW)
-            if (fillW > 0.5f) {
-                drawRoundRect(
-                    color = fillTint.copy(alpha = if (isCharging) 0.58f else 0.42f),
-                    topLeft = Offset(strokePx * 0.5f + pad, strokePx * 0.5f + pad),
-                    size = Size(fillW, innerH),
-                    cornerRadius = CornerRadius(corner * 0.6f, corner * 0.6f),
-                )
-            }
-
-            // Battery outline
-            drawRoundRect(
-                color = contentColor.copy(alpha = 0.88f),
-                topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
-                size = Size(bodyWidth, bodyHeight),
-                cornerRadius = CornerRadius(corner, corner),
-                style = Stroke(width = strokePx),
-            )
-
-            // Positive terminal nub on right end
-            val nubH = bodyHeight * 0.44f
-            drawRoundRect(
-                color = contentColor.copy(alpha = 0.88f),
-                topLeft = Offset(bodyWidth + strokePx * 0.8f, (size.height - nubH) * 0.5f),
-                size = Size(nubWidth - strokePx * 0.3f, nubH),
-                cornerRadius = CornerRadius(nubWidth * 0.5f, nubWidth * 0.5f),
-            )
-        }
-
-        // Centered percentage inside battery icon body (offset slightly left of right nub)
-        Text(
-            text = "$clamped%",
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = fontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = fontSize,
-                lineHeight = fontSize,
-                letterSpacing = (-0.3).sp,
-                shadow = Shadow(
-                    color = Color.Black.copy(alpha = 0.85f),
-                    offset = Offset(0f, 0.7f),
-                    blurRadius = 2.5f,
-                ),
-                platformStyle = PlatformTextStyle(includeFontPadding = false),
-            ),
-            color = Color.White,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(end = width * 0.08f),
-        )
-    }
-}
 
 @Composable
 private fun MechanicalSplitFlapTile(

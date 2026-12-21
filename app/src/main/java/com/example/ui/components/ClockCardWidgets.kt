@@ -72,7 +72,7 @@ import com.example.model.WidgetAppearanceMode
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilIceCyan
+import com.example.ui.theme.VeilLuminousSkyBlue
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSmartDesktopFontWeight
@@ -186,7 +186,7 @@ fun resolveClockPalette(
             allowLightSurfaceDeepening = dialIsLightFace,
         )
         val secondAccent = resolveAdaptiveColor(
-            baseColor = masterTint ?: if (isLightCard) VeilIceCyan else Color(0xFFFF5252),
+            baseColor = masterTint ?: if (isLightCard) VeilLuminousSkyBlue else Color(0xFFFF5252),
             backgroundLuminance = if (dialIsLightFace) 0.92f else 0.06f,
             adaptive = adaptiveContrast,
             allowLightSurfaceDeepening = dialIsLightFace,

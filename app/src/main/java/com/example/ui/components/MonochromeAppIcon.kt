@@ -61,7 +61,7 @@ import com.example.model.FolderIconKey
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalSurfaceStyle
-import com.example.ui.theme.VeilIceCyan
+import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveSurfacePalette
@@ -236,7 +236,7 @@ fun MonochromeAppIcon(
         }
 
         if (app?.isWorkProfile == true) {
-            val badgeAccent = if (isPaused) VeilSilver.copy(alpha = 0.55f) else VeilIceCyan
+            val badgeAccent = if (isPaused) VeilSilver.copy(alpha = 0.55f) else LocalVeilAccent.current
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)

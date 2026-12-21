@@ -18,16 +18,20 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import com.example.model.SurfaceStyleId
 import kotlin.math.roundToInt
 
 // Minimalist translucent obsidian & frosted silver palette designed to float over any live wallpaper
+val VeilLuminousSkyBlue = Color(0xFF4FC3F7)
 val VeilIceCyan = Color(0xFF9CE7FF)
 val VeilSilver = Color(0xFFF3F6FA)
 val VeilMutedSilver = Color(0xFFB8C2CE)
 val VeilSubtleSilver = Color(0xFF7D8794)
 val UnreadFolderOrange = Color(0xFFFF6D00)
+val VeilBatteryLowAmber = Color(0xFFFFB74D)
+val VeilBatteryCriticalRed = Color(0xFFFF5252)
 
 val VeilDarkGlass = Color(0xCC0D1017)
 val VeilDarkGlassDeep = Color(0xE80A0C12)
@@ -140,13 +144,254 @@ fun resolveSmartDesktopFontWeight(
     }
 }
 
-val LocalVeilAccent = compositionLocalOf { VeilIceCyan }
-val LocalWallpaperTint = compositionLocalOf { VeilIceCyan }
-val LocalWallpaperPrimaryColor = compositionLocalOf { VeilIceCyan }
+val LocalVeilAccent = compositionLocalOf { VeilLuminousSkyBlue }
+val LocalWallpaperTint = compositionLocalOf { VeilLuminousSkyBlue }
+val LocalWallpaperPrimaryColor = compositionLocalOf { VeilLuminousSkyBlue }
 val LocalIsLightWallpaper = compositionLocalOf { false }
 val LocalAdaptiveContrast = compositionLocalOf { AdaptiveContrastState() }
 val LocalSurfaceStyle = compositionLocalOf { SurfaceStyleId.AUTO_GLASS }
 val LocalMasterAccentColor = compositionLocalOf<Color?> { null }
+
+/**
+ * Shorthand global adaptive accent token consumed across Veil Launcher widgets,
+ * precipitation indicators, active page indicators, and vertical battery fills.
+ */
+val veilAccent: Color
+    @Composable get() = LocalVeilAccent.current
+
+@Immutable
+data class AdaptiveAccentAppearance(
+    val color: Color,
+    val dropShadowColor: Color,
+    val dropShadowBlurDp: Float,
+    val backgroundLuminance: Float,
+    val isNightOverrideActive: Boolean,
+) {
+    fun toTextShadow(density: Density, isTransparent: Boolean = true): Shadow? =
+        resolveAdaptiveAccentTextShadow(
+            accentColor = color,
+            backgroundLuminance = backgroundLuminance,
+            isNightOverrideActive = isNightOverrideActive,
+            density = density,
+            isTransparent = isTransparent,
+        )
+}
+
+/**
+ * Resolves the global adaptive accent color from [baseColor] (defaulting to luminous sky blue
+ * [VeilLuminousSkyBlue]) for the sampled [backgroundLuminance] and [AdaptiveContrastState]:
+ * - Low-brightness / Bedtime / Night override: lifts lightness into a crisp luminous range so
+ *   accents glow legibly on dimmed OLED panels without washing out.
+ * - Dark / low-contrast backgrounds (luma <= 0.42): smoothly tunes luminance upward.
+ * - Warm / bright / sunset / cloud backgrounds (0.42 < luma <= 0.72): preserves vivid sky blue
+ *   chroma paired with a subtle dark drop shadow via [resolveAdaptiveAccentDropShadowColor].
+ * - Very bright daylight backgrounds (luma > 0.72): deepens lightness moderately while keeping
+ *   saturated sky-blue clarity and dark contrast backing.
+ */
+fun resolveAdaptiveAccentColor(
+    baseColor: Color = VeilLuminousSkyBlue,
+    backgroundLuminance: Float = 0.25f,
+    adaptive: AdaptiveContrastState = AdaptiveContrastState(),
+): Color {
+    if (baseColor.alpha <= 0.001f) return baseColor
+    val opaqueArgb = baseColor.copy(alpha = 1f).toArgb()
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(opaqueArgb, hsl)
+    val isNeutral = hsl[1] < 0.14f
+    val bgLuma = backgroundLuminance.coerceIn(0f, 1f)
+    val adjusted = hsl.copyOf()
+
+    when {
+        adaptive.isOverrideActive -> {
+            if (isNeutral) {
+                adjusted[1] = adjusted[1].coerceAtMost(0.10f)
+                adjusted[2] = adjusted[2].coerceIn(0.76f, 0.88f)
+            } else {
+                adjusted[1] = adjusted[1].coerceIn(0.68f, 0.94f)
+                adjusted[2] = maxOf(adjusted[2], 0.70f).coerceIn(0.68f, 0.80f)
+            }
+        }
+        bgLuma <= 0.42f -> {
+            val darkBoost = ((0.42f - bgLuma) / 0.42f).coerceIn(0f, 1f)
+            if (isNeutral) {
+                adjusted[1] = adjusted[1].coerceAtMost(0.10f)
+                adjusted[2] = maxOf(adjusted[2], 0.74f + 0.08f * darkBoost).coerceIn(0.72f, 0.86f)
+            } else {
+                adjusted[1] = adjusted[1].coerceIn(0.66f, 0.94f)
+                adjusted[2] = maxOf(adjusted[2], 0.64f + 0.08f * darkBoost).coerceIn(0.64f, 0.78f)
+            }
+        }
+        bgLuma <= ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD -> {
+            if (isNeutral) {
+                adjusted[1] = adjusted[1].coerceAtMost(0.10f)
+                adjusted[2] = adjusted[2].coerceIn(0.68f, 0.82f)
+            } else {
+                adjusted[1] = adjusted[1].coerceIn(0.76f, 0.96f)
+                adjusted[2] = adjusted[2].coerceIn(0.58f, 0.68f)
+            }
+        }
+        else -> {
+            val brightFactor = ((bgLuma - ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD) /
+                (1f - ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD)).coerceIn(0f, 1f)
+            if (isNeutral) {
+                adjusted[1] = adjusted[1].coerceAtMost(0.10f)
+                adjusted[2] = (0.34f - 0.10f * brightFactor).coerceIn(0.22f, 0.36f)
+            } else {
+                adjusted[1] = adjusted[1].coerceIn(0.84f, 0.96f)
+                adjusted[2] = (0.56f - 0.12f * brightFactor).coerceIn(0.44f, 0.56f)
+            }
+        }
+    }
+
+    var resultArgb = ColorUtils.HSLToColor(adjusted)
+    if ((adaptive.isOverrideActive || bgLuma <= 0.42f) && ColorUtils.calculateLuminance(resultArgb) < 0.42) {
+        adjusted[2] = (adjusted[2] + 0.06f).coerceAtMost(0.82f)
+        resultArgb = ColorUtils.HSLToColor(adjusted)
+    }
+    return Color(resultArgb).copy(alpha = baseColor.alpha)
+}
+
+/**
+ * Resolves legible amber/red warning fill tones (e.g., low/critical battery) across dark, bright,
+ * warm, and dim/bedtime conditions while preserving vivid warning hue recognition.
+ */
+fun resolveAdaptiveWarningColor(
+    baseColor: Color,
+    backgroundLuminance: Float = 0.25f,
+    adaptive: AdaptiveContrastState = AdaptiveContrastState(),
+): Color {
+    if (baseColor.alpha <= 0.001f) return baseColor
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(baseColor.copy(alpha = 1f).toArgb(), hsl)
+    val bgLuma = backgroundLuminance.coerceIn(0f, 1f)
+    val adjusted = hsl.copyOf()
+
+    when {
+        adaptive.isOverrideActive -> {
+            adjusted[1] = adjusted[1].coerceIn(0.78f, 0.96f)
+            adjusted[2] = adjusted[2].coerceIn(0.62f, 0.72f)
+        }
+        bgLuma <= 0.42f -> {
+            val darkBoost = ((0.42f - bgLuma) / 0.42f).coerceIn(0f, 1f)
+            adjusted[1] = adjusted[1].coerceIn(0.80f, 0.98f)
+            adjusted[2] = (0.60f + 0.06f * darkBoost).coerceIn(0.58f, 0.70f)
+        }
+        bgLuma <= ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD -> {
+            adjusted[1] = adjusted[1].coerceIn(0.84f, 0.98f)
+            adjusted[2] = adjusted[2].coerceIn(0.54f, 0.64f)
+        }
+        else -> {
+            val brightFactor = ((bgLuma - ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD) /
+                (1f - ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD)).coerceIn(0f, 1f)
+            adjusted[1] = adjusted[1].coerceIn(0.86f, 0.98f)
+            adjusted[2] = (0.52f - 0.08f * brightFactor).coerceIn(0.42f, 0.54f)
+        }
+    }
+    return Color(ColorUtils.HSLToColor(adjusted)).copy(alpha = baseColor.alpha)
+}
+
+/**
+ * Subtle dark drop-shadow color paired with luminous accent text, active page indicators, and
+ * vertical battery outlines/fills so they stay crisp over bright or warm wallpapers (sunsets, clouds).
+ */
+fun resolveAdaptiveAccentDropShadowColor(
+    backgroundLuminance: Float = 0.25f,
+    isNightOverrideActive: Boolean = false,
+): Color {
+    val bgLuma = backgroundLuminance.coerceIn(0f, 1f)
+    val alpha = when {
+        isNightOverrideActive -> 0.76f
+        bgLuma >= 0.42f -> 0.66f
+        else -> 0.56f
+    }
+    return Color.Black.copy(alpha = alpha)
+}
+
+fun resolveAdaptiveAccentTextShadow(
+    accentColor: Color,
+    backgroundLuminance: Float = 0.25f,
+    isNightOverrideActive: Boolean = false,
+    density: Density,
+    isTransparent: Boolean = true,
+): Shadow? {
+    val bgLuma = backgroundLuminance.coerceIn(0f, 1f)
+    val needsShadow = isTransparent ||
+        isNightOverrideActive ||
+        bgLuma >= 0.40f ||
+        accentColor.luminance() > 0.30f
+    if (!needsShadow) return null
+    val shadowColor = resolveAdaptiveAccentDropShadowColor(
+        backgroundLuminance = bgLuma,
+        isNightOverrideActive = isNightOverrideActive,
+    )
+    return Shadow(
+        color = shadowColor,
+        offset = Offset(0f, with(density) { 1.25.dp.toPx() }),
+        blurRadius = with(density) { 4.5.dp.toPx() },
+    )
+}
+
+@Composable
+fun rememberEffectiveWallpaperLuminance(
+    boundsInScreen: Rect = Rect.Zero,
+    adaptive: AdaptiveContrastState = LocalAdaptiveContrast.current,
+): Float {
+    val sampler = LocalWallpaperLuminanceSampler.current
+    val screenSize = LocalScreenBoundsSize.current
+    val samplerRevision = sampler?.revision ?: 0
+    return remember(sampler, samplerRevision, boundsInScreen, screenSize, adaptive.wallpaperLuminance) {
+        if (sampler != null && sampler.hasSampledBitmap && boundsInScreen != Rect.Zero && screenSize.width > 0 && screenSize.height > 0) {
+            sampler.sampleRegionLuminance(boundsInScreen, screenSize)
+        } else {
+            adaptive.wallpaperLuminance
+        }
+    }
+}
+
+@Composable
+fun rememberAdaptiveAccentAppearance(
+    boundsInScreen: Rect = Rect.Zero,
+    baseAccent: Color = LocalVeilAccent.current,
+    adaptive: AdaptiveContrastState = LocalAdaptiveContrast.current,
+    forceLightPreview: Boolean = false,
+): AdaptiveAccentAppearance {
+    val effectiveLuminance = if (forceLightPreview) {
+        0.18f
+    } else {
+        rememberEffectiveWallpaperLuminance(boundsInScreen = boundsInScreen, adaptive = adaptive)
+    }
+    val effectiveAdaptive = if (forceLightPreview) AdaptiveContrastState(wallpaperLuminance = 0.18f) else adaptive
+    val targetColor = remember(baseAccent, effectiveLuminance, effectiveAdaptive, forceLightPreview) {
+        resolveAdaptiveAccentColor(
+            baseColor = if (forceLightPreview) VeilLuminousSkyBlue else baseAccent,
+            backgroundLuminance = effectiveLuminance,
+            adaptive = effectiveAdaptive,
+        )
+    }
+    val animatedColor = animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "adaptive_accent_color",
+    ).value
+    val targetShadowColor = remember(effectiveLuminance, effectiveAdaptive.isOverrideActive) {
+        resolveAdaptiveAccentDropShadowColor(
+            backgroundLuminance = effectiveLuminance,
+            isNightOverrideActive = effectiveAdaptive.isOverrideActive,
+        )
+    }
+    val animatedShadowColor = animateColorAsState(
+        targetValue = targetShadowColor,
+        animationSpec = tween(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS),
+        label = "adaptive_accent_shadow_color",
+    ).value
+    return AdaptiveAccentAppearance(
+        color = animatedColor,
+        dropShadowColor = animatedShadowColor,
+        dropShadowBlurDp = 4.5f,
+        backgroundLuminance = effectiveLuminance,
+        isNightOverrideActive = effectiveAdaptive.isOverrideActive,
+    )
+}
 
 const val ADAPTIVE_NIGHT_CONTRAST_MIN_OPACITY = 0.18f
 
@@ -478,16 +723,10 @@ fun rememberAnimatedUnifiedAdaptiveContrast(
     boundsInScreen: Rect = Rect.Zero,
     adaptive: AdaptiveContrastState = LocalAdaptiveContrast.current,
 ): UnifiedAdaptiveContrastAppearance {
-    val sampler = LocalWallpaperLuminanceSampler.current
-    val screenSize = LocalScreenBoundsSize.current
-    val samplerRevision = sampler?.revision ?: 0
-    val effectiveLuminance = remember(sampler, samplerRevision, boundsInScreen, screenSize, adaptive.wallpaperLuminance) {
-        if (sampler != null && sampler.hasSampledBitmap && boundsInScreen != Rect.Zero && screenSize.width > 0 && screenSize.height > 0) {
-            sampler.sampleRegionLuminance(boundsInScreen, screenSize)
-        } else {
-            adaptive.wallpaperLuminance
-        }
-    }
+    val effectiveLuminance = rememberEffectiveWallpaperLuminance(
+        boundsInScreen = boundsInScreen,
+        adaptive = adaptive,
+    )
     val target = remember(adaptive, effectiveLuminance) {
         resolveUnifiedAdaptiveContrast(
             adaptive = adaptive,
@@ -634,19 +873,19 @@ fun resolveBedtimeSleepTintPalette(
 
 internal fun computeRawWallpaperPrimaryColor(colors: WallpaperColors?): Color {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 || colors == null) {
-        return VeilIceCyan
+        return VeilLuminousSkyBlue
     }
     val primaryArgb = runCatching { colors.primaryColor.toArgb() }.getOrNull()
-        ?: return VeilIceCyan
+        ?: return VeilLuminousSkyBlue
     return Color(primaryArgb).copy(alpha = 1f)
 }
 
 internal fun computeRawWallpaperTint(colors: WallpaperColors?): Color {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 || colors == null) {
-        return VeilIceCyan
+        return VeilLuminousSkyBlue
     }
     val primaryArgb = runCatching { colors.primaryColor.toArgb() }.getOrNull()
-        ?: return VeilIceCyan
+        ?: return VeilLuminousSkyBlue
     val primary = Color(primaryArgb).copy(alpha = 1f)
     val secondaryArgb = runCatching { colors.secondaryColor?.toArgb() }.getOrNull()
     return if (secondaryArgb != null) {
@@ -658,20 +897,20 @@ internal fun computeRawWallpaperTint(colors: WallpaperColors?): Color {
 
 internal fun computeVeilAccentFromWallpaperColors(colors: WallpaperColors?): Color {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 || colors == null) {
-        return VeilIceCyan
+        return VeilLuminousSkyBlue
     }
     val primaryArgb = runCatching { colors.primaryColor.toArgb() }.getOrNull()
-        ?: return VeilIceCyan
+        ?: return VeilLuminousSkyBlue
     val wallpaperColor = Color(primaryArgb).copy(alpha = 1f)
-    // Blend 40% extracted wallpaper primary tint with 60% VeilIceCyan
-    val blended = lerp(VeilIceCyan, wallpaperColor, 0.40f)
+    // Blend 28% extracted wallpaper primary tint with 72% luminous sky blue for high-contrast clarity
+    val blended = lerp(VeilLuminousSkyBlue, wallpaperColor, 0.28f)
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(blended.toArgb(), hsl)
-    // Clamp minimum lightness and ensure sufficient relative luminance over dark glass
-    hsl[2] = hsl[2].coerceIn(0.70f, 0.88f)
+    hsl[1] = hsl[1].coerceIn(0.64f, 0.94f)
+    hsl[2] = hsl[2].coerceIn(0.60f, 0.76f)
     var adjustedArgb = ColorUtils.HSLToColor(hsl)
     if (ColorUtils.calculateLuminance(adjustedArgb) < 0.42) {
-        hsl[2] = hsl[2].coerceAtLeast(0.76f)
+        hsl[2] = hsl[2].coerceAtLeast(0.68f)
         adjustedArgb = ColorUtils.HSLToColor(hsl)
     }
     return Color(adjustedArgb).copy(alpha = 1f)

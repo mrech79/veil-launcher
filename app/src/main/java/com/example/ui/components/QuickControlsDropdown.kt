@@ -104,6 +104,7 @@ fun QuickControlsDropdown(
     timeText: String,
     dateText: String,
     batteryPercent: Int,
+    isCharging: Boolean = false,
     musicPlayback: MusicPlaybackState,
     musicApp: AppItem?,
     activeAlerts: List<FolderNotificationItem>,
@@ -284,8 +285,16 @@ fun QuickControlsDropdown(
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
+                            VeilVerticalBatteryIcon(
+                                batteryPercent = batteryPercent,
+                                isCharging = isCharging,
+                                iconSize = 14.dp,
+                                outlineColor = VeilSilver,
+                                adaptiveAccentColor = accentColor,
+                                dropShadowEnabled = false,
+                            )
                             Text(
                                 text = "$batteryPercent%",
                                 style = MaterialTheme.typography.labelMedium,

@@ -22,6 +22,13 @@ import com.example.ui.theme.OVERRIDE_LUMINANCE_THRESHOLD
 import com.example.ui.theme.WallpaperLuminanceSampler
 import com.example.ui.theme.convertLinearToGammaSliderFraction
 import com.example.ui.theme.readAdaptiveContrastState
+import com.example.ui.components.BatteryLevelTier
+import com.example.ui.components.resolveAdaptiveBatteryFillColor
+import com.example.ui.components.resolveBatteryLevelTier
+import com.example.ui.components.resolveVerticalBatteryFillFraction
+import com.example.ui.theme.VeilLuminousSkyBlue
+import com.example.ui.theme.resolveAdaptiveAccentColor
+import com.example.ui.theme.resolveAdaptiveAccentDropShadowColor
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveAdaptiveContrastColor
 import com.example.ui.theme.resolveAdaptiveElementAppearance
@@ -335,5 +342,57 @@ class AdaptiveContrastTest {
     val revertedUi = resolveUnifiedAdaptiveContrast(normalState.copy(wallpaperLuminance = 0.72f))
     assertEquals(AdaptiveDayCharcoal, revertedUi.foregroundColor)
     assertFalse(revertedUi.isNightOverrideActive)
+  }
+
+  @Test
+  fun `global adaptive accent and vertical battery fill rules respond to luminance, brightness, and battery percentage`() {
+    val normalDay = AdaptiveContrastState(brightnessFraction = 0.8f, wallpaperLuminance = 0.20f)
+    val bedtime = AdaptiveContrastState(isDimOrBedtime = true, dimLiftFactor = 1f, wallpaperLuminance = 0.80f)
+
+    // Dark wallpaper lifts luminous sky blue luminance upward
+    val darkAccent = resolveAdaptiveAccentColor(VeilLuminousSkyBlue, backgroundLuminance = 0.10f, adaptive = normalDay)
+    val brightAccent = resolveAdaptiveAccentColor(VeilLuminousSkyBlue, backgroundLuminance = 0.88f, adaptive = normalDay)
+    val bedtimeAccent = resolveAdaptiveAccentColor(VeilLuminousSkyBlue, backgroundLuminance = 0.88f, adaptive = bedtime)
+
+    val darkHsl = FloatArray(3)
+    val brightHsl = FloatArray(3)
+    val bedtimeHsl = FloatArray(3)
+    ColorUtils.colorToHSL(darkAccent.toArgb(), darkHsl)
+    ColorUtils.colorToHSL(brightAccent.toArgb(), brightHsl)
+    ColorUtils.colorToHSL(bedtimeAccent.toArgb(), bedtimeHsl)
+
+    assertTrue("Dark wallpaper accent should lift lightness above bright wallpaper accent", darkHsl[2] > brightHsl[2])
+    assertTrue("Bedtime accent should stay luminous in 0.68..0.82 lightness range", bedtimeHsl[2] in 0.68f..0.82f)
+    assertTrue("Bright wallpaper accent should remain crisp sky blue hue", brightHsl[0] in 185f..215f)
+
+    // Subtle dark drop shadow stays present on warm/sunset and bright backgrounds
+    val sunsetShadow = resolveAdaptiveAccentDropShadowColor(backgroundLuminance = 0.58f, isNightOverrideActive = false)
+    assertEquals(0f, sunsetShadow.red, 0.001f)
+    assertTrue("Sunset/bright drop shadow should have visible dark alpha", sunsetShadow.alpha >= 0.60f)
+
+    // Vertical battery fill fraction maps 0..100 cleanly
+    assertEquals(0f, resolveVerticalBatteryFillFraction(-5), 0.0001f)
+    assertEquals(0.45f, resolveVerticalBatteryFillFraction(45), 0.0001f)
+    assertEquals(1f, resolveVerticalBatteryFillFraction(120), 0.0001f)
+
+    // Battery tier & color rules: >20% adaptive blue, 11..20% amber, <=10% red
+    assertEquals(BatteryLevelTier.NORMAL, resolveBatteryLevelTier(21))
+    assertEquals(BatteryLevelTier.LOW, resolveBatteryLevelTier(20))
+    assertEquals(BatteryLevelTier.LOW, resolveBatteryLevelTier(11))
+    assertEquals(BatteryLevelTier.CRITICAL, resolveBatteryLevelTier(10))
+    assertEquals(BatteryLevelTier.CRITICAL, resolveBatteryLevelTier(0))
+
+    val normalFill = resolveAdaptiveBatteryFillColor(65, darkAccent, backgroundLuminance = 0.15f, adaptive = normalDay)
+    assertEquals(darkAccent, normalFill)
+
+    val lowFill = resolveAdaptiveBatteryFillColor(18, darkAccent, backgroundLuminance = 0.15f, adaptive = normalDay)
+    val lowHsl = FloatArray(3)
+    ColorUtils.colorToHSL(lowFill.toArgb(), lowHsl)
+    assertTrue("Low battery (11-20%) should be amber/orange hue (20..50 deg)", lowHsl[0] in 20f..50f)
+
+    val criticalFill = resolveAdaptiveBatteryFillColor(8, darkAccent, backgroundLuminance = 0.15f, adaptive = normalDay)
+    val critHsl = FloatArray(3)
+    ColorUtils.colorToHSL(criticalFill.toArgb(), critHsl)
+    assertTrue("Critical battery (<=10%) should be red hue (<15 or >345 deg)", critHsl[0] < 15f || critHsl[0] > 345f)
   }
 }

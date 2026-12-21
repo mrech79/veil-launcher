@@ -39,8 +39,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
@@ -95,7 +93,7 @@ import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilDismissAllEffect
-import com.example.ui.theme.VeilIceCyan
+import com.example.ui.theme.VeilLuminousSkyBlue
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
@@ -860,19 +858,14 @@ internal fun VeilWidgetLivePreviewContent(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(modifier = Modifier.width(12.dp))
-                    Icon(
-                        imageVector = if (previewData.isCharging) {
-                            Icons.Outlined.BatteryChargingFull
-                        } else {
-                            Icons.Outlined.BatteryStd
-                        },
-                        contentDescription = if (previewData.isCharging) {
-                            stringResource(R.string.cd_battery_charging)
-                        } else {
-                            stringResource(R.string.cd_battery_level)
-                        },
-                        tint = if (previewData.isCharging) VeilIceCyan else PreviewCardInkSecondary,
-                        modifier = Modifier.size((16f * clampedFontScale).dp),
+                    VeilVerticalBatteryIcon(
+                        batteryPercent = previewData.batteryPercent,
+                        isCharging = previewData.isCharging,
+                        iconSize = (16f * clampedFontScale).dp,
+                        outlineColor = PreviewCardInkSecondary,
+                        adaptiveAccentColor = VeilLuminousSkyBlue,
+                        backgroundLuminance = 0.18f,
+                        dropShadowEnabled = true,
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(

@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -242,36 +240,30 @@ private fun CompactBatteryInlineSegment(
     fontSizeSp: Float,
     tokens: VeilWidgetAdaptiveTokens,
 ) {
-    val batteryTint = if (isCharging) tokens.precipAccentColor else tokens.secondaryColor
+    val labelTint = tokens.secondaryColor
     Row(verticalAlignment = Alignment.CenterVertically) {
-        VeilAdaptiveIcon(
-            imageVector = if (isCharging) {
-                Icons.Outlined.BatteryChargingFull
-            } else {
-                Icons.Outlined.BatteryStd
-            },
-            contentDescription = if (isCharging) {
-                stringResource(R.string.cd_battery_charging)
-            } else {
-                stringResource(R.string.cd_battery_level)
-            },
-            tint = batteryTint,
+        VeilVerticalBatteryIcon(
+            batteryPercent = batteryPercent,
+            isCharging = isCharging,
             iconSize = (fontSizeSp * 1.18f).dp,
+            outlineColor = labelTint,
+            adaptiveAccentColor = tokens.adaptiveAccentColor,
+            backgroundLuminance = tokens.sampledWallpaperLuminance,
             dropShadowEnabled = tokens.isTransparentBacked,
-            shadowColor = tokens.iconDropShadowColor,
+            shadowColor = tokens.accentDropShadowColor,
         )
         Spacer(modifier = Modifier.width(2.5.dp))
         Text(
             text = "$batteryPercent%",
             style = MaterialTheme.typography.labelMedium.copy(
                 fontFamily = fontFamily,
-                fontWeight = resolveSmartDesktopFontWeight(batteryTint, FontWeight.SemiBold),
+                fontWeight = resolveSmartDesktopFontWeight(labelTint, FontWeight.SemiBold),
                 fontSize = fontSizeSp.sp,
                 lineHeight = (fontSizeSp * 1.2f).sp,
                 shadow = tokens.secondaryTextShadow,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),
-            color = batteryTint,
+            color = labelTint,
             maxLines = 1,
             softWrap = false,
         )
@@ -441,22 +433,22 @@ private fun CompactWeatherBottomBar(
                 VeilAdaptiveIcon(
                     imageVector = Icons.Rounded.LocationOn,
                     contentDescription = stringResource(R.string.cd_weather_icon),
-                    tint = tokens.precipAccentColor,
+                    tint = tokens.adaptiveAccentColor,
                     iconSize = (fontSizeSp * 1.25f).dp,
-                    dropShadowEnabled = tokens.isTransparentBacked,
-                    shadowColor = tokens.iconDropShadowColor,
+                    dropShadowEnabled = true,
+                    shadowColor = tokens.accentDropShadowColor,
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = stringResource(R.string.weather_tap_enable),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.precipAccentColor, FontWeight.Medium),
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.adaptiveAccentColor, FontWeight.Medium),
                         fontSize = fontSizeSp.sp,
-                        shadow = tokens.secondaryTextShadow,
+                        shadow = tokens.accentTextShadow,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                     ),
-                    color = tokens.precipAccentColor,
+                    color = tokens.adaptiveAccentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

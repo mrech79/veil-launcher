@@ -526,15 +526,17 @@ fun MyApplicationTheme(
     val customMasterAccent = remember(masterAccentColorArgb) {
         UnifiedVeilColorScale.colorFromArgb(masterAccentColorArgb)
     }
-    val activeAccent = when {
+    val activeAccentBase = when {
         dynamicWallpaperAccent -> veilAccent
-        customMasterAccent != null -> resolveAdaptiveColor(
-            baseColor = customMasterAccent,
-            backgroundLuminance = if (effectiveIsLightWallpaper) 0.78f else 0.18f,
+        customMasterAccent != null -> customMasterAccent
+        else -> VeilLuminousSkyBlue
+    }
+    val activeAccent = remember(activeAccentBase, adaptiveContrast) {
+        resolveAdaptiveAccentColor(
+            baseColor = activeAccentBase,
+            backgroundLuminance = adaptiveContrast.wallpaperLuminance,
             adaptive = adaptiveContrast,
-            allowLightSurfaceDeepening = false,
         )
-        else -> VeilIceCyan
     }
     val colorScheme = remember(activeAccent) { veilColorScheme(activeAccent) }
 

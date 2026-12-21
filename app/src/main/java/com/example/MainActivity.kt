@@ -1142,6 +1142,7 @@ class MainActivity : ComponentActivity() {
                             timeText = state.timeText,
                             dateText = state.dateText,
                             batteryPercent = state.batteryPercent,
+                            isCharging = state.isCharging,
                             musicPlayback = state.musicPlayback,
                             musicApp = state.musicApp,
                             activeAlerts = state.activeAlerts,
