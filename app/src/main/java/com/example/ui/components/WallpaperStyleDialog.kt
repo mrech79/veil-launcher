@@ -506,6 +506,11 @@ fun WallpaperStyleDialog(
                             hubState.sourceKind == com.example.model.WallpaperSourceKind.VIDEO
                         },
                         isSolarShuffle = if (isPhotoModal) hubState.isPhotoSolarShuffle else hubState.isVideoSolarShuffle,
+                        brightnessScores = if (isPhotoModal) {
+                            hubState.photoBrightnessScores
+                        } else {
+                            hubState.videoBrightnessScores
+                        },
                         isBusy = isBusy,
                         accentColor = accentColor,
                         dayNightSplitPercent = hubState.dayNightSplitPercent,

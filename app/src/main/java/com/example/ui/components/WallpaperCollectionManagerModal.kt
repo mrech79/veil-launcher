@@ -35,8 +35,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,7 +46,9 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -110,6 +113,8 @@ enum class WallpaperCollectionKind {
 private val ModalContainerShape = RoundedCornerShape(24.dp)
 private val GridTileShape = RoundedCornerShape(14.dp)
 private val DestructiveRed = Color(0xFFF87171)
+private val DaySectionAmber = Color(0xFFFBBF24)
+private val NightSectionIndigo = Color(0xFF93C5FD)
 
 @Composable
 internal fun WallpaperCollectionManagerModal(
@@ -119,6 +124,7 @@ internal fun WallpaperCollectionManagerModal(
     activeIndex: Int,
     isCollectionActive: Boolean,
     isSolarShuffle: Boolean,
+    brightnessScores: Map<String, Float> = emptyMap(),
     isBusy: Boolean,
     accentColor: Color,
     dayNightSplitPercent: Int = WallpaperShuffleResolver.DEFAULT_DAY_SPLIT_PERCENT,
@@ -420,6 +426,13 @@ internal fun WallpaperCollectionManagerModal(
                         }
                     } else {
                         val safeActiveIdx = ((activeIndex % itemPaths.size) + itemPaths.size) % itemPaths.size
+                        val partition = remember(itemPaths, brightnessScores, sliderDayPercent) {
+                            WallpaperShuffleResolver.partitionByBrightness(
+                                paths = itemPaths,
+                                brightnessScores = brightnessScores,
+                                daySplitPercent = sliderDayPercent,
+                            )
+                        }
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 100.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -430,25 +443,79 @@ internal fun WallpaperCollectionManagerModal(
                                 .weight(1f)
                                 .testTag("collection_manager_grid"),
                         ) {
-                            itemsIndexed(
-                                items = itemPaths,
-                                key = { index, path -> "${index}_$path" },
-                            ) { index, path ->
-                                val itemName = itemNames.getOrNull(index)?.takeIf { it.isNotBlank() }
-                                    ?: path.substringAfterLast('/')
-                                val isCurrentItem = isCollectionActive && index == safeActiveIdx
-                                CollectionThumbnailTile(
-                                    kind = kind,
-                                    mediaPath = path,
-                                    displayName = itemName,
-                                    isActive = isCurrentItem,
-                                    isPinned = !isSolarShuffle,
-                                    accentColor = accentColor,
-                                    enabled = !isBusy,
-                                    index = index,
-                                    onSelect = { onSelectItem(index) },
-                                    onRemove = { onRemoveItem(index) },
-                                )
+                            if (partition.dayIndices.isNotEmpty()) {
+                                item(
+                                    key = "section_header_day",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    CollectionSectionHeader(
+                                        isDay = true,
+                                        count = partition.dayIndices.size,
+                                        onSurfaceColor = onSurfaceColor,
+                                    )
+                                }
+                                items(
+                                    items = partition.dayIndices,
+                                    key = { originalIndex -> "${originalIndex}_${itemPaths[originalIndex]}" },
+                                ) { originalIndex ->
+                                    val path = itemPaths[originalIndex]
+                                    val itemName = itemNames.getOrNull(originalIndex)?.takeIf { it.isNotBlank() }
+                                        ?: path.substringAfterLast('/')
+                                    val isCurrentItem = isCollectionActive && originalIndex == safeActiveIdx
+                                    val score = brightnessScores[path] ?: WallpaperShuffleResolver.DEFAULT_BRIGHTNESS_SCORE
+                                    CollectionThumbnailTile(
+                                        kind = kind,
+                                        mediaPath = path,
+                                        displayName = itemName,
+                                        brightnessScore = score,
+                                        isDaySection = true,
+                                        isActive = isCurrentItem,
+                                        isPinned = !isSolarShuffle,
+                                        accentColor = accentColor,
+                                        enabled = !isBusy,
+                                        index = originalIndex,
+                                        onSelect = { onSelectItem(originalIndex) },
+                                        onRemove = { onRemoveItem(originalIndex) },
+                                    )
+                                }
+                            }
+
+                            if (partition.nightIndices.isNotEmpty()) {
+                                item(
+                                    key = "section_header_night",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    CollectionSectionHeader(
+                                        isDay = false,
+                                        count = partition.nightIndices.size,
+                                        onSurfaceColor = onSurfaceColor,
+                                        modifier = Modifier.padding(top = 6.dp),
+                                    )
+                                }
+                                items(
+                                    items = partition.nightIndices,
+                                    key = { originalIndex -> "${originalIndex}_${itemPaths[originalIndex]}" },
+                                ) { originalIndex ->
+                                    val path = itemPaths[originalIndex]
+                                    val itemName = itemNames.getOrNull(originalIndex)?.takeIf { it.isNotBlank() }
+                                        ?: path.substringAfterLast('/')
+                                    val isCurrentItem = isCollectionActive && originalIndex == safeActiveIdx
+                                    val score = brightnessScores[path] ?: WallpaperShuffleResolver.DEFAULT_BRIGHTNESS_SCORE
+                                    CollectionThumbnailTile(
+                                        kind = kind,
+                                        mediaPath = path,
+                                        displayName = itemName,
+                                        brightnessScore = score,
+                                        isDaySection = false,
+                                        isActive = isCurrentItem,
+                                        isPinned = !isSolarShuffle,
+                                        accentColor = accentColor,
+                                        enabled = !isBusy,
+                                        index = originalIndex,
+                                        onSelect = { onSelectItem(originalIndex) },
+                                        onRemove = { onRemoveItem(originalIndex) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -509,10 +576,64 @@ internal fun WallpaperCollectionManagerModal(
 }
 
 @Composable
+private fun CollectionSectionHeader(
+    isDay: Boolean,
+    count: Int,
+    onSurfaceColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val badgeTint = if (isDay) DaySectionAmber else NightSectionIndigo
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .testTag(if (isDay) "collection_section_header_day" else "collection_section_header_night"),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(badgeTint.copy(alpha = 0.16f)),
+        ) {
+            Icon(
+                imageVector = if (isDay) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
+                contentDescription = null,
+                tint = badgeTint,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+        Text(
+            text = stringResource(
+                if (isDay) {
+                    R.string.wallpaper_collection_section_day
+                } else {
+                    R.string.wallpaper_collection_section_night
+                },
+                count,
+            ),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = onSurfaceColor,
+            maxLines = 1,
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(VeilHairline),
+        )
+    }
+}
+
+@Composable
 private fun CollectionThumbnailTile(
     kind: WallpaperCollectionKind,
     mediaPath: String,
     displayName: String,
+    brightnessScore: Float,
+    isDaySection: Boolean,
     isActive: Boolean,
     isPinned: Boolean,
     accentColor: Color,
@@ -632,13 +753,15 @@ private fun CollectionThumbnailTile(
             }
         }
 
-        // Bottom active pill / name
+        // Bottom active pill and compact brightness percentage badge
+        val brightnessPercent = (brightnessScore.coerceIn(0f, 1f) * 100f).roundToInt().coerceIn(0, 100)
+        val brightnessTint = if (isDaySection) DaySectionAmber else NightSectionIndigo
         Column(
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
         ) {
             if (isActive) {
                 Surface(
@@ -663,13 +786,37 @@ private fun CollectionThumbnailTile(
                     )
                 }
             }
-            Text(
-                text = displayName,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = Color.White.copy(alpha = 0.9f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.Black.copy(alpha = 0.64f),
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.18f)),
+                modifier = Modifier.testTag("collection_item_brightness_$index"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isDaySection) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
+                        contentDescription = null,
+                        tint = brightnessTint,
+                        modifier = Modifier.size(10.dp),
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.wallpaper_collection_brightness_badge,
+                            brightnessPercent,
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = Color.White.copy(alpha = 0.94f),
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

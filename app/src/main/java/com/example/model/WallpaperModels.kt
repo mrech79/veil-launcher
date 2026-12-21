@@ -998,6 +998,37 @@ object WallpaperShuffleResolver {
         return (nowMs + offsetMs) / 86_400_000L
     }
 
+    data class DayNightPartition(
+        val dayIndices: List<Int>,
+        val nightIndices: List<Int>,
+    )
+
+    /**
+     * Partitions [paths] into Day (brightest to darkest) and Night (brightest to darkest,
+     * immediately below the Day/Night boundary) index lists using the exact Solar Shuffle
+     * brightness-sorting and [daySplitPercent] split rules.
+     */
+    fun partitionByBrightness(
+        paths: List<String>,
+        brightnessScores: Map<String, Float>,
+        daySplitPercent: Int = DEFAULT_DAY_SPLIT_PERCENT,
+    ): DayNightPartition {
+        val count = paths.size
+        if (count == 0) return DayNightPartition(emptyList(), emptyList())
+        if (count == 1) return DayNightPartition(dayIndices = listOf(0), nightIndices = emptyList())
+        val sortedAsc = paths.indices.sortedWith(
+            compareBy<Int>(
+                { brightnessScores[paths[it]] ?: DEFAULT_BRIGHTNESS_SCORE },
+                { it },
+            ),
+        )
+        val (dayCount, nightCount) = computePoolCounts(count, daySplitPercent)
+        return DayNightPartition(
+            dayIndices = sortedAsc.takeLast(dayCount).asReversed(),
+            nightIndices = sortedAsc.take(nightCount).asReversed(),
+        )
+    }
+
     /**
      * Sorts [paths] by cached luminance score and returns the indices belonging to the active
      * [window]:
@@ -1014,16 +1045,14 @@ object WallpaperShuffleResolver {
         val count = paths.size
         if (count == 0) return emptyList()
         if (count == 1) return listOf(0)
-        val sortedAsc = paths.indices.sortedWith(
-            compareBy<Int>(
-                { brightnessScores[paths[it]] ?: DEFAULT_BRIGHTNESS_SCORE },
-                { it },
-            ),
+        val partition = partitionByBrightness(
+            paths = paths,
+            brightnessScores = brightnessScores,
+            daySplitPercent = daySplitPercent,
         )
-        val (dayCount, nightCount) = computePoolCounts(count, daySplitPercent)
         return when (window) {
-            SolarWindow.DAYTIME -> sortedAsc.takeLast(dayCount)
-            SolarWindow.EVENING_NIGHT -> sortedAsc.take(nightCount)
+            SolarWindow.DAYTIME -> partition.dayIndices.asReversed()
+            SolarWindow.EVENING_NIGHT -> partition.nightIndices.asReversed()
         }
     }
 
