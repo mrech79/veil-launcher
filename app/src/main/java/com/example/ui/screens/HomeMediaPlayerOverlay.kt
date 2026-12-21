@@ -99,7 +99,6 @@ internal fun FreeformMusicPlayerItem(
     var liveXdp by remember { mutableFloatStateOf(savedXdp) }
     var liveYdp by remember { mutableFloatStateOf(savedYdp) }
     var isDragging by remember { mutableStateOf(false) }
-    var isHorizontalSwiping by remember { mutableStateOf(false) }
     var isDismissing by remember { mutableStateOf(false) }
     var activeSwipePx by remember { mutableStateOf<Float?>(null) }
     val swipeOffsetAnimatable = remember { Animatable(0f) }
@@ -206,7 +205,7 @@ internal fun FreeformMusicPlayerItem(
                 scaleX = dragScale
                 scaleY = dragScale
                 shadowElevation = if (isDragging) with(density) { 18.dp.toPx() } else 0f
-                shape = RoundedCornerShape(20.dp)
+                shape = RoundedCornerShape(24.dp)
             }
             .widthIn(max = minOf(canvasMaxWidthDp, 320f).dp)
             .zIndex(if (isDragging) 25f else 1f)
@@ -272,7 +271,6 @@ internal fun FreeformMusicPlayerItem(
                     }
 
                     if (startedHorizontalSwipe && !isDragging) {
-                        isHorizontalSwiping = true
                         val baseOffsetPx = swipeOffsetAnimatable.value
                         val widthPx = with(density) { measuredWidthDp.dp.toPx() }.coerceAtLeast(1f)
                         val distanceThresholdPx = widthPx * 0.30f
@@ -289,7 +287,6 @@ internal fun FreeformMusicPlayerItem(
                             val change = event.changes.firstOrNull { it.id == down.id }
                             if (change == null) {
                                 event.changes.forEach { it.consume() }
-                                isHorizontalSwiping = false
                                 val finalPx = activeSwipePx ?: swipeOffsetAnimatable.value
                                 coroutineScope.launch {
                                     swipeOffsetAnimatable.snapTo(finalPx)
@@ -307,7 +304,6 @@ internal fun FreeformMusicPlayerItem(
                             val currentDragPx = baseOffsetPx + (currentRootPos.x - anchorRootPos.x)
 
                             if (!change.pressed) {
-                                isHorizontalSwiping = false
                                 val velocityX = velocityTracker.calculateVelocity().x
                                 val shouldDismissLeft =
                                     (currentDragPx <= -distanceThresholdPx && velocityX < flingVelocityThresholdPx) ||
