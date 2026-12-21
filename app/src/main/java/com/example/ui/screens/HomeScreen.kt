@@ -3059,6 +3059,7 @@ internal fun UnreadIndicatorDot(
     count: Int = 1,
     withDarkBorder: Boolean = false,
     scale: Float = 1f,
+    scaleProvider: (() -> Float)? = null,
 ) {
     val accentColor = LocalVeilAccent.current
     val cdUnread = stringResource(R.string.cd_unread_indicator)
@@ -3068,8 +3069,9 @@ internal fun UnreadIndicatorDot(
             contentAlignment = Alignment.Center,
             modifier = modifier
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    val resolvedScale = scaleProvider?.invoke() ?: scale
+                    scaleX = resolvedScale
+                    scaleY = resolvedScale
                 }
                 .heightIn(min = 16.dp)
                 .widthIn(min = 16.dp)
@@ -3097,8 +3099,9 @@ internal fun UnreadIndicatorDot(
         Box(
             modifier = modifier
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    val resolvedScale = scaleProvider?.invoke() ?: scale
+                    scaleX = resolvedScale
+                    scaleY = resolvedScale
                 }
                 .size(size)
                 .drawBehind {

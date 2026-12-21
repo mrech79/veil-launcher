@@ -167,25 +167,6 @@ fun BedtimeSpotifyRadialOverlay(
         onDismiss()
     }
 
-    val shimmerTransition = rememberInfiniteTransition(label = "bedtime_spotify_radial_shimmer")
-    val shimmerAngle by shimmerTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "bedtime_radial_shimmer_rotation",
-    )
-    val shimmerPulse by shimmerTransition.animateFloat(
-        initialValue = 0.86f,
-        targetValue = 1.14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "bedtime_radial_shimmer_pulse",
-    )
     val spotlightAlpha by animateFloatAsState(
         targetValue = if (activeSlot != null) 1f else 0f,
         animationSpec = tween(durationMillis = 140),
@@ -217,6 +198,26 @@ fun BedtimeSpotifyRadialOverlay(
             .fillMaxSize()
             .testTag("bedtime_spotify_radial_overlay"),
     ) {
+        val shimmerTransition = rememberInfiniteTransition(label = "bedtime_spotify_radial_shimmer")
+        val shimmerAngleState = shimmerTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "bedtime_radial_shimmer_rotation",
+        )
+        val shimmerPulseState = shimmerTransition.animateFloat(
+            initialValue = 0.86f,
+            targetValue = 1.14f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1050, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "bedtime_radial_shimmer_pulse",
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -235,6 +236,8 @@ fun BedtimeSpotifyRadialOverlay(
             // 1) Frosted radial scrim + spotlight beam matching Veil's 5-way fan design
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val origin = layout.originPx
+                val shimmerAngle = shimmerAngleState.value
+                val shimmerPulse = shimmerPulseState.value
 
                 val outerBackdropRadius = layout.radiusPx + 84.dp.toPx()
                 drawCircle(

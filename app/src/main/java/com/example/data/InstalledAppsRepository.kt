@@ -19,13 +19,13 @@ import android.provider.Settings
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.model.AppItem
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicReference
 
 class InstalledAppsRepository(
     private val context: Context,
@@ -35,13 +35,14 @@ class InstalledAppsRepository(
     private val userManager =
         context.getSystemService(Context.USER_SERVICE) as UserManager
     private val myUserHandle: UserHandle = Process.myUserHandle()
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun observeInstalledApps(): Flow<List<AppItem>> = callbackFlow {
+        val activeRefreshJob = AtomicReference<Job?>(null)
         fun emitLatest() {
-            ioScope.launch {
+            val job = launch(Dispatchers.IO) {
                 trySend(loadAllLaunchableApps())
             }
+            activeRefreshJob.getAndSet(job)?.cancel()
         }
 
         val callback = object : LauncherApps.Callback() {
@@ -65,6 +66,7 @@ class InstalledAppsRepository(
         emitLatest()
 
         awaitClose {
+            activeRefreshJob.getAndSet(null)?.cancel()
             launcherApps.unregisterCallback(callback)
         }
     }

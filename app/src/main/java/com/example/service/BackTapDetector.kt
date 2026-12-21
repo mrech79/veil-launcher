@@ -7,6 +7,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.os.VibrationEffect
@@ -707,6 +708,8 @@ class BackTapDetector(
         get() = gyroscopeSensor != null
 
     private val stateLock = Any()
+    private var sensorThread: HandlerThread? = null
+    private var sensorHandler: Handler? = null
     private var firstTapTimestampMs: Long = -1L
     private var secondTapTimestampMs: Long = -1L
     private var pendingDoubleTapToken: Long = 0L
@@ -714,7 +717,8 @@ class BackTapDetector(
     private var cooldownUntilMs: Long = -1L
 
     /**
-     * Registers high-rate (~200 Hz / 5000 us) acceleration and gyroscope listeners.
+     * Registers high-rate (~200 Hz / 5000 us) acceleration and gyroscope listeners on a
+     * dedicated background [HandlerThread].
      * Gracefully skips gyro gating only if the device has no gyroscope.
      * Idempotent: calling when already started returns true without re-registering.
      */
@@ -722,20 +726,28 @@ class BackTapDetector(
         val manager = sensorManager ?: return false
         val accelSensor = activeAccelerationSensor ?: return false
         val pendingToCancel: Runnable?
+        var threadToQuitOnFailure: HandlerThread? = null
         val registered: Boolean
         synchronized(stateLock) {
             if (isRunning) return true
             pendingToCancel = resetStateLocked()
+            val thread = HandlerThread("BackTapSensorThread").apply { start() }
+            val handler = Handler(thread.looper)
             val accelRegistered = runCatching {
-                manager.registerListener(this, accelSensor, SENSOR_SAMPLING_PERIOD_US)
+                manager.registerListener(this, accelSensor, SENSOR_SAMPLING_PERIOD_US, handler)
             }.getOrDefault(false)
             if (!accelRegistered) {
+                threadToQuitOnFailure = thread
+                sensorThread = null
+                sensorHandler = null
                 isRunning = false
                 registered = false
             } else {
+                sensorThread = thread
+                sensorHandler = handler
                 val gyroRegistered = gyroscopeSensor?.let { gyro ->
                     runCatching {
-                        manager.registerListener(this, gyro, SENSOR_SAMPLING_PERIOD_US)
+                        manager.registerListener(this, gyro, SENSOR_SAMPLING_PERIOD_US, handler)
                     }.getOrDefault(false)
                 } ?: false
                 signalProcessor.gyroscopeEnabled = gyroRegistered
@@ -744,22 +756,31 @@ class BackTapDetector(
             }
         }
         pendingToCancel?.let { mainHandler.removeCallbacks(it) }
+        threadToQuitOnFailure?.quitSafely()
         return registered
     }
 
     /**
-     * Unregisters all sensor listeners and clears any pending tap/cooldown state.
+     * Unregisters all sensor listeners, shuts down the sensor thread, and clears any pending state.
      */
     fun stop() {
         val pendingToCancel: Runnable?
+        val threadToQuit: HandlerThread?
+        val handlerToClear: Handler?
         synchronized(stateLock) {
             if (isRunning) {
                 runCatching { sensorManager?.unregisterListener(this) }
                 isRunning = false
             }
+            threadToQuit = sensorThread
+            handlerToClear = sensorHandler
+            sensorThread = null
+            sensorHandler = null
             pendingToCancel = resetStateLocked()
         }
         pendingToCancel?.let { mainHandler.removeCallbacks(it) }
+        handlerToClear?.removeCallbacksAndMessages(null)
+        threadToQuit?.quitSafely()
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
@@ -877,9 +898,17 @@ class BackTapDetector(
         }
 
         when (result.event) {
-            BackTapSignalProcessor.TapEvent.TRIPLE_TAP -> onTripleTap()
-            BackTapSignalProcessor.TapEvent.DOUBLE_TAP -> onDoubleTap()
+            BackTapSignalProcessor.TapEvent.TRIPLE_TAP -> dispatchOnMain(onTripleTap)
+            BackTapSignalProcessor.TapEvent.DOUBLE_TAP -> dispatchOnMain(onDoubleTap)
             else -> Unit
+        }
+    }
+
+    private fun dispatchOnMain(action: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action()
+        } else {
+            mainHandler.post(action)
         }
     }
 

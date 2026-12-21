@@ -15,6 +15,7 @@ import com.example.model.ContactBubbleFilterMode
 import com.example.model.DeviceContact
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.InputStream
 
 class ContactsRepository(
     private val context: Context,
@@ -149,22 +150,67 @@ class ContactsRepository(
     ): ImageBitmap? {
         val resolver = context.contentResolver
         if (!photoUri.isNullOrBlank()) {
-            val fromUri = runCatching {
-                resolver.openInputStream(Uri.parse(photoUri))?.use { stream ->
-                    BitmapFactory.decodeStream(stream)
-                }
-            }.getOrNull()
-            if (fromUri != null) return fromUri.asImageBitmap()
+            val parsedUri = Uri.parse(photoUri)
+            val fromUri = decodeDownsampledPhoto {
+                resolver.openInputStream(parsedUri)
+            }
+            if (fromUri != null) return fromUri
+        }
+        val contactUri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
+        return decodeDownsampledPhoto {
+            ContactsContract.Contacts.openContactPhotoInputStream(resolver, contactUri, true)
+        }
+    }
+
+    private fun decodeDownsampledPhoto(
+        targetSizePx: Int = CONTACT_PHOTO_TARGET_PX,
+        openStream: () -> InputStream?,
+    ): ImageBitmap? {
+        val boundsOptions = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+        val probed = runCatching {
+            openStream()?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOptions)
+                true
+            } ?: false
+        }.getOrDefault(false)
+        if (!probed || boundsOptions.outWidth <= 0 || boundsOptions.outHeight <= 0) {
+            return null
+        }
+
+        val decodeOptions = BitmapFactory.Options().apply {
+            inSampleSize = calculateInSampleSize(
+                outWidth = boundsOptions.outWidth,
+                outHeight = boundsOptions.outHeight,
+                targetSizePx = targetSizePx,
+            )
         }
         return runCatching {
-            val contactUri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
-            ContactsContract.Contacts.openContactPhotoInputStream(resolver, contactUri, true)?.use { stream ->
-                BitmapFactory.decodeStream(stream)
+            openStream()?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOptions)
             }?.asImageBitmap()
         }.getOrNull()
     }
 
+    private fun calculateInSampleSize(
+        outWidth: Int,
+        outHeight: Int,
+        targetSizePx: Int,
+    ): Int {
+        var sampleSize = 1
+        if (outHeight > targetSizePx || outWidth > targetSizePx) {
+            val halfHeight = outHeight / 2
+            val halfWidth = outWidth / 2
+            while (halfHeight / sampleSize >= targetSizePx && halfWidth / sampleSize >= targetSizePx) {
+                sampleSize *= 2
+            }
+        }
+        return sampleSize
+    }
+
     companion object {
+        private const val CONTACT_PHOTO_TARGET_PX = 128
         fun computeInitials(name: String): String {
             val parts = name.trim()
                 .split(Regex("\\s+"))

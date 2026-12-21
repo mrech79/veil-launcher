@@ -1678,9 +1678,9 @@ class VeilNotificationListener : NotificationListenerService() {
                 } else if (!key.isNullOrBlank()) {
                     activeReplyableByKey.remove(key)
                 }
+                publishSnapshotLocked(isConnected = activeInstance != null)
             }
         }
-        syncFromActiveNotifications(preserveIfUnavailable = true)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -1701,9 +1701,9 @@ class VeilNotificationListener : NotificationListenerService() {
                     activeRawPackagesByKey.remove(key)
                     activeBedtimeNotificationKeys.remove(key)
                 }
+                publishSnapshotLocked(isConnected = activeInstance != null)
             }
         }
-        syncFromActiveNotifications(preserveIfUnavailable = true)
     }
 
     private fun syncFromActiveNotifications(preserveIfUnavailable: Boolean = false) {

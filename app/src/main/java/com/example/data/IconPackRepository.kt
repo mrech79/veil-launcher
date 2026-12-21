@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.model.AppItem
@@ -24,7 +25,7 @@ class IconPackRepository(
     private val packageManager: PackageManager = context.packageManager
     private val parsedAppFilterCache = ConcurrentHashMap<String, ParsedIconPack>()
     private val drawableListCache = ConcurrentHashMap<String, List<String>>()
-    private val bitmapCache = ConcurrentHashMap<String, ImageBitmap>()
+    private val bitmapCache = LruCache<String, ImageBitmap>(BITMAP_CACHE_MAX_ENTRIES)
 
     private data class ParsedIconPack(
         val componentMap: Map<String, String>,
@@ -160,7 +161,7 @@ class IconPackRepository(
         drawableName: String,
     ): ImageBitmap? = withContext(Dispatchers.IO) {
         val cacheKey = "$packPackage/$drawableName"
-        bitmapCache[cacheKey]?.let { return@withContext it }
+        bitmapCache.get(cacheKey)?.let { return@withContext it }
         val resources = runCatching { packageManager.getResourcesForApplication(packPackage) }
             .getOrNull() ?: return@withContext null
         loadBitmapFromResources(resources, packPackage, drawableName)
@@ -223,6 +224,7 @@ class IconPackRepository(
     }
 
     companion object {
+        private const val BITMAP_CACHE_MAX_ENTRIES = 120
         private val NON_ALNUM_REGEX = Regex("[^a-z0-9]")
         private val VARIANT_SUFFIX_REGEX = Regex("(_alt\\d*|_line\\d*|_icon\\d*|_v\\d+|_\\d+)$", RegexOption.IGNORE_CASE)
         private val GENERIC_PACKAGE_TAILS = setOf("android", "google", "app", "mobile", "lite", "pro", "client", "free")
@@ -312,7 +314,7 @@ class IconPackRepository(
         drawableName: String,
     ): ImageBitmap? {
         val cacheKey = "$packPackage/$drawableName"
-        bitmapCache[cacheKey]?.let { return it }
+        bitmapCache.get(cacheKey)?.let { return it }
 
         val cleanName = drawableName.substringBeforeLast('.')
         val resId = resources.getIdentifier(cleanName, "drawable", packPackage)
@@ -326,7 +328,7 @@ class IconPackRepository(
 
         val imageBitmap = drawableToImageBitmap(drawable, maxSizePx = 128)
         if (imageBitmap != null) {
-            bitmapCache[cacheKey] = imageBitmap
+            bitmapCache.put(cacheKey, imageBitmap)
         }
         return imageBitmap
     }

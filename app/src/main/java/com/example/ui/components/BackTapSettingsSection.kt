@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -41,7 +43,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -85,10 +86,12 @@ import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val METER_MAX_MPS2 = 10f
 private const val CALIBRATION_PING_DEBOUNCE_MS = 90L
+private const val CALIBRATION_LIVE_Z_THROTTLE_MS = 33L
 
 @Composable
 fun BackTapSettingsContent(
@@ -575,7 +578,14 @@ private fun BackTapCalibrationTestArea(
     var isSpikeLit by remember { mutableStateOf(false) }
     var isDoubleTapLit by remember { mutableStateOf(false) }
     var isTripleTapLit by remember { mutableStateOf(false) }
-    var lastPingElapsedMs by remember { mutableLongStateOf(0L) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val sampleThrottle = remember {
+        object {
+            var lastUiUpdateMs: Long = 0L
+            var lastPublishedZ: Float = 0f
+            var lastPingElapsedMs: Long = 0L
+        }
+    }
 
     val detector = remember(context) {
         BackTapDetector(
@@ -583,14 +593,30 @@ private fun BackTapCalibrationTestArea(
             initialThreshold = threshold,
             initialWaitForTripleTap = waitForTripleTap,
             onZSample = { absZ, exceeded ->
-                liveZ = absZ
+                val now = SystemClock.elapsedRealtime()
                 if (exceeded) {
-                    lastSpikeZ = absZ
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - lastPingElapsedMs >= CALIBRATION_PING_DEBOUNCE_MS) {
-                        lastPingElapsedMs = now
+                    sampleThrottle.lastUiUpdateMs = now
+                    sampleThrottle.lastPublishedZ = absZ
+                    val shouldPing = now - sampleThrottle.lastPingElapsedMs >= CALIBRATION_PING_DEBOUNCE_MS
+                    if (shouldPing) {
+                        sampleThrottle.lastPingElapsedMs = now
                         BackTapHaptics.triggerCalibrationPing(context)
-                        spikeFlashTick += 1
+                    }
+                    mainHandler.post {
+                        liveZ = absZ
+                        lastSpikeZ = absZ
+                        if (shouldPing) {
+                            spikeFlashTick += 1
+                        }
+                    }
+                } else if (now - sampleThrottle.lastUiUpdateMs >= CALIBRATION_LIVE_Z_THROTTLE_MS &&
+                    absZ != sampleThrottle.lastPublishedZ &&
+                    (absZ == 0f || abs(absZ - sampleThrottle.lastPublishedZ) >= 0.01f)
+                ) {
+                    sampleThrottle.lastUiUpdateMs = now
+                    sampleThrottle.lastPublishedZ = absZ
+                    mainHandler.post {
+                        liveZ = absZ
                     }
                 }
             },
@@ -621,10 +647,12 @@ private fun BackTapCalibrationTestArea(
             detector.start()
         } else {
             detector.stop()
+            mainHandler.removeCallbacksAndMessages(null)
             VeilNotificationListener.setBackTapCalibrationActive(false)
         }
         onDispose {
             detector.stop()
+            mainHandler.removeCallbacksAndMessages(null)
             VeilNotificationListener.setBackTapCalibrationActive(false)
         }
     }
@@ -666,7 +694,7 @@ private fun BackTapCalibrationTestArea(
         animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "back_tap_test_border",
     )
-    val animatedMeterFraction by animateFloatAsState(
+    val animatedMeterFractionState = animateFloatAsState(
         targetValue = (liveZ / METER_MAX_MPS2).coerceIn(0f, 1f),
         animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
         label = "back_tap_z_meter",
@@ -752,7 +780,7 @@ private fun BackTapCalibrationTestArea(
                     cornerRadius = trackRadius,
                 )
 
-                val fillWidth = (size.width * animatedMeterFraction).coerceAtLeast(0f)
+                val fillWidth = (size.width * animatedMeterFractionState.value).coerceAtLeast(0f)
                 if (fillWidth > 0f) {
                     val fillBrush = Brush.horizontalGradient(
                         colors = listOf(

@@ -89,6 +89,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -891,7 +892,7 @@ internal fun PinnedOpenFolderOverlay(
                         val hasUnreadAppInFolder = !isReordering &&
                             state.preferences.showNotificationDots &&
                             draggableApps.any { it.badgeKey() in folderUi.unreadBadgeKeys }
-                        val notifPhase by if (hasUnreadAppInFolder) {
+                        val notifPhaseState: State<Float> = if (hasUnreadAppInFolder) {
                             rememberInfiniteTransition(label = "folder_unread_sync").animateFloat(
                                 initialValue = 0f,
                                 targetValue = 1f,
@@ -904,27 +905,16 @@ internal fun PinnedOpenFolderOverlay(
                         } else {
                             remember { mutableFloatStateOf(0f) }
                         }
-                        val beatActive = hasUnreadAppInFolder && notifPhase <= 0.46f
-                        val beatProgress = if (beatActive) notifPhase / 0.46f else 0f
-                        val unreadBounceYPx = if (beatActive) {
-                            with(density) { (-7f * sin(beatProgress * PI).toFloat()).dp.toPx() }
-                        } else {
-                            0f
-                        }
-                        val unreadVibrationXPx = if (beatActive) {
-                            with(density) { (2.4f * sin(beatProgress * 6f * PI).toFloat()).dp.toPx() }
-                        } else {
-                            0f
-                        }
-                        val unreadVibrationRotDeg = if (beatActive) {
-                            4.5f * sin(beatProgress * 6f * PI).toFloat()
-                        } else {
-                            0f
-                        }
-                        val syncedDotScale = if (beatActive) {
-                            1f + 0.50f * sin(beatProgress * PI).toFloat()
-                        } else {
-                            1f
+                        val unreadDotScaleProvider = remember(hasUnreadAppInFolder, notifPhaseState) {
+                            {
+                                val phase = notifPhaseState.value
+                                if (hasUnreadAppInFolder && phase <= 0.46f) {
+                                    val beatProgress = phase / 0.46f
+                                    1f + 0.50f * sin(beatProgress * PI).toFloat()
+                                } else {
+                                    1f
+                                }
+                            }
                         }
 
                         if (isReordering) {
@@ -1230,9 +1220,21 @@ internal fun PinnedOpenFolderOverlay(
                                                     contentAlignment = Alignment.Center,
                                                     modifier = Modifier.graphicsLayer {
                                                         if (appHasUnread && !isReordering) {
-                                                            translationX = unreadVibrationXPx
-                                                            translationY = unreadBounceYPx
-                                                            rotationZ = unreadVibrationRotDeg
+                                                            val phase = notifPhaseState.value
+                                                            if (hasUnreadAppInFolder && phase <= 0.46f) {
+                                                                val beatProgress = phase / 0.46f
+                                                                translationX = (2.4f * sin(beatProgress * 6f * PI).toFloat()).dp.toPx()
+                                                                translationY = (-7f * sin(beatProgress * PI).toFloat()).dp.toPx()
+                                                                rotationZ = 4.5f * sin(beatProgress * 6f * PI).toFloat()
+                                                            } else {
+                                                                translationX = 0f
+                                                                translationY = 0f
+                                                                rotationZ = 0f
+                                                            }
+                                                        } else {
+                                                            translationX = 0f
+                                                            translationY = 0f
+                                                            rotationZ = 0f
                                                         }
                                                     },
                                                 ) {
@@ -1252,7 +1254,7 @@ internal fun PinnedOpenFolderOverlay(
                                                             size = 9.dp,
                                                             count = appUnreadCount,
                                                             withDarkBorder = true,
-                                                            scale = syncedDotScale,
+                                                            scaleProvider = unreadDotScaleProvider,
                                                             modifier = Modifier
                                                                 .align(Alignment.TopEnd)
                                                                 .offset(x = 2.dp, y = (-2).dp)
