@@ -205,6 +205,9 @@ import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperLuminanceSampler
 import com.example.ui.theme.UnreadFolderOrange
+import com.example.model.SeasonalDynamicWeatherMapper
+import com.example.wallpaper.AdaptiveNightDimming
+import com.example.wallpaper.AdaptiveNightDimmingOverlay
 import com.example.wallpaper.WallpaperSpecCanvas
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDarkGlassDeep
@@ -929,26 +932,51 @@ fun HomeScreen(
             }
             .testTag("home_screen_root"),
     ) {
+        val homeWallpaperIsPlaying = !state.isDrawerOpen &&
+            !state.isWallpaperStyleOpen &&
+            !state.isSeasonalStudioOpen
+        val homeBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radialBgBlurDp > 0.5f) {
+            Modifier.blur(
+                radius = radialBgBlurDp.dp,
+                edgeTreatment = BlurredEdgeTreatment.Unbounded,
+            )
+        } else {
+            Modifier
+        }
         if (state.preferences.homeWallpaperSpec.kind != WallpaperKind.SYSTEM &&
             !state.isVeilLiveWallpaperActive
         ) {
             WallpaperSpecCanvas(
                 spec = state.preferences.homeWallpaperSpec,
-                isPlaying = !state.isDrawerOpen &&
-                    !state.isWallpaperStyleOpen &&
-                    !state.isSeasonalStudioOpen,
+                isPlaying = homeWallpaperIsPlaying,
+                hubState = state.preferences.wallpaperHubState,
+                weatherState = state.weatherState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radialBgBlurDp > 0.5f) {
-                            Modifier.blur(
-                                radius = radialBgBlurDp.dp,
-                                edgeTreatment = BlurredEdgeTreatment.Unbounded,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
+                    .then(homeBlurModifier),
+            )
+        } else if (state.isVeilLiveWallpaperActive &&
+            state.preferences.homeWallpaperSpec.kind == WallpaperKind.VIDEO
+        ) {
+            // VeilWallpaperService plays live videos directly via MediaPlayer onto the WallpaperService Surface,
+            // so apply the proportional Adaptive Night Tint & Dimming Pass directly over the Home backdrop layer.
+            val videoBrightness = AdaptiveNightDimming.resolveActiveBrightnessScore(
+                spec = state.preferences.homeWallpaperSpec,
+                hubState = state.preferences.wallpaperHubState,
+            )
+            val (sunriseMinutes, sunsetMinutes) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+                weatherState = state.weatherState,
+                cachedSunriseMinutes = state.preferences.wallpaperHubState.cachedSunriseMinutes,
+                cachedSunsetMinutes = state.preferences.wallpaperHubState.cachedSunsetMinutes,
+            )
+            AdaptiveNightDimmingOverlay(
+                brightnessScore = videoBrightness,
+                sunriseMinutes = sunriseMinutes,
+                sunsetMinutes = sunsetMinutes,
+                isPlaying = homeWallpaperIsPlaying,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(homeBlurModifier),
             )
         }
         val weatherOverlayAlpha by animateFloatAsState(

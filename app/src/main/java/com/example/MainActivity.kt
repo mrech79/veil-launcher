@@ -1423,6 +1423,7 @@ class MainActivity : ComponentActivity() {
             onSelectBuiltInLandscapes = viewModel::selectBuiltInLandscapes,
             onApplyBuiltInLandscapeStatic = viewModel::applyActiveLandscapeAsStaticDraft,
             onAdvanceShuffleNext = viewModel::advanceWallpaperShuffleNext,
+            onSetDayNightSplitPercent = viewModel::setDayNightSplitPercent,
             dynamicWeatherEffectsEnabled = state.preferences.dynamicWeatherWallpaperEnabled,
             onToggleDynamicWeatherEffects = viewModel::setDynamicWeatherWallpaperEnabled,
             onCyclePreviewWeather = viewModel::cyclePreviewWeatherMode,

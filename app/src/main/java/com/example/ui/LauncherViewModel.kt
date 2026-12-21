@@ -2001,6 +2001,18 @@ class LauncherViewModel(
         }
     }
 
+    fun setDayNightSplitPercent(dayPercent: Int) {
+        val clamped = WallpaperShuffleResolver.clampDaySplitPercent(dayPercent)
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            if (currentHub.dayNightSplitPercent == clamped) return@launch
+            prefsRepository.setWallpaperHubState(
+                currentHub.copy(dayNightSplitPercent = clamped),
+            )
+        }
+    }
+
     fun pickPhotosForWallpaper(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
@@ -2059,6 +2071,7 @@ class LauncherViewModel(
                     weatherState = weather,
                     cachedSunriseMinutes = baseHub.cachedSunriseMinutes,
                     cachedSunsetMinutes = baseHub.cachedSunsetMinutes,
+                    daySplitPercent = baseHub.dayNightSplitPercent,
                 )
                 val updatedHub = baseHub.copy(
                     sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
@@ -2135,6 +2148,7 @@ class LauncherViewModel(
                     weatherState = weather,
                     cachedSunriseMinutes = currentHub.cachedSunriseMinutes,
                     cachedSunsetMinutes = currentHub.cachedSunsetMinutes,
+                    daySplitPercent = currentHub.dayNightSplitPercent,
                 ).first
             } else if (wasEmpty) {
                 0
@@ -2439,6 +2453,7 @@ class LauncherViewModel(
                     weatherState = weather,
                     cachedSunriseMinutes = baseHub.cachedSunriseMinutes,
                     cachedSunsetMinutes = baseHub.cachedSunsetMinutes,
+                    daySplitPercent = baseHub.dayNightSplitPercent,
                 )
                 val updatedHub = baseHub.copy(
                     sourceKind = WallpaperSourceKind.VIDEO,
@@ -2506,6 +2521,7 @@ class LauncherViewModel(
                     weatherState = weather,
                     cachedSunriseMinutes = currentHub.cachedSunriseMinutes,
                     cachedSunsetMinutes = currentHub.cachedSunsetMinutes,
+                    daySplitPercent = currentHub.dayNightSplitPercent,
                 ).first
             } else if (wasEmpty) {
                 0

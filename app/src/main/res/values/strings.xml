@@ -398,6 +398,9 @@
     <string name="wallpaper_collection_remove_item_cd">Remove item from collection</string>
     <string name="wallpaper_collection_active_badge">Active</string>
     <string name="wallpaper_collection_pinned_badge">Pinned</string>
+    <string name="wallpaper_day_night_split_title">Day / Night Split</string>
+    <string name="wallpaper_day_night_split_value">%1$d%% Day / %2$d%% Night</string>
+    <string name="wallpaper_day_night_pool_counts">Day: %1$d • Night: %2$d</string>
     <string name="wallpaper_preview_weather_prefix">Preview Weather: %1$s</string>
     <string name="wallpaper_apply_landscape_cta">Apply</string>
     <string name="wallpaper_create_seasonal_title">Seasonal Video Wallpaper Studio</string>

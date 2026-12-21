@@ -14,6 +14,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import com.example.model.SeasonalAtmospherePreset
+import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalSlotConfig
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.SeasonalWeatherType
@@ -161,6 +162,11 @@ class SeasonalWallpaperEngine {
     private var atmospherePreset: String = SeasonalAtmospherePreset.NONE
     private var isLockScreenLayer: Boolean = false
     private var duskDawnProgression: Float = 1f
+    private var adaptiveNightDimmingEnabled: Boolean = false
+    private var activeMediaBrightnessScore: Float? = null
+    private var solarSunriseMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES
+    private var solarSunsetMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES
+    private val adaptiveNightDimmingPass = AdaptiveNightDimmingCanvasPass()
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -515,6 +521,18 @@ class SeasonalWallpaperEngine {
         )
     }
 
+    fun configureAdaptiveNightDimming(
+        enabled: Boolean,
+        brightnessScore: Float?,
+        sunriseMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES,
+        sunsetMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES,
+    ) {
+        adaptiveNightDimmingEnabled = enabled
+        activeMediaBrightnessScore = brightnessScore?.coerceIn(0f, 1f)
+        solarSunriseMinutes = sunriseMinutes
+        solarSunsetMinutes = sunsetMinutes
+    }
+
     fun release() {
         fogSpriteCache.values.forEach { bmp ->
             if (!bmp.isRecycled) bmp.recycle()
@@ -523,6 +541,7 @@ class SeasonalWallpaperEngine {
         cachedSkyShader = null
         cachedMoonShader = null
         cachedHazeShader = null
+        adaptiveNightDimmingPass.release()
     }
 
     internal fun fogSpriteCacheSize(): Int = fogSpriteCache.size
@@ -633,6 +652,19 @@ class SeasonalWallpaperEngine {
         val hasFogSlot = slots[0].type == SeasonalWeatherType.FOG || slots[1].type == SeasonalWeatherType.FOG
         val hasRainSlot = slots[0].type == SeasonalWeatherType.RAIN || slots[1].type == SeasonalWeatherType.RAIN
         drawBackground(canvas, backgroundBitmap, w, h)
+        val adaptiveNightManaged = hasCustomPhoto && adaptiveNightDimmingEnabled && activeMediaBrightnessScore != null
+        val adaptiveNightStrength = if (adaptiveNightManaged) {
+            AdaptiveNightDimming.computeDimmingStrength(
+                brightnessScore = activeMediaBrightnessScore,
+                sunriseMinutes = solarSunriseMinutes,
+                sunsetMinutes = solarSunsetMinutes,
+            )
+        } else {
+            0f
+        }
+        if (adaptiveNightStrength > 0.002f) {
+            adaptiveNightDimmingPass.draw(canvas, w, h, adaptiveNightStrength)
+        }
         drawAtmosphereGradingOverlay(
             canvas = canvas,
             w = w,
@@ -640,6 +672,8 @@ class SeasonalWallpaperEngine {
             hasCustomPhoto = hasCustomPhoto,
             elapsedSec = elapsedSec,
             hasFogSlot = hasFogSlot,
+            adaptiveNightManaged = adaptiveNightManaged,
+            adaptiveNightStrength = adaptiveNightStrength,
         )
         updateAndDrawLayer(canvas, slots[0], w, h, clampedDt, elapsedSec)
         updateAndDrawLayer(canvas, slots[1], w, h, clampedDt, elapsedSec)
@@ -830,6 +864,8 @@ class SeasonalWallpaperEngine {
         hasCustomPhoto: Boolean,
         elapsedSec: Float,
         hasFogSlot: Boolean,
+        adaptiveNightManaged: Boolean = false,
+        adaptiveNightStrength: Float = 0f,
     ) {
         when (atmospherePreset) {
             SeasonalAtmospherePreset.NONE -> return
@@ -1182,22 +1218,31 @@ class SeasonalWallpaperEngine {
 
             SeasonalAtmospherePreset.CLEAR_NIGHT -> {
                 if (hasCustomPhoto) {
-                    // Deep nocturnal indigo/navy color shift turning daylight photography into starry night silhouettes
-                    fillPaint.shader = LinearGradient(
-                        0f,
-                        0f,
-                        0f,
-                        h,
-                        intArrayOf(
-                            Color.argb(176, 4, 9, 24),
-                            Color.argb(128, 10, 20, 44),
-                            Color.argb(156, 4, 8, 18),
-                        ),
-                        floatArrayOf(0f, 0.52f, 1f),
-                        Shader.TileMode.CLAMP,
-                    )
-                    canvas.drawRect(0f, 0f, w, h, fillPaint)
-                    fillPaint.shader = null
+                    if (!adaptiveNightManaged) {
+                        // Deep nocturnal indigo/navy color shift turning daylight photography into starry night silhouettes
+                        fillPaint.shader = LinearGradient(
+                            0f,
+                            0f,
+                            0f,
+                            h,
+                            intArrayOf(
+                                Color.argb(176, 4, 9, 24),
+                                Color.argb(128, 10, 20, 44),
+                                Color.argb(156, 4, 8, 18),
+                            ),
+                            floatArrayOf(0f, 0.52f, 1f),
+                            Shader.TileMode.CLAMP,
+                        )
+                        canvas.drawRect(0f, 0f, w, h, fillPaint)
+                        fillPaint.shader = null
+                    } else if (adaptiveNightStrength <= 0.002f) {
+                        // If CLEAR_NIGHT is previewed during daytime, still scale tint gently by brightness
+                        // while leaving dark night photos (< 0.35f) crisp and untouched.
+                        val previewFactor = AdaptiveNightDimming.computeBrightnessFactor(activeMediaBrightnessScore)
+                        if (previewFactor > 0.002f) {
+                            adaptiveNightDimmingPass.draw(canvas, w, h, previewFactor)
+                        }
+                    }
 
                     // Twinkling upper-sky starfield
                     val densityScale = max(1f, min(w, h) / 420f)

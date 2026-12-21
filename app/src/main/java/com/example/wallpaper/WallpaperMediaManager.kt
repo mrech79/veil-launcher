@@ -909,6 +909,15 @@ object WallpaperMediaManager {
         val (targetW, targetH) = computeTargetWallpaperSize(context)
         val liveServiceAlreadyActive = isVeilLiveWallpaperActive(context)
 
+        val storedHub = prefsRepository.preferencesFlow.first().wallpaperHubState
+        val resolvedDraftBrightness = draft.brightnessScore
+            ?: draft.mediaPath?.let { path ->
+                storedHub.photoBrightnessScores[path] ?: storedHub.videoBrightnessScores[path]
+            }
+            ?: draft.seasonalConfig?.backgroundPhotoPath?.let { path ->
+                storedHub.photoBrightnessScores[path]
+            }
+
         val finalSpec: WallpaperSlotSpec = when (draft.kind) {
             WallpaperKind.PHOTO -> {
                 val srcPath = draft.mediaPath
@@ -934,6 +943,7 @@ object WallpaperMediaManager {
                     fitMode = fitMode,
                     updatedAtMs = now,
                     tracksHubSource = draft.tracksHubSource,
+                    brightnessScore = resolvedDraftBrightness,
                 )
             }
             WallpaperKind.VIDEO -> WallpaperSlotSpec(
@@ -943,6 +953,7 @@ object WallpaperMediaManager {
                 fitMode = fitMode,
                 updatedAtMs = now,
                 tracksHubSource = draft.tracksHubSource,
+                brightnessScore = resolvedDraftBrightness,
             )
             WallpaperKind.SEASONAL_VIDEO -> WallpaperSlotSpec(
                 kind = WallpaperKind.SEASONAL_VIDEO,
@@ -952,6 +963,7 @@ object WallpaperMediaManager {
                 seasonalConfig = draft.seasonalConfig?.copy(fitMode = fitMode),
                 updatedAtMs = now,
                 tracksHubSource = draft.tracksHubSource,
+                brightnessScore = resolvedDraftBrightness,
             )
             else -> WallpaperSlotSpec(kind = WallpaperKind.SYSTEM, updatedAtMs = now)
         }
@@ -1007,7 +1019,6 @@ object WallpaperMediaManager {
             }
         }
 
-        val storedHub = prefsRepository.preferencesFlow.first().wallpaperHubState
         prefsRepository.setWallpaperSpecs(homeSpec = nextHome, lockSpec = nextLock, hubState = storedHub)
         cleanupOrphanedFiles(
             context = context,
@@ -1062,9 +1073,11 @@ object WallpaperMediaManager {
                     seasonalConfig = null,
                     updatedAtMs = now,
                     tracksHubSource = true,
+                    brightnessScore = hubState.videoBrightnessScores[videoPath],
                 )
             }
             if (resolvedImagePath == null) return spec
+            val imageBrightness = hubState.photoBrightnessScores[resolvedImagePath]
             return when (spec.kind) {
                 WallpaperKind.PHOTO,
                 WallpaperKind.VIDEO,
@@ -1076,6 +1089,7 @@ object WallpaperMediaManager {
                     seasonalConfig = null,
                     updatedAtMs = now,
                     tracksHubSource = true,
+                    brightnessScore = imageBrightness,
                 )
                 WallpaperKind.SEASONAL_VIDEO -> {
                     val existingSeasonal = spec.seasonalConfig ?: return spec
@@ -1096,6 +1110,7 @@ object WallpaperMediaManager {
                         displayName = if (updatedSeasonal.dynamicWeatherEnabled) "Dynamic • $resolvedName" else spec.displayName,
                         seasonalConfig = updatedSeasonal,
                         updatedAtMs = now,
+                        brightnessScore = imageBrightness,
                     )
                 }
                 else -> spec

@@ -131,6 +131,7 @@ fun WallpaperStyleDialog(
     onSelectBuiltInLandscapes: () -> Unit = {},
     onApplyBuiltInLandscapeStatic: () -> Unit = {},
     onAdvanceShuffleNext: () -> Unit = {},
+    onSetDayNightSplitPercent: (Int) -> Unit = {},
     dynamicWeatherEffectsEnabled: Boolean = true,
     onToggleDynamicWeatherEffects: (Boolean) -> Unit = {},
     onCyclePreviewWeather: () -> Unit,
@@ -448,6 +449,8 @@ fun WallpaperStyleDialog(
                     } else {
                         WallpaperApplyDraftBody(
                             draft = activeDraft,
+                            hubState = hubState,
+                            weatherState = weatherState,
                             selectedTarget = selectedTarget,
                             isBusy = isBusy,
                             accentColor = accentColor,
@@ -505,6 +508,8 @@ fun WallpaperStyleDialog(
                         isSolarShuffle = if (isPhotoModal) hubState.isPhotoSolarShuffle else hubState.isVideoSolarShuffle,
                         isBusy = isBusy,
                         accentColor = accentColor,
+                        dayNightSplitPercent = hubState.dayNightSplitPercent,
+                        onDayNightSplitChange = onSetDayNightSplitPercent,
                         onSelectItem = { idx ->
                             if (isPhotoModal) onSelectPhotoFromCollection(idx) else onSelectVideoFromCollection(idx)
                         },
@@ -533,6 +538,8 @@ fun WallpaperStyleDialog(
 @Composable
 private fun WallpaperApplyDraftBody(
     draft: PendingWallpaperDraft,
+    hubState: WallpaperHubState,
+    weatherState: WeatherState,
     selectedTarget: WallpaperTarget,
     isBusy: Boolean,
     accentColor: Color,
@@ -549,6 +556,8 @@ private fun WallpaperApplyDraftBody(
             fitMode = draft.fitMode,
             seasonalConfig = draft.seasonalConfig,
             updatedAtMs = 1L,
+            tracksHubSource = draft.tracksHubSource,
+            brightnessScore = draft.brightnessScore,
         )
     }
 
@@ -574,6 +583,8 @@ private fun WallpaperApplyDraftBody(
                 WallpaperSpecCanvas(
                     spec = previewSpec,
                     isPlaying = true,
+                    hubState = hubState,
+                    weatherState = weatherState,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

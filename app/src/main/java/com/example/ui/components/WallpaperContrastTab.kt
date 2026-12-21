@@ -301,6 +301,8 @@ internal fun WallpaperOverviewBody(
         WallpaperDualPreviewRow(
             homeSpec = homeSpec,
             lockSpec = lockSpec,
+            hubState = hubState,
+            weatherState = weatherState,
             accentColor = accentColor,
             weatherOverlayProfile = if (dynamicWeatherEffectsEnabled) activeWeatherProfile else null,
             weatherOverlayIsPreviewOverride = isPreviewOverride,
@@ -429,6 +431,8 @@ private fun WallpaperLiveActivationBanner(
 private fun WallpaperDualPreviewRow(
     homeSpec: WallpaperSlotSpec,
     lockSpec: WallpaperSlotSpec,
+    hubState: WallpaperHubState,
+    weatherState: WeatherState,
     accentColor: Color,
     weatherOverlayProfile: WeatherVisualProfile?,
     weatherOverlayIsPreviewOverride: Boolean,
@@ -462,6 +466,8 @@ private fun WallpaperDualPreviewRow(
             title = stringResource(R.string.wallpaper_home_screen_label),
             icon = Icons.Outlined.Home,
             spec = homeSpec,
+            hubState = hubState,
+            weatherState = weatherState,
             accentColor = accentColor,
             weatherOverlayProfile = weatherOverlayProfile,
             weatherOverlayIsPreviewOverride = weatherOverlayIsPreviewOverride,
@@ -478,6 +484,8 @@ private fun WallpaperDualPreviewRow(
             title = stringResource(R.string.wallpaper_lock_screen_label),
             icon = Icons.Outlined.Lock,
             spec = lockSpec,
+            hubState = hubState,
+            weatherState = weatherState,
             accentColor = accentColor,
             isPreviewAnimating = isPreviewAnimating,
             isLockScreen = true,
@@ -1006,6 +1014,8 @@ private fun DynamicWeatherEffectsCard(
                                 spec = previewBackdropSpec,
                                 isPlaying = isPreviewAnimating,
                                 maxDecodeDimensionPx = LIVE_WEATHER_THUMB_MAX_DECODE_PX,
+                                hubState = hubState,
+                                weatherState = weatherState,
                                 modifier = Modifier.fillMaxSize(),
                             )
                             DynamicWeatherOverlay(
@@ -1145,6 +1155,8 @@ private fun WallpaperSlotPreviewCard(
     title: String,
     icon: ImageVector,
     spec: WallpaperSlotSpec,
+    hubState: WallpaperHubState,
+    weatherState: WeatherState,
     accentColor: Color,
     isPreviewAnimating: Boolean,
     onClick: (() -> Unit)?,
@@ -1255,6 +1267,8 @@ private fun WallpaperSlotPreviewCard(
                         isPlaying = isPreviewAnimating,
                         maxDecodeDimensionPx = PREVIEW_CARD_MAX_DECODE_PX,
                         isLockScreen = isLockScreen,
+                        hubState = hubState,
+                        weatherState = weatherState,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

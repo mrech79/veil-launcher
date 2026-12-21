@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,15 +87,20 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.model.WallpaperShuffleResolver
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.VeilSlider
 import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 enum class WallpaperCollectionKind {
     PHOTOS,
@@ -115,15 +121,28 @@ internal fun WallpaperCollectionManagerModal(
     isSolarShuffle: Boolean,
     isBusy: Boolean,
     accentColor: Color,
+    dayNightSplitPercent: Int = WallpaperShuffleResolver.DEFAULT_DAY_SPLIT_PERCENT,
+    onDayNightSplitChange: (Int) -> Unit = {},
     onSelectItem: (Int) -> Unit,
     onRemoveItem: (Int) -> Unit,
     onAddMore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val activeTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
     val surfaceColor = Color(activeTheme.surfaceBaseArgb.toInt()).copy(alpha = 0.97f)
     val onSurfaceColor = Color(activeTheme.onSurfaceArgb.toInt()).copy(alpha = 1f)
     val onSurfaceMuted = Color(activeTheme.onSurfaceMutedArgb.toInt()).copy(alpha = 1f)
+    val clampedPersistedSplit = WallpaperShuffleResolver.clampDaySplitPercent(dayNightSplitPercent)
+    var sliderDayPercent by remember(clampedPersistedSplit) {
+        mutableIntStateOf(clampedPersistedSplit)
+    }
+    LaunchedEffect(sliderDayPercent, clampedPersistedSplit) {
+        if (sliderDayPercent != clampedPersistedSplit) {
+            delay(150L)
+            onDayNightSplitChange(sliderDayPercent)
+        }
+    }
 
     val title = stringResource(
         if (kind == WallpaperCollectionKind.PHOTOS) {
@@ -279,7 +298,79 @@ internal fun WallpaperCollectionManagerModal(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Day / Night Split slider + live pool counts
+                    val (dayPoolCount, nightPoolCount) = WallpaperShuffleResolver.computePoolCounts(
+                        totalCount = itemPaths.size,
+                        daySplitPercent = sliderDayPercent,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(VeilCardGlass)
+                            .border(1.dp, VeilHairline, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("collection_day_night_split_card"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.wallpaper_day_night_split_title),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = onSurfaceColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.wallpaper_day_night_split_value,
+                                    sliderDayPercent,
+                                    100 - sliderDayPercent,
+                                ),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = accentColor,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("collection_day_night_split_value"),
+                            )
+                        }
+                        VeilSlider(
+                            value = sliderDayPercent.toFloat(),
+                            onValueChange = { raw ->
+                                sliderDayPercent = WallpaperShuffleResolver.clampDaySplitPercent(raw.roundToInt())
+                            },
+                            onValueChangeFinished = {
+                                onDayNightSplitChange(sliderDayPercent)
+                            },
+                            valueRange = WallpaperShuffleResolver.MIN_DAY_SPLIT_PERCENT.toFloat()..
+                                WallpaperShuffleResolver.MAX_DAY_SPLIT_PERCENT.toFloat(),
+                            enabled = !isBusy,
+                            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("collection_day_night_split_slider"),
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.wallpaper_day_night_pool_counts,
+                                dayPoolCount,
+                                nightPoolCount,
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = onSurfaceMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("collection_day_night_pool_counts"),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     // Body: Empty state or thumbnail grid
                     if (itemPaths.isEmpty()) {

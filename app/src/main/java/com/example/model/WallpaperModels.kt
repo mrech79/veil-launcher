@@ -850,6 +850,7 @@ data class WallpaperHubState(
     val videoBrightnessScores: Map<String, Float> = emptyMap(),
     val activeVideoIndex: Int = 0,
     val isVideoPinned: Boolean = false,
+    val dayNightSplitPercent: Int = WallpaperShuffleResolver.DEFAULT_DAY_SPLIT_PERCENT,
 ) {
     val isPhotoSolarShuffle: Boolean
         get() = photoPoolPaths.size > 1 && !isPhotoPinned
@@ -966,6 +967,30 @@ data class WallpaperHubState(
 
 object WallpaperShuffleResolver {
     const val DEFAULT_BRIGHTNESS_SCORE = 0.5f
+    const val MIN_DAY_SPLIT_PERCENT = 50
+    const val MAX_DAY_SPLIT_PERCENT = 85
+    const val DEFAULT_DAY_SPLIT_PERCENT = 70
+
+    fun clampDaySplitPercent(daySplitPercent: Int): Int =
+        daySplitPercent.coerceIn(MIN_DAY_SPLIT_PERCENT, MAX_DAY_SPLIT_PERCENT)
+
+    /**
+     * Computes `(dayCount, nightCount)` for a collection of size [totalCount] using
+     * [daySplitPercent] (clamped to 50%..85%), ensuring at least 1 item in the night pool
+     * whenever the collection has 2 or more items.
+     */
+    fun computePoolCounts(
+        totalCount: Int,
+        daySplitPercent: Int = DEFAULT_DAY_SPLIT_PERCENT,
+    ): Pair<Int, Int> {
+        if (totalCount <= 0) return 0 to 0
+        if (totalCount == 1) return 1 to 0
+        val clampedPercent = clampDaySplitPercent(daySplitPercent)
+        val rawDayCount = (totalCount * (clampedPercent / 100f)).roundToInt()
+        val dayCount = rawDayCount.coerceIn(1, totalCount - 1)
+        val nightCount = totalCount - dayCount
+        return dayCount to nightCount
+    }
 
     fun localEpochDay(nowMs: Long = System.currentTimeMillis()): Long {
         val tz = TimeZone.getDefault()
@@ -976,14 +1001,15 @@ object WallpaperShuffleResolver {
     /**
      * Sorts [paths] by cached luminance score and returns the indices belonging to the active
      * [window]:
-     * - [SolarWindow.DAYTIME]: top 50% brightest items.
-     * - [SolarWindow.EVENING_NIGHT]: bottom 50% darkest items.
+     * - [SolarWindow.DAYTIME]: top brightest items according to [daySplitPercent].
+     * - [SolarWindow.EVENING_NIGHT]: remaining darkest items (at least 1 when collection has 2+ items).
      * - Single-item collections use index 0 for both windows.
      */
     fun candidateIndicesForWindow(
         paths: List<String>,
         brightnessScores: Map<String, Float>,
         window: SolarWindow,
+        daySplitPercent: Int = DEFAULT_DAY_SPLIT_PERCENT,
     ): List<Int> {
         val count = paths.size
         if (count == 0) return emptyList()
@@ -994,10 +1020,10 @@ object WallpaperShuffleResolver {
                 { it },
             ),
         )
-        val halfCount = (count + 1) / 2
+        val (dayCount, nightCount) = computePoolCounts(count, daySplitPercent)
         return when (window) {
-            SolarWindow.DAYTIME -> sortedAsc.takeLast(halfCount)
-            SolarWindow.EVENING_NIGHT -> sortedAsc.take(halfCount)
+            SolarWindow.DAYTIME -> sortedAsc.takeLast(dayCount)
+            SolarWindow.EVENING_NIGHT -> sortedAsc.take(nightCount)
         }
     }
 
@@ -1008,6 +1034,7 @@ object WallpaperShuffleResolver {
         cachedSunriseMinutes: Int? = null,
         cachedSunsetMinutes: Int? = null,
         nowMs: Long = System.currentTimeMillis(),
+        daySplitPercent: Int = DEFAULT_DAY_SPLIT_PERCENT,
     ): Pair<Int, SolarWindowInfo> {
         val windowInfo = SeasonalDynamicWeatherMapper.resolveSolarWindowForState(
             weatherState = weatherState,
@@ -1015,7 +1042,12 @@ object WallpaperShuffleResolver {
             cachedSunsetMinutes = cachedSunsetMinutes,
             nowMs = nowMs,
         )
-        val candidates = candidateIndicesForWindow(paths, brightnessScores, windowInfo.window)
+        val candidates = candidateIndicesForWindow(
+            paths = paths,
+            brightnessScores = brightnessScores,
+            window = windowInfo.window,
+            daySplitPercent = daySplitPercent,
+        )
         val picked = if (candidates.isEmpty()) {
             0
         } else {
@@ -1059,6 +1091,7 @@ object WallpaperShuffleResolver {
                         paths = paths,
                         brightnessScores = synced.photoBrightnessScores,
                         window = windowInfo.window,
+                        daySplitPercent = synced.dayNightSplitPercent,
                     )
                     val currentIdx = ((synced.activePhotoIndex % paths.size) + paths.size) % paths.size
                     if (synced.lastSolarWindowKey == null && currentIdx in candidates) {
@@ -1095,6 +1128,7 @@ object WallpaperShuffleResolver {
                         paths = videoPaths,
                         brightnessScores = synced.videoBrightnessScores,
                         window = windowInfo.window,
+                        daySplitPercent = synced.dayNightSplitPercent,
                     )
                     val currentIdx = ((synced.activeVideoIndex % videoPaths.size) + videoPaths.size) % videoPaths.size
                     val nextIdx = if (synced.lastSolarWindowKey == null && currentIdx in candidates) {
@@ -1119,7 +1153,7 @@ object WallpaperShuffleResolver {
 
     /**
      * Manual Shuffle for Photos: picks a different item from the current active time-of-day
-     * brightness half (top 50% brightest in Daytime, bottom 50% darkest in Evening/Night).
+     * brightness pool using the configured Day/Night split percentage.
      */
     fun shufflePhotos(
         state: WallpaperHubState,
@@ -1139,6 +1173,7 @@ object WallpaperShuffleResolver {
             paths = synced.photoPoolPaths,
             brightnessScores = synced.photoBrightnessScores,
             window = windowInfo.window,
+            daySplitPercent = synced.dayNightSplitPercent,
         )
         val currentIdx = ((synced.activePhotoIndex % count) + count) % count
         val nextIdx = pickDifferentFromCandidates(candidates, currentIdx)
@@ -1152,7 +1187,7 @@ object WallpaperShuffleResolver {
 
     /**
      * Manual Shuffle for Videos: picks a different item from the current active time-of-day
-     * brightness half (top 50% brightest in Daytime, bottom 50% darkest in Evening/Night).
+     * brightness pool using the configured Day/Night split percentage.
      */
     fun shuffleVideos(
         state: WallpaperHubState,
@@ -1174,6 +1209,7 @@ object WallpaperShuffleResolver {
             paths = videoPaths,
             brightnessScores = synced.videoBrightnessScores,
             window = windowInfo.window,
+            daySplitPercent = synced.dayNightSplitPercent,
         )
         val currentIdx = ((synced.activeVideoIndex % count) + count) % count
         val nextIdx = pickDifferentFromCandidates(candidates, currentIdx)
@@ -1224,6 +1260,7 @@ data class WallpaperSlotSpec(
     val seasonalConfig: SeasonalWallpaperConfig? = null,
     val updatedAtMs: Long = 0L,
     val tracksHubSource: Boolean = false,
+    val brightnessScore: Float? = null,
 )
 
 @Immutable

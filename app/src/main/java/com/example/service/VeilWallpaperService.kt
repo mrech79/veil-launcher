@@ -34,6 +34,8 @@ import com.example.model.WallpaperKind
 import com.example.model.WallpaperShuffleResolver
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
+import com.example.wallpaper.AdaptiveNightDimming
+import com.example.wallpaper.AdaptiveNightDimmingCanvasPass
 import com.example.wallpaper.SeasonalWallpaperEngine
 import com.example.wallpaper.WallpaperBrightnessScorer
 import com.example.wallpaper.WallpaperMediaManager
@@ -74,9 +76,33 @@ class VeilWallpaperService : WallpaperService() {
 
         private var activeSpecKey: String? = null
         private var activeSpec: WallpaperSlotSpec = WallpaperSlotSpec()
+        private var activeHubState: WallpaperHubState = WallpaperHubState()
         private var mediaPlayer: MediaPlayer? = null
         private var staticBitmap: Bitmap? = null
         private var seasonalBgBitmap: Bitmap? = null
+        private val staticNightDimmingPass = AdaptiveNightDimmingCanvasPass()
+        private var lastStaticNightDimmingStrength: Float = -1f
+        private val staticDimmingRefreshRunnable = object : Runnable {
+            override fun run() {
+                if (!visible || liveSeasonalRunning || mediaPlayer != null || activeSpec.kind != WallpaperKind.PHOTO) {
+                    return
+                }
+                val currentStrength = AdaptiveNightDimming.computeDimmingStrengthForState(
+                    spec = activeSpec,
+                    hubState = activeHubState,
+                )
+                if (kotlin.math.abs(currentStrength - lastStaticNightDimmingStrength) >= 0.004f) {
+                    drawStaticCurrentSurface()
+                }
+                val (sunrise, sunset) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+                    cachedSunriseMinutes = activeHubState.cachedSunriseMinutes,
+                    cachedSunsetMinutes = activeHubState.cachedSunsetMinutes,
+                )
+                if (AdaptiveNightDimming.isInSolarTransitionRamp(sunrise, sunset) || currentStrength > 0.002f) {
+                    renderHandler?.postDelayed(this, STATIC_NIGHT_DIMMING_REFRESH_MS)
+                }
+            }
+        }
 
         @Volatile private var liveSeasonalRunning = false
         private var lastFrameNanos = 0L
@@ -151,6 +177,7 @@ class VeilWallpaperService : WallpaperService() {
                 surfaceWidth = width.coerceAtLeast(1)
                 surfaceHeight = height.coerceAtLeast(1)
                 activeSpec.seasonalConfig?.let {
+                    configureEngineAdaptiveNightDimming(activeSpec)
                     seasonalEngine.configure(
                         config = it,
                         width = surfaceWidth,
@@ -184,9 +211,12 @@ class VeilWallpaperService : WallpaperService() {
                 }
                 if (activeSpec.isRealTimeSeasonal() && mediaPlayer == null) {
                     startLiveSeasonalLoop()
+                } else if (activeSpec.kind == WallpaperKind.PHOTO && mediaPlayer == null) {
+                    scheduleStaticDimmingRefreshIfNeeded()
                 }
             } else {
                 stopLiveSeasonalLoop()
+                cancelStaticDimmingRefresh()
                 runCatching {
                     val mp = mediaPlayer
                     if (mp != null && mp.isPlaying) {
@@ -199,6 +229,7 @@ class VeilWallpaperService : WallpaperService() {
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             super.onSurfaceDestroyed(holder)
             stopLiveSeasonalLoop()
+            cancelStaticDimmingRefresh()
             releaseMediaPlayer()
         }
 
@@ -206,8 +237,10 @@ class VeilWallpaperService : WallpaperService() {
             super.onDestroy()
             serviceScope.cancel()
             stopLiveSeasonalLoop()
+            cancelStaticDimmingRefresh()
             releaseMediaPlayer()
             recycleBitmaps()
+            staticNightDimmingPass.release()
             seasonalEngine.release()
             unregisterReceivers()
             val thread = renderThread
@@ -271,19 +304,56 @@ class VeilWallpaperService : WallpaperService() {
             }
         }
 
-        private fun resolveSpecForCurrentState(): WallpaperSlotSpec {
+        private fun resolveSpecForCurrentState(): Pair<WallpaperSlotSpec, WallpaperHubState> {
             val config = WallpaperConfigStore.read(this@VeilWallpaperService)
-            return resolveSlotSpecForLockState(
+            val resolved = resolveSlotSpecForLockState(
                 config = config,
                 isPreview = isPreview,
                 isLockScreenShowing = isLockScreenShowing,
             )
+            return resolved to config.hubState
+        }
+
+        private fun configureEngineAdaptiveNightDimming(spec: WallpaperSlotSpec) {
+            val brightness = AdaptiveNightDimming.resolveActiveBrightnessScore(spec, activeHubState)
+            val (sunrise, sunset) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+                cachedSunriseMinutes = activeHubState.cachedSunriseMinutes,
+                cachedSunsetMinutes = activeHubState.cachedSunsetMinutes,
+            )
+            seasonalEngine.configureAdaptiveNightDimming(
+                enabled = brightness != null,
+                brightnessScore = brightness,
+                sunriseMinutes = sunrise,
+                sunsetMinutes = sunset,
+            )
+        }
+
+        private fun scheduleStaticDimmingRefreshIfNeeded() {
+            cancelStaticDimmingRefresh()
+            if (!visible || activeSpec.kind != WallpaperKind.PHOTO || mediaPlayer != null) return
+            val currentStrength = AdaptiveNightDimming.computeDimmingStrengthForState(
+                spec = activeSpec,
+                hubState = activeHubState,
+            )
+            if (kotlin.math.abs(currentStrength - lastStaticNightDimmingStrength) >= 0.004f) {
+                drawStaticCurrentSurface()
+            }
+            val brightness = AdaptiveNightDimming.resolveActiveBrightnessScore(activeSpec, activeHubState)
+            if (brightness != null && brightness >= AdaptiveNightDimming.BRIGHTNESS_THRESHOLD) {
+                renderHandler?.postDelayed(staticDimmingRefreshRunnable, STATIC_NIGHT_DIMMING_REFRESH_MS)
+            }
+        }
+
+        private fun cancelStaticDimmingRefresh() {
+            renderHandler?.removeCallbacks(staticDimmingRefreshRunnable)
         }
 
         private fun refreshActiveSpec(forceReload: Boolean) {
-            val next = resolveSpecForCurrentState()
+            val (next, hub) = resolveSpecForCurrentState()
             val slotTag = if (!isPreview && isLockScreenShowing) "lock" else "home"
-            val key = "$slotTag|${next.kind}|${next.mediaPath}|${next.fitMode}|${next.updatedAtMs}|${next.seasonalConfig}"
+            val resolvedBrightness = AdaptiveNightDimming.resolveActiveBrightnessScore(next, hub)
+            val key = "$slotTag|${next.kind}|${next.mediaPath}|${next.fitMode}|${next.updatedAtMs}|${next.seasonalConfig}|$resolvedBrightness|${hub.cachedSunriseMinutes}|${hub.cachedSunsetMinutes}"
+            activeHubState = hub
             if (!forceReload && key == activeSpecKey) return
 
             val previous = activeSpec
@@ -334,9 +404,11 @@ class VeilWallpaperService : WallpaperService() {
                     max(surfaceWidth, surfaceHeight),
                 )
                 drawStaticCurrentSurface()
+                scheduleStaticDimmingRefreshIfNeeded()
                 return
             }
 
+            cancelStaticDimmingRefresh()
             val seasonal = spec.seasonalConfig ?: SeasonalWallpaperConfig(fitMode = spec.fitMode)
             val prevSeasonal = previous?.seasonalConfig
             val sameSeasonalStream = previous?.kind == WallpaperKind.SEASONAL_VIDEO &&
@@ -346,6 +418,7 @@ class VeilWallpaperService : WallpaperService() {
 
             if (sameSeasonalStream) {
                 synchronized(renderLock) {
+                    configureEngineAdaptiveNightDimming(spec)
                     seasonalEngine.configure(
                         config = seasonal,
                         width = surfaceWidth,
@@ -368,6 +441,7 @@ class VeilWallpaperService : WallpaperService() {
                 seasonalBgBitmap = seasonal.backgroundPhotoPath?.let { path ->
                     WallpaperMediaManager.decodeScaledBitmapFromFile(path, max(surfaceWidth, surfaceHeight))
                 }
+                configureEngineAdaptiveNightDimming(spec)
                 seasonalEngine.resetSimulation(
                     config = seasonal,
                     width = surfaceWidth,
@@ -409,6 +483,7 @@ class VeilWallpaperService : WallpaperService() {
                             seasonalBgBitmap = fallbackSeasonal.backgroundPhotoPath?.let { p ->
                                 WallpaperMediaManager.decodeScaledBitmapFromFile(p, max(surfaceWidth, surfaceHeight))
                             }
+                            configureEngineAdaptiveNightDimming(activeSpec)
                             seasonalEngine.resetSimulation(
                                 config = fallbackSeasonal,
                                 width = surfaceWidth,
@@ -518,6 +593,17 @@ class VeilWallpaperService : WallpaperService() {
                     )
                     val src = Rect(0, 0, bmp.width, bmp.height)
                     canvas.drawBitmap(bmp, src, dst, bitmapPaint)
+                    val dimmingStrength = AdaptiveNightDimming.computeDimmingStrengthForState(
+                        spec = activeSpec,
+                        hubState = activeHubState,
+                    )
+                    lastStaticNightDimmingStrength = dimmingStrength
+                    staticNightDimmingPass.draw(
+                        canvas = canvas,
+                        width = canvas.width.toFloat(),
+                        height = canvas.height.toFloat(),
+                        strength = dimmingStrength,
+                    )
                 } else {
                     val gradientPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                         shader = android.graphics.LinearGradient(
@@ -708,6 +794,7 @@ class VeilWallpaperService : WallpaperService() {
         internal const val MAX_FRAME_DT_SEC = 0.05f
         internal const val UNLOCK_WEATHER_SYNC_COOLDOWN_MS = 5L * 60L * 1000L
         internal const val PERIODIC_WEATHER_SYNC_COOLDOWN_MS = 15L * 60L * 1000L
+        internal const val STATIC_NIGHT_DIMMING_REFRESH_MS = 30_000L
 
         fun computeFrameDeltaSec(
             previousFrameNanos: Long,

@@ -6,6 +6,8 @@ import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.view.Surface
 import android.view.TextureView
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,11 +33,15 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WallpaperFitMode
+import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
+import com.example.model.WeatherState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -51,6 +57,9 @@ fun WallpaperSpecCanvas(
     isPlaying: Boolean = true,
     maxDecodeDimensionPx: Int? = null,
     isLockScreen: Boolean = false,
+    hubState: WallpaperHubState? = null,
+    weatherState: WeatherState = WeatherState.Loading,
+    enableAdaptiveNightDimming: Boolean = true,
 ) {
     val context = LocalContext.current
     val contentScale = if (spec.fitMode == WallpaperFitMode.CONTAIN) {
@@ -58,6 +67,16 @@ fun WallpaperSpecCanvas(
     } else {
         ContentScale.Crop
     }
+    val activeBrightnessScore = if (enableAdaptiveNightDimming) {
+        AdaptiveNightDimming.resolveActiveBrightnessScore(spec, hubState)
+    } else {
+        null
+    }
+    val (sunriseMinutes, sunsetMinutes) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+        weatherState = weatherState,
+        cachedSunriseMinutes = hubState?.cachedSunriseMinutes,
+        cachedSunsetMinutes = hubState?.cachedSunsetMinutes,
+    )
 
     when (spec.kind) {
         WallpaperKind.PHOTO -> {
@@ -85,6 +104,15 @@ fun WallpaperSpecCanvas(
                         contentScale = contentScale,
                         modifier = Modifier.fillMaxSize(),
                     )
+                    if (enableAdaptiveNightDimming && activeBrightnessScore != null) {
+                        AdaptiveNightDimmingOverlay(
+                            brightnessScore = activeBrightnessScore,
+                            sunriseMinutes = sunriseMinutes,
+                            sunsetMinutes = sunsetMinutes,
+                            isPlaying = isPlaying,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
         }
@@ -98,6 +126,9 @@ fun WallpaperSpecCanvas(
                     isPlaying = isPlaying,
                     maxDecodeDimensionPx = maxDecodeDimensionPx,
                     isLockScreen = isLockScreen,
+                    brightnessScore = activeBrightnessScore,
+                    sunriseMinutes = sunriseMinutes,
+                    sunsetMinutes = sunsetMinutes,
                     modifier = modifier.fillMaxSize(),
                 )
             } else {
@@ -109,13 +140,24 @@ fun WallpaperSpecCanvas(
                 }
 
                 if (videoFile != null && !videoPlaybackFailed) {
-                    LoopingVideoSurface(
-                        videoPath = videoFile.absolutePath,
-                        fitMode = spec.fitMode,
-                        isPlaying = isPlaying,
-                        onPlaybackError = { videoPlaybackFailed = true },
-                        modifier = modifier.fillMaxSize(),
-                    )
+                    Box(modifier = modifier.fillMaxSize()) {
+                        LoopingVideoSurface(
+                            videoPath = videoFile.absolutePath,
+                            fitMode = spec.fitMode,
+                            isPlaying = isPlaying,
+                            onPlaybackError = { videoPlaybackFailed = true },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (enableAdaptiveNightDimming && activeBrightnessScore != null) {
+                            AdaptiveNightDimmingOverlay(
+                                brightnessScore = activeBrightnessScore,
+                                sunriseMinutes = sunriseMinutes,
+                                sunsetMinutes = sunsetMinutes,
+                                isPlaying = isPlaying,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
                 } else {
                     val seasonal = seasonalCfg ?: SeasonalWallpaperConfig(fitMode = spec.fitMode)
                     SeasonalLiveCanvas(
@@ -123,6 +165,9 @@ fun WallpaperSpecCanvas(
                         isPlaying = isPlaying,
                         maxDecodeDimensionPx = maxDecodeDimensionPx,
                         isLockScreen = isLockScreen,
+                        brightnessScore = activeBrightnessScore,
+                        sunriseMinutes = sunriseMinutes,
+                        sunsetMinutes = sunsetMinutes,
                         modifier = modifier.fillMaxSize(),
                     )
                 }
@@ -151,12 +196,68 @@ fun WallpaperSpecCanvas(
     }
 }
 
+/**
+ * Smooth, cool midnight-navy color-grading / dimming pass rendered over brighter photos and
+ * videos (`brightnessScore >= 0.35f`) during the Evening/Night window (2 hours before Sunset to
+ * Sunrise), fading out smoothly at Sunrise.
+ */
+@Composable
+fun AdaptiveNightDimmingOverlay(
+    brightnessScore: Float?,
+    sunriseMinutes: Int,
+    sunsetMinutes: Int,
+    isPlaying: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    if (brightnessScore == null || brightnessScore < AdaptiveNightDimming.BRIGHTNESS_THRESHOLD) {
+        return
+    }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(isPlaying, sunriseMinutes, sunsetMinutes) {
+        nowMs = System.currentTimeMillis()
+        while (isPlaying) {
+            delay(30_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val targetStrength = AdaptiveNightDimming.computeDimmingStrength(
+        brightnessScore = brightnessScore,
+        sunriseMinutes = sunriseMinutes,
+        sunsetMinutes = sunsetMinutes,
+        nowMs = nowMs,
+    )
+    val animatedStrength by animateFloatAsState(
+        targetValue = targetStrength,
+        animationSpec = tween(durationMillis = 800),
+        label = "adaptive_night_dimming_strength",
+    )
+    if (animatedStrength <= 0.002f) return
+
+    val colors = AdaptiveNightDimming.buildComposeGradientColors(animatedStrength)
+    val stops = AdaptiveNightDimming.GRADIENT_STOPS
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    stops[0] to colors[0],
+                    stops[1] to colors[1],
+                    stops[2] to colors[2],
+                    stops[3] to colors[3],
+                ),
+            ),
+    )
+}
+
 @Composable
 fun SeasonalLiveCanvas(
     config: SeasonalWallpaperConfig,
     isPlaying: Boolean = true,
     maxDecodeDimensionPx: Int? = null,
     isLockScreen: Boolean = false,
+    brightnessScore: Float? = null,
+    sunriseMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES,
+    sunsetMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -201,6 +302,12 @@ fun SeasonalLiveCanvas(
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width.toInt().coerceAtLeast(1)
         val h = size.height.toInt().coerceAtLeast(1)
+        engine.configureAdaptiveNightDimming(
+            enabled = brightnessScore != null,
+            brightnessScore = brightnessScore,
+            sunriseMinutes = sunriseMinutes,
+            sunsetMinutes = sunsetMinutes,
+        )
         engine.configure(config, w, h, isLockScreen = isLockScreen)
         val dt = if (frameTickNanos != 0L && frameTickNanos != lastAppliedTickNanos) {
             lastAppliedTickNanos = frameTickNanos
