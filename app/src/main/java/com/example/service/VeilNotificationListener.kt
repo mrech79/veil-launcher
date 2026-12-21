@@ -747,10 +747,8 @@ class VeilNotificationListener : NotificationListenerService() {
         private fun cancelOnService(sbnKeys: List<String>) {
             cancelOnServiceHookForTesting?.invoke(sbnKeys)
             val service = activeInstance ?: return
-            runCatching {
-                service.cancelNotifications(sbnKeys.toTypedArray())
-            }.onFailure {
-                sbnKeys.forEach { key ->
+            sbnKeys.forEach { key ->
+                if (key.isNotBlank()) {
                     runCatching { service.cancelNotification(key) }
                 }
             }

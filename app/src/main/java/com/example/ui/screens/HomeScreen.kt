@@ -2285,18 +2285,23 @@ fun HomeScreen(
                             radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
                         )
                         radialGestureState = nextState
+                        val prevInSubArc = prevState.tier == RadialFanTier.LEVEL_2_SUB_ARC ||
+                            prevState.tier == RadialFanTier.LEVEL_3_NOTIFICATION_BOX
+                        val nextInSubArc = nextState.tier == RadialFanTier.LEVEL_2_SUB_ARC ||
+                            nextState.tier == RadialFanTier.LEVEL_3_NOTIFICATION_BOX
                         val level2HorizontalIconChanged =
-                            prevState.tier == RadialFanTier.LEVEL_2_SUB_ARC &&
-                                nextState.tier == RadialFanTier.LEVEL_2_SUB_ARC &&
+                            prevInSubArc &&
+                                nextInSubArc &&
                                 nextState.activeSubSlotId != prevState.activeSubSlotId &&
                                 nextState.activeSubSlotId != null
                         val level3SelectionChanged =
                             prevState.tier == RadialFanTier.LEVEL_3_NOTIFICATION_BOX &&
                                 nextState.tier == RadialFanTier.LEVEL_3_NOTIFICATION_BOX &&
+                                nextState.activeSubSlotId == prevState.activeSubSlotId &&
                                 nextState.notificationBoxSelection != prevState.notificationBoxSelection &&
                                 nextState.notificationBoxSelection != null
                         val level1OrTierChanged =
-                            (nextState.tier != prevState.tier && nextState.tier != RadialFanTier.CANCELLED) ||
+                            (prevInSubArc != nextInSubArc && nextState.tier != RadialFanTier.CANCELLED) ||
                                 (nextState.tier == RadialFanTier.LEVEL_1_FOLDERS &&
                                     nextState.activeSlotId != prevState.activeSlotId &&
                                     nextState.activeSlotId != null) ||

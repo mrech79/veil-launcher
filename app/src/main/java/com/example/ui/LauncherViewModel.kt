@@ -4101,17 +4101,16 @@ class LauncherViewModel(
 
     /**
      * Clears a targeted list of radial notification items (from swiping a row, per-app clear,
-     * or the box Clear Notifications action) without affecting unrelated apps.
-     * Respects [LauncherPreferences.radialFanClearSystemShade] before canceling on the system shade.
+     * or the box Clear Notification(s) action) without affecting unrelated apps, and immediately
+     * cancels each cleared notification key from Android's system pull-down shade as well.
      */
     fun clearRadialFanAlertItems(items: List<RadialFanNotificationItem>) {
         if (items.isEmpty()) return
-        val clearSystemShade = uiState.value.preferences.radialFanClearSystemShade
         val targetKeys = items.map { it.sbnKey }.filter { it.isNotBlank() }.distinct()
         if (targetKeys.isNotEmpty()) {
             VeilNotificationListener.dismissKeysInVeilHub(
                 sbnKeys = targetKeys,
-                clearSystemShade = clearSystemShade,
+                clearSystemShade = true,
             )
         }
         interactionStateFlow.update { current ->

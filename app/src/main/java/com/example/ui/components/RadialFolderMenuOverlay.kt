@@ -1205,11 +1205,15 @@ fun resolveSubSlotNotificationBoxModel(
 ): ExpandedNotificationBoxModel? {
     val subSlot = subArcModel?.findSlot(subSlotId) ?: return null
     return when (subSlot) {
-        is SubArcSlot.AdaptiveNotificationBubble -> buildExpandedNotificationBoxModel(
-            sourceSlotId = subSlot.slotId,
-            headerTitle = folderName.ifBlank { "Notifications" },
-            notifications = subSlot.notifications,
-        )
+        is SubArcSlot.AdaptiveNotificationBubble -> if (subSlot.notifications.isNotEmpty()) {
+            buildExpandedNotificationBoxModel(
+                sourceSlotId = subSlot.slotId,
+                headerTitle = folderName.ifBlank { "Notifications" },
+                notifications = subSlot.notifications,
+            )
+        } else {
+            null
+        }
         is SubArcSlot.PinnedApp -> if (subSlot.hasActiveAlert) {
             buildExpandedNotificationBoxModel(
                 sourceSlotId = subSlot.slotId,
@@ -1273,7 +1277,6 @@ fun stepRadialFanGesture(
     val cancelDownThresholdPx = tierThresholdsDp.cancelDownDp * safeDensity
     val enterLevel2UpThresholdPx = tierThresholdsDp.enterLevel2UpDp * safeDensity
     val exitLevel2DownThresholdPx = tierThresholdsDp.stepBackDownDp * safeDensity
-    val enterLevel3UpThresholdPx = tierThresholdsDp.enterLevel3UpDp * safeDensity
     val exitLevel3DownThresholdPx = tierThresholdsDp.stepBackDownDp * safeDensity
     val unlockDownThresholdPx = 42f * safeDensity
     val lockUpwardThresholdPx = 28f * safeDensity
@@ -1306,8 +1309,79 @@ fun stepRadialFanGesture(
         cancelledFromSlotId = fromSlotId,
     )
 
+    fun makeReturnToLevel1State(): RadialFanGestureState = current.copy(
+        tier = RadialFanTier.LEVEL_1_FOLDERS,
+        tierAnchorPx = pointerPx,
+        slotEnteredAtMs = nowMs,
+        isLevel1UpwardLiftLocked = false,
+        maxTangentialDriftPx = 0f,
+        slotEntryPointerPx = pointerPx,
+        level1LiftAnchorPx = pointerPx,
+        lastPointerPx = pointerPx,
+        level2AnchorPx = Offset.Zero,
+        level2EntrySlotIndex = 0,
+        activeSubSlotId = null,
+        isNotificationBoxOpen = false,
+        notificationBoxSelection = null,
+        notificationBoxAnchorYPx = 0f,
+        isClearAutoPreSelected = false,
+        clearPreSelectEnteredAtMs = 0L,
+    )
+
+    fun makeSubSlotHighlightedState(
+        subSlot: RadialSubArcSlotLayout,
+        clampedAnchorX: Float,
+        level2BaseY: Float,
+        entrySlotIndex: Int,
+    ): RadialFanGestureState {
+        // Immediately auto-open the notification box for the dedicated notification bubble
+        // or ANY Level 2 pinned app with 1+ active notifications (Contacts return null and stay unchanged).
+        val boxModel = resolveSubSlotNotificationBoxModel(activeSubModel, subSlot.slotId)
+            ?.takeIf { it.displayedNotifications.isNotEmpty() }
+        if (boxModel != null) {
+            val autoClear = boxModel.requiresClearGrace &&
+                boxModel.defaultSelection == NotificationBoxSelection.ClearAllButton
+            return current.copy(
+                tier = RadialFanTier.LEVEL_3_NOTIFICATION_BOX,
+                activeSubSlotId = subSlot.slotId,
+                tierAnchorPx = pointerPx,
+                level2AnchorPx = Offset(clampedAnchorX, level2BaseY),
+                level2EntrySlotIndex = entrySlotIndex,
+                isLevel1UpwardLiftLocked = false,
+                maxTangentialDriftPx = 0f,
+                lastPointerPx = pointerPx,
+                isStackScrollLocked = false,
+                highlightedNotificationIndex = null,
+                isClearAllArmed = false,
+                isNotificationBoxOpen = true,
+                notificationBoxSelection = boxModel.defaultSelection,
+                notificationBoxAnchorYPx = pointerPx.y,
+                isClearAutoPreSelected = autoClear,
+                clearPreSelectEnteredAtMs = if (autoClear) nowMs else 0L,
+            )
+        }
+        return current.copy(
+            tier = RadialFanTier.LEVEL_2_SUB_ARC,
+            activeSubSlotId = subSlot.slotId,
+            tierAnchorPx = Offset(clampedAnchorX, level2BaseY),
+            level2AnchorPx = Offset(clampedAnchorX, level2BaseY),
+            level2EntrySlotIndex = entrySlotIndex,
+            isLevel1UpwardLiftLocked = false,
+            maxTangentialDriftPx = 0f,
+            lastPointerPx = pointerPx,
+            isStackScrollLocked = false,
+            highlightedNotificationIndex = null,
+            isClearAllArmed = false,
+            isNotificationBoxOpen = false,
+            notificationBoxSelection = null,
+            notificationBoxAnchorYPx = 0f,
+            isClearAutoPreSelected = false,
+            clearPreSelectEnteredAtMs = 0L,
+        )
+    }
+
     // -------------------------------------------------------------------------
-    // TIER 3: Expanded Notification Box (relative vertical scrubbing + step-down to Level 2)
+    // TIER 3: Auto-Opened Notification Box (vertical scrubbing + horizontal Level 2 switching + step-down to Level 1)
     // -------------------------------------------------------------------------
     if (
         (current.tier == RadialFanTier.LEVEL_3_NOTIFICATION_BOX || current.isNotificationBoxOpen) &&
@@ -1316,74 +1390,117 @@ fun stepRadialFanGesture(
         activeSubModel != null &&
         orderedSubSlots.isNotEmpty()
     ) {
-        val boxModel = resolveSubSlotNotificationBoxModel(activeSubModel, current.activeSubSlotId)
-        if (boxModel != null) {
-            val rowCount = boxModel.displayedNotifications.size
-            val baseIdx = when (val def = boxModel.defaultSelection) {
-                is NotificationBoxSelection.NotificationRow -> def.index.coerceIn(0, (rowCount - 1).coerceAtLeast(0))
-                NotificationBoxSelection.ClearAllButton -> rowCount
-            }
-            val level3AnchorY = if (current.tierAnchorPx != Offset.Zero) {
-                current.tierAnchorPx.y
-            } else {
-                current.notificationBoxAnchorYPx
-            }
-            val deltaY = pointerPx.y - level3AnchorY
-            // Exit Level 3 when sliding >= stepBackDownDp past the bottom of the box (relative to tierAnchorPx).
-            val bottomItemOffsetPx = (rowCount - baseIdx) * scrubStepPx
-            val shouldDropToLevel2 = deltaY >= bottomItemOffsetPx + exitLevel3DownThresholdPx ||
-                (distFromOrigin < layout.innerDeadzonePx * 0.70f && deltaY > upwardLiftLockStartPx)
-            if (shouldDropToLevel2) {
-                val restoredIdx = orderedSubSlots
-                    .indexOfFirst { it.slotId == current.activeSubSlotId }
-                    .takeIf { it >= 0 }
-                    ?: ((orderedSubSlots.size - 1) / 2)
-                return current.copy(
-                    tier = RadialFanTier.LEVEL_2_SUB_ARC,
-                    activeSubSlotId = orderedSubSlots[restoredIdx].slotId,
-                    tierAnchorPx = pointerPx,
-                    level2AnchorPx = pointerPx,
-                    level2EntrySlotIndex = restoredIdx,
-                    isLevel1UpwardLiftLocked = false,
-                    maxTangentialDriftPx = 0f,
-                    lastPointerPx = pointerPx,
-                    isNotificationBoxOpen = false,
-                    notificationBoxSelection = null,
-                    notificationBoxAnchorYPx = 0f,
-                    isClearAutoPreSelected = false,
-                    clearPreSelectEnteredAtMs = 0L,
-                )
-            }
+        val entryIdx = current.level2EntrySlotIndex.coerceIn(0, orderedSubSlots.lastIndex)
+        val currentSubIdx = orderedSubSlots
+            .indexOfFirst { it.slotId == current.activeSubSlotId }
+            .takeIf { it >= 0 }
+            ?: entryIdx
+        val level2ScrubAnchorX = when {
+            current.level2AnchorPx != Offset.Zero -> current.level2AnchorPx.x
+            current.tierAnchorPx != Offset.Zero -> current.tierAnchorPx.x
+            else -> pointerPx.x
+        }
+        val maxDeltaX = (orderedSubSlots.lastIndex - entryIdx) * level2ScrubStepXPx + level2ScrubStepXPx * 0.45f
+        val minDeltaX = (0 - entryIdx) * level2ScrubStepXPx - level2ScrubStepXPx * 0.45f
+        val clampedAnchorX = level2ScrubAnchorX.coerceIn(
+            pointerPx.x - maxDeltaX,
+            pointerPx.x - minDeltaX,
+        )
 
-            val stepOffset = (deltaY / scrubStepPx).toInt()
-            val targetIdx = (baseIdx + stepOffset).coerceIn(0, rowCount)
-            val nextSelection = if (targetIdx >= rowCount) {
-                NotificationBoxSelection.ClearAllButton
-            } else {
-                NotificationBoxSelection.NotificationRow(targetIdx)
-            }
-            val stillAutoClear = current.isClearAutoPreSelected &&
-                nextSelection == NotificationBoxSelection.ClearAllButton
-            // Gently track anchor on excessive upward overshoot past row 0 so pulling down responds promptly.
-            val minAllowedAnchorY = pointerPx.y + baseIdx * scrubStepPx + scrubStepPx * 0.65f
-            val adjustedAnchorY = minOf(level3AnchorY, minAllowedAnchorY)
-            return current.copy(
-                tier = RadialFanTier.LEVEL_3_NOTIFICATION_BOX,
-                isNotificationBoxOpen = true,
-                notificationBoxSelection = nextSelection,
-                tierAnchorPx = Offset(current.tierAnchorPx.x, adjustedAnchorY),
-                notificationBoxAnchorYPx = adjustedAnchorY,
-                isClearAutoPreSelected = stillAutoClear,
-                lastPointerPx = pointerPx,
+        val boxModel = resolveSubSlotNotificationBoxModel(activeSubModel, current.activeSubSlotId)
+            ?.takeIf { it.displayedNotifications.isNotEmpty() }
+        if (boxModel == null) {
+            return makeSubSlotHighlightedState(
+                subSlot = orderedSubSlots[currentSubIdx],
+                clampedAnchorX = clampedAnchorX,
+                level2BaseY = pointerPx.y,
+                entrySlotIndex = entryIdx,
             )
         }
+
+        val rowCount = boxModel.displayedNotifications.size
+        val baseIdx = when (val def = boxModel.defaultSelection) {
+            is NotificationBoxSelection.NotificationRow -> def.index.coerceIn(0, (rowCount - 1).coerceAtLeast(0))
+            NotificationBoxSelection.ClearAllButton -> rowCount
+        }
+        val level3AnchorY = if (current.tierAnchorPx != Offset.Zero) {
+            current.tierAnchorPx.y
+        } else {
+            current.notificationBoxAnchorYPx
+        }
+        val deltaY = pointerPx.y - level3AnchorY
+
+        // Allow seamless horizontal scrubbing across neighboring Level 2 icons (e.g., passing over
+        // an alert icon to reach another app/contact or moving off the notification bubble), while
+        // guarding against small horizontal drift during vertical alert scrubbing.
+        val slotEntryX = if (current.tierAnchorPx != Offset.Zero) current.tierAnchorPx.x else pointerPx.x
+        val currentSlotCenterX = level2ScrubAnchorX + (currentSubIdx - entryIdx) * level2ScrubStepXPx
+        val isActivelyVerticalScrubbing = abs(deltaY) >= scrubStepPx * 0.80f
+        val horizGuardPx = if (isActivelyVerticalScrubbing) {
+            level2ScrubStepXPx * 1.15f
+        } else {
+            level2ScrubStepXPx * 0.35f
+        }
+        val canSwitchRight = currentSubIdx < orderedSubSlots.lastIndex &&
+            pointerPx.x >= maxOf(currentSlotCenterX + level2ScrubStepXPx * 0.5f, slotEntryX + horizGuardPx)
+        val canSwitchLeft = currentSubIdx > 0 &&
+            pointerPx.x <= minOf(currentSlotCenterX - level2ScrubStepXPx * 0.5f, slotEntryX - horizGuardPx)
+
+        if (canSwitchRight || canSwitchLeft) {
+            val rawStepOffset = ((pointerPx.x - level2ScrubAnchorX) / level2ScrubStepXPx).roundToInt()
+            val rawTargetIdx = (entryIdx + rawStepOffset).coerceIn(0, orderedSubSlots.lastIndex)
+            val nextSubIdx = if (canSwitchRight) {
+                rawTargetIdx.coerceAtLeast(currentSubIdx + 1)
+            } else {
+                rawTargetIdx.coerceAtMost(currentSubIdx - 1)
+            }
+            return makeSubSlotHighlightedState(
+                subSlot = orderedSubSlots[nextSubIdx],
+                clampedAnchorX = clampedAnchorX,
+                level2BaseY = pointerPx.y,
+                entrySlotIndex = entryIdx,
+            )
+        }
+
+        // Exit back to Level 1 when sliding >= stepBackDownDp past the bottom of the notification box
+        // or pulling back into the center dead-zone.
+        val bottomItemOffsetPx = (rowCount - baseIdx) * scrubStepPx
+        val shouldDropToLevel1 = deltaY >= bottomItemOffsetPx + exitLevel3DownThresholdPx ||
+            (distFromOrigin < layout.innerDeadzonePx * 0.70f && deltaY > upwardLiftLockStartPx)
+        if (shouldDropToLevel1) {
+            return makeReturnToLevel1State()
+        }
+
+        val stepOffset = (deltaY / scrubStepPx).toInt()
+        val targetIdx = (baseIdx + stepOffset).coerceIn(0, rowCount)
+        val nextSelection = if (targetIdx >= rowCount) {
+            NotificationBoxSelection.ClearAllButton
+        } else {
+            NotificationBoxSelection.NotificationRow(targetIdx)
+        }
+        val stillAutoClear = current.isClearAutoPreSelected &&
+            nextSelection == NotificationBoxSelection.ClearAllButton
+        // Gently track anchor on excessive upward overshoot past row 0 so pulling down responds promptly.
+        val minAllowedAnchorY = pointerPx.y + baseIdx * scrubStepPx + scrubStepPx * 0.65f
+        val adjustedAnchorY = minOf(level3AnchorY, minAllowedAnchorY)
+        return current.copy(
+            tier = RadialFanTier.LEVEL_3_NOTIFICATION_BOX,
+            isNotificationBoxOpen = true,
+            notificationBoxSelection = nextSelection,
+            tierAnchorPx = Offset(slotEntryX, adjustedAnchorY),
+            level2AnchorPx = Offset(clampedAnchorX, current.level2AnchorPx.y),
+            notificationBoxAnchorYPx = adjustedAnchorY,
+            isClearAutoPreSelected = stillAutoClear,
+            lastPointerPx = pointerPx,
+        )
     }
 
     // -------------------------------------------------------------------------
     // TIER 2: Locked Sub-Arc (4 Pinned Slots + Adaptive 5th Notification Bubble)
     // - Horizontal movement scrubs smoothly across active folder's Level 2 bubbles (never switches folders)
+    // - Highlighting the adaptive notification bubble or any Level 2 app with 1+ active notifications
+    //   immediately auto-opens the notification box (Contacts remain excluded)
     // - Slide down >= stepBackDownDp from tierAnchorPx -> returns to Level 1
-    // - Slide up >= enterLevel3UpDp from tierAnchorPx on alert bubble -> locks into Level 3
     // -------------------------------------------------------------------------
     if (
         current.tier == RadialFanTier.LEVEL_2_SUB_ARC &&
@@ -1406,24 +1523,7 @@ fun stepRadialFanGesture(
         val pulledDownIntoCenter = distFromOrigin < layout.innerDeadzonePx * 0.70f &&
             downwardFromLevel2 > upwardLiftLockStartPx
         if (downwardFromLevel2 >= exitLevel2DownThresholdPx || pulledDownIntoCenter) {
-            return current.copy(
-                tier = RadialFanTier.LEVEL_1_FOLDERS,
-                tierAnchorPx = pointerPx,
-                slotEnteredAtMs = nowMs,
-                isLevel1UpwardLiftLocked = false,
-                maxTangentialDriftPx = 0f,
-                slotEntryPointerPx = pointerPx,
-                level1LiftAnchorPx = pointerPx,
-                lastPointerPx = pointerPx,
-                level2AnchorPx = Offset.Zero,
-                level2EntrySlotIndex = 0,
-                activeSubSlotId = null,
-                isNotificationBoxOpen = false,
-                notificationBoxSelection = null,
-                notificationBoxAnchorYPx = 0f,
-                isClearAutoPreSelected = false,
-                clearPreSelectEnteredAtMs = 0L,
-            )
+            return makeReturnToLevel1State()
         }
 
         val entryIdx = current.level2EntrySlotIndex.coerceIn(0, orderedSubSlots.lastIndex)
@@ -1440,49 +1540,11 @@ fun stepRadialFanGesture(
             pointerPx.x - minDeltaX,
         )
 
-        val upwardFromLevel2 = level2Anchor.y - pointerPx.y
-        val stepDx = if (current.lastPointerPx != Offset.Zero) abs(pointerPx.x - current.lastPointerPx.x) else 0f
-        val stepDyUp = if (current.lastPointerPx != Offset.Zero) {
-            (current.lastPointerPx.y - pointerPx.y).coerceAtLeast(0f)
-        } else {
-            upwardFromLevel2.coerceAtLeast(0f)
-        }
-        val boxModel = resolveSubSlotNotificationBoxModel(activeSubModel, nextSubSlot.slotId)
-        val canEnterLevel3 = upwardFromLevel2 >= enterLevel3UpThresholdPx &&
-            stepDx <= maxOf(28f * safeDensity, stepDyUp * 1.25f)
-
-        if (boxModel != null && canEnterLevel3) {
-            val autoClear = boxModel.requiresClearGrace &&
-                boxModel.defaultSelection == NotificationBoxSelection.ClearAllButton
-            return current.copy(
-                tier = RadialFanTier.LEVEL_3_NOTIFICATION_BOX,
-                activeSubSlotId = nextSubSlot.slotId,
-                tierAnchorPx = pointerPx,
-                level2AnchorPx = Offset(clampedAnchorX, level2Anchor.y),
-                isLevel1UpwardLiftLocked = false,
-                maxTangentialDriftPx = 0f,
-                lastPointerPx = pointerPx,
-                isStackScrollLocked = false,
-                highlightedNotificationIndex = null,
-                isClearAllArmed = false,
-                isNotificationBoxOpen = true,
-                notificationBoxSelection = boxModel.defaultSelection,
-                notificationBoxAnchorYPx = pointerPx.y,
-                isClearAutoPreSelected = autoClear,
-                clearPreSelectEnteredAtMs = if (autoClear) nowMs else 0L,
-            )
-        }
-
-        return current.copy(
-            tier = RadialFanTier.LEVEL_2_SUB_ARC,
-            activeSubSlotId = nextSubSlot.slotId,
-            tierAnchorPx = Offset(level2Anchor.x, level2Anchor.y),
-            level2AnchorPx = Offset(clampedAnchorX, level2Anchor.y),
-            lastPointerPx = pointerPx,
-            isNotificationBoxOpen = false,
-            notificationBoxSelection = null,
-            isClearAutoPreSelected = false,
-            clearPreSelectEnteredAtMs = 0L,
+        return makeSubSlotHighlightedState(
+            subSlot = nextSubSlot,
+            clampedAnchorX = clampedAnchorX,
+            level2BaseY = level2Anchor.y,
+            entrySlotIndex = entryIdx,
         )
     }
 
@@ -1635,22 +1697,11 @@ fun stepRadialFanGesture(
             compareBy<Int> { abs(orderedSubSlots[it].centerPx.x - pointerPx.x) }
                 .thenBy { abs(it - centerIdx) },
         ) ?: centerIdx
-        return current.copy(
-            tier = RadialFanTier.LEVEL_2_SUB_ARC,
-            activeSubSlotId = orderedSubSlots[entryIdx].slotId,
-            tierAnchorPx = pointerPx,
-            level2AnchorPx = pointerPx,
-            level2EntrySlotIndex = entryIdx,
-            isLevel1UpwardLiftLocked = false,
-            maxTangentialDriftPx = 0f,
-            lastPointerPx = pointerPx,
-            isStackScrollLocked = false,
-            highlightedNotificationIndex = null,
-            isClearAllArmed = false,
-            isNotificationBoxOpen = false,
-            notificationBoxSelection = null,
-            isClearAutoPreSelected = false,
-            clearPreSelectEnteredAtMs = 0L,
+        return makeSubSlotHighlightedState(
+            subSlot = orderedSubSlots[entryIdx],
+            clampedAnchorX = pointerPx.x,
+            level2BaseY = pointerPx.y,
+            entrySlotIndex = entryIdx,
         )
     }
 
@@ -2717,7 +2768,12 @@ fun RadialFolderMenuOverlay(
                         onOpenAdaptiveNotificationBubble = onOpenAdaptiveNotificationBubble,
                     )
 
-                    val activeBoxModel = remember(activeSubArcModel, activeSubSlotId, activeFolderUi.folder.name) {
+                    val activeBoxModel = remember(
+                        activeSubArcModel,
+                        activeSubSlotId,
+                        activeFolderUi.folder.name,
+                        isNotificationBoxOpen,
+                    ) {
                         if (isNotificationBoxOpen) {
                             resolveSubSlotNotificationBoxModel(
                                 subArcModel = activeSubArcModel,
@@ -2799,15 +2855,10 @@ fun RadialFolderMenuOverlay(
                                 activeFolderUi.folder.name.uppercase()
                             else -> activeFolderUi.folder.name.uppercase()
                         }
-                        val hoveredHasAlerts = hoveredSubSlot is SubArcSlot.AdaptiveNotificationBubble ||
-                            (hoveredSubSlot is SubArcSlot.PinnedApp && hoveredSubSlot.hasActiveAlert)
-                        val targetCaption = when {
-                            isLevel2Or3Locked && hoveredHasAlerts ->
-                                stringResource(R.string.radial_menu_level2_alerts_hint)
-                            isLevel2Or3Locked ->
-                                stringResource(R.string.radial_menu_level2_scrub_hint)
-                            else ->
-                                stringResource(R.string.radial_menu_slide_up_shortcuts)
+                        val targetCaption = if (isLevel2Or3Locked) {
+                            stringResource(R.string.radial_menu_level2_scrub_hint)
+                        } else {
+                            stringResource(R.string.radial_menu_slide_up_shortcuts)
                         }
                         val labelBoxWidthDp = 196.dp
                         val labelWidthPx = with(density) { labelBoxWidthDp.toPx() }
