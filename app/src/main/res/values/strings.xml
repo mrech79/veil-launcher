@@ -671,6 +671,7 @@
     <string name="settings_back_tap_test_spike_detected">Spike crossed threshold (%1$.1f m/s²)</string>
     <string name="settings_back_tap_test_double_tap_detected">Double-tap detected!</string>
     <string name="settings_back_tap_test_triple_tap_detected">Triple-tap detected!</string>
+    <string name="settings_back_tap_test_rejected">Ignored: %1$s</string>
     <string name="settings_back_tap_test_peak_readout">Z: %1$.1f</string>
     <string name="settings_back_tap_test_sensor_unavailable">Linear acceleration sensor is unavailable on this device</string>
     <string name="settings_back_tap_listener_needed">Grant Notification Access so Veil can detect back taps over other apps without a persistent notification.</string>

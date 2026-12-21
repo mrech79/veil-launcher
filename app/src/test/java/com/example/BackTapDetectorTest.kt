@@ -20,6 +20,7 @@ class BackTapDetectorTest {
         val tripleTaps: Int,
         val confirmedTapCount: Int,
         val maxFilteredZ: Float,
+        val rejectionReasons: List<String>,
     )
 
     private class SyntheticStreamRunner(
@@ -36,16 +37,19 @@ class BackTapDetectorTest {
             private set
         var maxFilteredZ: Float = 0f
             private set
+        private val rejections = mutableListOf<String>()
 
         fun feedQuiet(
             durationMs: Long,
             gx: Float = 0.05f,
             gy: Float = 0.03f,
             gz: Float = 0.02f,
+            ax: Float = 0f,
+            ay: Float = 0f,
         ) {
             val steps = (durationMs / SAMPLE_PERIOD_MS).toInt()
             repeat(steps) {
-                stepSample(ax = 0f, ay = 0f, az = 0f, gx = gx, gy = gy, gz = gz)
+                stepSample(ax = ax, ay = ay, az = 0f, gx = gx, gy = gy, gz = gz)
             }
         }
 
@@ -95,6 +99,7 @@ class BackTapDetectorTest {
             if (result.tapConfirmed) {
                 confirmedTapCount += 1
             }
+            result.rejectionReason?.let { rejections.add(it) }
             when (result.event) {
                 BackTapSignalProcessor.TapEvent.DOUBLE_TAP -> doubleTaps += 1
                 BackTapSignalProcessor.TapEvent.TRIPLE_TAP -> tripleTaps += 1
@@ -107,6 +112,7 @@ class BackTapDetectorTest {
             tripleTaps = tripleTaps,
             confirmedTapCount = confirmedTapCount,
             maxFilteredZ = maxFilteredZ,
+            rejectionReasons = rejections.toList(),
         )
     }
 
@@ -129,6 +135,7 @@ class BackTapDetectorTest {
         assertEquals(0, outcome.tripleTaps)
         assertEquals(2, outcome.confirmedTapCount)
         assertTrue(outcome.maxFilteredZ >= BackTapDefaults.DEFAULT_THRESHOLD)
+        assertTrue(outcome.rejectionReasons.isEmpty())
     }
 
     @Test
@@ -151,6 +158,7 @@ class BackTapDetectorTest {
         assertEquals(0, outcome.doubleTaps)
         assertEquals(1, outcome.tripleTaps)
         assertEquals(3, outcome.confirmedTapCount)
+        assertTrue(outcome.rejectionReasons.isEmpty())
     }
 
     @Test
@@ -165,11 +173,76 @@ class BackTapDetectorTest {
         runner.feedHalfSineImpulse(widthMs = 25L, peakZ = 4.5f)
         runner.feedQuiet(durationMs = 200L)
         runner.feedHalfSineImpulse(widthMs = 25L, peakZ = 4.3f)
-        runner.feedQuiet(durationMs = 520L)
+        runner.feedQuiet(durationMs = 580L)
 
         val outcome = runner.outcome()
         assertEquals(1, outcome.doubleTaps)
         assertEquals(0, outcome.tripleTaps)
+    }
+
+    @Test
+    fun handHeldCasedDoubleTapWithWobbleAndLateralRingRegistersReliably() {
+        val processor = BackTapSignalProcessor(
+            initialThreshold = BackTapDefaults.DEFAULT_THRESHOLD,
+            initialWaitForTripleTap = false,
+        )
+        val runner = SyntheticStreamRunner(processor)
+
+        runner.feedQuiet(durationMs = 100L)
+        // Wider 85 ms damped pulse through a phone case with realistic hand wobble (1.8 rad/s)
+        runner.feedHalfSineImpulse(
+            widthMs = 85L,
+            peakZ = 3.8f,
+            peakX = 2.0f,
+            peakY = 1.6f,
+            gyroX = 1.8f,
+            gyroY = 0.4f,
+            gyroZ = 0.2f,
+        )
+        // Residual lateral vibration during valley (Z is quiet, X/Y still vibrating) + 460 ms cadence
+        runner.feedQuiet(durationMs = 375L, ax = 1.5f, ay = 1.2f, gx = 0.9f, gy = 0.3f, gz = 0.1f)
+        runner.feedHalfSineImpulse(
+            widthMs = 85L,
+            peakZ = 3.6f,
+            peakX = 1.8f,
+            peakY = 1.5f,
+            gyroX = 1.7f,
+            gyroY = 0.4f,
+            gyroZ = 0.2f,
+        )
+        runner.feedQuiet(durationMs = 100L)
+
+        val outcome = runner.outcome()
+        assertEquals(1, outcome.doubleTaps)
+        assertEquals(0, outcome.tripleTaps)
+        assertEquals(2, outcome.confirmedTapCount)
+    }
+
+    @Test
+    fun broadPulseBetweenTapsDoesNotWipeFirstTap() {
+        val processor = BackTapSignalProcessor(
+            initialThreshold = BackTapDefaults.DEFAULT_THRESHOLD,
+            initialWaitForTripleTap = false,
+        )
+        val runner = SyntheticStreamRunner(processor)
+
+        runner.feedQuiet(durationMs = 100L)
+        // First crisp tap at ~115 ms
+        runner.feedHalfSineImpulse(widthMs = 25L, peakZ = 4.5f)
+        runner.feedQuiet(durationMs = 30L)
+        // Broad 160 ms shift in the middle (rejected as Too broad, must not wipe firstTapPeakNs)
+        runner.feedHalfSineImpulse(widthMs = 160L, peakZ = 3.2f, gyroX = 0.05f, gyroY = 0.05f, gyroZ = 0f)
+        runner.feedQuiet(durationMs = 45L)
+        // Second crisp tap (~285 ms after first tap peak, well within 500 ms window)
+        runner.feedHalfSineImpulse(widthMs = 25L, peakZ = 4.4f)
+        runner.feedQuiet(durationMs = 100L)
+
+        val outcome = runner.outcome()
+        assertEquals(1, outcome.doubleTaps)
+        assertTrue(
+            "Broad mid-wave should report Too broad",
+            outcome.rejectionReasons.contains(BackTapSignalProcessor.REJECTION_TOO_BROAD),
+        )
     }
 
     @Test
@@ -182,35 +255,39 @@ class BackTapDetectorTest {
             )
             val runner = SyntheticStreamRunner(processor)
 
-            // Phone begins rotating at 2.0 rad/s before and during strong Z spikes
-            runner.feedQuiet(durationMs = 100L, gx = 2.0f, gy = 0f, gz = 0f)
+            // Phone rotates briskly at 4.0 rad/s (exceeding 3.5 rad/s ceiling) before & during spikes
+            runner.feedQuiet(durationMs = 100L, gx = 4.0f, gy = 0f, gz = 0f)
             runner.feedHalfSineImpulse(
                 widthMs = 25L,
                 peakZ = threshold + 2.5f,
-                gyroX = 2.0f,
+                gyroX = 4.0f,
                 gyroY = 0f,
                 gyroZ = 0f,
             )
-            runner.feedQuiet(durationMs = 195L, gx = 2.0f, gy = 0f, gz = 0f)
+            runner.feedQuiet(durationMs = 195L, gx = 4.0f, gy = 0f, gz = 0f)
             runner.feedHalfSineImpulse(
                 widthMs = 25L,
                 peakZ = threshold + 2.5f,
-                gyroX = 2.0f,
+                gyroX = 4.0f,
                 gyroY = 0f,
                 gyroZ = 0f,
             )
-            runner.feedQuiet(durationMs = 100L, gx = 2.0f, gy = 0f, gz = 0f)
+            runner.feedQuiet(durationMs = 100L, gx = 4.0f, gy = 0f, gz = 0f)
 
             val outcome = runner.outcome()
             assertEquals("Lift/tilt should not trigger double-tap at threshold=$threshold", 0, outcome.doubleTaps)
             assertEquals("Lift/tilt should not trigger triple-tap at threshold=$threshold", 0, outcome.tripleTaps)
             assertEquals("Lift/tilt should not confirm taps at threshold=$threshold", 0, outcome.confirmedTapCount)
             assertEquals("Filtered Z bar should stay suppressed under high rotation", 0f, outcome.maxFilteredZ, 0.001f)
+            assertTrue(
+                "Expected Phone rotated rejection at threshold=$threshold",
+                outcome.rejectionReasons.contains(BackTapSignalProcessor.REJECTION_PHONE_ROTATED),
+            )
         }
     }
 
     @Test
-    fun settingPhoneDownBroad100msZWavesAreRejected() {
+    fun settingPhoneDownBroad170msZWavesAreRejected() {
         val processor = BackTapSignalProcessor(
             initialThreshold = BackTapDefaults.DEFAULT_THRESHOLD,
             initialWaitForTripleTap = false,
@@ -218,16 +295,17 @@ class BackTapDetectorTest {
         val runner = SyntheticStreamRunner(processor)
 
         runner.feedQuiet(durationMs = 100L)
-        // Two slow 100 ms waves mimicking setting phone down & settling on a desk
-        runner.feedHalfSineImpulse(widthMs = 100L, peakZ = 5.5f, gyroX = 0.05f, gyroY = 0.05f, gyroZ = 0f)
+        // Two slow 170 ms waves (> 130 ms MAX_PULSE_WIDTH_NS) mimicking setting phone down on a desk
+        runner.feedHalfSineImpulse(widthMs = 170L, peakZ = 5.5f, gyroX = 0.05f, gyroY = 0.05f, gyroZ = 0f)
         runner.feedQuiet(durationMs = 150L)
-        runner.feedHalfSineImpulse(widthMs = 100L, peakZ = 5.5f, gyroX = 0.05f, gyroY = 0.05f, gyroZ = 0f)
+        runner.feedHalfSineImpulse(widthMs = 170L, peakZ = 5.5f, gyroX = 0.05f, gyroY = 0.05f, gyroZ = 0f)
         runner.feedQuiet(durationMs = 150L)
 
         val outcome = runner.outcome()
         assertEquals(0, outcome.doubleTaps)
         assertEquals(0, outcome.tripleTaps)
         assertEquals(0, outcome.confirmedTapCount)
+        assertTrue(outcome.rejectionReasons.contains(BackTapSignalProcessor.REJECTION_TOO_BROAD))
     }
 
     @Test
@@ -239,16 +317,36 @@ class BackTapDetectorTest {
         val runner = SyntheticStreamRunner(processor)
 
         runner.feedQuiet(durationMs = 100L)
-        // Crisp 25 ms pulses, but lateral hypot(3.5, 2.0) = 4.03 violates |dZ| >= 1.5 * lateral
-        runner.feedHalfSineImpulse(widthMs = 25L, peakZ = 4.5f, peakX = 3.5f, peakY = 2.0f)
+        // Crisp 25 ms pulses, but lateral hypot(3.5, 2.5) = 4.30 violates |dZ| >= 1.05 * lateral
+        runner.feedHalfSineImpulse(widthMs = 25L, peakZ = 4.0f, peakX = 3.5f, peakY = 2.5f)
         runner.feedQuiet(durationMs = 195L)
-        runner.feedHalfSineImpulse(widthMs = 25L, peakZ = 4.5f, peakX = 3.5f, peakY = 2.0f)
+        runner.feedHalfSineImpulse(widthMs = 25L, peakZ = 4.0f, peakX = 3.5f, peakY = 2.5f)
         runner.feedQuiet(durationMs = 100L)
 
         val outcome = runner.outcome()
         assertEquals(0, outcome.doubleTaps)
         assertEquals(0, outcome.tripleTaps)
         assertEquals(0, outcome.confirmedTapCount)
+        assertTrue(outcome.rejectionReasons.contains(BackTapSignalProcessor.REJECTION_SIDE_BUMP))
+    }
+
+    @Test
+    fun slowSoftRampCrossingThresholdReportsTooSoftSlowRejection() {
+        val processor = BackTapSignalProcessor(
+            initialThreshold = BackTapDefaults.MAX_THRESHOLD,
+            initialWaitForTripleTap = false,
+        )
+        val runner = SyntheticStreamRunner(processor)
+
+        runner.feedQuiet(durationMs = 100L)
+        // 110 ms wave peaking at 8.4 m/s^2: passes peak & width (<= 130 ms) & Z-dominance & gyro,
+        // but max jerk (~8.4 * sin(pi/22) / 0.005 ≈ 239 m/s^3) is below 260 m/s^3 at max firmness.
+        runner.feedHalfSineImpulse(widthMs = 110L, peakZ = 8.4f, peakX = 0.2f, peakY = 0.2f)
+        runner.feedQuiet(durationMs = 100L)
+
+        val outcome = runner.outcome()
+        assertEquals(0, outcome.confirmedTapCount)
+        assertTrue(outcome.rejectionReasons.contains(BackTapSignalProcessor.REJECTION_TOO_SOFT_SLOW))
     }
 
     @Test
@@ -262,21 +360,15 @@ class BackTapDetectorTest {
         runner.feedQuiet(durationMs = 100L)
         // First crisp spike
         runner.feedHalfSineImpulse(widthMs = 25L, peakZ = 4.2f)
-        // Only 20 ms quiet (enough to settle Tap 1, NOT enough for 45 ms quiet valley)
-        runner.feedQuiet(durationMs = 20L)
-        // Continuous bumpy vibration (1.6 m/s^2) preventing a quiet valley
-        repeat(28) { idx ->
-            val bumpZ = if (idx % 2 == 0) 1.6f else -1.5f
-            runner.stepSample(ax = 0.1f, ay = 0.1f, az = bumpZ, gx = 0.1f, gy = 0.1f, gz = 0f)
-        }
-        // Only 20 ms quiet before second spike
-        runner.feedQuiet(durationMs = 20L)
+        // Immediate bounce 80 ms after first spike (< 130 ms MIN_INTER_TAP_INTERVAL_MS)
+        runner.feedQuiet(durationMs = 55L)
         runner.feedHalfSineImpulse(widthMs = 25L, peakZ = 4.2f)
         runner.feedQuiet(durationMs = 100L)
 
         val outcome = runner.outcome()
         assertEquals(0, outcome.doubleTaps)
         assertEquals(0, outcome.tripleTaps)
+        assertTrue(outcome.rejectionReasons.contains(BackTapSignalProcessor.REJECTION_TOO_CLOSE_NO_VALLEY))
     }
 
     @Test

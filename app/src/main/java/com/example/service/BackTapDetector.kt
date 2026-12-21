@@ -28,15 +28,15 @@ import kotlin.math.sqrt
  *
  * Enforces four false-positive rejection gates:
  * 1. **Gyroscope Rotation Gate:** Rejects impulses when peak 3D angular velocity over the
- *    trailing 120 ms window exceeds a firmness-scaled ceiling (1.5 rad/s at minimum firmness
- *    tightening down to 0.9 rad/s at maximum firmness).
+ *    trailing 120 ms window exceeds a firmness-scaled ceiling (3.5 rad/s at minimum firmness
+ *    tightening down to 2.0 rad/s at maximum firmness).
  * 2. **Z-Axis Dominance:** Requires perpendicular back-of-phone impact
- *    (`|ΔZ| >= 1.5f * hypot(ΔX, ΔY)`), rejecting side bumps and lateral jostling.
+ *    (`|ΔZ| >= 1.05f * hypot(ΔX, ΔY)`), rejecting side bumps and lateral jostling.
  * 3. **Sharp Jerk & Narrow Pulse Width:** Requires steep sample-to-sample Z-axis jerk (`|ΔZ/Δt|`)
- *    and decay back near baseline within a narrow tap pulse window, rejecting slow/broad lift or
- *    set-down waves (> 75 ms).
+ *    and decay back near baseline within a tap pulse window (<= 130 ms), rejecting slow/broad lift
+ *    or set-down waves.
  * 4. **Quiet Valley & Rhythm Window:** Requires acceleration to settle back near baseline between
- *    consecutive taps within a 130–420 ms inter-tap window.
+ *    consecutive taps (>= 15 ms) within a 130–500 ms inter-tap window.
  */
 class BackTapSignalProcessor(
     initialThreshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
@@ -55,28 +55,35 @@ class BackTapSignalProcessor(
         val tapConfirmed: Boolean,
         val event: TapEvent,
         val cancelPendingDoubleTap: Boolean = false,
+        val rejectionReason: String? = null,
     )
 
     companion object {
         const val GYRO_WINDOW_NS = 120_000_000L
-        const val GYRO_MAX_CEILING_RAD_S = 1.5f
-        const val GYRO_MIN_CEILING_RAD_S = 0.9f
+        const val GYRO_MAX_CEILING_RAD_S = 3.5f
+        const val GYRO_MIN_CEILING_RAD_S = 2.0f
 
-        const val Z_DOMINANCE_RATIO = 1.5f
+        const val Z_DOMINANCE_RATIO = 1.05f
 
-        const val MIN_JERK_AT_LOW_FIRMNESS = 130f
-        const val MIN_JERK_AT_MAX_FIRMNESS = 520f
+        const val MIN_JERK_AT_LOW_FIRMNESS = 45f
+        const val MIN_JERK_AT_MAX_FIRMNESS = 260f
 
         const val MIN_PULSE_WIDTH_NS = 10_000_000L
-        const val MAX_PULSE_WIDTH_NS = 65_000_000L
+        const val MAX_PULSE_WIDTH_NS = 130_000_000L
         const val PULSE_DECAY_SETTLE_NS = 15_000_000L
 
-        const val MIN_QUIET_VALLEY_NS = 45_000_000L
+        const val MIN_QUIET_VALLEY_NS = 15_000_000L
         const val MIN_INTER_TAP_INTERVAL_MS = 130L
-        const val MAX_INTER_TAP_INTERVAL_MS = 420L
-        const val TRIPLE_TAP_WAIT_WINDOW_MS = 420L
+        const val MAX_INTER_TAP_INTERVAL_MS = 500L
+        const val TRIPLE_TAP_WAIT_WINDOW_MS = 500L
         const val TRIPLE_TAP_CONFIRM_GRACE_MS = 80L
         const val COOLDOWN_MS = 800L
+
+        const val REJECTION_PHONE_ROTATED = "Phone rotated"
+        const val REJECTION_SIDE_BUMP = "Side bump"
+        const val REJECTION_TOO_SOFT_SLOW = "Too soft/slow"
+        const val REJECTION_TOO_BROAD = "Too broad"
+        const val REJECTION_TOO_CLOSE_NO_VALLEY = "Too close/no valley"
 
         private const val MIN_INTER_TAP_INTERVAL_NS = MIN_INTER_TAP_INTERVAL_MS * 1_000_000L
         private const val MAX_INTER_TAP_INTERVAL_NS = MAX_INTER_TAP_INTERVAL_MS * 1_000_000L
@@ -147,6 +154,7 @@ class BackTapSignalProcessor(
     // Candidate pulse state
     private var pulseActive: Boolean = false
     private var pulseRejectedBroad: Boolean = false
+    private var pulseReportedBroadRejection: Boolean = false
     private var pulseBaseStartNs: Long = -1L
     private var pulsePeakNs: Long = -1L
     private var pulsePeakAbsZ: Float = 0f
@@ -300,7 +308,6 @@ class BackTapSignalProcessor(
         val gyroCeiling = gyroCeilingRadPerSec(threshold)
         val minJerk = minJerkThresholdMps3(threshold)
         val onsetThreshold = (threshold * 0.25f).coerceIn(0.45f, 1.2f)
-        val quietLateralThreshold = (threshold * 0.35f).coerceIn(0.65f, 1.8f)
 
         val dx = ax - baseX
         val dy = ay - baseY
@@ -321,7 +328,7 @@ class BackTapSignalProcessor(
             firstTapPeakNs = -1L
         }
 
-        val isQuietSample = absDz <= onsetThreshold && lateral <= quietLateralThreshold
+        val isQuietSample = absDz <= onsetThreshold
         if (isQuietSample) {
             if (quietRunStartNs < 0L) {
                 quietRunStartNs = timestampNs
@@ -352,11 +359,13 @@ class BackTapSignalProcessor(
         var confirmedTapPeakNs = -1L
         var confirmedTapDecayNs = -1L
         var confirmedPrecedingQuietNs = 0L
+        var pulseRejectionReason: String? = null
 
         if (!pulseActive) {
             if (absDz > onsetThreshold) {
                 pulseActive = true
                 pulseRejectedBroad = false
+                pulseReportedBroadRejection = false
                 pulseBaseStartNs = if (lastQuietSampleNs >= 0L &&
                     (timestampNs - lastQuietSampleNs) <= MAX_PREV_QUIET_BACKTRACK_NS
                 ) {
@@ -375,6 +384,18 @@ class BackTapSignalProcessor(
         } else {
             val decayThreshold = max(onsetThreshold, pulsePeakAbsZ * 0.25f).coerceAtMost(1.5f)
             if (pulseRejectedBroad) {
+                pulseMaxGyro = max(pulseMaxGyro, currentPeakGyro)
+                if (absDz > pulsePeakAbsZ) {
+                    pulsePeakAbsZ = absDz
+                }
+                if (!pulseReportedBroadRejection && pulsePeakAbsZ >= threshold) {
+                    pulseReportedBroadRejection = true
+                    pulseRejectionReason = if (gyroscopeEnabled && pulseMaxGyro > gyroCeiling) {
+                        REJECTION_PHONE_ROTATED
+                    } else {
+                        REJECTION_TOO_BROAD
+                    }
+                }
                 if (absDz <= decayThreshold) {
                     if (pulseDecayStartNs < 0L) {
                         pulseDecayStartNs = timestampNs
@@ -398,8 +419,13 @@ class BackTapSignalProcessor(
                     }
                     if ((timestampNs - pulseBaseStartNs) > MAX_PULSE_WIDTH_NS) {
                         pulseRejectedBroad = true
-                        if (secondTapPeakNs < 0L) {
-                            firstTapPeakNs = -1L
+                        if (!pulseReportedBroadRejection && pulsePeakAbsZ >= threshold) {
+                            pulseReportedBroadRejection = true
+                            pulseRejectionReason = if (gyroscopeEnabled && pulseMaxGyro > gyroCeiling) {
+                                REJECTION_PHONE_ROTATED
+                            } else {
+                                REJECTION_TOO_BROAD
+                            }
                         }
                     }
                 } else {
@@ -407,8 +433,13 @@ class BackTapSignalProcessor(
                         pulseDecayStartNs = timestampNs
                         if ((pulseDecayStartNs - pulseBaseStartNs) > MAX_PULSE_WIDTH_NS) {
                             pulseRejectedBroad = true
-                            if (secondTapPeakNs < 0L) {
-                                firstTapPeakNs = -1L
+                            if (!pulseReportedBroadRejection && pulsePeakAbsZ >= threshold) {
+                                pulseReportedBroadRejection = true
+                                pulseRejectionReason = if (gyroscopeEnabled && pulseMaxGyro > gyroCeiling) {
+                                    REJECTION_PHONE_ROTATED
+                                } else {
+                                    REJECTION_TOO_BROAD
+                                }
                             }
                         }
                     } else if ((timestampNs - pulseDecayStartNs) >= PULSE_DECAY_SETTLE_NS) {
@@ -424,6 +455,14 @@ class BackTapSignalProcessor(
                             confirmedTapPeakNs = pulsePeakNs
                             confirmedTapDecayNs = pulseDecayStartNs
                             confirmedPrecedingQuietNs = pulsePrecedingQuietNs
+                        } else if (passesPeak) {
+                            pulseRejectionReason = when {
+                                !passesGyro -> REJECTION_PHONE_ROTATED
+                                !passesZDominance -> REJECTION_SIDE_BUMP
+                                !passesJerk -> REJECTION_TOO_SOFT_SLOW
+                                pulseWidthNs > MAX_PULSE_WIDTH_NS -> REJECTION_TOO_BROAD
+                                else -> null
+                            }
                         }
                         resetPulseState()
                     }
@@ -452,6 +491,7 @@ class BackTapSignalProcessor(
                     tapConfirmed = false,
                     event = TapEvent.DOUBLE_TAP,
                     cancelPendingDoubleTap = true,
+                    rejectionReason = pulseRejectionReason,
                 )
             }
             if (secondTapPeakNs < 0L &&
@@ -461,11 +501,16 @@ class BackTapSignalProcessor(
             ) {
                 firstTapPeakNs = -1L
             }
-            return SampleResult(filteredZ = liveFilteredZ, tapConfirmed = false, event = TapEvent.NONE)
+            return SampleResult(
+                filteredZ = liveFilteredZ,
+                tapConfirmed = false,
+                event = TapEvent.NONE,
+                rejectionReason = pulseRejectionReason,
+            )
         }
 
         // A valid crisp tap passed all 4 signal gates! Now evaluate cooldown + rhythm + quiet valley.
-        val tapEventResult = processConfirmedTap(
+        val decision = processConfirmedTap(
             confirmTimestampNs = timestampNs,
             tapPeakNs = confirmedTapPeakNs,
             tapDecayNs = confirmedTapDecayNs,
@@ -473,9 +518,10 @@ class BackTapSignalProcessor(
         )
         return SampleResult(
             filteredZ = liveFilteredZ,
-            tapConfirmed = true,
-            event = tapEventResult.first,
-            cancelPendingDoubleTap = tapEventResult.second,
+            tapConfirmed = decision.rejectionReason == null,
+            event = decision.event,
+            cancelPendingDoubleTap = decision.cancelPendingDoubleTap,
+            rejectionReason = decision.rejectionReason,
         )
     }
 
@@ -492,23 +538,29 @@ class BackTapSignalProcessor(
         return true
     }
 
+    private data class ConfirmedTapDecision(
+        val event: TapEvent,
+        val cancelPendingDoubleTap: Boolean,
+        val rejectionReason: String? = null,
+    )
+
     private fun processConfirmedTap(
         confirmTimestampNs: Long,
         tapPeakNs: Long,
         tapDecayNs: Long,
         precedingQuietNs: Long,
-    ): Pair<TapEvent, Boolean> {
+    ): ConfirmedTapDecision {
         // First check if an existing pending double-tap expired before this tap's peak
         if (secondTapPeakNs >= 0L && (tapPeakNs - secondTapPeakNs) > TRIPLE_TAP_WAIT_WINDOW_NS) {
             val expiredEndNs = secondTapPeakNs + TRIPLE_TAP_WAIT_WINDOW_NS
             firstTapPeakNs = -1L
             secondTapPeakNs = -1L
             cooldownUntilNs = expiredEndNs + COOLDOWN_NS
-            return TapEvent.DOUBLE_TAP to true
+            return ConfirmedTapDecision(TapEvent.DOUBLE_TAP, cancelPendingDoubleTap = true)
         }
 
         if (cooldownUntilNs >= 0L && confirmTimestampNs < cooldownUntilNs) {
-            return TapEvent.NONE to false
+            return ConfirmedTapDecision(TapEvent.NONE, cancelPendingDoubleTap = false)
         }
 
         val initialQuietAfterTapNs = if (quietRunStartNs >= 0L) {
@@ -527,23 +579,31 @@ class BackTapSignalProcessor(
                 lastTapDecayNs = -1L
                 maxQuietRunSinceLastTapNs = 0L
                 cooldownUntilNs = confirmTimestampNs + COOLDOWN_NS
-                return TapEvent.TRIPLE_TAP to true
+                return ConfirmedTapDecision(TapEvent.TRIPLE_TAP, cancelPendingDoubleTap = true)
             }
-            return TapEvent.NONE to false
+            return ConfirmedTapDecision(
+                event = TapEvent.NONE,
+                cancelPendingDoubleTap = false,
+                rejectionReason = REJECTION_TOO_CLOSE_NO_VALLEY,
+            )
         }
 
         if (firstTapPeakNs < 0L) {
             firstTapPeakNs = tapPeakNs
             lastTapDecayNs = tapDecayNs
             maxQuietRunSinceLastTapNs = initialQuietAfterTapNs
-            return TapEvent.NONE to false
+            return ConfirmedTapDecision(TapEvent.NONE, cancelPendingDoubleTap = false)
         }
 
         val deltaFromFirstNs = tapPeakNs - firstTapPeakNs
         return when {
             deltaFromFirstNs < MIN_INTER_TAP_INTERVAL_NS -> {
                 // Bounce floor: ignore too-close tap without advancing firstTapPeakNs
-                TapEvent.NONE to false
+                ConfirmedTapDecision(
+                    event = TapEvent.NONE,
+                    cancelPendingDoubleTap = false,
+                    rejectionReason = REJECTION_TOO_CLOSE_NO_VALLEY,
+                )
             }
             deltaFromFirstNs <= MAX_INTER_TAP_INTERVAL_NS -> {
                 if (precedingQuietNs < MIN_QUIET_VALLEY_NS) {
@@ -551,19 +611,23 @@ class BackTapSignalProcessor(
                     firstTapPeakNs = tapPeakNs
                     lastTapDecayNs = tapDecayNs
                     maxQuietRunSinceLastTapNs = initialQuietAfterTapNs
-                    TapEvent.NONE to false
+                    ConfirmedTapDecision(
+                        event = TapEvent.NONE,
+                        cancelPendingDoubleTap = false,
+                        rejectionReason = REJECTION_TOO_CLOSE_NO_VALLEY,
+                    )
                 } else if (!waitForTripleTap) {
                     firstTapPeakNs = -1L
                     secondTapPeakNs = -1L
                     lastTapDecayNs = -1L
                     maxQuietRunSinceLastTapNs = 0L
                     cooldownUntilNs = confirmTimestampNs + COOLDOWN_NS
-                    TapEvent.DOUBLE_TAP to false
+                    ConfirmedTapDecision(TapEvent.DOUBLE_TAP, cancelPendingDoubleTap = false)
                 } else {
                     secondTapPeakNs = tapPeakNs
                     lastTapDecayNs = tapDecayNs
                     maxQuietRunSinceLastTapNs = initialQuietAfterTapNs
-                    TapEvent.PENDING_DOUBLE_TAP to false
+                    ConfirmedTapDecision(TapEvent.PENDING_DOUBLE_TAP, cancelPendingDoubleTap = false)
                 }
             }
             else -> {
@@ -571,7 +635,7 @@ class BackTapSignalProcessor(
                 firstTapPeakNs = tapPeakNs
                 lastTapDecayNs = tapDecayNs
                 maxQuietRunSinceLastTapNs = initialQuietAfterTapNs
-                TapEvent.NONE to false
+                ConfirmedTapDecision(TapEvent.NONE, cancelPendingDoubleTap = false)
             }
         }
     }
@@ -608,6 +672,7 @@ class BackTapSignalProcessor(
     private fun resetPulseState() {
         pulseActive = false
         pulseRejectedBroad = false
+        pulseReportedBroadRejection = false
         pulseBaseStartNs = -1L
         pulsePeakNs = -1L
         pulsePeakAbsZ = 0f
@@ -629,10 +694,28 @@ class BackTapDetector(
     initialThreshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
     initialWaitForTripleTap: Boolean = false,
     private val clockMs: () -> Long = { SystemClock.elapsedRealtime() },
-    private val onZSample: ((absZ: Float, exceededThreshold: Boolean) -> Unit)? = null,
+    private val onZSample: ((absZ: Float, exceededThreshold: Boolean, rejectionReason: String?) -> Unit)? = null,
     private val onDoubleTap: () -> Unit,
     private val onTripleTap: () -> Unit = {},
 ) : SensorEventListener {
+
+    constructor(
+        context: Context,
+        initialThreshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
+        initialWaitForTripleTap: Boolean = false,
+        clockMs: () -> Long = { SystemClock.elapsedRealtime() },
+        onZSample: (absZ: Float, exceededThreshold: Boolean) -> Unit,
+        onDoubleTap: () -> Unit,
+        onTripleTap: () -> Unit = {},
+    ) : this(
+        context = context,
+        initialThreshold = initialThreshold,
+        initialWaitForTripleTap = initialWaitForTripleTap,
+        clockMs = clockMs,
+        onZSample = { absZ, exceeded, _ -> onZSample(absZ, exceeded) },
+        onDoubleTap = onDoubleTap,
+        onTripleTap = onTripleTap,
+    )
 
     companion object {
         const val SENSOR_SAMPLING_PERIOD_US = 5_000
@@ -866,7 +949,7 @@ class BackTapDetector(
 
         runnableToCancel?.let { mainHandler.removeCallbacks(it) }
 
-        onZSample?.invoke(result.filteredZ, result.tapConfirmed)
+        onZSample?.invoke(result.filteredZ, result.tapConfirmed, result.rejectionReason)
 
         if (scheduleDoubleTapWait) {
             val runnable = Runnable {
@@ -920,7 +1003,7 @@ class BackTapDetector(
         val threshold = tapThreshold
         val exceeded = absZ > threshold
 
-        onZSample?.invoke(absZ, exceeded)
+        onZSample?.invoke(absZ, exceeded, null)
 
         var fireDoubleTap = false
         var fireTripleTap = false

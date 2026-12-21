@@ -609,9 +609,11 @@ private fun BackTapCalibrationTestArea(
     var spikeFlashTick by remember { mutableIntStateOf(0) }
     var doubleTapFlashTick by remember { mutableIntStateOf(0) }
     var tripleTapFlashTick by remember { mutableIntStateOf(0) }
+    var rejectionFlashTick by remember { mutableIntStateOf(0) }
     var isSpikeLit by remember { mutableStateOf(false) }
     var isDoubleTapLit by remember { mutableStateOf(false) }
     var isTripleTapLit by remember { mutableStateOf(false) }
+    var lastRejectionReason by remember { mutableStateOf<String?>(null) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val sampleThrottle = remember {
         object {
@@ -626,7 +628,7 @@ private fun BackTapCalibrationTestArea(
             context = context,
             initialThreshold = threshold,
             initialWaitForTripleTap = waitForTripleTap,
-            onZSample = { absZ, exceeded ->
+            onZSample = { absZ, exceeded, rejectionReason ->
                 val now = SystemClock.elapsedRealtime()
                 if (exceeded) {
                     sampleThrottle.lastUiUpdateMs = now
@@ -637,11 +639,21 @@ private fun BackTapCalibrationTestArea(
                         BackTapHaptics.triggerCalibrationPing(context)
                     }
                     mainHandler.post {
+                        lastRejectionReason = null
                         liveZ = absZ
                         lastSpikeZ = absZ
                         if (shouldPing) {
                             spikeFlashTick += 1
                         }
+                    }
+                } else if (rejectionReason != null) {
+                    sampleThrottle.lastUiUpdateMs = now
+                    sampleThrottle.lastPublishedZ = absZ
+                    mainHandler.post {
+                        isSpikeLit = false
+                        lastRejectionReason = rejectionReason
+                        rejectionFlashTick += 1
+                        liveZ = absZ
                     }
                 } else if (now - sampleThrottle.lastUiUpdateMs >= CALIBRATION_LIVE_Z_THROTTLE_MS &&
                     absZ != sampleThrottle.lastPublishedZ &&
@@ -656,11 +668,13 @@ private fun BackTapCalibrationTestArea(
             },
             onDoubleTap = {
                 BackTapHaptics.triggerActionPulse(context)
+                lastRejectionReason = null
                 isTripleTapLit = false
                 doubleTapFlashTick += 1
             },
             onTripleTap = {
                 BackTapHaptics.triggerActionPulse(context)
+                lastRejectionReason = null
                 isDoubleTapLit = false
                 tripleTapFlashTick += 1
             },
@@ -682,11 +696,13 @@ private fun BackTapCalibrationTestArea(
         } else {
             detector.stop()
             mainHandler.removeCallbacksAndMessages(null)
+            lastRejectionReason = null
             VeilNotificationListener.setBackTapCalibrationActive(false)
         }
         onDispose {
             detector.stop()
             mainHandler.removeCallbacksAndMessages(null)
+            lastRejectionReason = null
             VeilNotificationListener.setBackTapCalibrationActive(false)
         }
     }
@@ -696,6 +712,13 @@ private fun BackTapCalibrationTestArea(
             isSpikeLit = true
             delay(380L)
             isSpikeLit = false
+        }
+    }
+
+    LaunchedEffect(rejectionFlashTick) {
+        if (rejectionFlashTick > 0) {
+            delay(900L)
+            lastRejectionReason = null
         }
     }
 
@@ -717,10 +740,13 @@ private fun BackTapCalibrationTestArea(
 
     val veilTheme = LocalVeilTheme.current
     val gestureSuccessAccent = Color(0xFF4ADE80)
+    val rejectionWarningAccent = Color(0xFFF59E0B)
     val isGestureSuccessLit = isTripleTapLit || isDoubleTapLit
+    val isRejectionLit = lastRejectionReason != null && !isGestureSuccessLit && !isSpikeLit
     val activeHighlightColor = when {
         isGestureSuccessLit -> gestureSuccessAccent
         isSpikeLit -> accentColor
+        isRejectionLit -> rejectionWarningAccent
         else -> Color.Transparent
     }
     val borderColor by animateColorAsState(
@@ -748,7 +774,7 @@ private fun BackTapCalibrationTestArea(
         modifier = Modifier
             .fillMaxWidth()
             .then(
-                if (isSpikeLit || isGestureSuccessLit) {
+                if (isSpikeLit || isGestureSuccessLit || isRejectionLit) {
                     Modifier.border(1.5.dp, borderColor, testAreaShape)
                 } else {
                     Modifier
@@ -780,6 +806,7 @@ private fun BackTapCalibrationTestArea(
                                     !sensorAvailable -> cardMutedColor.copy(alpha = 0.4f)
                                     isGestureSuccessLit -> gestureSuccessAccent
                                     isSpikeLit -> accentColor
+                                    isRejectionLit -> rejectionWarningAccent
                                     else -> accentColor.copy(alpha = 0.45f)
                                 },
                             ),
@@ -858,6 +885,10 @@ private fun BackTapCalibrationTestArea(
                 isTripleTapLit -> stringResource(R.string.settings_back_tap_test_triple_tap_detected)
                 isDoubleTapLit -> stringResource(R.string.settings_back_tap_test_double_tap_detected)
                 isSpikeLit -> stringResource(R.string.settings_back_tap_test_spike_detected, lastSpikeZ)
+                lastRejectionReason != null -> stringResource(
+                    R.string.settings_back_tap_test_rejected,
+                    lastRejectionReason.orEmpty(),
+                )
                 else -> stringResource(R.string.settings_back_tap_test_area_hint, threshold)
             }
             Text(
@@ -866,8 +897,10 @@ private fun BackTapCalibrationTestArea(
                 color = when {
                     isGestureSuccessLit -> gestureSuccessAccent
                     isSpikeLit -> accentColor
+                    isRejectionLit -> rejectionWarningAccent
                     else -> cardMutedColor
                 },
+                modifier = Modifier.testTag("setting_back_tap_test_status"),
             )
     }
 }
