@@ -19,6 +19,7 @@ import com.example.model.SeasonalSlotConfig
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.SeasonalWeatherType
 import com.example.model.WallpaperFitMode
+import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -159,6 +160,7 @@ class SeasonalWallpaperEngine {
     private var widthPx: Int = 0
     private var heightPx: Int = 0
     private var fitMode: String = WallpaperFitMode.COVER
+    private var dynamicWeatherEnabled: Boolean = false
     private var atmospherePreset: String = SeasonalAtmospherePreset.NONE
     private var isLockScreenLayer: Boolean = false
     private var duskDawnProgression: Float = 1f
@@ -166,6 +168,8 @@ class SeasonalWallpaperEngine {
     private var activeMediaBrightnessScore: Float? = null
     private var solarSunriseMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES
     private var solarSunsetMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES
+    private var cachedTwilightCheckMs: Long = -1L
+    private var cachedLiveTwilight: DawnDuskWeights = DawnDuskWeights(0f, 0f)
     private val adaptiveNightDimmingPass = AdaptiveNightDimmingCanvasPass()
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -270,6 +274,38 @@ class SeasonalWallpaperEngine {
 
     private val duskCloudTopShader = makeSoftRadial(0xFF2B314B.toInt())
     private val duskCloudUndersideShader = makeSoftRadial(0xFFD2A37A.toInt())
+
+    // Directional warm golden-amber sunrise & sunset shaders (scaled to upper ~54% sky band).
+    private val sunriseLinearShader = LinearGradient(
+        0f, 0.85f, 1f, 0.08f,
+        intArrayOf(0x96FFB75A.toInt(), 0x72FFA348, 0x3CE89450, 0x08D88E54),
+        floatArrayOf(0f, 0.34f, 0.68f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val sunriseRadialShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xC4FFD47E.toInt(), 0x80FFAC4D.toInt(), 0x30EC8E44, 0x00DC7E3A),
+        floatArrayOf(0f, 0.42f, 0.76f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val sunsetLinearShader = LinearGradient(
+        1f, 0.85f, 0f, 0.08f,
+        intArrayOf(0x98FF983E.toInt(), 0x74F0843C, 0x3ED2764C, 0x08B86A54),
+        floatArrayOf(0f, 0.34f, 0.68f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val sunsetRadialShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xC4FFC268.toInt(), 0x80F48E40.toInt(), 0x30D87246, 0x00BA6246),
+        floatArrayOf(0f, 0.42f, 0.76f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    private val duskHorizonGlowShader = RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(0xC0FFD282.toInt(), 0x8CF2A458.toInt(), 0x42D4824E, 0x00B87248),
+        floatArrayOf(0f, 0.34f, 0.68f, 1f),
+        Shader.TileMode.CLAMP,
+    )
 
     private val sheetLightningShader = RadialGradient(
         0f, 0f, 1f,
@@ -380,6 +416,60 @@ class SeasonalWallpaperEngine {
         internal const val SKY_HORIZON_FADE_END = 0.54f
         internal const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.58f
         internal const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = 0.78f
+        internal const val DAWN_BEFORE_SUNRISE_MINS = 30f
+        internal const val DAWN_AFTER_SUNRISE_MINS = 45f
+        internal const val DUSK_BEFORE_SUNSET_MINS = 45f
+        internal const val DUSK_AFTER_SUNSET_MINS = 30f
+        internal const val OVERCAST_TWILIGHT_AMBER_SCALE = 0.50f
+        internal const val PRE_STORM_TWILIGHT_AMBER_SCALE = 0.42f
+
+        internal data class DawnDuskWeights(
+            val dawn: Float,
+            val dusk: Float,
+        ) {
+            val total: Float get() = (dawn + dusk).coerceIn(0f, 1f)
+        }
+
+        private fun smoothstepCurve(edge0: Float, edge1: Float, x: Float): Float {
+            val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
+        }
+
+        internal fun computeDawnDuskWeights(
+            currentMinutes: Float,
+            sunriseMinutes: Int,
+            sunsetMinutes: Int,
+        ): DawnDuskWeights {
+            val sunrise = sunriseMinutes.toFloat()
+            val sunset = sunsetMinutes.toFloat()
+            val dayLength = (sunset - sunrise).coerceAtLeast(120f)
+            val dawnBefore = DAWN_BEFORE_SUNRISE_MINS
+            val dawnAfter = min(DAWN_AFTER_SUNRISE_MINS, dayLength * 0.40f)
+            val duskBefore = min(DUSK_BEFORE_SUNSET_MINS, dayLength * 0.40f)
+            val duskAfter = DUSK_AFTER_SUNSET_MINS
+
+            return when {
+                currentMinutes < sunrise - dawnBefore -> DawnDuskWeights(0f, 0f)
+                currentMinutes < sunrise -> DawnDuskWeights(
+                    dawn = smoothstepCurve(sunrise - dawnBefore, sunrise, currentMinutes),
+                    dusk = 0f,
+                )
+                currentMinutes < sunrise + dawnAfter -> DawnDuskWeights(
+                    dawn = 1f - smoothstepCurve(sunrise, sunrise + dawnAfter, currentMinutes),
+                    dusk = 0f,
+                )
+                currentMinutes < sunset - duskBefore -> DawnDuskWeights(0f, 0f)
+                currentMinutes < sunset -> DawnDuskWeights(
+                    dawn = 0f,
+                    dusk = smoothstepCurve(sunset - duskBefore, sunset, currentMinutes),
+                )
+                currentMinutes < sunset + duskAfter -> DawnDuskWeights(
+                    dawn = 0f,
+                    dusk = 1f - smoothstepCurve(sunset, sunset + duskAfter, currentMinutes),
+                )
+                else -> DawnDuskWeights(0f, 0f)
+            }
+        }
 
         internal fun computeDuskDawnProgressionScale(
             rawProgression: Float,
@@ -401,11 +491,11 @@ class SeasonalWallpaperEngine {
             fun scaledAlpha(baseAlpha: Int): Int =
                 (baseAlpha * duskScale).roundToInt().coerceIn(0, 255)
             return intArrayOf(
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 76 else 64), 24, 32, 56),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 62 else 52), 44, 50, 78),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 56 else 48), 109, 77, 84),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 72 else 64), 186, 134, 98),
-                Color.argb(scaledAlpha(if (hasCustomPhoto) 80 else 72), 204, 160, 116),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 70 else 58), 27, 35, 64),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 62 else 52), 74, 58, 86),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 88 else 76), 214, 138, 72),
+                Color.argb(scaledAlpha(if (hasCustomPhoto) 76 else 64), 240, 168, 82),
+                Color.argb(0, 226, 152, 74),
             )
         }
 
@@ -491,8 +581,10 @@ class SeasonalWallpaperEngine {
         widthPx = width.coerceAtLeast(1)
         heightPx = height.coerceAtLeast(1)
         fitMode = config.fitMode
+        dynamicWeatherEnabled = config.dynamicWeatherEnabled
         isLockScreenLayer = isLockScreen
         duskDawnProgression = duskDawnProgress
+        cachedTwilightCheckMs = -1L
         atmospherePreset = if (config.dynamicWeatherEnabled) {
             config.atmospherePreset
         } else {
@@ -531,6 +623,7 @@ class SeasonalWallpaperEngine {
         activeMediaBrightnessScore = brightnessScore?.coerceIn(0f, 1f)
         solarSunriseMinutes = sunriseMinutes
         solarSunsetMinutes = sunsetMinutes
+        cachedTwilightCheckMs = -1L
     }
 
     fun release() {
@@ -867,6 +960,9 @@ class SeasonalWallpaperEngine {
         adaptiveNightManaged: Boolean = false,
         adaptiveNightStrength: Float = 0f,
     ) {
+        if (!dynamicWeatherEnabled || atmospherePreset == SeasonalAtmospherePreset.NONE) return
+        val liveTwilight = sampleLiveDawnDuskWeights()
+
         when (atmospherePreset) {
             SeasonalAtmospherePreset.NONE -> return
 
@@ -924,6 +1020,25 @@ class SeasonalWallpaperEngine {
                     )
                 }
 
+                // Smooth golden-hour dawn/dusk amber glow constrained to upper sky during sunrise/sunset window edges.
+                if (liveTwilight.total > 0.001f) {
+                    val twilightScale = computeDuskDawnProgressionScale(
+                        rawProgression = liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
+                        isLockScreen = isLockScreenLayer,
+                    )
+                    drawDirectionalDawnDuskAmber(
+                        canvas = canvas,
+                        w = w,
+                        h = h,
+                        elapsedSec = elapsedSec,
+                        dawnWeight = liveTwilight.dawn,
+                        duskWeight = liveTwilight.dusk,
+                        duskScale = twilightScale,
+                        skyStrengthScale = 1f,
+                        hasCustomPhoto = hasCustomPhoto,
+                    )
+                }
+
                 // Subtle sunlit highlight band across lower water/reflection plane
                 fillPaint.shader = LinearGradient(
                     0f,
@@ -962,6 +1077,29 @@ class SeasonalWallpaperEngine {
                 canvas.drawRect(0f, 0f, w, fadeBottom, fillPaint)
                 fillPaint.shader = null
 
+                // Keep a soft warm dawn/dusk amber glow (~50% clear-sky strength) blended behind and across upper-sky clouds.
+                val overcastTwilightScale = if (liveTwilight.total > 0.001f) {
+                    computeDuskDawnProgressionScale(
+                        rawProgression = liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
+                        isLockScreen = isLockScreenLayer,
+                    )
+                } else {
+                    0f
+                }
+                if (overcastTwilightScale > 0.001f) {
+                    drawDirectionalDawnDuskAmber(
+                        canvas = canvas,
+                        w = w,
+                        h = h,
+                        elapsedSec = elapsedSec,
+                        dawnWeight = liveTwilight.dawn,
+                        duskWeight = liveTwilight.dusk,
+                        duskScale = overcastTwilightScale,
+                        skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.65f,
+                        hasCustomPhoto = hasCustomPhoto,
+                    )
+                }
+
                 drawCloudFormationDeck(
                     canvas = canvas,
                     w = w,
@@ -973,6 +1111,20 @@ class SeasonalWallpaperEngine {
                     shadowShaders = cloudyShadowShaders,
                     alphaScale = if (hasCustomPhoto) 0.96f else 0.88f,
                 )
+
+                if (overcastTwilightScale > 0.001f) {
+                    drawDirectionalDawnDuskAmber(
+                        canvas = canvas,
+                        w = w,
+                        h = h,
+                        elapsedSec = elapsedSec,
+                        dawnWeight = liveTwilight.dawn,
+                        duskWeight = liveTwilight.dusk,
+                        duskScale = overcastTwilightScale,
+                        skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.45f,
+                        hasCustomPhoto = hasCustomPhoto,
+                    )
+                }
             }
 
             SeasonalAtmospherePreset.OVERCAST_PRE_STORM -> {
@@ -1007,6 +1159,24 @@ class SeasonalWallpaperEngine {
                     shadowShaders = stormShadowShaders,
                     alphaScale = if (hasCustomPhoto) 0.80f else 0.72f,
                 )
+
+                if (liveTwilight.total > 0.001f) {
+                    val preStormTwilightScale = computeDuskDawnProgressionScale(
+                        rawProgression = liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
+                        isLockScreen = isLockScreenLayer,
+                    )
+                    drawDirectionalDawnDuskAmber(
+                        canvas = canvas,
+                        w = w,
+                        h = h,
+                        elapsedSec = elapsedSec,
+                        dawnWeight = liveTwilight.dawn,
+                        duskWeight = liveTwilight.dusk,
+                        duskScale = preStormTwilightScale,
+                        skyStrengthScale = PRE_STORM_TWILIGHT_AMBER_SCALE,
+                        hasCustomPhoto = hasCustomPhoto,
+                    )
+                }
             }
 
             SeasonalAtmospherePreset.FOG -> {
@@ -1063,33 +1233,65 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalAtmospherePreset.DUSK_DAWN -> {
+                val effectiveProgress = if (liveTwilight.total > 0.001f && duskDawnProgression >= 0.99f) {
+                    (liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA).coerceAtLeast(0.22f)
+                } else {
+                    duskDawnProgression
+                }
                 val duskScale = computeDuskDawnProgressionScale(
-                    rawProgression = duskDawnProgression,
+                    rawProgression = effectiveProgress,
                     isLockScreen = isLockScreenLayer,
                 )
 
-                // Soft translucent slate/indigo upper sky transitioning to muted warm peach-amber horizon glaze.
+                // Soft indigo-to-amber sky wash strictly constrained to the upper ~54% sky region with 0% fade at horizon.
+                val fadeBottom = h * SKY_HORIZON_FADE_END
                 fillPaint.shader = LinearGradient(
                     0f,
                     0f,
                     0f,
-                    h,
+                    fadeBottom,
                     duskDawnOverlayStops(
                         hasCustomPhoto = hasCustomPhoto,
-                        duskDawnProgression = duskDawnProgression,
+                        duskDawnProgression = effectiveProgress,
                         isLockScreen = isLockScreenLayer,
                     ),
-                    floatArrayOf(0f, 0.28f, 0.56f, 0.80f, 1f),
+                    floatArrayOf(0f, 0.26f, 0.56f, 0.78f, 1f),
                     Shader.TileMode.CLAMP,
                 )
-                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                canvas.drawRect(0f, 0f, w, fadeBottom, fillPaint)
                 fillPaint.shader = null
+
+                // Directional warm amber/gold sunrise & sunset sky gradient strictly constrained above the horizon.
+                val dawnWeight = if (liveTwilight.total > 0.001f) liveTwilight.dawn else 0f
+                val duskWeight = if (liveTwilight.total > 0.001f) liveTwilight.dusk else 1f
+                drawDirectionalDawnDuskAmber(
+                    canvas = canvas,
+                    w = w,
+                    h = h,
+                    elapsedSec = elapsedSec,
+                    dawnWeight = dawnWeight,
+                    duskWeight = duskWeight,
+                    duskScale = duskScale,
+                    skyStrengthScale = 1f,
+                    hasCustomPhoto = hasCustomPhoto,
+                )
 
                 // Soft feathered warm-lit cloud undersides beneath muted dusk clouds, constrained to upper sky with horizon fade.
                 val drift = sin(elapsedSec * 0.18f) * w * 0.05f
+                val glowBreath = 0.90f + 0.10f * sin(elapsedSec * 0.50f)
                 val cloudUndersideAlpha = (if (hasCustomPhoto) 0.24f else 0.22f) * duskScale
                 val cloudTopAlpha = (if (hasCustomPhoto) 0.26f else 0.22f) * duskScale
                 drawWithHorizonFadeMask(canvas, w, h) {
+                    drawUnitShaderEllipse(
+                        canvas = canvas,
+                        cx = w * 0.50f + drift * 0.5f,
+                        cy = h * 0.42f,
+                        rx = w * 0.96f,
+                        ry = h * 0.17f,
+                        angleDeg = 0f,
+                        shader = duskHorizonGlowShader,
+                        alpha = 0.30f * glowBreath * duskScale,
+                    )
                     for (i in 0 until 4) {
                         val cx = w * (0.15f + i * 0.25f) + drift * (if (i % 2 == 0) 1f else -0.7f)
                         val rx = w * 0.32f
@@ -1314,6 +1516,25 @@ class SeasonalWallpaperEngine {
                     )
                     canvas.drawRect(0f, h * 0.55f, w, h * 0.85f, fillPaint)
                     fillPaint.shader = null
+                }
+
+                // Smooth early-dawn / late-dusk amber fade constrained to upper sky during twilight window edges.
+                if (liveTwilight.total > 0.001f) {
+                    val twilightScale = computeDuskDawnProgressionScale(
+                        rawProgression = liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA,
+                        isLockScreen = isLockScreenLayer,
+                    )
+                    drawDirectionalDawnDuskAmber(
+                        canvas = canvas,
+                        w = w,
+                        h = h,
+                        elapsedSec = elapsedSec,
+                        dawnWeight = liveTwilight.dawn,
+                        duskWeight = liveTwilight.dusk,
+                        duskScale = twilightScale,
+                        skyStrengthScale = 1f,
+                        hasCustomPhoto = hasCustomPhoto,
+                    )
                 }
             }
         }
@@ -1719,6 +1940,108 @@ class SeasonalWallpaperEngine {
             canvas.drawRect(0f, 0f, w, maskBottom, horizonMaskPaint)
         } finally {
             canvas.restoreToCount(saveCount)
+        }
+    }
+
+    private fun sampleLiveDawnDuskWeights(): DawnDuskWeights {
+        val nowMs = System.currentTimeMillis()
+        if (cachedTwilightCheckMs < 0L || abs(nowMs - cachedTwilightCheckMs) >= 1000L) {
+            cachedTwilightCheckMs = nowMs
+            val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+            val currentMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60f +
+                cal.get(Calendar.MINUTE) +
+                cal.get(Calendar.SECOND) / 60f
+            cachedLiveTwilight = computeDawnDuskWeights(
+                currentMinutes = currentMinutes,
+                sunriseMinutes = solarSunriseMinutes,
+                sunsetMinutes = solarSunsetMinutes,
+            )
+        }
+        return cachedLiveTwilight
+    }
+
+    private fun drawSkyConstrainedShader(
+        canvas: Canvas,
+        w: Float,
+        skyHeight: Float,
+        shader: Shader,
+        alpha: Float,
+    ) {
+        val alphaByte = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        if (alphaByte <= 0 || w <= 1f || skyHeight <= 1f) return
+        shaderPaint.shader = shader
+        shaderPaint.color = Color.WHITE
+        shaderPaint.alpha = alphaByte
+        shaderMatrix.reset()
+        shaderMatrix.setScale(w, skyHeight)
+        shader.setLocalMatrix(shaderMatrix)
+        canvas.drawRect(0f, 0f, w, skyHeight, shaderPaint)
+    }
+
+    private fun drawDirectionalDawnDuskAmber(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        elapsedSec: Float,
+        dawnWeight: Float,
+        duskWeight: Float,
+        duskScale: Float,
+        skyStrengthScale: Float,
+        hasCustomPhoto: Boolean,
+    ) {
+        val totalDir = dawnWeight + duskWeight
+        val photoFactor = if (hasCustomPhoto) 1f else 0.90f
+        val baseAlpha = (duskScale * skyStrengthScale * photoFactor).coerceIn(0f, 1f)
+        if (totalDir <= 0.001f || baseAlpha <= 0.001f) return
+
+        val dawnShare = (dawnWeight / totalDir).coerceIn(0f, 1f)
+        val duskShare = (duskWeight / totalDir).coerceIn(0f, 1f)
+        val skyHeight = (h * SKY_HORIZON_FADE_END).coerceAtLeast(1f)
+
+        drawWithHorizonFadeMask(canvas, w, h) {
+            if (dawnShare > 0.001f) {
+                val dawnAlpha = baseAlpha * dawnShare
+                val breath = 0.92f + 0.08f * sin((2f * PI.toFloat() * elapsedSec / 13.5f))
+                drawSkyConstrainedShader(
+                    canvas = canvas,
+                    w = w,
+                    skyHeight = skyHeight,
+                    shader = sunriseLinearShader,
+                    alpha = dawnAlpha * breath,
+                )
+                drawUnitShaderEllipse(
+                    canvas = canvas,
+                    cx = w * 0.14f,
+                    cy = h * 0.36f,
+                    rx = w * 0.78f,
+                    ry = h * 0.24f,
+                    angleDeg = -8f,
+                    shader = sunriseRadialShader,
+                    alpha = (0.42f + 0.08f * breath) * dawnAlpha,
+                )
+            }
+
+            if (duskShare > 0.001f) {
+                val duskAlpha = baseAlpha * duskShare
+                val breath = 0.92f + 0.08f * sin((2f * PI.toFloat() * elapsedSec / 14.2f) + 1.1f)
+                drawSkyConstrainedShader(
+                    canvas = canvas,
+                    w = w,
+                    skyHeight = skyHeight,
+                    shader = sunsetLinearShader,
+                    alpha = duskAlpha * breath,
+                )
+                drawUnitShaderEllipse(
+                    canvas = canvas,
+                    cx = w * 0.86f,
+                    cy = h * 0.36f,
+                    rx = w * 0.78f,
+                    ry = h * 0.24f,
+                    angleDeg = 8f,
+                    shader = sunsetRadialShader,
+                    alpha = (0.42f + 0.08f * breath) * duskAlpha,
+                )
+            }
         }
     }
 
