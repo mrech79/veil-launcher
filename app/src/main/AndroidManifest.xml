@@ -174,19 +174,6 @@
             </intent-filter>
         </service>
 
-        <receiver
-            android:name=".service.VeilDeviceAdminReceiver"
-            android:description="@string/device_admin_lock_description"
-            android:exported="true"
-            android:label="@string/device_admin_lock_label"
-            android:permission="android.permission.BIND_DEVICE_ADMIN">
-            <meta-data
-                android:name="android.app.device_admin"
-                android:resource="@xml/veil_device_admin" />
-            <intent-filter>
-                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
-            </intent-filter>
-        </receiver>
         <service
             android:name=".service.VeilAccessibilityService"
             android:exported="true"

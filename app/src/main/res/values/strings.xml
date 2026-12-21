@@ -463,8 +463,6 @@
     <string name="settings_double_tap_app_drawer">App Drawer</string>
     <string name="settings_double_tap_quick_settings">Quick Settings</string>
     <string name="settings_double_tap_none">None</string>
-    <string name="device_admin_lock_label">Veil Screen Lock</string>
-    <string name="device_admin_lock_description">Allows double-tapping empty space on the Home Screen to lock your device.</string>
 
     <string name="accessibility_lock_service_label">Veil Biometric Screen Lock</string>
     <string name="accessibility_lock_service_description">Allows Veil Launcher to lock the screen on double-tap while keeping fingerprint and face unlock active.</string>
