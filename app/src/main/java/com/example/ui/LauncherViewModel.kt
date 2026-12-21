@@ -181,6 +181,20 @@ private data class QuickReplyDataBundle(
     val replyableMessages: List<ReplyableMessagingNotification>,
 )
 
+private data class ContactBubblePrefsSlice(
+    val quickReplyBubblesEnabled: Boolean,
+    val quickReplyAllowedFilter: String,
+    val quickReplySelectedContactKeys: Set<String>,
+    val pinnedContactKeys: Set<String>,
+)
+
+private data class ContactBubblesBundle(
+    val hasContactsPermission: Boolean,
+    val deviceContacts: List<DeviceContact>,
+    val contactBubbles: List<ContactBubbleThread>,
+    val pinnedContactThreadsByKey: Map<String, ContactBubbleThread>,
+)
+
 class LauncherViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
@@ -258,9 +272,159 @@ class LauncherViewModel(
         )
     }.distinctUntilChanged()
 
+    private val contactBubblesBundleFlow: Flow<ContactBubblesBundle> = combine(
+        quickReplyDataFlow,
+        prefsRepository.preferencesFlow
+            .map { prefs ->
+                ContactBubblePrefsSlice(
+                    quickReplyBubblesEnabled = prefs.quickReplyBubblesEnabled,
+                    quickReplyAllowedFilter = prefs.quickReplyAllowedFilter,
+                    quickReplySelectedContactKeys = prefs.quickReplySelectedContactKeys.toSet(),
+                    pinnedContactKeys = prefs.folders
+                        .asSequence()
+                        .flatMap { it.quickSlots.asSequence() }
+                        .filter { it.isContact }
+                        .mapNotNull { it.contactLookupKey?.takeIf { key -> key.isNotBlank() } }
+                        .toSet(),
+                )
+            }
+            .distinctUntilChanged(),
+    ) { quickReplyData, bubblePrefs ->
+        val contactBubbles = if (
+            bubblePrefs.quickReplyBubblesEnabled &&
+            quickReplyData.hasContactsPermission &&
+            quickReplyData.replyableMessages.isNotEmpty() &&
+            quickReplyData.deviceContacts.isNotEmpty()
+        ) {
+            val grouped = linkedMapOf<String, MutableList<Pair<DeviceContact, ReplyableMessagingNotification>>>()
+            quickReplyData.replyableMessages.forEach { msg ->
+                val matched = ContactsRepository.matchAllowedContact(
+                    contacts = quickReplyData.deviceContacts,
+                    filterMode = bubblePrefs.quickReplyAllowedFilter,
+                    selectedKeys = bubblePrefs.quickReplySelectedContactKeys,
+                    senderName = msg.senderName,
+                    conversationTitle = msg.conversationTitle,
+                    senderPhoneHints = msg.senderPhoneHints,
+                    senderUriHints = msg.senderUriHints,
+                )
+                if (matched != null) {
+                    val bucket = grouped.getOrPut(matched.lookupKey) { mutableListOf() }
+                    bucket.add(matched to msg)
+                }
+            }
+            grouped.map { (contactKey, pairs) ->
+                val ordered = pairs.sortedByDescending { it.second.timestampMs }
+                val latestPair = ordered.first()
+                val contact = latestPair.first
+                val latestMsg = latestPair.second
+                val displayName = contact.displayName.ifBlank { latestMsg.senderName }
+                val totalUnread = ordered.sumOf { it.second.messageCount }.coerceAtLeast(ordered.size)
+                ContactBubbleThread(
+                    threadId = contactKey,
+                    contactKey = contactKey,
+                    senderName = displayName,
+                    initials = ContactsRepository.computeInitials(displayName),
+                    photoBitmap = contact.photoBitmap ?: ordered.firstNotNullOfOrNull { it.second.avatarBitmap },
+                    messageText = latestMsg.messageText,
+                    timestampMs = latestMsg.timestampMs,
+                    unreadCount = totalUnread,
+                    latestSbnKey = latestMsg.sbnKey,
+                    sbnKeys = ordered.map { it.second.sbnKey }.distinct(),
+                    packageName = latestMsg.packageName,
+                    hasMarkAsReadAction = ordered.any { it.second.markAsReadAction != null },
+                    conversationIds = ordered.mapNotNull { (_, msg) ->
+                        msg.conversationId?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: msg.conversationTitle.trim().takeIf { it.isNotEmpty() }
+                    }.toSet(),
+                )
+            }.sortedByDescending { it.timestampMs }
+        } else {
+            emptyList()
+        }
+
+        val pinnedContactThreadsByKey = if (
+            bubblePrefs.pinnedContactKeys.isNotEmpty() &&
+            quickReplyData.hasContactsPermission &&
+            quickReplyData.replyableMessages.isNotEmpty() &&
+            quickReplyData.deviceContacts.isNotEmpty()
+        ) {
+            val groupedPinned = linkedMapOf<String, MutableList<Pair<DeviceContact, ReplyableMessagingNotification>>>()
+            quickReplyData.replyableMessages.forEach { msg ->
+                val matched = ContactsRepository.matchAllowedContact(
+                    contacts = quickReplyData.deviceContacts,
+                    filterMode = ContactBubbleFilterMode.SELECTED,
+                    selectedKeys = bubblePrefs.pinnedContactKeys,
+                    senderName = msg.senderName,
+                    conversationTitle = msg.conversationTitle,
+                    senderPhoneHints = msg.senderPhoneHints,
+                    senderUriHints = msg.senderUriHints,
+                )
+                if (matched != null) {
+                    groupedPinned.getOrPut(matched.lookupKey) { mutableListOf() }.add(matched to msg)
+                }
+            }
+            groupedPinned.mapValues { (contactKey, pairs) ->
+                val ordered = pairs.sortedByDescending { it.second.timestampMs }
+                val latestPair = ordered.first()
+                val contact = latestPair.first
+                val latestMsg = latestPair.second
+                val displayName = contact.displayName.ifBlank { latestMsg.senderName }
+                val totalUnread = ordered.sumOf { it.second.messageCount }.coerceAtLeast(ordered.size)
+                ContactBubbleThread(
+                    threadId = contactKey,
+                    contactKey = contactKey,
+                    senderName = displayName,
+                    initials = ContactsRepository.computeInitials(displayName),
+                    photoBitmap = contact.photoBitmap ?: ordered.firstNotNullOfOrNull { it.second.avatarBitmap },
+                    messageText = latestMsg.messageText,
+                    timestampMs = latestMsg.timestampMs,
+                    unreadCount = totalUnread,
+                    latestSbnKey = latestMsg.sbnKey,
+                    sbnKeys = ordered.map { it.second.sbnKey }.distinct(),
+                    packageName = latestMsg.packageName,
+                    hasMarkAsReadAction = ordered.any { it.second.markAsReadAction != null },
+                    conversationIds = ordered.mapNotNull { (_, msg) ->
+                        msg.conversationId?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: msg.conversationTitle.trim().takeIf { it.isNotEmpty() }
+                    }.toSet(),
+                )
+            }
+        } else {
+            emptyMap()
+        }
+
+        ContactBubblesBundle(
+            hasContactsPermission = quickReplyData.hasContactsPermission,
+            deviceContacts = quickReplyData.deviceContacts,
+            contactBubbles = contactBubbles,
+            pinnedContactThreadsByKey = pinnedContactThreadsByKey,
+        )
+    }.distinctUntilChanged()
+
     private val installedAppsFlow = appsRepository.observeInstalledApps()
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val labeledAppsFlow: StateFlow<List<AppItem>> = combine(
+        installedAppsFlow,
+        prefsRepository.preferencesFlow
+            .map { it.customAppLabels }
+            .distinctUntilChanged(),
+    ) { rawApps, customAppLabels ->
+        // Apply user-defined custom app labels cleanly while keeping originalLabel intact
+        rawApps.map { app ->
+            val customName = customAppLabels[app.componentKey]?.trim()?.takeIf { it.isNotEmpty() }
+            if (customName != null) {
+                app.copy(label = customName, originalLabel = app.label)
+            } else {
+                app.copy(originalLabel = app.label)
+            }
+        }.sortedWith(
+            compareBy<AppItem> { it.label.lowercase() }.thenBy { it.isWorkProfile },
+        )
+    }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
     private val nativeSessionFlow: StateFlow<NativeSessionSnapshot> = mediaPlaybackRepository.observeNativeSession()
         .distinctUntilChanged()
@@ -472,7 +636,7 @@ class LauncherViewModel(
         clockFlow,
         batteryFlow,
         weatherStateFlow,
-        installedAppsFlow,
+        labeledAppsFlow,
         prefsRepository.preferencesFlow,
         interactionStateFlow,
         nativeSessionFlow,
@@ -483,7 +647,7 @@ class LauncherViewModel(
         VeilNotificationListener.snapshotFlow,
         hasNotificationAccessFlow,
         adaptiveSystemContrastFlow,
-        quickReplyDataFlow,
+        contactBubblesBundleFlow,
         healthMetricsFlow,
         placePredictionsFlow,
         hasLocationPermissionFlow,
@@ -492,7 +656,7 @@ class LauncherViewModel(
         val battery = values[1] as BatterySnapshot
         val weather = values[2] as WeatherState
         @Suppress("UNCHECKED_CAST")
-        val rawApps = values[3] as List<AppItem>
+        val labeledApps = values[3] as List<AppItem>
         val prefs = values[4] as LauncherPreferences
         val ui = values[5] as InteractionState
         val nativeSession = values[6] as NativeSessionSnapshot
@@ -506,7 +670,7 @@ class LauncherViewModel(
         val notificationSnapshot = values[11] as NotificationListenerSnapshot
         val hasNotificationAccess = values[12] as Boolean
         val rawAdaptive = values[13] as AdaptiveContrastState
-        val quickReplyData = values[14] as QuickReplyDataBundle
+        val contactBubblesBundle = values[14] as ContactBubblesBundle
         val healthMetrics = values[15] as HealthMetricsSnapshot
         @Suppress("UNCHECKED_CAST")
         val placePredictions = values[16] as List<PlacePredictionItem>
@@ -541,18 +705,6 @@ class LauncherViewModel(
             MusicPlaybackState()
         }
         val musicPlayback = if (ui.isMiniPlayerDismissed) MusicPlaybackState() else rawMusicPlayback
-
-        // Apply user-defined custom app labels cleanly while keeping originalLabel intact
-        val labeledApps = rawApps.map { app ->
-            val customName = prefs.customAppLabels[app.componentKey]?.trim()?.takeIf { it.isNotEmpty() }
-            if (customName != null) {
-                app.copy(label = customName, originalLabel = app.label)
-            } else {
-                app.copy(originalLabel = app.label)
-            }
-        }.sortedWith(
-            compareBy<AppItem> { it.label.lowercase() }.thenBy { it.isWorkProfile },
-        )
 
         val appByKey = labeledApps.associateBy { it.componentKey }
         val activeUnread = if (prefs.showNotificationDots) {
@@ -661,115 +813,8 @@ class LauncherViewModel(
         val musicApp = activeMediaApp ?: prefs.musicAppKey?.let { appByKey[it] }
         val hasWorkProfile = labeledApps.any { it.isWorkProfile } || appsRepository.hasMultipleProfiles()
 
-        val contactBubbles = if (
-            prefs.quickReplyBubblesEnabled &&
-            quickReplyData.hasContactsPermission &&
-            quickReplyData.replyableMessages.isNotEmpty() &&
-            quickReplyData.deviceContacts.isNotEmpty()
-        ) {
-            val selectedKeySet = prefs.quickReplySelectedContactKeys.toSet()
-            val grouped = linkedMapOf<String, MutableList<Pair<DeviceContact, ReplyableMessagingNotification>>>()
-            quickReplyData.replyableMessages.forEach { msg ->
-                val matched = ContactsRepository.matchAllowedContact(
-                    contacts = quickReplyData.deviceContacts,
-                    filterMode = prefs.quickReplyAllowedFilter,
-                    selectedKeys = selectedKeySet,
-                    senderName = msg.senderName,
-                    conversationTitle = msg.conversationTitle,
-                    senderPhoneHints = msg.senderPhoneHints,
-                    senderUriHints = msg.senderUriHints,
-                )
-                if (matched != null) {
-                    val bucket = grouped.getOrPut(matched.lookupKey) { mutableListOf() }
-                    bucket.add(matched to msg)
-                }
-            }
-            grouped.map { (contactKey, pairs) ->
-                val ordered = pairs.sortedByDescending { it.second.timestampMs }
-                val latestPair = ordered.first()
-                val contact = latestPair.first
-                val latestMsg = latestPair.second
-                val displayName = contact.displayName.ifBlank { latestMsg.senderName }
-                val totalUnread = ordered.sumOf { it.second.messageCount }.coerceAtLeast(ordered.size)
-                ContactBubbleThread(
-                    threadId = contactKey,
-                    contactKey = contactKey,
-                    senderName = displayName,
-                    initials = ContactsRepository.computeInitials(displayName),
-                    photoBitmap = contact.photoBitmap ?: ordered.firstNotNullOfOrNull { it.second.avatarBitmap },
-                    messageText = latestMsg.messageText,
-                    timestampMs = latestMsg.timestampMs,
-                    unreadCount = totalUnread,
-                    latestSbnKey = latestMsg.sbnKey,
-                    sbnKeys = ordered.map { it.second.sbnKey }.distinct(),
-                    packageName = latestMsg.packageName,
-                    hasMarkAsReadAction = ordered.any { it.second.markAsReadAction != null },
-                    conversationIds = ordered.mapNotNull { (_, msg) ->
-                        msg.conversationId?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: msg.conversationTitle.trim().takeIf { it.isNotEmpty() }
-                    }.toSet(),
-                )
-            }.sortedByDescending { it.timestampMs }
-        } else {
-            emptyList()
-        }
-        val pinnedContactKeys = prefs.folders
-            .asSequence()
-            .flatMap { it.quickSlots.asSequence() }
-            .filter { it.isContact }
-            .mapNotNull { it.contactLookupKey?.takeIf { key -> key.isNotBlank() } }
-            .toSet()
-
-        val pinnedContactThreadsByKey = if (
-            pinnedContactKeys.isNotEmpty() &&
-            quickReplyData.hasContactsPermission &&
-            quickReplyData.replyableMessages.isNotEmpty() &&
-            quickReplyData.deviceContacts.isNotEmpty()
-        ) {
-            val groupedPinned = linkedMapOf<String, MutableList<Pair<DeviceContact, ReplyableMessagingNotification>>>()
-            quickReplyData.replyableMessages.forEach { msg ->
-                val matched = ContactsRepository.matchAllowedContact(
-                    contacts = quickReplyData.deviceContacts,
-                    filterMode = ContactBubbleFilterMode.SELECTED,
-                    selectedKeys = pinnedContactKeys,
-                    senderName = msg.senderName,
-                    conversationTitle = msg.conversationTitle,
-                    senderPhoneHints = msg.senderPhoneHints,
-                    senderUriHints = msg.senderUriHints,
-                )
-                if (matched != null) {
-                    groupedPinned.getOrPut(matched.lookupKey) { mutableListOf() }.add(matched to msg)
-                }
-            }
-            groupedPinned.mapValues { (contactKey, pairs) ->
-                val ordered = pairs.sortedByDescending { it.second.timestampMs }
-                val latestPair = ordered.first()
-                val contact = latestPair.first
-                val latestMsg = latestPair.second
-                val displayName = contact.displayName.ifBlank { latestMsg.senderName }
-                val totalUnread = ordered.sumOf { it.second.messageCount }.coerceAtLeast(ordered.size)
-                ContactBubbleThread(
-                    threadId = contactKey,
-                    contactKey = contactKey,
-                    senderName = displayName,
-                    initials = ContactsRepository.computeInitials(displayName),
-                    photoBitmap = contact.photoBitmap ?: ordered.firstNotNullOfOrNull { it.second.avatarBitmap },
-                    messageText = latestMsg.messageText,
-                    timestampMs = latestMsg.timestampMs,
-                    unreadCount = totalUnread,
-                    latestSbnKey = latestMsg.sbnKey,
-                    sbnKeys = ordered.map { it.second.sbnKey }.distinct(),
-                    packageName = latestMsg.packageName,
-                    hasMarkAsReadAction = ordered.any { it.second.markAsReadAction != null },
-                    conversationIds = ordered.mapNotNull { (_, msg) ->
-                        msg.conversationId?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: msg.conversationTitle.trim().takeIf { it.isNotEmpty() }
-                    }.toSet(),
-                )
-            }
-        } else {
-            emptyMap()
-        }
+        val contactBubbles = contactBubblesBundle.contactBubbles
+        val pinnedContactThreadsByKey = contactBubblesBundle.pinnedContactThreadsByKey
 
         val effectiveContactBubbles = if (ui.adHocContactBubble != null) {
             val adHoc = pinnedContactThreadsByKey[ui.adHocContactBubble.contactKey] ?: ui.adHocContactBubble
@@ -855,8 +900,8 @@ class LauncherViewModel(
             reorderingFolderId = ui.reorderingFolderId,
             actionButtonMoveRequestTick = ui.actionButtonMoveRequestTick,
             shadeStage = ui.shadeStage,
-            hasContactsPermission = quickReplyData.hasContactsPermission,
-            deviceContacts = quickReplyData.deviceContacts,
+            hasContactsPermission = contactBubblesBundle.hasContactsPermission,
+            deviceContacts = contactBubblesBundle.deviceContacts,
             contactBubbles = effectiveContactBubbles,
             pinnedContactThreadsByKey = pinnedContactThreadsByKey,
             expandedContactBubbleId = activeExpandedBubbleId,

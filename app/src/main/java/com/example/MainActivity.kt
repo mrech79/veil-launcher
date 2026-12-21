@@ -794,15 +794,17 @@ class MainActivity : ComponentActivity() {
             )
 
             val vmAdaptive = state.adaptiveContrastStatus
-            val adaptiveContrastOverride = AdaptiveContrastState(
-                brightnessFraction = vmAdaptive.brightnessFraction,
-                isLowBrightness = vmAdaptive.isLowBrightness,
-                isDimOrBedtime = vmAdaptive.isBedtimeOrNightActive,
-                dimLiftFactor = if (vmAdaptive.isNightOverrideActive) 1.0f else 0f,
-                adaptiveNightContrastEnabled = vmAdaptive.adaptiveNightContrastEnabled,
-                brightnessThresholdPercent = vmAdaptive.thresholdPercent,
-                wallpaperLuminance = vmAdaptive.wallpaperLuminance,
-            )
+            val adaptiveContrastOverride = remember(vmAdaptive) {
+                AdaptiveContrastState(
+                    brightnessFraction = vmAdaptive.brightnessFraction,
+                    isLowBrightness = vmAdaptive.isLowBrightness,
+                    isDimOrBedtime = vmAdaptive.isBedtimeOrNightActive,
+                    dimLiftFactor = if (vmAdaptive.isNightOverrideActive) 1.0f else 0f,
+                    adaptiveNightContrastEnabled = vmAdaptive.adaptiveNightContrastEnabled,
+                    brightnessThresholdPercent = vmAdaptive.thresholdPercent,
+                    wallpaperLuminance = vmAdaptive.wallpaperLuminance,
+                )
+            }
 
             MyApplicationTheme(
                 dynamicWallpaperAccent = state.preferences.dynamicWallpaperAccent,

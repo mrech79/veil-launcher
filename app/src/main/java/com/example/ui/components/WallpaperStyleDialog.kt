@@ -59,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,8 +163,10 @@ fun WallpaperStyleDialog(
 
     var selectedTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
     var displayPendingDraft by remember { mutableStateOf(pendingDraft) }
-    if (visible) {
-        displayPendingDraft = pendingDraft
+    LaunchedEffect(visible, pendingDraft) {
+        if (visible) {
+            displayPendingDraft = pendingDraft
+        }
     }
     var selectedTarget by remember(displayPendingDraft) { mutableStateOf(WallpaperTarget.BOTH) }
     var activeCollectionModalKind by remember { mutableStateOf<WallpaperCollectionKind?>(null) }

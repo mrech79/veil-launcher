@@ -610,11 +610,13 @@ fun AllAppsDrawer(
                                         ),
                                     )
                                 }
-                                if (searchFieldValue.text != searchQuery) {
-                                    searchFieldValue = TextFieldValue(
-                                        text = searchQuery,
-                                        selection = TextRange(searchQuery.length),
-                                    )
+                                LaunchedEffect(searchQuery) {
+                                    if (searchFieldValue.text != searchQuery) {
+                                        searchFieldValue = TextFieldValue(
+                                            text = searchQuery,
+                                            selection = TextRange(searchQuery.length),
+                                        )
+                                    }
                                 }
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (searchQuery.isEmpty()) {

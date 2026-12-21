@@ -39,7 +39,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -131,6 +133,13 @@ fun VeilCustomizeTab(
     val currentOpacity = (masterEdits?.surfaceOpacity ?: elevatedTier.opacity).coerceIn(0.10f, 0.90f)
     val currentBlurDp = (masterEdits?.blurIntensityDp ?: overlayTier.blurRadiusDp).coerceIn(0f, 28f)
     val currentCornerDp = (masterEdits?.cornerRoundingDp ?: activeTheme.shape.mediumCornerDp).coerceIn(4f, 32f)
+    var localOpacity by remember { mutableFloatStateOf(currentOpacity) }
+    var localBlurDp by remember { mutableFloatStateOf(currentBlurDp) }
+    var localCornerDp by remember { mutableFloatStateOf(currentCornerDp) }
+    LaunchedEffect(currentOpacity) { localOpacity = currentOpacity }
+    LaunchedEffect(currentBlurDp) { localBlurDp = currentBlurDp }
+    LaunchedEffect(currentCornerDp) { localCornerDp = currentCornerDp }
+
     val currentPolarity = masterEdits?.polarity ?: activeTheme.polarity
     val currentWidgetsInherit = masterEdits?.widgetsInheritTheme ?: activeTheme.widgetsInheritTheme
     val currentHapticsEnabled = masterEdits?.hapticsEnabled ?: activeTheme.motion.hapticsEnabled
@@ -293,14 +302,15 @@ fun VeilCustomizeTab(
             // 3. Surface Opacity VeilSlider
             LabeledVeilSlider(
                 title = stringResource(R.string.theme_customize_opacity_title),
-                valueLabel = "${(currentOpacity * 100f).roundToInt()}%",
-                value = currentOpacity,
+                valueLabel = "${(localOpacity * 100f).roundToInt()}%",
+                value = localOpacity,
                 valueRange = 0.10f..0.90f,
                 accentColor = primaryAccent,
                 wallpaperLuminance = wallpaperLuminance,
                 isAdaptiveNightActive = isAdaptiveNightActive,
-                onValueChange = { next ->
-                    onUpdateMasterEdits(currentEdits.copy(surfaceOpacity = next))
+                onValueChange = { next -> localOpacity = next },
+                onValueChangeFinished = {
+                    onUpdateMasterEdits(currentEdits.copy(surfaceOpacity = localOpacity))
                 },
                 sliderTestTag = "theme_master_opacity_slider",
             )
@@ -310,14 +320,15 @@ fun VeilCustomizeTab(
             // 4. Blur Intensity VeilSlider
             LabeledVeilSlider(
                 title = stringResource(R.string.theme_customize_blur_title),
-                valueLabel = "${currentBlurDp.roundToInt()} dp",
-                value = currentBlurDp,
+                valueLabel = "${localBlurDp.roundToInt()} dp",
+                value = localBlurDp,
                 valueRange = 0f..28f,
                 accentColor = primaryAccent,
                 wallpaperLuminance = wallpaperLuminance,
                 isAdaptiveNightActive = isAdaptiveNightActive,
-                onValueChange = { next ->
-                    onUpdateMasterEdits(currentEdits.copy(blurIntensityDp = next))
+                onValueChange = { next -> localBlurDp = next },
+                onValueChangeFinished = {
+                    onUpdateMasterEdits(currentEdits.copy(blurIntensityDp = localBlurDp))
                 },
                 sliderTestTag = "theme_master_blur_slider",
             )
@@ -327,14 +338,15 @@ fun VeilCustomizeTab(
             // 5. Corner Rounding VeilSlider
             LabeledVeilSlider(
                 title = stringResource(R.string.theme_customize_corners_title),
-                valueLabel = "${currentCornerDp.roundToInt()} dp",
-                value = currentCornerDp,
+                valueLabel = "${localCornerDp.roundToInt()} dp",
+                value = localCornerDp,
                 valueRange = 4f..32f,
                 accentColor = primaryAccent,
                 wallpaperLuminance = wallpaperLuminance,
                 isAdaptiveNightActive = isAdaptiveNightActive,
-                onValueChange = { next ->
-                    onUpdateMasterEdits(currentEdits.copy(cornerRoundingDp = next))
+                onValueChange = { next -> localCornerDp = next },
+                onValueChangeFinished = {
+                    onUpdateMasterEdits(currentEdits.copy(cornerRoundingDp = localCornerDp))
                 },
                 sliderTestTag = "theme_master_corners_slider",
             )
@@ -517,6 +529,10 @@ private fun ComponentOverrideRowItem(
     val isInheriting = override == null || (override.inheritMasterTheme && !override.hasAnyOverride)
     val overrideOpacity = (override?.opacity ?: baseTierSpec.opacity).coerceIn(0.08f, 0.95f)
     val overrideBlur = (override?.blurRadiusDp ?: baseTierSpec.blurRadiusDp).coerceIn(0f, 28f)
+    var localOpacity by remember(meta.key) { mutableFloatStateOf(overrideOpacity) }
+    var localBlur by remember(meta.key) { mutableFloatStateOf(overrideBlur) }
+    LaunchedEffect(overrideOpacity) { localOpacity = overrideOpacity }
+    LaunchedEffect(overrideBlur) { localBlur = overrideBlur }
 
     Column(
         modifier = Modifier
@@ -574,17 +590,18 @@ private fun ComponentOverrideRowItem(
             ) {
                 LabeledVeilSlider(
                     title = stringResource(R.string.theme_customize_override_opacity),
-                    valueLabel = "${(overrideOpacity * 100f).roundToInt()}%",
-                    value = overrideOpacity,
+                    valueLabel = "${(localOpacity * 100f).roundToInt()}%",
+                    value = localOpacity,
                     valueRange = 0.08f..0.95f,
                     accentColor = accentColor,
                     wallpaperLuminance = wallpaperLuminance,
                     isAdaptiveNightActive = isAdaptiveNightActive,
-                    onValueChange = { nextOpacity ->
+                    onValueChange = { nextOpacity -> localOpacity = nextOpacity },
+                    onValueChangeFinished = {
                         onSetOverride(
                             (override ?: VeilComponentOverride(inheritMasterTheme = false)).copy(
-                                opacity = nextOpacity,
-                                blurRadiusDp = overrideBlur,
+                                opacity = localOpacity,
+                                blurRadiusDp = localBlur,
                                 inheritMasterTheme = false,
                             ),
                         )
@@ -594,17 +611,18 @@ private fun ComponentOverrideRowItem(
 
                 LabeledVeilSlider(
                     title = stringResource(R.string.theme_customize_override_blur),
-                    valueLabel = "${overrideBlur.roundToInt()} dp",
-                    value = overrideBlur,
+                    valueLabel = "${localBlur.roundToInt()} dp",
+                    value = localBlur,
                     valueRange = 0f..28f,
                     accentColor = accentColor,
                     wallpaperLuminance = wallpaperLuminance,
                     isAdaptiveNightActive = isAdaptiveNightActive,
-                    onValueChange = { nextBlur ->
+                    onValueChange = { nextBlur -> localBlur = nextBlur },
+                    onValueChangeFinished = {
                         onSetOverride(
                             (override ?: VeilComponentOverride(inheritMasterTheme = false)).copy(
-                                opacity = overrideOpacity,
-                                blurRadiusDp = nextBlur,
+                                opacity = localOpacity,
+                                blurRadiusDp = localBlur,
                                 inheritMasterTheme = false,
                             ),
                         )
@@ -648,6 +666,7 @@ private fun LabeledVeilSlider(
     wallpaperLuminance: Float,
     isAdaptiveNightActive: Boolean,
     onValueChange: (Float) -> Unit,
+    onValueChangeFinished: (() -> Unit)? = null,
     sliderTestTag: String,
 ) {
     val contentColor = LocalContentColor.current
@@ -671,6 +690,7 @@ private fun LabeledVeilSlider(
         VeilSlider(
             value = value,
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
             wallpaperLuminance = wallpaperLuminance,
             isAdaptiveNightActive = isAdaptiveNightActive,

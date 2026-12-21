@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -211,6 +212,7 @@ fun DualActionButton(
     val visualOffset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     var armedDirection by remember { mutableStateOf(ActionButtonDirection.NONE) }
     var isSwiping by remember { mutableStateOf(false) }
+    var isRepositionDragging by remember { mutableStateOf(false) }
     var isRadialActive by remember { mutableStateOf(false) }
     var buttonCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var buttonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
@@ -246,13 +248,17 @@ fun DualActionButton(
             if (isLightWallpaper) 0.76f else 0.18f
         }
     }
-    val refractedWallpaperPatch = remember(
+    val isRepositioningOrDragging = isMoveMode || isRepositionDragging || isSwiping
+    var refractedWallpaperPatch by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(
         wallpaperSampler,
         samplerRevision,
         quantizedBounds,
         screenBoundsSize,
+        isRepositioningOrDragging,
     ) {
-        if (
+        if (isRepositioningOrDragging) return@LaunchedEffect
+        refractedWallpaperPatch = if (
             wallpaperSampler != null &&
             wallpaperSampler.hasSampledBitmap &&
             quantizedBounds != Rect.Zero &&
@@ -428,24 +434,29 @@ fun DualActionButton(
                         val touchSlop = viewConfiguration.touchSlop
                         var totalDrag = Offset.Zero
                         var moved = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                change.consume()
-                                break
-                            }
-                            val delta = change.positionChange()
-                            if (delta != Offset.Zero) {
-                                totalDrag += delta
-                                if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlop) {
-                                    moved = true
-                                }
-                                if (moved) {
-                                    latestRepositionDeltaOffsetPx(delta)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
                                     change.consume()
+                                    break
+                                }
+                                val delta = change.positionChange()
+                                if (delta != Offset.Zero) {
+                                    totalDrag += delta
+                                    if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlop) {
+                                        moved = true
+                                        isRepositionDragging = true
+                                    }
+                                    if (moved) {
+                                        latestRepositionDeltaOffsetPx(delta)
+                                        change.consume()
+                                    }
                                 }
                             }
+                        } finally {
+                            isRepositionDragging = false
                         }
                         if (moved) {
                             latestRepositionDragEnd()
@@ -714,10 +725,11 @@ fun DualActionButton(
                 }
                 clipPath(domePath) {
                     // 2a) Real optically magnified & refracted wallpaper patch when bitmap is available
-                    if (refractedWallpaperPatch != null) {
+                    val activeRefractedPatch = refractedWallpaperPatch
+                    if (activeRefractedPatch != null) {
                         val dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
                         drawImage(
-                            image = refractedWallpaperPatch,
+                            image = activeRefractedPatch,
                             dstSize = dstSize,
                             alpha = 0.94f,
                         )

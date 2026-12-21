@@ -109,9 +109,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
@@ -1123,7 +1125,7 @@ fun SettingsBottomSheet(
                         if (!isSearching || folderPopupOpacityMatch) {
                             EdgePanelSliderControl(
                                 label = folderPopupOpacityTitle,
-                                valueText = "${(state.preferences.folderPopupOpacity * 100f).roundToInt()}%",
+                                valueText = { "${(it * 100f).roundToInt()}%" },
                                 value = state.preferences.folderPopupOpacity,
                                 valueRange = FolderPopupDefaults.MIN_OPACITY..FolderPopupDefaults.MAX_OPACITY,
                                 accentColor = accentColor,
@@ -1195,7 +1197,7 @@ fun SettingsBottomSheet(
                                 Spacer(modifier = Modifier.height(6.dp))
                                 EdgePanelSliderControl(
                                     label = edgePanelWidthTitle,
-                                    valueText = "${state.preferences.edgePanelHandleWidthDp.roundToInt()} dp",
+                                    valueText = { "${it.roundToInt()} dp" },
                                     value = state.preferences.edgePanelHandleWidthDp,
                                     valueRange = EdgePanelDefaults.MIN_HANDLE_WIDTH_DP..EdgePanelDefaults.MAX_HANDLE_WIDTH_DP,
                                     accentColor = accentColor,
@@ -1204,7 +1206,7 @@ fun SettingsBottomSheet(
                                 )
                                 EdgePanelSliderControl(
                                     label = edgePanelLengthTitle,
-                                    valueText = "${(state.preferences.edgePanelHandleHeightFraction * 100f).roundToInt()}%",
+                                    valueText = { "${(it * 100f).roundToInt()}%" },
                                     value = state.preferences.edgePanelHandleHeightFraction,
                                     valueRange = EdgePanelDefaults.MIN_HANDLE_HEIGHT_FRACTION..EdgePanelDefaults.MAX_HANDLE_HEIGHT_FRACTION,
                                     accentColor = accentColor,
@@ -1213,7 +1215,7 @@ fun SettingsBottomSheet(
                                 )
                                 EdgePanelSliderControl(
                                     label = edgePanelPositionTitle,
-                                    valueText = "${(state.preferences.edgePanelHandleOffsetYFraction * 100f).roundToInt()}%",
+                                    valueText = { "${(it * 100f).roundToInt()}%" },
                                     value = state.preferences.edgePanelHandleOffsetYFraction,
                                     valueRange = EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION..EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION,
                                     accentColor = accentColor,
@@ -1266,6 +1268,12 @@ fun SettingsBottomSheet(
                         }
 
                         if (!isSearching || iconSizeMatch) {
+                            var localMenuIconScale by remember {
+                                mutableFloatStateOf(state.preferences.menuIconScale)
+                            }
+                            LaunchedEffect(state.preferences.menuIconScale) {
+                                localMenuIconScale = state.preferences.menuIconScale
+                            }
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1286,14 +1294,15 @@ fun SettingsBottomSheet(
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(
-                                    text = "${(state.preferences.menuIconScale * 100).roundToInt()}%",
+                                    text = "${(localMenuIconScale * 100).roundToInt()}%",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = accentColor,
                                 )
                             }
                             VeilSlider(
-                                value = state.preferences.menuIconScale,
-                                onValueChange = onSetMenuIconScale,
+                                value = localMenuIconScale,
+                                onValueChange = { localMenuIconScale = it },
+                                onValueChangeFinished = { onSetMenuIconScale(localMenuIconScale) },
                                 valueRange = 0.80f..2.20f,
                                 wallpaperLuminance = wallpaperLuma,
                                 isAdaptiveNightActive = isNightActive,
@@ -1590,6 +1599,18 @@ fun SettingsBottomSheet(
                         if (!isSearching || healthGoalsMatch) {
                             HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
                             val intFmt = remember { NumberFormat.getIntegerInstance(Locale.getDefault()) }
+                            var localStepGoal by remember {
+                                mutableFloatStateOf(state.preferences.healthStepGoal.toFloat())
+                            }
+                            var localCalorieGoal by remember {
+                                mutableFloatStateOf(state.preferences.healthCalorieGoal.toFloat())
+                            }
+                            LaunchedEffect(state.preferences.healthStepGoal) {
+                                localStepGoal = state.preferences.healthStepGoal.toFloat()
+                            }
+                            LaunchedEffect(state.preferences.healthCalorieGoal) {
+                                localCalorieGoal = state.preferences.healthCalorieGoal.toFloat()
+                            }
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1604,15 +1625,18 @@ fun SettingsBottomSheet(
                                 Text(
                                     text = stringResource(
                                         R.string.settings_health_goal_steps_value,
-                                        intFmt.format(state.preferences.healthStepGoal),
+                                        intFmt.format(localStepGoal.roundToInt()),
                                     ),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color(0xFF22C55E),
                                 )
                             }
                             VeilSlider(
-                                value = state.preferences.healthStepGoal.toFloat(),
-                                onValueChange = { onSetHealthStepGoal(it.roundToInt()) },
+                                value = localStepGoal,
+                                onValueChange = { localStepGoal = it },
+                                onValueChangeFinished = {
+                                    onSetHealthStepGoal(localStepGoal.roundToInt())
+                                },
                                 valueRange = HealthEdgePillDefaults.MIN_STEP_GOAL.toFloat()..HealthEdgePillDefaults.MAX_STEP_GOAL.toFloat(),
                                 steps = 57,
                                 wallpaperLuminance = wallpaperLuma,
@@ -1634,15 +1658,18 @@ fun SettingsBottomSheet(
                                 Text(
                                     text = stringResource(
                                         R.string.settings_health_goal_kcal_value,
-                                        intFmt.format(state.preferences.healthCalorieGoal),
+                                        intFmt.format(localCalorieGoal.roundToInt()),
                                     ),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color(0xFFF59E0B),
                                 )
                             }
                             VeilSlider(
-                                value = state.preferences.healthCalorieGoal.toFloat(),
-                                onValueChange = { onSetHealthCalorieGoal(it.roundToInt()) },
+                                value = localCalorieGoal,
+                                onValueChange = { localCalorieGoal = it },
+                                onValueChangeFinished = {
+                                    onSetHealthCalorieGoal(localCalorieGoal.roundToInt())
+                                },
                                 valueRange = HealthEdgePillDefaults.MIN_CALORIE_GOAL.toFloat()..HealthEdgePillDefaults.MAX_CALORIE_GOAL.toFloat(),
                                 steps = 57,
                                 wallpaperLuminance = wallpaperLuma,
@@ -1729,13 +1756,25 @@ fun SettingsBottomSheet(
                             var placesKeyInput by remember {
                                 mutableStateOf(state.preferences.googlePlacesApiKey)
                             }
+                            var lastCommittedPlacesKey by remember {
+                                mutableStateOf(state.preferences.googlePlacesApiKey)
+                            }
+                            var wasPlacesKeyFocused by remember { mutableStateOf(false) }
                             var showPlacesApiKey by remember { mutableStateOf(false) }
                             val focusManager = LocalFocusManager.current
 
                             LaunchedEffect(state.preferences.googlePlacesApiKey) {
                                 val saved = state.preferences.googlePlacesApiKey
+                                lastCommittedPlacesKey = saved
                                 if (saved != placesKeyInput.trim()) {
                                     placesKeyInput = saved
+                                }
+                            }
+
+                            fun commitPlacesKey() {
+                                if (placesKeyInput.trim() != lastCommittedPlacesKey.trim()) {
+                                    lastCommittedPlacesKey = placesKeyInput
+                                    onSetGooglePlacesApiKey(placesKeyInput)
                                 }
                             }
 
@@ -1772,6 +1811,7 @@ fun SettingsBottomSheet(
                                             TextButton(
                                                 onClick = {
                                                     placesKeyInput = ""
+                                                    lastCommittedPlacesKey = ""
                                                     onSetGooglePlacesApiKey("")
                                                 },
                                                 modifier = Modifier
@@ -1790,7 +1830,6 @@ fun SettingsBottomSheet(
                                         value = placesKeyInput,
                                         onValueChange = { updated ->
                                             placesKeyInput = updated
-                                            onSetGooglePlacesApiKey(updated)
                                         },
                                         singleLine = true,
                                         placeholder = {
@@ -1811,7 +1850,10 @@ fun SettingsBottomSheet(
                                             imeAction = ImeAction.Done,
                                         ),
                                         keyboardActions = KeyboardActions(
-                                            onDone = { focusManager.clearFocus() },
+                                            onDone = {
+                                                commitPlacesKey()
+                                                focusManager.clearFocus()
+                                            },
                                         ),
                                         trailingIcon = {
                                             IconButton(
@@ -1847,6 +1889,12 @@ fun SettingsBottomSheet(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .onFocusChanged { focusState ->
+                                                if (wasPlacesKeyFocused && !focusState.isFocused) {
+                                                    commitPlacesKey()
+                                                }
+                                                wasPlacesKeyFocused = focusState.isFocused
+                                            }
                                             .testTag("setting_places_api_key_input"),
                                     )
                                 }
@@ -2813,13 +2861,18 @@ private fun SettingsActionRow(
 @Composable
 private fun EdgePanelSliderControl(
     label: String,
-    valueText: String,
+    valueText: (Float) -> String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     accentColor: Color,
     onValueChange: (Float) -> Unit,
     testTag: String,
 ) {
+    val clampedUpstream = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    var localValue by remember { mutableFloatStateOf(clampedUpstream) }
+    LaunchedEffect(clampedUpstream) {
+        localValue = clampedUpstream
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -2832,14 +2885,17 @@ private fun EdgePanelSliderControl(
                 color = VeilSilver,
             )
             Text(
-                text = valueText,
+                text = valueText(localValue),
                 style = MaterialTheme.typography.labelMedium,
                 color = accentColor,
             )
         }
         VeilSlider(
-            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-            onValueChange = { onValueChange(it.coerceIn(valueRange.start, valueRange.endInclusive)) },
+            value = localValue,
+            onValueChange = { localValue = it.coerceIn(valueRange.start, valueRange.endInclusive) },
+            onValueChangeFinished = {
+                onValueChange(localValue.coerceIn(valueRange.start, valueRange.endInclusive))
+            },
             valueRange = valueRange,
             isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
             modifier = Modifier.testTag(testTag),
@@ -2988,6 +3044,8 @@ internal fun UnifiedColorScaleControl(
             fun xToFraction(xPx: Float): Float =
                 ((xPx - thumbSizePx / 2f) / usableWidthPx).coerceIn(0f, 1f)
 
+            val currentOnSelectArgb by rememberUpdatedState(onSelectArgb)
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2998,23 +3056,28 @@ internal fun UnifiedColorScaleControl(
                             down.consume()
                             focusManager.clearFocus()
                             val initialFraction = xToFraction(down.position.x)
+                            var lastFraction = initialFraction
+                            var released = false
                             isDragging = true
                             activeDragFraction = initialFraction
-                            onSelectArgb(UnifiedVeilColorScale.sampleArgb(initialFraction))
                             try {
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!change.pressed) {
                                         change.consume()
+                                        released = true
                                         break
                                     }
                                     change.consume()
                                     val dragFrac = xToFraction(change.position.x)
+                                    lastFraction = dragFrac
                                     activeDragFraction = dragFrac
-                                    onSelectArgb(UnifiedVeilColorScale.sampleArgb(dragFrac))
                                 }
                             } finally {
+                                if (released) {
+                                    currentOnSelectArgb(UnifiedVeilColorScale.sampleArgb(lastFraction))
+                                }
                                 isDragging = false
                                 activeDragFraction = null
                             }
