@@ -29,6 +29,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -56,14 +57,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ContactsRepository
 import com.example.model.DeviceContact
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
-import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDialog
-import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 
 @Composable
@@ -97,194 +94,208 @@ fun SelectedContactsPickerDialog(
         }
     }
 
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
+
     VeilDialog(
         onDismissRequest = onDismiss,
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isNightActive,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier
             .fillMaxWidth(0.92f)
             .heightIn(max = 640.dp)
             .testTag("selected_contacts_picker_dialog"),
     ) {
-                Text(
-                    text = stringResource(R.string.picker_contacts_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = VeilSilver,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(
-                        R.string.settings_allowed_contacts_selected_count,
-                        selectedKeys.size,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = accentColor,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
+        val contentColor = LocalContentColor.current
+        val mutedColor = contentColor.copy(alpha = 0.72f)
+        val hairlineColor = contentColor.copy(alpha = 0.14f)
+        val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+        val containerTintColor = contentColor.copy(alpha = 0.08f)
 
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.picker_contacts_search),
-                            color = VeilMutedSilver,
-                        )
-                    },
-                    leadingIcon = {
+        Text(
+            text = stringResource(R.string.picker_contacts_title),
+            style = MaterialTheme.typography.headlineSmall,
+            color = contentColor,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = stringResource(
+                R.string.settings_allowed_contacts_selected_count,
+                selectedKeys.size,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = accentColor,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.picker_contacts_search),
+                    color = mutedColor,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = mutedColor,
+                )
+            },
+            trailingIcon = {
+                if (search.isNotEmpty()) {
+                    IconButton(onClick = { search = "" }) {
                         Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = VeilMutedSilver,
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_search_clear),
+                            tint = mutedColor,
                         )
-                    },
-                    trailingIcon = {
-                        if (search.isNotEmpty()) {
-                            IconButton(onClick = { search = "" }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.cd_search_clear),
-                                    tint = VeilMutedSilver,
-                                )
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = accentColor.copy(alpha = 0.7f),
+                unfocusedBorderColor = hairlineColor,
+                focusedTextColor = contentColor,
+                unfocusedTextColor = contentColor,
+                focusedContainerColor = containerTintColor,
+                unfocusedContainerColor = containerTintColor,
+                cursorColor = accentColor,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("contacts_picker_search"),
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .heightIn(max = 360.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (filtered.isEmpty()) {
+                item(key = "empty_contacts") {
+                    Text(
+                        text = stringResource(R.string.picker_contacts_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = mutedColor,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp, horizontal = 12.dp),
+                    )
+                }
+            } else {
+                items(filtered, key = { "${it.contactId}_${it.lookupKey}" }) { contact ->
+                    val isSelected = contact.lookupKey in selectedKeys ||
+                        contact.contactId.toString() in selectedKeys
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                if (isSelected) {
+                                    selectedKeys.remove(contact.lookupKey)
+                                    selectedKeys.remove(contact.contactId.toString())
+                                } else {
+                                    selectedKeys.add(contact.lookupKey)
+                                }
                             }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accentColor.copy(alpha = 0.7f),
-                        unfocusedBorderColor = VeilHairline,
-                        focusedTextColor = VeilSilver,
-                        unfocusedTextColor = VeilSilver,
-                        focusedContainerColor = VeilCardGlass,
-                        unfocusedContainerColor = VeilCardGlass,
-                        cursorColor = accentColor,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("contacts_picker_search"),
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (filtered.isEmpty()) {
-                        item(key = "empty_contacts") {
-                            Text(
-                                text = stringResource(R.string.picker_contacts_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = VeilMutedSilver,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 28.dp, horizontal = 12.dp),
-                            )
-                        }
-                    } else {
-                        items(filtered, key = { "${it.contactId}_${it.lookupKey}" }) { contact ->
-                            val isSelected = contact.lookupKey in selectedKeys ||
-                                contact.contactId.toString() in selectedKeys
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        if (isSelected) {
-                                            selectedKeys.remove(contact.lookupKey)
-                                            selectedKeys.remove(contact.contactId.toString())
-                                        } else {
-                                            selectedKeys.add(contact.lookupKey)
-                                        }
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                                    .testTag("contact_picker_row_${contact.contactId}"),
-                            ) {
-                                ContactAvatarCircle(
-                                    name = contact.displayName,
-                                    initials = ContactsRepository.computeInitials(contact.displayName),
-                                    photoBitmap = contact.photoBitmap,
-                                    size = 38.dp,
-                                    ringColor = if (isSelected) accentColor else VeilHairlineStrong,
-                                    fallbackContainerColor = accentColor.copy(alpha = 0.18f),
-                                    fallbackTextColor = VeilSilver,
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("contact_picker_row_${contact.contactId}"),
+                    ) {
+                        ContactAvatarCircle(
+                            name = contact.displayName,
+                            initials = ContactsRepository.computeInitials(contact.displayName),
+                            photoBitmap = contact.photoBitmap,
+                            size = 38.dp,
+                            ringColor = if (isSelected) accentColor else hairlineStrongColor,
+                            fallbackContainerColor = accentColor.copy(alpha = 0.18f),
+                            fallbackTextColor = contentColor,
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = contact.displayName,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    color = contentColor,
+                                    softWrap = true,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = contact.displayName,
-                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                            ),
-                                            color = VeilSilver,
-                                            softWrap = true,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        if (contact.isStarred) {
-                                            Spacer(modifier = Modifier.width(5.dp))
-                                            Icon(
-                                                imageVector = Icons.Rounded.Star,
-                                                contentDescription = null,
-                                                tint = accentColor,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = contact.phoneNumbers.firstOrNull()
-                                            ?: stringResource(R.string.picker_contacts_no_phone),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = VeilMutedSilver,
-                                        softWrap = true,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
+                                if (contact.isStarred) {
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(14.dp),
                                     )
                                 }
-                                Checkbox(
-                                    checked = isSelected,
-                                    onCheckedChange = { checked ->
-                                        if (checked) {
-                                            if (contact.lookupKey !in selectedKeys) {
-                                                selectedKeys.add(contact.lookupKey)
-                                            }
-                                        } else {
-                                            selectedKeys.remove(contact.lookupKey)
-                                            selectedKeys.remove(contact.contactId.toString())
-                                        }
-                                    },
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = accentColor,
-                                        checkmarkColor = Color(0xFF06131A),
-                                        uncheckedColor = VeilMutedSilver,
-                                    ),
-                                )
                             }
+                            Text(
+                                text = contact.phoneNumbers.firstOrNull()
+                                    ?: stringResource(R.string.picker_contacts_no_phone),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedColor,
+                                softWrap = true,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
+                        Checkbox(
+                            checked = isSelected,
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    if (contact.lookupKey !in selectedKeys) {
+                                        selectedKeys.add(contact.lookupKey)
+                                    }
+                                } else {
+                                    selectedKeys.remove(contact.lookupKey)
+                                    selectedKeys.remove(contact.contactId.toString())
+                                }
+                            },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = accentColor,
+                                checkmarkColor = Color(0xFF06131A),
+                                uncheckedColor = mutedColor,
+                            ),
+                        )
                     }
                 }
+            }
+        }
 
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    horizontalArrangement = Arrangement.End,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    VeilPillButton(
-                        onClick = { onSave(selectedKeys.distinct()) },
-                        selected = true,
-                        tier = VeilSurfaceTier.ELEVATED,
-                        modifier = Modifier.testTag("contacts_picker_save"),
-                    ) {
-                        Text(stringResource(R.string.picker_save))
-                    }
-                }
+        Spacer(modifier = Modifier.height(14.dp))
+        Row(
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            VeilPillButton(
+                onClick = { onSave(selectedKeys.distinct()) },
+                selected = true,
+                tier = VeilSurfaceTier.ELEVATED,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isNightActive,
+                modifier = Modifier.testTag("contacts_picker_save"),
+            ) {
+                Text(stringResource(R.string.picker_save))
+            }
+        }
     }
 }
 
@@ -316,18 +327,30 @@ fun SingleContactPickerDialog(
         }
     }
 
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
+
     VeilDialog(
         onDismissRequest = onDismiss,
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isNightActive,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier
             .fillMaxWidth(0.92f)
             .heightIn(max = 600.dp)
             .testTag("single_contact_picker_dialog"),
     ) {
+        val contentColor = LocalContentColor.current
+        val mutedColor = contentColor.copy(alpha = 0.72f)
+        val hairlineColor = contentColor.copy(alpha = 0.14f)
+        val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+        val containerTintColor = contentColor.copy(alpha = 0.08f)
+
         Text(
             text = title,
             style = MaterialTheme.typography.headlineSmall,
-            color = VeilSilver,
+            color = contentColor,
         )
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -335,7 +358,7 @@ fun SingleContactPickerDialog(
             Text(
                 text = stringResource(R.string.settings_quick_reply_permission_needed),
                 style = MaterialTheme.typography.bodyMedium,
-                color = VeilMutedSilver,
+                color = mutedColor,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -343,6 +366,8 @@ fun SingleContactPickerDialog(
                 onClick = onRequestContactsPermission,
                 selected = true,
                 tier = VeilSurfaceTier.ELEVATED,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isNightActive,
                 modifier = Modifier.testTag("single_contact_picker_grant_permission"),
             ) {
                 Text(stringResource(R.string.settings_quick_reply_grant_permission))
@@ -355,14 +380,14 @@ fun SingleContactPickerDialog(
                 placeholder = {
                     Text(
                         text = stringResource(R.string.picker_contacts_search),
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                     )
                 },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = VeilMutedSilver,
+                        tint = mutedColor,
                     )
                 },
                 trailingIcon = {
@@ -371,7 +396,7 @@ fun SingleContactPickerDialog(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.cd_search_clear),
-                                tint = VeilMutedSilver,
+                                tint = mutedColor,
                             )
                         }
                     }
@@ -380,11 +405,11 @@ fun SingleContactPickerDialog(
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accentColor.copy(alpha = 0.7f),
-                    unfocusedBorderColor = VeilHairline,
-                    focusedTextColor = VeilSilver,
-                    unfocusedTextColor = VeilSilver,
-                    focusedContainerColor = VeilCardGlass,
-                    unfocusedContainerColor = VeilCardGlass,
+                    unfocusedBorderColor = hairlineColor,
+                    focusedTextColor = contentColor,
+                    unfocusedTextColor = contentColor,
+                    focusedContainerColor = containerTintColor,
+                    unfocusedContainerColor = containerTintColor,
                     cursorColor = accentColor,
                 ),
                 modifier = Modifier
@@ -405,7 +430,7 @@ fun SingleContactPickerDialog(
                         Text(
                             text = stringResource(R.string.picker_contacts_empty),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = VeilMutedSilver,
+                            color = mutedColor,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -429,9 +454,9 @@ fun SingleContactPickerDialog(
                                 initials = ContactsRepository.computeInitials(contact.displayName),
                                 photoBitmap = contact.photoBitmap,
                                 size = 38.dp,
-                                ringColor = VeilHairlineStrong,
+                                ringColor = hairlineStrongColor,
                                 fallbackContainerColor = accentColor.copy(alpha = 0.18f),
-                                fallbackTextColor = VeilSilver,
+                                fallbackTextColor = contentColor,
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -439,7 +464,7 @@ fun SingleContactPickerDialog(
                                     Text(
                                         text = contact.displayName,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = VeilSilver,
+                                        color = contentColor,
                                         softWrap = true,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
@@ -459,7 +484,7 @@ fun SingleContactPickerDialog(
                                     text = contact.phoneNumbers.firstOrNull()
                                         ?: stringResource(R.string.picker_contacts_no_phone),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = VeilMutedSilver,
+                                    color = mutedColor,
                                     softWrap = true,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,

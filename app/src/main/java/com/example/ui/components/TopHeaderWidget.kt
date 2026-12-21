@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1851,6 +1852,10 @@ internal fun ClockFontFamilyPickerRow(
     tagPrefix: String,
     onSelect: (String) -> Unit,
 ) {
+    val contentColor = LocalContentColor.current
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val containerTintColor = contentColor.copy(alpha = 0.08f)
+
     val fontOptions = listOf(
         ClockFontFamilyId.PRESET to stringResource(R.string.clock_font_preset),
         ClockFontFamilyId.OUTFIT to stringResource(R.string.clock_font_outfit),
@@ -1865,7 +1870,7 @@ internal fun ClockFontFamilyPickerRow(
         Text(
             text = title,
             style = MaterialTheme.typography.bodyMedium,
-            color = VeilSilver,
+            color = contentColor,
         )
         Spacer(modifier = Modifier.height(6.dp))
         Row(
@@ -1879,10 +1884,10 @@ internal fun ClockFontFamilyPickerRow(
                 val previewFamily = resolveClockFontFamily(fontId, OutfitFontFamily)
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (selected) accentColor.copy(alpha = 0.20f) else VeilCardGlass,
+                    color = if (selected) accentColor.copy(alpha = 0.20f) else containerTintColor,
                     border = BorderStroke(
                         width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) accentColor else VeilHairlineStrong,
+                        color = if (selected) accentColor else hairlineStrongColor,
                     ),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -1899,7 +1904,7 @@ internal fun ClockFontFamilyPickerRow(
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = if (fontId == ClockFontFamilyId.PRESET) PlusJakartaFontFamily else previewFamily,
                             ),
-                            color = if (selected) accentColor else VeilSilver,
+                            color = if (selected) accentColor else contentColor,
                             maxLines = 1,
                         )
                     }

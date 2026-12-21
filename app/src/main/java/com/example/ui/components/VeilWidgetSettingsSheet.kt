@@ -39,10 +39,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,19 +65,16 @@ import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetSettingsTarget
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
-import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilDismissAllEffect
-import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
 import kotlin.math.roundToInt
@@ -246,6 +245,9 @@ fun VeilWidgetSettingsSheet(
 ) {
     val accentColor = LocalVeilAccent.current
     val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
     val dismissController = LocalVeilMenuDismissController.current
     val resolved = remember(target, state.preferences) {
         target?.let { resolveTargetWidgetStyleState(it, state.preferences) }
@@ -323,6 +325,12 @@ fun VeilWidgetSettingsSheet(
         }
 
         val dialogShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
+        val sheetVisuals = resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.OVERLAY,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isNightActive,
+        )
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -351,6 +359,8 @@ fun VeilWidgetSettingsSheet(
                     .veilSurface(
                         tier = VeilSurfaceTier.OVERLAY,
                         shape = dialogShape,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isNightActive,
                     )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -359,108 +369,167 @@ fun VeilWidgetSettingsSheet(
                     )
                     .testTag("veil_widget_settings_sheet"),
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Tune,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = widgetTitleFor(activeStyle.builtInId, activeStyle.clockStyleId),
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = VeilSilver,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = stringResource(R.string.widget_settings_title),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = VeilMutedSilver,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            IconButton(
-                                onClick = onDismiss,
-                                modifier = Modifier.testTag("widget_settings_close_btn"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.picker_done),
-                                    tint = VeilMutedSilver,
-                                )
-                            }
-                        }
+                CompositionLocalProvider(LocalContentColor provides sheetVisuals.effectiveContentColor) {
+                    val contentColor = LocalContentColor.current
+                    val mutedColor = contentColor.copy(alpha = 0.72f)
+                    val hairlineColor = contentColor.copy(alpha = 0.14f)
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Live preview on a clean dark backdrop
-                        val previewBrush = Brush.linearGradient(
-                            colors = listOf(VeilDarkGlassDeep, Color(0xFF1A2638)),
-                        )
-                        Box(
-                            contentAlignment = Alignment.Center,
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 96.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(previewBrush)
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 20.dp, vertical = 18.dp),
                         ) {
-                            VeilWidgetLivePreviewContent(
-                                builtInId = activeStyle.builtInId,
-                                clockStyleId = activeStyle.clockStyleId,
-                                previewData = previewData,
-                                previewWeather = previewWeather,
-                                backgroundMode = activeStyle.backgroundMode,
-                                glassOpacity = activeStyle.glassOpacity,
-                                primaryFontFamily = activeStyle.primaryFontFamily,
-                                secondaryFontFamily = activeStyle.secondaryFontFamily,
-                                textAlignment = activeStyle.textAlignment,
-                                previewScale = if (isClockWidget) 0.72f else 0.86f,
-                                fontScale = activeStyle.fontScale,
-                            )
-                        }
-
-                        if (supportsGlassMode) {
-                            Spacer(modifier = Modifier.height(16.dp))
-                            WidgetBackgroundStyleSelector(
-                                selectedMode = activeStyle.backgroundMode,
-                                onSelectMode = { mode ->
-                                    onUpdateStyle(activeTarget, null, mode, null, null, null, null, null)
-                                },
-                            )
-                        }
-
-                        AnimatedVisibility(
-                            visible = supportsGlassOpacity,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically(),
-                        ) {
-                            val clampedOpacity = activeStyle.glassOpacity.coerceIn(
-                                ClockWidgetDefaults.MIN_GLASS_OPACITY,
-                                ClockWidgetDefaults.MAX_GLASS_OPACITY,
-                            )
-                            val opacityPercent = (clampedOpacity * 100f).roundToInt()
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                HorizontalDivider(
-                                    color = VeilHairline,
-                                    modifier = Modifier.padding(vertical = 14.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Tune,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(22.dp),
                                 )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = widgetTitleFor(activeStyle.builtInId, activeStyle.clockStyleId),
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        color = contentColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.widget_settings_title),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = mutedColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier.testTag("widget_settings_close_btn"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.picker_done),
+                                        tint = mutedColor,
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // Live preview on a clean dark backdrop
+                            val previewBrush = Brush.linearGradient(
+                                colors = listOf(VeilDarkGlassDeep, Color(0xFF1A2638)),
+                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 96.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(previewBrush)
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                            ) {
+                                VeilWidgetLivePreviewContent(
+                                    builtInId = activeStyle.builtInId,
+                                    clockStyleId = activeStyle.clockStyleId,
+                                    previewData = previewData,
+                                    previewWeather = previewWeather,
+                                    backgroundMode = activeStyle.backgroundMode,
+                                    glassOpacity = activeStyle.glassOpacity,
+                                    primaryFontFamily = activeStyle.primaryFontFamily,
+                                    secondaryFontFamily = activeStyle.secondaryFontFamily,
+                                    textAlignment = activeStyle.textAlignment,
+                                    previewScale = if (isClockWidget) 0.72f else 0.86f,
+                                    fontScale = activeStyle.fontScale,
+                                )
+                            }
+
+                            if (supportsGlassMode) {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                WidgetBackgroundStyleSelector(
+                                    selectedMode = activeStyle.backgroundMode,
+                                    onSelectMode = { mode ->
+                                        onUpdateStyle(activeTarget, null, mode, null, null, null, null, null)
+                                    },
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = supportsGlassOpacity,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically(),
+                            ) {
+                                val clampedOpacity = activeStyle.glassOpacity.coerceIn(
+                                    ClockWidgetDefaults.MIN_GLASS_OPACITY,
+                                    ClockWidgetDefaults.MAX_GLASS_OPACITY,
+                                )
+                                val opacityPercent = (clampedOpacity * 100f).roundToInt()
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    HorizontalDivider(
+                                        color = hairlineColor,
+                                        modifier = Modifier.padding(vertical = 14.dp),
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.clock_setting_glass_opacity),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = contentColor,
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.widget_glass_opacity_desc),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = mutedColor,
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = "$opacityPercent%",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = accentColor,
+                                            modifier = Modifier.testTag("widget_glass_opacity_value"),
+                                        )
+                                    }
+                                    VeilSlider(
+                                        value = clampedOpacity,
+                                        onValueChange = { raw ->
+                                            val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
+                                                .coerceIn(0f, 1f)
+                                            onUpdateStyle(activeTarget, null, null, snapped, null, null, null, null)
+                                        },
+                                        valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
+                                        steps = 19,
+                                        wallpaperLuminance = wallpaperLuminance,
+                                        isAdaptiveNightActive = isNightActive,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("widget_glass_opacity_slider"),
+                                    )
+                                }
+                            }
+
+                            // Relative Font Size Scaling (75% - 135%, default 100%, per widget)
+                            val clampedFontScale = activeStyle.fontScale.coerceIn(
+                                ClockWidgetDefaults.MIN_FONT_SCALE,
+                                ClockWidgetDefaults.MAX_FONT_SCALE,
+                            )
+                            val fontScalePercent = (clampedFontScale * 100f).roundToInt()
+                            HorizontalDivider(
+                                color = hairlineColor,
+                                modifier = Modifier.padding(vertical = 14.dp),
+                            )
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -468,178 +537,131 @@ fun VeilWidgetSettingsSheet(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = stringResource(R.string.clock_setting_glass_opacity),
+                                            text = stringResource(R.string.widget_font_size_label),
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = VeilSilver,
+                                            color = contentColor,
                                         )
                                         Text(
-                                            text = stringResource(R.string.widget_glass_opacity_desc),
+                                            text = stringResource(R.string.widget_font_size_desc),
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = VeilMutedSilver,
+                                            color = mutedColor,
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
-                                        text = "$opacityPercent%",
+                                        text = "$fontScalePercent%",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = accentColor,
-                                        modifier = Modifier.testTag("widget_glass_opacity_value"),
+                                        modifier = Modifier.testTag("widget_font_size_value"),
                                     )
                                 }
                                 VeilSlider(
-                                    value = clampedOpacity,
+                                    value = clampedFontScale,
                                     onValueChange = { raw ->
-                                        val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
-                                            .coerceIn(0f, 1f)
-                                        onUpdateStyle(activeTarget, null, null, snapped, null, null, null, null)
+                                        val clamped = raw.coerceIn(
+                                            ClockWidgetDefaults.MIN_FONT_SCALE,
+                                            ClockWidgetDefaults.MAX_FONT_SCALE,
+                                        )
+                                        val snapped = ((clamped * 20f).roundToInt() / 20f).coerceIn(
+                                            ClockWidgetDefaults.MIN_FONT_SCALE,
+                                            ClockWidgetDefaults.MAX_FONT_SCALE,
+                                        )
+                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, snapped)
                                     },
-                                    valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
-                                    steps = 19,
+                                    valueRange = ClockWidgetDefaults.MIN_FONT_SCALE..ClockWidgetDefaults.MAX_FONT_SCALE,
+                                    steps = 11,
+                                    wallpaperLuminance = wallpaperLuminance,
+                                    isAdaptiveNightActive = isNightActive,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .testTag("widget_glass_opacity_slider"),
+                                        .testTag("widget_font_size_slider"),
                                 )
-                            }
-                        }
-
-                        // Relative Font Size Scaling (75% - 135%, default 100%, per widget)
-                        val clampedFontScale = activeStyle.fontScale.coerceIn(
-                            ClockWidgetDefaults.MIN_FONT_SCALE,
-                            ClockWidgetDefaults.MAX_FONT_SCALE,
-                        )
-                        val fontScalePercent = (clampedFontScale * 100f).roundToInt()
-                        HorizontalDivider(
-                            color = VeilHairline,
-                            modifier = Modifier.padding(vertical = 14.dp),
-                        )
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
                                     Text(
-                                        text = stringResource(R.string.widget_font_size_label),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = VeilSilver,
+                                        text = "75%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = mutedColor,
                                     )
                                     Text(
-                                        text = stringResource(R.string.widget_font_size_desc),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = VeilMutedSilver,
+                                        text = "100%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = mutedColor,
+                                    )
+                                    Text(
+                                        text = "135%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = mutedColor,
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "$fontScalePercent%",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = accentColor,
-                                    modifier = Modifier.testTag("widget_font_size_value"),
+                            }
+
+                            if (supportsTextAlignment) {
+                                HorizontalDivider(
+                                    color = hairlineColor,
+                                    modifier = Modifier.padding(vertical = 14.dp),
+                                )
+                                WidgetTextAlignmentSelector(
+                                    selectedAlignment = activeStyle.textAlignment,
+                                    accentColor = accentColor,
+                                    onSelectAlignment = { alignment ->
+                                        onUpdateStyle(activeTarget, null, null, null, null, null, alignment, null)
+                                    },
                                 )
                             }
-                            VeilSlider(
-                                value = clampedFontScale,
-                                onValueChange = { raw ->
-                                    val clamped = raw.coerceIn(
-                                        ClockWidgetDefaults.MIN_FONT_SCALE,
-                                        ClockWidgetDefaults.MAX_FONT_SCALE,
-                                    )
-                                    val snapped = ((clamped * 20f).roundToInt() / 20f).coerceIn(
-                                        ClockWidgetDefaults.MIN_FONT_SCALE,
-                                        ClockWidgetDefaults.MAX_FONT_SCALE,
-                                    )
-                                    onUpdateStyle(activeTarget, null, null, null, null, null, null, snapped)
-                                },
-                                valueRange = ClockWidgetDefaults.MIN_FONT_SCALE..ClockWidgetDefaults.MAX_FONT_SCALE,
-                                steps = 11,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("widget_font_size_slider"),
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = "75%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = VeilMutedSilver,
+
+                            if (supportsPrimaryFont) {
+                                HorizontalDivider(
+                                    color = hairlineColor,
+                                    modifier = Modifier.padding(vertical = 14.dp),
                                 )
-                                Text(
-                                    text = "100%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = VeilMutedSilver,
-                                )
-                                Text(
-                                    text = "135%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = VeilMutedSilver,
+                                ClockFontFamilyPickerRow(
+                                    title = stringResource(R.string.clock_font_primary_family_label),
+                                    selectedFontId = activeStyle.primaryFontFamily,
+                                    accentColor = accentColor,
+                                    tagPrefix = "widget_primary_font",
+                                    onSelect = { fontId ->
+                                        onUpdateStyle(activeTarget, null, null, null, fontId, null, null, null)
+                                    },
                                 )
                             }
-                        }
 
-                        if (supportsTextAlignment) {
                             HorizontalDivider(
-                                color = VeilHairline,
-                                modifier = Modifier.padding(vertical = 14.dp),
-                            )
-                            WidgetTextAlignmentSelector(
-                                selectedAlignment = activeStyle.textAlignment,
-                                accentColor = accentColor,
-                                onSelectAlignment = { alignment ->
-                                    onUpdateStyle(activeTarget, null, null, null, null, null, alignment, null)
-                                },
-                            )
-                        }
-
-                        if (supportsPrimaryFont) {
-                            HorizontalDivider(
-                                color = VeilHairline,
+                                color = hairlineColor,
                                 modifier = Modifier.padding(vertical = 14.dp),
                             )
                             ClockFontFamilyPickerRow(
-                                title = stringResource(R.string.clock_font_primary_family_label),
-                                selectedFontId = activeStyle.primaryFontFamily,
+                                title = stringResource(R.string.clock_font_secondary_family_label),
+                                selectedFontId = activeStyle.secondaryFontFamily,
                                 accentColor = accentColor,
-                                tagPrefix = "widget_primary_font",
+                                tagPrefix = "widget_secondary_font",
                                 onSelect = { fontId ->
-                                    onUpdateStyle(activeTarget, null, null, null, fontId, null, null, null)
+                                    onUpdateStyle(activeTarget, null, null, null, null, fontId, null, null)
                                 },
                             )
                         }
 
-                        HorizontalDivider(
-                            color = VeilHairline,
-                            modifier = Modifier.padding(vertical = 14.dp),
-                        )
-                        ClockFontFamilyPickerRow(
-                            title = stringResource(R.string.clock_font_secondary_family_label),
-                            selectedFontId = activeStyle.secondaryFontFamily,
-                            accentColor = accentColor,
-                            tagPrefix = "widget_secondary_font",
-                            onSelect = { fontId ->
-                                onUpdateStyle(activeTarget, null, null, null, null, fontId, null, null)
-                            },
-                        )
-                    }
+                        HorizontalDivider(color = hairlineColor)
 
-                    HorizontalDivider(color = VeilHairline)
-
-                    Row(
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                    ) {
-                        VeilPillButton(
-                            onClick = onDismiss,
-                            selected = true,
-                            tier = VeilSurfaceTier.ELEVATED,
-                            modifier = Modifier.testTag("widget_settings_done_btn"),
+                        Row(
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
                         ) {
-                            Text(stringResource(R.string.picker_done))
+                            VeilPillButton(
+                                onClick = onDismiss,
+                                selected = true,
+                                tier = VeilSurfaceTier.ELEVATED,
+                                wallpaperLuminance = wallpaperLuminance,
+                                isAdaptiveNightActive = isNightActive,
+                                modifier = Modifier.testTag("widget_settings_done_btn"),
+                            ) {
+                                Text(stringResource(R.string.picker_done))
+                            }
                         }
                     }
                 }
@@ -655,6 +677,10 @@ private fun WidgetBackgroundStyleSelector(
     modifier: Modifier = Modifier,
 ) {
     val accentColor = LocalVeilAccent.current
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val containerTintColor = contentColor.copy(alpha = 0.08f)
     val options = listOf(
         Triple(
             WeatherWidgetBackgroundMode.GLASS,
@@ -672,12 +698,12 @@ private fun WidgetBackgroundStyleSelector(
         Text(
             text = stringResource(R.string.widget_bg_style_label),
             style = MaterialTheme.typography.bodyLarge,
-            color = VeilSilver,
+            color = contentColor,
         )
         Text(
             text = stringResource(R.string.widget_bg_style_desc),
             style = MaterialTheme.typography.bodyMedium,
-            color = VeilMutedSilver,
+            color = mutedColor,
         )
         Spacer(modifier = Modifier.height(10.dp))
         Row(
@@ -688,10 +714,10 @@ private fun WidgetBackgroundStyleSelector(
                 val selected = selectedMode == mode
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (selected) accentColor.copy(alpha = 0.20f) else VeilCardGlass,
+                    color = if (selected) accentColor.copy(alpha = 0.20f) else containerTintColor,
                     border = BorderStroke(
                         width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) accentColor else VeilHairlineStrong,
+                        color = if (selected) accentColor else hairlineStrongColor,
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -708,14 +734,14 @@ private fun WidgetBackgroundStyleSelector(
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
-                            tint = if (selected) accentColor else VeilMutedSilver,
+                            tint = if (selected) accentColor else mutedColor,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) accentColor else VeilSilver,
+                            color = if (selected) accentColor else contentColor,
                             maxLines = 1,
                         )
                     }
@@ -731,6 +757,10 @@ private fun WidgetTextAlignmentSelector(
     accentColor: Color,
     onSelectAlignment: (String) -> Unit,
 ) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val containerTintColor = contentColor.copy(alpha = 0.08f)
     val options = listOf(
         Triple(
             ClockTextAlignment.LEFT,
@@ -753,7 +783,7 @@ private fun WidgetTextAlignmentSelector(
         Text(
             text = stringResource(R.string.clock_alignment_label),
             style = MaterialTheme.typography.bodyMedium,
-            color = VeilSilver,
+            color = contentColor,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Row(
@@ -764,10 +794,10 @@ private fun WidgetTextAlignmentSelector(
                 val selected = selectedAlignment == alignmentId
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (selected) accentColor.copy(alpha = 0.20f) else VeilCardGlass,
+                    color = if (selected) accentColor.copy(alpha = 0.20f) else containerTintColor,
                     border = BorderStroke(
                         width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) accentColor else VeilHairlineStrong,
+                        color = if (selected) accentColor else hairlineStrongColor,
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -784,14 +814,14 @@ private fun WidgetTextAlignmentSelector(
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
-                            tint = if (selected) accentColor else VeilMutedSilver,
+                            tint = if (selected) accentColor else mutedColor,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) accentColor else VeilSilver,
+                            color = if (selected) accentColor else contentColor,
                             maxLines = 1,
                         )
                     }

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -84,6 +85,7 @@ import com.example.model.DailyWeatherForecast
 import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
@@ -93,11 +95,9 @@ import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilDismissAllEffect
-import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilIceCyan
-import com.example.ui.theme.VeilMutedSilver
-import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
 import kotlin.math.roundToInt
@@ -156,6 +156,9 @@ fun VeilWidgetsGalleryDialog(
 ) {
     val veilTheme = LocalVeilTheme.current
     val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
     val previewWeather = remember(previewData.weatherState) {
         resolvePreviewWeatherState(previewData.weatherState)
     }
@@ -330,6 +333,12 @@ fun VeilWidgetsGalleryDialog(
         BackHandler(onBack = onBack)
 
         val dialogShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
+        val galleryVisuals = resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.OVERLAY,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isNightActive,
+        )
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -362,6 +371,8 @@ fun VeilWidgetsGalleryDialog(
                     .veilSurface(
                         tier = VeilSurfaceTier.OVERLAY,
                         shape = dialogShape,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isNightActive,
                     )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -370,194 +381,199 @@ fun VeilWidgetsGalleryDialog(
                     )
                     .testTag("veil_widgets_gallery_dialog"),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.testTag("veil_widgets_gallery_back_btn"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.cd_back),
-                                tint = VeilSilver,
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Outlined.Widgets,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.veil_widgets_gallery_title),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = VeilSilver,
-                                softWrap = true,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = stringResource(R.string.veil_widgets_gallery_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = VeilMutedSilver,
-                                softWrap = true,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.testTag("veil_widgets_gallery_close_btn"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.picker_cancel),
-                                tint = VeilMutedSilver,
-                            )
-                        }
-                    }
+                CompositionLocalProvider(LocalContentColor provides galleryVisuals.effectiveContentColor) {
+                    val contentColor = LocalContentColor.current
+                    val mutedColor = contentColor.copy(alpha = 0.72f)
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    CompositionLocalProvider(
-                        LocalIsLightWallpaper provides false,
-                        LocalMasterAccentColor provides null,
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
                     ) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(bottom = 8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f, fill = false)
-                                .heightIn(max = 620.dp)
-                                .testTag("veil_widgets_gallery_grid"),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            item(
-                                key = "header_clocks",
-                                span = { GridItemSpan(maxLineSpan) },
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier.testTag("veil_widgets_gallery_back_btn"),
                             ) {
-                                Text(
-                                    text = stringResource(R.string.veil_widgets_section_clocks).uppercase(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = VeilIceCyan,
-                                    modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.cd_back),
+                                    tint = contentColor,
                                 )
                             }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Widgets,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.veil_widgets_gallery_title),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = contentColor,
+                                    softWrap = true,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(R.string.veil_widgets_gallery_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = mutedColor,
+                                    softWrap = true,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.testTag("veil_widgets_gallery_close_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.picker_cancel),
+                                    tint = mutedColor,
+                                )
+                            }
+                        }
 
-                            items(
-                                items = clockItems,
-                                key = { it.key },
-                                span = { item -> GridItemSpan(if (item.fullSpan) maxLineSpan else 1) },
-                            ) { item ->
-                                val title = stringResource(item.titleRes)
-                                VeilGalleryPreviewCard(
-                                    title = title,
-                                    testTag = "veil_gallery_item_${item.key}",
-                                    onClick = { onSelectWidget(item.builtInId, title, item.clockStyleId) },
-                                    minPreviewHeightDp = 96,
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        CompositionLocalProvider(
+                            LocalIsLightWallpaper provides false,
+                            LocalMasterAccentColor provides null,
+                        ) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(bottom = 8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .heightIn(max = 620.dp)
+                                    .testTag("veil_widgets_gallery_grid"),
+                            ) {
+                                item(
+                                    key = "header_clocks",
+                                    span = { GridItemSpan(maxLineSpan) },
                                 ) {
-                                    VeilWidgetLivePreviewContent(
-                                        builtInId = item.builtInId,
-                                        clockStyleId = item.clockStyleId ?: ClockStyleId.STACKED_SOFT,
-                                        previewData = previewData,
-                                        previewWeather = previewWeather,
-                                        backgroundMode = WeatherWidgetBackgroundMode.GLASS,
-                                        glassOpacity = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
-                                        primaryFontFamily = ClockFontFamilyId.PRESET,
-                                        secondaryFontFamily = ClockFontFamilyId.PRESET,
-                                        textAlignment = ClockTextAlignment.CENTER,
-                                        previewScale = 0.48f,
+                                    Text(
+                                        text = stringResource(R.string.veil_widgets_section_clocks).uppercase(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = accentColor,
+                                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
                                     )
                                 }
-                            }
 
-                            item(
-                                key = "header_weather",
-                                span = { GridItemSpan(maxLineSpan) },
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.veil_widgets_section_weather).uppercase(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = VeilIceCyan,
-                                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                                )
-                            }
+                                items(
+                                    items = clockItems,
+                                    key = { it.key },
+                                    span = { item -> GridItemSpan(if (item.fullSpan) maxLineSpan else 1) },
+                                ) { item ->
+                                    val title = stringResource(item.titleRes)
+                                    VeilGalleryPreviewCard(
+                                        title = title,
+                                        testTag = "veil_gallery_item_${item.key}",
+                                        onClick = { onSelectWidget(item.builtInId, title, item.clockStyleId) },
+                                        minPreviewHeightDp = 96,
+                                    ) {
+                                        VeilWidgetLivePreviewContent(
+                                            builtInId = item.builtInId,
+                                            clockStyleId = item.clockStyleId ?: ClockStyleId.STACKED_SOFT,
+                                            previewData = previewData,
+                                            previewWeather = previewWeather,
+                                            backgroundMode = WeatherWidgetBackgroundMode.GLASS,
+                                            glassOpacity = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+                                            primaryFontFamily = ClockFontFamilyId.PRESET,
+                                            secondaryFontFamily = ClockFontFamilyId.PRESET,
+                                            textAlignment = ClockTextAlignment.CENTER,
+                                            previewScale = 0.48f,
+                                        )
+                                    }
+                                }
 
-                            items(
-                                items = weatherItems,
-                                key = { it.key },
-                                span = { item -> GridItemSpan(if (item.fullSpan) maxLineSpan else 1) },
-                            ) { item ->
-                                val title = stringResource(item.titleRes)
-                                VeilGalleryPreviewCard(
-                                    title = title,
-                                    testTag = "veil_gallery_item_${item.key}",
-                                    onClick = { onSelectWidget(item.builtInId, title, item.clockStyleId) },
-                                    minPreviewHeightDp = if (item.fullSpan) 108 else 86,
+                                item(
+                                    key = "header_weather",
+                                    span = { GridItemSpan(maxLineSpan) },
                                 ) {
-                                    VeilWidgetLivePreviewContent(
-                                        builtInId = item.builtInId,
-                                        clockStyleId = item.clockStyleId ?: ClockStyleId.MINIMAL,
-                                        previewData = previewData,
-                                        previewWeather = previewWeather,
-                                        backgroundMode = WeatherWidgetBackgroundMode.GLASS,
-                                        glassOpacity = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
-                                        primaryFontFamily = ClockFontFamilyId.PRESET,
-                                        secondaryFontFamily = ClockFontFamilyId.PRESET,
-                                        textAlignment = ClockTextAlignment.CENTER,
-                                        previewScale = if (item.fullSpan) 0.78f else 0.56f,
+                                    Text(
+                                        text = stringResource(R.string.veil_widgets_section_weather).uppercase(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = accentColor,
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                                     )
                                 }
-                            }
 
-                            item(
-                                key = "header_essentials",
-                                span = { GridItemSpan(maxLineSpan) },
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.veil_widgets_section_essentials).uppercase(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = VeilIceCyan,
-                                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                                )
-                            }
+                                items(
+                                    items = weatherItems,
+                                    key = { it.key },
+                                    span = { item -> GridItemSpan(if (item.fullSpan) maxLineSpan else 1) },
+                                ) { item ->
+                                    val title = stringResource(item.titleRes)
+                                    VeilGalleryPreviewCard(
+                                        title = title,
+                                        testTag = "veil_gallery_item_${item.key}",
+                                        onClick = { onSelectWidget(item.builtInId, title, item.clockStyleId) },
+                                        minPreviewHeightDp = if (item.fullSpan) 108 else 86,
+                                    ) {
+                                        VeilWidgetLivePreviewContent(
+                                            builtInId = item.builtInId,
+                                            clockStyleId = item.clockStyleId ?: ClockStyleId.MINIMAL,
+                                            previewData = previewData,
+                                            previewWeather = previewWeather,
+                                            backgroundMode = WeatherWidgetBackgroundMode.GLASS,
+                                            glassOpacity = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+                                            primaryFontFamily = ClockFontFamilyId.PRESET,
+                                            secondaryFontFamily = ClockFontFamilyId.PRESET,
+                                            textAlignment = ClockTextAlignment.CENTER,
+                                            previewScale = if (item.fullSpan) 0.78f else 0.56f,
+                                        )
+                                    }
+                                }
 
-                            items(
-                                items = essentialItems,
-                                key = { it.key },
-                                span = { item -> GridItemSpan(if (item.fullSpan) maxLineSpan else 1) },
-                            ) { item ->
-                                val title = stringResource(item.titleRes)
-                                VeilGalleryPreviewCard(
-                                    title = title,
-                                    testTag = "veil_gallery_item_${item.key}",
-                                    onClick = { onSelectWidget(item.builtInId, title, item.clockStyleId) },
-                                    minPreviewHeightDp = 64,
+                                item(
+                                    key = "header_essentials",
+                                    span = { GridItemSpan(maxLineSpan) },
                                 ) {
-                                    VeilWidgetLivePreviewContent(
-                                        builtInId = item.builtInId,
-                                        clockStyleId = ClockStyleId.MINIMAL,
-                                        previewData = previewData,
-                                        previewWeather = previewWeather,
-                                        backgroundMode = WeatherWidgetBackgroundMode.GLASS,
-                                        glassOpacity = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
-                                        primaryFontFamily = ClockFontFamilyId.PRESET,
-                                        secondaryFontFamily = ClockFontFamilyId.PRESET,
-                                        textAlignment = ClockTextAlignment.CENTER,
-                                        previewScale = 0.86f,
+                                    Text(
+                                        text = stringResource(R.string.veil_widgets_section_essentials).uppercase(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = accentColor,
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                                     )
+                                }
+
+                                items(
+                                    items = essentialItems,
+                                    key = { it.key },
+                                    span = { item -> GridItemSpan(if (item.fullSpan) maxLineSpan else 1) },
+                                ) { item ->
+                                    val title = stringResource(item.titleRes)
+                                    VeilGalleryPreviewCard(
+                                        title = title,
+                                        testTag = "veil_gallery_item_${item.key}",
+                                        onClick = { onSelectWidget(item.builtInId, title, item.clockStyleId) },
+                                        minPreviewHeightDp = 64,
+                                    ) {
+                                        VeilWidgetLivePreviewContent(
+                                            builtInId = item.builtInId,
+                                            clockStyleId = ClockStyleId.MINIMAL,
+                                            previewData = previewData,
+                                            previewWeather = previewWeather,
+                                            backgroundMode = WeatherWidgetBackgroundMode.GLASS,
+                                            glassOpacity = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
+                                            primaryFontFamily = ClockFontFamilyId.PRESET,
+                                            secondaryFontFamily = ClockFontFamilyId.PRESET,
+                                            textAlignment = ClockTextAlignment.CENTER,
+                                            previewScale = 0.86f,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -577,6 +593,7 @@ private fun VeilGalleryPreviewCard(
     previewContent: @Composable () -> Unit,
 ) {
     val cardShape = RoundedCornerShape(16.dp)
+    val hairlineStrongColor = LocalContentColor.current.copy(alpha = 0.26f)
     val cardBackdrop = remember {
         Brush.verticalGradient(
             colors = listOf(PreviewCardBackdropTop, PreviewCardBackdropBottom),
@@ -585,7 +602,7 @@ private fun VeilGalleryPreviewCard(
     Surface(
         shape = cardShape,
         color = VeilDarkGlassDeep,
-        border = BorderStroke(1.dp, VeilHairlineStrong),
+        border = BorderStroke(1.dp, hairlineStrongColor),
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)

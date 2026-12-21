@@ -189,21 +189,18 @@ import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
-import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilErrorSoft
-import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilIceCyan
-import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.resolveAdaptiveContrastColor
+import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
 import kotlin.math.roundToInt
@@ -317,9 +314,18 @@ fun SettingsBottomSheet(
     val density = LocalDensity.current
     val veilTheme = LocalVeilTheme.current
     val dismissController = LocalVeilMenuDismissController.current
-    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
-    val wallpaperLuma = state.adaptiveContrastStatus.wallpaperLuminance
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val isNightActive = adaptiveContrast.isOverrideActive
+    val wallpaperLuma = adaptiveContrast.wallpaperLuminance
     val accentColor = LocalVeilAccent.current
+    val sheetVisuals = remember(veilTheme, wallpaperLuma, isNightActive) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.OVERLAY,
+            wallpaperLuminance = wallpaperLuma,
+            isAdaptiveNightActive = isNightActive,
+        )
+    }
     val swipeUpThresholdPx = with(density) { 48.dp.toPx() }
     val handleDismissThresholdPx = with(density) { 44.dp.toPx() }
     var subDialog by remember { mutableStateOf<SettingsSubDialog?>(null) }
@@ -857,7 +863,13 @@ fun SettingsBottomSheet(
                 )
                 .padding(top = 12.dp),
         ) {
-            CompositionLocalProvider(LocalContentColor provides VeilSilver) {
+            CompositionLocalProvider(LocalContentColor provides sheetVisuals.effectiveContentColor) {
+                val contentColor = LocalContentColor.current
+                val mutedColor = contentColor.copy(alpha = 0.72f)
+                val hairlineColor = contentColor.copy(alpha = 0.14f)
+                val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+                val containerTintColor = contentColor.copy(alpha = 0.08f)
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -899,7 +911,7 @@ fun SettingsBottomSheet(
                             modifier = Modifier
                                 .size(width = 36.dp, height = 4.dp)
                                 .clip(CircleShape)
-                                .background(VeilMutedSilver.copy(alpha = 0.45f)),
+                                .background(mutedColor.copy(alpha = 0.45f)),
                         )
                     }
 
@@ -928,7 +940,7 @@ fun SettingsBottomSheet(
                     Text(
                         text = stringResource(R.string.settings_title),
                         style = MaterialTheme.typography.headlineMedium,
-                        color = VeilSilver,
+                        color = contentColor,
                         softWrap = true,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -936,7 +948,7 @@ fun SettingsBottomSheet(
                     Text(
                         text = stringResource(R.string.settings_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                         softWrap = true,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -964,7 +976,7 @@ fun SettingsBottomSheet(
                     Icon(
                         imageVector = Icons.Outlined.Alarm,
                         contentDescription = null,
-                        tint = if (isWakeAlarmOn) accentColor else VeilMutedSilver,
+                        tint = if (isWakeAlarmOn) accentColor else mutedColor,
                         modifier = Modifier.size(14.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -973,7 +985,7 @@ fun SettingsBottomSheet(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Medium,
                         ),
-                        color = if (isWakeAlarmOn) accentColor else VeilMutedSilver,
+                        color = if (isWakeAlarmOn) accentColor else mutedColor,
                         maxLines = 1,
                     )
                     VeilSwitch(
@@ -994,7 +1006,7 @@ fun SettingsBottomSheet(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = stringResource(R.string.picker_done),
-                        tint = VeilMutedSilver,
+                        tint = mutedColor,
                     )
                 }
             }
@@ -1007,14 +1019,14 @@ fun SettingsBottomSheet(
                 placeholder = {
                     Text(
                         text = stringResource(R.string.settings_search_placeholder),
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                     )
                 },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = VeilMutedSilver,
+                        tint = mutedColor,
                     )
                 },
                 trailingIcon = {
@@ -1023,7 +1035,7 @@ fun SettingsBottomSheet(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.cd_search_clear),
-                                tint = VeilMutedSilver,
+                                tint = mutedColor,
                             )
                         }
                     }
@@ -1032,11 +1044,11 @@ fun SettingsBottomSheet(
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accentColor.copy(alpha = 0.7f),
-                    unfocusedBorderColor = VeilHairline,
-                    focusedTextColor = VeilSilver,
-                    unfocusedTextColor = VeilSilver,
-                    focusedContainerColor = VeilCardGlass,
-                    unfocusedContainerColor = VeilCardGlass,
+                    unfocusedBorderColor = hairlineColor,
+                    focusedTextColor = contentColor,
+                    unfocusedTextColor = contentColor,
+                    focusedContainerColor = containerTintColor,
+                    unfocusedContainerColor = containerTintColor,
                     cursorColor = accentColor,
                 ),
                 modifier = Modifier
@@ -1057,7 +1069,7 @@ fun SettingsBottomSheet(
                     Text(
                         text = stringResource(R.string.settings_search_empty, trimmedQuery),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = VeilMutedSilver,
+                        color = LocalContentColor.current.copy(alpha = 0.72f),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1135,7 +1147,7 @@ fun SettingsBottomSheet(
                         }
 
                         if (!isSearching || homeDoubleTapMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+                            HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 8.dp))
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1144,12 +1156,12 @@ fun SettingsBottomSheet(
                                 Text(
                                     text = homeDoubleTapTitle,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = VeilSilver,
+                                    color = contentColor,
                                 )
                                 Text(
                                     text = stringResource(R.string.settings_home_double_tap_desc),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = VeilMutedSilver,
+                                    color = mutedColor,
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 val doubleTapOptions = listOf(
@@ -1170,9 +1182,15 @@ fun SettingsBottomSheet(
                                             label = { Text(label, maxLines = 1) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = Color.Transparent,
-                                                labelColor = VeilMutedSilver,
+                                                labelColor = mutedColor,
                                                 selectedContainerColor = accentColor.copy(alpha = 0.20f),
                                                 selectedLabelColor = accentColor,
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                borderColor = hairlineColor,
+                                                selectedBorderColor = accentColor.copy(alpha = 0.55f),
                                             ),
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
@@ -1184,7 +1202,7 @@ fun SettingsBottomSheet(
                         }
 
                         if (!isSearching || edgePanelMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+                            HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 8.dp))
                             SettingsSwitchRow(
                                 title = edgePanelTitle,
                                 subtitle = stringResource(R.string.settings_edge_panel_desc),
@@ -1255,7 +1273,7 @@ fun SettingsBottomSheet(
                                 onClick = onOpenWallpaperStylesAndThemes,
                                 testTag = "setting_wallpaper_styles_themes",
                             )
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 6.dp))
+                            HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 6.dp))
                         }
 
                         if (!isSearching || iconPackMatch) {
@@ -1284,12 +1302,12 @@ fun SettingsBottomSheet(
                                     Text(
                                         text = iconSizeTitle,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = VeilSilver,
+                                        color = contentColor,
                                     )
                                     Text(
                                         text = stringResource(R.string.settings_menu_icon_size_desc),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = VeilMutedSilver,
+                                        color = mutedColor,
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -1311,7 +1329,6 @@ fun SettingsBottomSheet(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            val adaptiveContrast = LocalAdaptiveContrast.current
                             UnifiedColorScaleControl(
                                 label = stringResource(R.string.settings_global_folder_color_title),
                                 subtitle = stringResource(R.string.settings_global_folder_color_desc),
@@ -1332,13 +1349,13 @@ fun SettingsBottomSheet(
                                         modifier = Modifier
                                             .size(44.dp)
                                             .clip(CircleShape)
-                                            .background(VeilCardGlass)
+                                            .background(containerTintColor)
                                             .border(
                                                 width = 1.25.dp,
                                                 color = if (previewColor != null) {
                                                     resolved.copy(alpha = 0.65f)
                                                 } else {
-                                                    VeilHairlineStrong
+                                                    hairlineStrongColor
                                                 },
                                                 shape = CircleShape,
                                             )
@@ -1358,7 +1375,7 @@ fun SettingsBottomSheet(
                         }
 
                         if (!isSearching || bedtimeSpotifyToggleMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+                            HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 8.dp))
 
                             SettingsSwitchRow(
                                 title = bedtimeSpotifyToggleTitle,
@@ -1529,16 +1546,16 @@ fun SettingsBottomSheet(
                         }
 
                         if (!isSearching || healthMetricsMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
+                            HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 10.dp))
                             Text(
                                 text = healthMetricsTitle,
                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                color = VeilSilver,
+                                color = contentColor,
                             )
                             Text(
                                 text = stringResource(R.string.settings_health_metrics_desc),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = VeilMutedSilver,
+                                color = mutedColor,
                             )
                             Spacer(modifier = Modifier.height(6.dp))
 
@@ -1574,7 +1591,7 @@ fun SettingsBottomSheet(
                                         },
                                         colors = CheckboxDefaults.colors(
                                             checkedColor = dotColor,
-                                            uncheckedColor = VeilMutedSilver,
+                                            uncheckedColor = mutedColor,
                                             checkmarkColor = Color(0xFF06131A),
                                         ),
                                     )
@@ -1590,14 +1607,14 @@ fun SettingsBottomSheet(
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = if (isChecked) FontWeight.SemiBold else FontWeight.Normal,
                                         ),
-                                        color = if (isChecked) VeilSilver else VeilMutedSilver,
+                                        color = if (isChecked) contentColor else mutedColor,
                                     )
                                 }
                             }
                         }
 
                         if (!isSearching || healthGoalsMatch) {
-                            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
+                            HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 10.dp))
                             val intFmt = remember { NumberFormat.getIntegerInstance(Locale.getDefault()) }
                             var localStepGoal by remember {
                                 mutableFloatStateOf(state.preferences.healthStepGoal.toFloat())
@@ -1620,7 +1637,7 @@ fun SettingsBottomSheet(
                                 Text(
                                     text = healthStepGoalTitle,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = VeilSilver,
+                                    color = contentColor,
                                 )
                                 Text(
                                     text = stringResource(
@@ -1653,7 +1670,7 @@ fun SettingsBottomSheet(
                                 Text(
                                     text = healthCalorieGoalTitle,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = VeilSilver,
+                                    color = contentColor,
                                 )
                                 Text(
                                     text = stringResource(
@@ -1780,8 +1797,8 @@ fun SettingsBottomSheet(
 
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = Color.White.copy(alpha = 0.04f),
-                                border = BorderStroke(0.75.dp, VeilHairline),
+                                color = containerTintColor,
+                                border = BorderStroke(0.75.dp, hairlineColor),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 6.dp),
@@ -1799,12 +1816,12 @@ fun SettingsBottomSheet(
                                             Text(
                                                 text = placesApiKeyTitle,
                                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                                color = VeilSilver,
+                                                color = contentColor,
                                             )
                                             Text(
                                                 text = stringResource(R.string.settings_places_api_key_desc),
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = VeilMutedSilver,
+                                                color = mutedColor,
                                             )
                                         }
                                         if (placesKeyInput.isNotEmpty()) {
@@ -1835,7 +1852,7 @@ fun SettingsBottomSheet(
                                         placeholder = {
                                             Text(
                                                 text = stringResource(R.string.settings_places_api_key_placeholder),
-                                                color = VeilMutedSilver,
+                                                color = mutedColor,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -1873,15 +1890,15 @@ fun SettingsBottomSheet(
                                                             R.string.cd_places_api_key_show
                                                         },
                                                     ),
-                                                    tint = VeilMutedSilver,
+                                                    tint = mutedColor,
                                                 )
                                             }
                                         },
                                         colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = VeilSilver,
-                                            unfocusedTextColor = VeilSilver,
+                                            focusedTextColor = contentColor,
+                                            unfocusedTextColor = contentColor,
                                             focusedBorderColor = accentColor,
-                                            unfocusedBorderColor = VeilHairlineStrong,
+                                            unfocusedBorderColor = hairlineStrongColor,
                                             cursorColor = accentColor,
                                             focusedContainerColor = Color.Transparent,
                                             unfocusedContainerColor = Color.Transparent,
@@ -1935,12 +1952,12 @@ fun SettingsBottomSheet(
                                 Text(
                                     text = privacyTitle,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = VeilSilver,
+                                    color = contentColor,
                                 )
                                 Text(
                                     text = stringResource(R.string.settings_notification_privacy_desc),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = VeilMutedSilver,
+                                    color = mutedColor,
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 LazyRow(
@@ -1955,9 +1972,15 @@ fun SettingsBottomSheet(
                                             label = { Text(stringResource(R.string.settings_privacy_full)) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = Color.Transparent,
-                                                labelColor = VeilMutedSilver,
+                                                labelColor = mutedColor,
                                                 selectedContainerColor = accentColor.copy(alpha = 0.20f),
                                                 selectedLabelColor = accentColor,
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                borderColor = hairlineColor,
+                                                selectedBorderColor = accentColor.copy(alpha = 0.55f),
                                             ),
                                             modifier = Modifier.testTag("setting_privacy_full"),
                                         )
@@ -1970,9 +1993,15 @@ fun SettingsBottomSheet(
                                             label = { Text(stringResource(R.string.settings_privacy_app_only)) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = Color.Transparent,
-                                                labelColor = VeilMutedSilver,
+                                                labelColor = mutedColor,
                                                 selectedContainerColor = accentColor.copy(alpha = 0.20f),
                                                 selectedLabelColor = accentColor,
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                borderColor = hairlineColor,
+                                                selectedBorderColor = accentColor.copy(alpha = 0.55f),
                                             ),
                                             modifier = Modifier.testTag("setting_privacy_app_name_only"),
                                         )
@@ -1985,9 +2014,15 @@ fun SettingsBottomSheet(
                                             label = { Text(stringResource(R.string.settings_privacy_dot_only)) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = Color.Transparent,
-                                                labelColor = VeilMutedSilver,
+                                                labelColor = mutedColor,
                                                 selectedContainerColor = accentColor.copy(alpha = 0.20f),
                                                 selectedLabelColor = accentColor,
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                borderColor = hairlineColor,
+                                                selectedBorderColor = accentColor.copy(alpha = 0.55f),
                                             ),
                                             modifier = Modifier.testTag("setting_privacy_dot_only"),
                                         )
@@ -2035,7 +2070,7 @@ fun SettingsBottomSheet(
                                                 Text(
                                                     text = stringResource(R.string.settings_quick_reply_permission_needed),
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = VeilSilver,
+                                                    color = contentColor,
                                                     modifier = Modifier.weight(1f),
                                                 )
                                                 Spacer(modifier = Modifier.width(8.dp))
@@ -2054,8 +2089,8 @@ fun SettingsBottomSheet(
 
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
-                                        color = Color.White.copy(alpha = 0.04f),
-                                        border = BorderStroke(0.75.dp, VeilHairline),
+                                        color = containerTintColor,
+                                        border = BorderStroke(0.75.dp, hairlineColor),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Column(
@@ -2066,12 +2101,12 @@ fun SettingsBottomSheet(
                                             Text(
                                                 text = allowedContactsTitle,
                                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                                color = VeilSilver,
+                                                color = contentColor,
                                             )
                                             Text(
                                                 text = stringResource(R.string.settings_allowed_contacts_desc),
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = VeilMutedSilver,
+                                                color = mutedColor,
                                             )
                                             Spacer(modifier = Modifier.height(8.dp))
 
@@ -2129,8 +2164,8 @@ fun SettingsBottomSheet(
                         if (!isSearching || dotsMatch || quickReplyMatch) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color.White.copy(alpha = 0.04f),
-                                border = BorderStroke(0.75.dp, VeilHairline),
+                                color = containerTintColor,
+                                border = BorderStroke(0.75.dp, hairlineColor),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 6.dp),
@@ -2143,13 +2178,13 @@ fun SettingsBottomSheet(
                                             stringResource(R.string.settings_alerts_status_need_default_home)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = VeilMutedSilver,
+                                        color = mutedColor,
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = stringResource(R.string.settings_alerts_native_note),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = VeilMutedSilver,
+                                        color = mutedColor,
                                     )
                                 }
                             }
@@ -2203,18 +2238,18 @@ fun SettingsBottomSheet(
                                     Text(
                                         text = defaultHomeTitle,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = VeilSilver,
+                                        color = contentColor,
                                     )
                                     Text(
                                         text = stringResource(R.string.settings_default_home_desc),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = VeilMutedSilver,
+                                        color = mutedColor,
                                     )
                                 }
                                 Icon(
                                     imageVector = Icons.Rounded.ChevronRight,
                                     contentDescription = null,
-                                    tint = VeilMutedSilver,
+                                    tint = mutedColor,
                                 )
                             }
                         }
@@ -2241,18 +2276,18 @@ fun SettingsBottomSheet(
                                     Text(
                                         text = exportBackupTitle,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = VeilSilver,
+                                        color = contentColor,
                                     )
                                     Text(
                                         text = stringResource(R.string.settings_backup_export_desc),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = VeilMutedSilver,
+                                        color = mutedColor,
                                     )
                                 }
                                 Icon(
                                     imageVector = Icons.Rounded.ChevronRight,
                                     contentDescription = null,
-                                    tint = VeilMutedSilver,
+                                    tint = mutedColor,
                                 )
                             }
 
@@ -2277,18 +2312,18 @@ fun SettingsBottomSheet(
                                     Text(
                                         text = importBackupTitle,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = VeilSilver,
+                                        color = contentColor,
                                     )
                                     Text(
                                         text = stringResource(R.string.settings_backup_import_desc),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = VeilMutedSilver,
+                                        color = mutedColor,
                                     )
                                 }
                                 Icon(
                                     imageVector = Icons.Rounded.ChevronRight,
                                     contentDescription = null,
-                                    tint = VeilMutedSilver,
+                                    tint = mutedColor,
                                 )
                             }
                         }
@@ -2296,7 +2331,7 @@ fun SettingsBottomSheet(
                 }
             }
 
-            HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+            HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 12.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2338,18 +2373,18 @@ fun SettingsBottomSheet(
                             BuildConfig.VERSION_CODE,
                         ),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = VeilSilver,
+                        color = contentColor,
                     )
                     Text(
                         text = stringResource(R.string.settings_version_store_desc),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                     )
                 }
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
-                    tint = VeilMutedSilver,
+                    tint = mutedColor,
                 )
             }
                     }
@@ -2543,6 +2578,8 @@ private fun AllowedContactsRadioRow(
     onClick: () -> Unit,
     testTag: String,
 ) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -2559,7 +2596,7 @@ private fun AllowedContactsRadioRow(
             onClick = onClick,
             colors = RadioButtonDefaults.colors(
                 selectedColor = accentColor,
-                unselectedColor = VeilMutedSilver,
+                unselectedColor = mutedColor,
             ),
         )
         Column(modifier = Modifier.weight(1f)) {
@@ -2568,12 +2605,12 @@ private fun AllowedContactsRadioRow(
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 ),
-                color = if (selected) VeilSilver else VeilSilver.copy(alpha = 0.9f),
+                color = if (selected) contentColor else contentColor.copy(alpha = 0.9f),
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = VeilMutedSilver,
+                color = mutedColor,
             )
         }
         if (trailingActionLabel != null) {
@@ -2600,7 +2637,9 @@ private fun SettingsAccordionCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val veilTheme = LocalVeilTheme.current
-    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
     val cardShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
     val borderColor by animateColorAsState(
         targetValue = if (expanded) accentColor.copy(alpha = 0.42f) else Color.Transparent,
@@ -2611,6 +2650,7 @@ private fun SettingsAccordionCard(
     VeilCard(
         tier = VeilSurfaceTier.ELEVATED,
         shape = cardShape,
+        wallpaperLuminance = wallpaperLuminance,
         isAdaptiveNightActive = isNightActive,
         contentPadding = PaddingValues(0.dp),
         modifier = Modifier
@@ -2624,6 +2664,9 @@ private fun SettingsAccordionCard(
             )
             .testTag(testTag),
     ) {
+        val contentColor = LocalContentColor.current
+        val mutedColor = contentColor.copy(alpha = 0.72f)
+        val hairlineColor = contentColor.copy(alpha = 0.14f)
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2652,7 +2695,7 @@ private fun SettingsAccordionCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = VeilSilver,
+                        color = contentColor,
                         softWrap = true,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -2661,7 +2704,7 @@ private fun SettingsAccordionCard(
                         Text(
                             text = summary,
                             style = MaterialTheme.typography.bodySmall,
-                            color = VeilMutedSilver,
+                            color = mutedColor,
                             softWrap = true,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -2672,7 +2715,7 @@ private fun SettingsAccordionCard(
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                     contentDescription = null,
-                    tint = if (expanded) accentColor else VeilMutedSilver,
+                    tint = if (expanded) accentColor else mutedColor,
                 )
             }
 
@@ -2689,7 +2732,7 @@ private fun SettingsAccordionCard(
                         .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
                 ) {
                     HorizontalDivider(
-                        color = VeilHairline,
+                        color = hairlineColor,
                         modifier = Modifier.padding(bottom = 10.dp),
                     )
                     content()
@@ -2727,22 +2770,27 @@ fun ReplaceFolderWidgetDialog(
     onDismiss: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
-    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
     VeilDialog(
         onDismissRequest = onDismiss,
+        wallpaperLuminance = wallpaperLuminance,
         isAdaptiveNightActive = isNightActive,
         modifier = Modifier.testTag("replace_folder_widget_dialog"),
     ) {
+        val contentColor = LocalContentColor.current
+        val mutedColor = contentColor.copy(alpha = 0.72f)
         Text(
             text = stringResource(R.string.widget_replace_dialog_title),
             style = MaterialTheme.typography.titleLarge,
-            color = VeilSilver,
+            color = contentColor,
         )
         Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = stringResource(R.string.widget_replace_dialog_body),
             style = MaterialTheme.typography.bodyMedium,
-            color = VeilMutedSilver,
+            color = mutedColor,
         )
         Spacer(modifier = Modifier.height(20.dp))
         Row(
@@ -2754,6 +2802,7 @@ fun ReplaceFolderWidgetDialog(
                 onClick = onConfirmReplace,
                 selected = true,
                 tier = VeilSurfaceTier.ELEVATED,
+                wallpaperLuminance = wallpaperLuminance,
                 isAdaptiveNightActive = isNightActive,
                 modifier = Modifier.testTag("replace_folder_widget_confirm"),
             ) {
@@ -2775,6 +2824,9 @@ private fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
 ) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val adaptiveContrast = LocalAdaptiveContrast.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -2789,19 +2841,20 @@ private fun SettingsSwitchRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
-                color = VeilSilver,
+                color = contentColor,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = VeilMutedSilver,
+                color = mutedColor,
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
         VeilSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         )
     }
 }
@@ -2816,6 +2869,8 @@ private fun SettingsActionRow(
     onClick: () -> Unit,
     testTag: String,
 ) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -2839,12 +2894,12 @@ private fun SettingsActionRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
-                color = VeilSilver,
+                color = contentColor,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = VeilMutedSilver,
+                color = mutedColor,
                 softWrap = true,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -2853,7 +2908,7 @@ private fun SettingsActionRow(
         Icon(
             imageVector = Icons.Rounded.ChevronRight,
             contentDescription = null,
-            tint = VeilMutedSilver,
+            tint = mutedColor,
         )
     }
 }
@@ -2868,6 +2923,8 @@ private fun EdgePanelSliderControl(
     onValueChange: (Float) -> Unit,
     testTag: String,
 ) {
+    val contentColor = LocalContentColor.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
     val clampedUpstream = value.coerceIn(valueRange.start, valueRange.endInclusive)
     var localValue by remember { mutableFloatStateOf(clampedUpstream) }
     LaunchedEffect(clampedUpstream) {
@@ -2882,7 +2939,7 @@ private fun EdgePanelSliderControl(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
-                color = VeilSilver,
+                color = contentColor,
             )
             Text(
                 text = valueText(localValue),
@@ -2897,7 +2954,8 @@ private fun EdgePanelSliderControl(
                 onValueChange(localValue.coerceIn(valueRange.start, valueRange.endInclusive))
             },
             valueRange = valueRange,
-            isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
             modifier = Modifier.testTag(testTag),
         )
     }
@@ -2919,6 +2977,11 @@ internal fun UnifiedColorScaleControl(
     previewContent: (@Composable (Color?) -> Unit)? = null,
 ) {
     val accentColor = LocalVeilAccent.current
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineColor = contentColor.copy(alpha = 0.14f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val containerTintColor = contentColor.copy(alpha = 0.08f)
     val adaptiveContrast = LocalAdaptiveContrast.current
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
@@ -2943,8 +3006,8 @@ internal fun UnifiedColorScaleControl(
             else -> UnifiedVeilColorScale.fractionForArgb(selectedArgb)
         }
     }
-    val thumbColor = remember(rawSelectedColor, adaptiveContrast) {
-        rawSelectedColor?.let { resolveAdaptiveContrastColor(it, adaptiveContrast) } ?: VeilSilver
+    val thumbColor = remember(rawSelectedColor, adaptiveContrast, contentColor) {
+        rawSelectedColor?.let { resolveAdaptiveContrastColor(it, adaptiveContrast) } ?: contentColor
     }
 
     var isHexFocused by remember { mutableStateOf(false) }
@@ -2985,13 +3048,13 @@ internal fun UnifiedColorScaleControl(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = VeilSilver,
+                    color = contentColor,
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                     )
                 }
             }
@@ -3005,10 +3068,10 @@ internal fun UnifiedColorScaleControl(
                     onSelectArgb(null)
                 },
                 shape = RoundedCornerShape(24.dp),
-                color = if (isDefaultSelected) accentColor.copy(alpha = 0.22f) else VeilCardGlass,
+                color = if (isDefaultSelected) accentColor.copy(alpha = 0.22f) else containerTintColor,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (isDefaultSelected) accentColor else VeilHairline,
+                    color = if (isDefaultSelected) accentColor else hairlineColor,
                 ),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
@@ -3021,7 +3084,7 @@ internal fun UnifiedColorScaleControl(
                     Text(
                         text = defaultLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isDefaultSelected) accentColor else VeilSilver,
+                        color = if (isDefaultSelected) accentColor else contentColor,
                     )
                 }
             }
@@ -3091,7 +3154,7 @@ internal fun UnifiedColorScaleControl(
                         .height(18.dp)
                         .clip(CircleShape)
                         .background(Brush.horizontalGradient(UnifiedVeilColorScale.stops))
-                        .border(1.dp, VeilHairlineStrong, CircleShape),
+                        .border(1.dp, hairlineStrongColor, CircleShape),
                 )
 
                 if (selectedFraction != null) {
@@ -3104,7 +3167,7 @@ internal fun UnifiedColorScaleControl(
                             .size(thumbSize)
                             .clip(CircleShape)
                             .background(thumbColor)
-                            .border(2.5.dp, VeilSilver, CircleShape)
+                            .border(2.5.dp, Color.White, CircleShape)
                             .border(1.dp, VeilDarkGlassDeep.copy(alpha = 0.7f), CircleShape),
                     )
 
@@ -3172,7 +3235,7 @@ internal fun UnifiedColorScaleControl(
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontFamily = JetBrainsMonoFontFamily,
                         ),
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                     )
                 },
                 trailingIcon = {
@@ -3184,7 +3247,7 @@ internal fun UnifiedColorScaleControl(
                             Text(
                                 text = liveColorName,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = VeilMutedSilver,
+                                color = mutedColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
@@ -3204,7 +3267,7 @@ internal fun UnifiedColorScaleControl(
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = stringResource(R.string.cd_color_hex_clear),
-                                    tint = VeilMutedSilver,
+                                    tint = mutedColor,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
@@ -3227,7 +3290,7 @@ internal fun UnifiedColorScaleControl(
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Medium,
-                    color = VeilSilver,
+                    color = contentColor,
                 ),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Characters,
@@ -3253,12 +3316,12 @@ internal fun UnifiedColorScaleControl(
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accentColor,
-                    unfocusedBorderColor = VeilHairlineStrong,
+                    unfocusedBorderColor = hairlineStrongColor,
                     errorBorderColor = VeilErrorSoft,
-                    focusedContainerColor = VeilCardGlass,
-                    unfocusedContainerColor = VeilCardGlass,
-                    focusedTextColor = VeilSilver,
-                    unfocusedTextColor = VeilSilver,
+                    focusedContainerColor = containerTintColor,
+                    unfocusedContainerColor = containerTintColor,
+                    focusedTextColor = contentColor,
+                    unfocusedTextColor = contentColor,
                     cursorColor = accentColor,
                 ),
                 modifier = Modifier
@@ -3504,6 +3567,9 @@ fun MultiAppPickerDialog(
     onSave: (List<String>) -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
     val initialCapped = remember(initialSelected, maxSelectionCount) {
         if (maxSelectionCount != null) initialSelected.take(maxSelectionCount) else initialSelected
     }
@@ -3542,7 +3608,8 @@ fun MultiAppPickerDialog(
 
     VeilDialog(
         onDismissRequest = onDismiss,
-        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isNightActive,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -3550,6 +3617,11 @@ fun MultiAppPickerDialog(
             .imePadding()
             .testTag("multi_app_picker_dialog"),
     ) {
+                val contentColor = LocalContentColor.current
+                val mutedColor = contentColor.copy(alpha = 0.72f)
+                val hairlineColor = contentColor.copy(alpha = 0.14f)
+                val containerTintColor = contentColor.copy(alpha = 0.08f)
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -3558,7 +3630,7 @@ fun MultiAppPickerDialog(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.headlineMedium,
-                        color = VeilSilver,
+                        color = contentColor,
                         modifier = Modifier.weight(1f),
                     )
                     if (maxSelectionCount != null) {
@@ -3570,7 +3642,7 @@ fun MultiAppPickerDialog(
                                 maxSelectionCount,
                             ),
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (isAtCap) accentColor else VeilMutedSilver,
+                            color = if (isAtCap) accentColor else mutedColor,
                             modifier = Modifier.testTag("picker_selection_cap_text"),
                         )
                     }
@@ -3586,8 +3658,8 @@ fun MultiAppPickerDialog(
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = VeilCardGlass,
-                        border = BorderStroke(1.dp, VeilHairline),
+                        color = containerTintColor,
+                        border = BorderStroke(1.dp, hairlineColor),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         LazyColumn(
@@ -3658,7 +3730,7 @@ fun MultiAppPickerDialog(
                             Text(
                                 text = emptyText,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = VeilMutedSilver,
+                                color = mutedColor,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -3694,7 +3766,7 @@ fun MultiAppPickerDialog(
                                 Text(
                                     text = app.label,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = if (canToggle) VeilSilver else VeilMutedSilver.copy(alpha = 0.55f),
+                                    color = if (canToggle) contentColor else mutedColor.copy(alpha = 0.55f),
                                     softWrap = true,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -3717,7 +3789,7 @@ fun MultiAppPickerDialog(
                                     colors = CheckboxDefaults.colors(
                                         checkedColor = accentColor,
                                         checkmarkColor = Color(0xFF06131A),
-                                        uncheckedColor = VeilMutedSilver,
+                                        uncheckedColor = mutedColor,
                                     ),
                                 )
                             }
@@ -3741,7 +3813,8 @@ fun MultiAppPickerDialog(
                         },
                         selected = true,
                         tier = VeilSurfaceTier.ELEVATED,
-                        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isNightActive,
                     ) {
                         Text(
                             text = stringResource(R.string.picker_save),
@@ -3761,15 +3834,19 @@ internal fun FolderAppsFilterSwitch(
     modifier: Modifier = Modifier,
 ) {
     val accentColor = LocalVeilAccent.current
-    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
     VeilCard(
         tier = VeilSurfaceTier.SUBTLE,
+        wallpaperLuminance = wallpaperLuminance,
         isAdaptiveNightActive = isNightActive,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         modifier = modifier
             .fillMaxWidth()
             .testTag(testTag),
     ) {
+        val mutedColor = LocalContentColor.current.copy(alpha = 0.72f)
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -3781,7 +3858,7 @@ internal fun FolderAppsFilterSwitch(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (!showUnassignedOnly) FontWeight.SemiBold else FontWeight.Normal,
                     ),
-                    color = if (!showUnassignedOnly) accentColor else VeilMutedSilver,
+                    color = if (!showUnassignedOnly) accentColor else mutedColor,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onToggle(false) }
@@ -3791,6 +3868,7 @@ internal fun FolderAppsFilterSwitch(
                 VeilSwitch(
                     checked = showUnassignedOnly,
                     onCheckedChange = onToggle,
+                    wallpaperLuminance = wallpaperLuminance,
                     isAdaptiveNightActive = isNightActive,
                     modifier = Modifier.testTag("${testTag}_switch"),
                 )
@@ -3799,7 +3877,7 @@ internal fun FolderAppsFilterSwitch(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (showUnassignedOnly) FontWeight.SemiBold else FontWeight.Normal,
                     ),
-                    color = if (showUnassignedOnly) accentColor else VeilMutedSilver,
+                    color = if (showUnassignedOnly) accentColor else mutedColor,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onToggle(true) }
@@ -3815,7 +3893,7 @@ internal fun FolderAppsFilterSwitch(
                     stringResource(R.string.picker_folder_filter_desc_in_folder)
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = VeilMutedSilver,
+                color = mutedColor,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -3835,6 +3913,9 @@ private fun SelectedReorderRow(
     onRemove: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -3851,7 +3932,7 @@ private fun SelectedReorderRow(
         Text(
             text = app.label,
             style = MaterialTheme.typography.bodyMedium,
-            color = VeilSilver,
+            color = contentColor,
             softWrap = true,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -3864,7 +3945,7 @@ private fun SelectedReorderRow(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowUp,
                 contentDescription = stringResource(R.string.cd_move_up),
-                tint = if (index > 0) accentColor else VeilHairlineStrong,
+                tint = if (index > 0) accentColor else hairlineStrongColor,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -3875,7 +3956,7 @@ private fun SelectedReorderRow(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = stringResource(R.string.cd_move_down),
-                tint = if (index < total - 1) accentColor else VeilHairlineStrong,
+                tint = if (index < total - 1) accentColor else hairlineStrongColor,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -3885,7 +3966,7 @@ private fun SelectedReorderRow(
             Icon(
                 imageVector = Icons.Rounded.Close,
                 contentDescription = stringResource(R.string.picker_clear),
-                tint = VeilMutedSilver,
+                tint = mutedColor,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -3902,6 +3983,8 @@ fun SingleAppPickerDialog(
     onDismiss: () -> Unit,
     onSelect: (String?) -> Unit,
 ) {
+    val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
     var search by remember { mutableStateOf("") }
     val filtered = remember(allApps, search) {
         val q = search.trim().lowercase()
@@ -3910,17 +3993,22 @@ fun SingleAppPickerDialog(
 
     VeilDialog(
         onDismissRequest = onDismiss,
-        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 620.dp)
             .testTag("single_app_picker_dialog"),
     ) {
+                val contentColor = LocalContentColor.current
+                val mutedColor = contentColor.copy(alpha = 0.72f)
+                val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = VeilSilver,
+                    color = contentColor,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 PickerSearchField(value = search, onValueChange = { search = it })
@@ -3941,7 +4029,7 @@ fun SingleAppPickerDialog(
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (isSelected) VeilIceCyan.copy(alpha = 0.14f) else Color.Transparent,
+                                    if (isSelected) accentColor.copy(alpha = 0.14f) else Color.Transparent,
                                 )
                                 .clickable { onSelect(app.componentKey) }
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -3956,7 +4044,7 @@ fun SingleAppPickerDialog(
                             Text(
                                 text = app.label,
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = if (isSelected) VeilIceCyan else VeilSilver,
+                                color = if (isSelected) accentColor else contentColor,
                                 softWrap = true,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -3966,7 +4054,7 @@ fun SingleAppPickerDialog(
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
                                     contentDescription = null,
-                                    tint = VeilIceCyan,
+                                    tint = accentColor,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -3981,9 +4069,9 @@ fun SingleAppPickerDialog(
                 ) {
                     OutlinedButton(
                         onClick = { onSelect(null) },
-                        border = BorderStroke(1.dp, VeilHairlineStrong),
+                        border = BorderStroke(1.dp, hairlineStrongColor),
                     ) {
-                        Text(stringResource(R.string.picker_clear), color = VeilMutedSilver)
+                        Text(stringResource(R.string.picker_clear), color = mutedColor)
                     }
                 }
     }
@@ -4000,6 +4088,7 @@ fun PackageAppPickerDialog(
     onSelect: (String?) -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
     var search by remember { mutableStateOf("") }
     val uniquePackageApps = remember(allApps) {
         allApps
@@ -4020,17 +4109,22 @@ fun PackageAppPickerDialog(
 
     VeilDialog(
         onDismissRequest = onDismiss,
-        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 620.dp)
             .testTag("back_tap_package_picker_dialog"),
     ) {
+                val contentColor = LocalContentColor.current
+                val mutedColor = contentColor.copy(alpha = 0.72f)
+                val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = VeilSilver,
+                    color = contentColor,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 PickerSearchField(value = search, onValueChange = { search = it })
@@ -4068,7 +4162,7 @@ fun PackageAppPickerDialog(
                                 Text(
                                     text = app.label,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = if (isSelected) accentColor else VeilSilver,
+                                    color = if (isSelected) accentColor else contentColor,
                                     softWrap = true,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -4076,7 +4170,7 @@ fun PackageAppPickerDialog(
                                 Text(
                                     text = app.packageName,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = VeilMutedSilver,
+                                    color = mutedColor,
                                     softWrap = true,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -4101,10 +4195,10 @@ fun PackageAppPickerDialog(
                 ) {
                     OutlinedButton(
                         onClick = { onSelect(null) },
-                        border = BorderStroke(1.dp, VeilHairlineStrong),
+                        border = BorderStroke(1.dp, hairlineStrongColor),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
-                        Text(stringResource(R.string.picker_clear), color = VeilMutedSilver)
+                        Text(stringResource(R.string.picker_clear), color = mutedColor)
                     }
                 }
     }
@@ -4120,19 +4214,26 @@ private fun IconStylePickerDialog(
     onSelectFilledColor: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
     VeilDialog(
         onDismissRequest = onDismiss,
-        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 580.dp)
             .testTag("icon_style_picker_dialog"),
     ) {
+                val contentColor = LocalContentColor.current
+                val mutedColor = contentColor.copy(alpha = 0.72f)
+                val hairlineColor = contentColor.copy(alpha = 0.14f)
+
                 Text(
                     text = stringResource(R.string.picker_icon_style_title),
                     style = MaterialTheme.typography.headlineMedium,
-                    color = VeilSilver,
+                    color = contentColor,
                 )
                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -4157,11 +4258,11 @@ private fun IconStylePickerDialog(
                     modifier = Modifier.testTag("setting_icon_style_original"),
                 )
 
-                HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+                HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 12.dp))
                 Text(
                     text = stringResource(R.string.picker_icon_pack_section),
                     style = MaterialTheme.typography.labelMedium,
-                    color = VeilIceCyan,
+                    color = accentColor,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -4169,7 +4270,7 @@ private fun IconStylePickerDialog(
                     Text(
                         text = stringResource(R.string.picker_icon_pack_none),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                 } else {
@@ -4195,7 +4296,7 @@ private fun IconStylePickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.picker_done), color = VeilIceCyan)
+                        Text(stringResource(R.string.picker_done), color = accentColor)
                     }
                 }
     }
@@ -4208,16 +4309,21 @@ private fun IconStyleChoiceRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val accentColor = LocalVeilAccent.current
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineColor = contentColor.copy(alpha = 0.14f)
+    val containerTintColor = contentColor.copy(alpha = 0.08f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) VeilIceCyan.copy(alpha = 0.14f) else VeilCardGlass)
+            .background(if (selected) accentColor.copy(alpha = 0.14f) else containerTintColor)
             .border(
                 width = 1.dp,
-                color = if (selected) VeilIceCyan else VeilHairline,
+                color = if (selected) accentColor else hairlineColor,
                 shape = RoundedCornerShape(12.dp),
             )
             .clickable(onClick = onClick)
@@ -4226,14 +4332,14 @@ private fun IconStyleChoiceRow(
         Icon(
             imageVector = Icons.Outlined.Palette,
             contentDescription = null,
-            tint = if (selected) VeilIceCyan else VeilMutedSilver,
+            tint = if (selected) accentColor else mutedColor,
             modifier = Modifier.size(18.dp),
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
-            color = if (selected) VeilIceCyan else VeilSilver,
+            color = if (selected) accentColor else contentColor,
             softWrap = true,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -4243,7 +4349,7 @@ private fun IconStyleChoiceRow(
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
-                tint = VeilIceCyan,
+                tint = accentColor,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -4262,6 +4368,8 @@ fun IconPackDrawablePickerDialog(
     onResetToDefault: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
     var activePackPackage by remember(installedPacks, initialPackPackage) {
         mutableStateOf(
             installedPacks.firstOrNull { it.packageName == initialPackPackage }?.packageName
@@ -4284,17 +4392,24 @@ fun IconPackDrawablePickerDialog(
 
     VeilDialog(
         onDismissRequest = onDismiss,
-        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 620.dp)
             .testTag("icon_pack_drawable_picker_dialog"),
     ) {
+                val contentColor = LocalContentColor.current
+                val mutedColor = contentColor.copy(alpha = 0.72f)
+                val hairlineColor = contentColor.copy(alpha = 0.14f)
+                val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+                val containerTintColor = contentColor.copy(alpha = 0.08f)
+
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = VeilSilver,
+                    color = contentColor,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -4302,7 +4417,7 @@ fun IconPackDrawablePickerDialog(
                     Text(
                         text = stringResource(R.string.picker_icon_pack_none),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                         modifier = Modifier.padding(vertical = 12.dp),
                     )
                 } else {
@@ -4319,9 +4434,15 @@ fun IconPackDrawablePickerDialog(
                                     label = { Text(pack.label, maxLines = 1) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         containerColor = Color.Transparent,
-                                        labelColor = VeilMutedSilver,
-                                        selectedContainerColor = VeilIceCyan.copy(alpha = 0.20f),
-                                        selectedLabelColor = VeilIceCyan,
+                                        labelColor = mutedColor,
+                                        selectedContainerColor = accentColor.copy(alpha = 0.20f),
+                                        selectedLabelColor = accentColor,
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = selected,
+                                        borderColor = hairlineColor,
+                                        selectedBorderColor = accentColor.copy(alpha = 0.55f),
                                     ),
                                 )
                             }
@@ -4337,19 +4458,19 @@ fun IconPackDrawablePickerDialog(
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = null,
-                                tint = VeilMutedSilver,
+                                tint = mutedColor,
                             )
                         },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = VeilIceCyan,
-                            unfocusedBorderColor = VeilHairlineStrong,
-                            focusedTextColor = VeilSilver,
-                            unfocusedTextColor = VeilSilver,
-                            focusedPlaceholderColor = VeilMutedSilver,
-                            unfocusedPlaceholderColor = VeilMutedSilver,
-                            cursorColor = VeilIceCyan,
+                            focusedBorderColor = accentColor,
+                            unfocusedBorderColor = hairlineStrongColor,
+                            focusedTextColor = contentColor,
+                            unfocusedTextColor = contentColor,
+                            focusedPlaceholderColor = mutedColor,
+                            unfocusedPlaceholderColor = mutedColor,
+                            cursorColor = accentColor,
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -4359,7 +4480,7 @@ fun IconPackDrawablePickerDialog(
                         Text(
                             text = stringResource(R.string.picker_pack_icon_empty),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = VeilMutedSilver,
+                            color = mutedColor,
                             modifier = Modifier.padding(vertical = 16.dp),
                         )
                     } else {
@@ -4382,8 +4503,8 @@ fun IconPackDrawablePickerDialog(
                                     modifier = Modifier
                                         .size(52.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(VeilCardGlass)
-                                        .border(0.75.dp, VeilHairline, RoundedCornerShape(12.dp))
+                                        .background(containerTintColor)
+                                        .border(0.75.dp, hairlineColor, RoundedCornerShape(12.dp))
                                         .clickable { onSelect(pkg, drawableName) }
                                         .padding(8.dp)
                                         .testTag("pack_icon_choice_$drawableName"),
@@ -4416,7 +4537,7 @@ fun IconPackDrawablePickerDialog(
                         ) {
                             Text(
                                 text = stringResource(R.string.picker_app_pack_icon_reset),
-                                color = VeilIceCyan,
+                                color = accentColor,
                             )
                         }
                     }
@@ -4429,6 +4550,10 @@ internal fun PickerSearchField(
     value: String,
     onValueChange: (String) -> Unit,
 ) {
+    val accentColor = LocalVeilAccent.current
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -4437,19 +4562,19 @@ internal fun PickerSearchField(
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
-                tint = VeilMutedSilver,
+                tint = mutedColor,
             )
         },
         singleLine = true,
         shape = RoundedCornerShape(16.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = VeilIceCyan,
-            unfocusedBorderColor = VeilHairlineStrong,
-            focusedTextColor = VeilSilver,
-            unfocusedTextColor = VeilSilver,
-            focusedPlaceholderColor = VeilMutedSilver,
-            unfocusedPlaceholderColor = VeilMutedSilver,
-            cursorColor = VeilIceCyan,
+            focusedBorderColor = accentColor,
+            unfocusedBorderColor = hairlineStrongColor,
+            focusedTextColor = contentColor,
+            unfocusedTextColor = contentColor,
+            focusedPlaceholderColor = mutedColor,
+            unfocusedPlaceholderColor = mutedColor,
+            cursorColor = accentColor,
         ),
         modifier = Modifier.fillMaxWidth(),
     )

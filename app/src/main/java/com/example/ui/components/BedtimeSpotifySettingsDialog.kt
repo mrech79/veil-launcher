@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -51,15 +52,12 @@ import com.example.R
 import com.example.data.SpotifyConnectionState
 import com.example.model.BedtimeSpotifyDefaults
 import com.example.model.SpotifySleepPlaylist
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalWallpaperPrimaryColor
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilErrorSoft
-import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveBedtimeSleepTintPalette
 
@@ -97,389 +95,412 @@ fun BedtimeSpotifySettingsDialog(
         playlists.any { it.id == defId }
     } ?: playlists.firstOrNull()?.id
 
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
+
     VeilDialog(
         onDismissRequest = onDismiss,
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isNightActive,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 460.dp)
             .testTag("bedtime_spotify_settings_dialog"),
     ) {
+        val contentColor = LocalContentColor.current
+        val mutedColor = contentColor.copy(alpha = 0.72f)
+        val hairlineColor = contentColor.copy(alpha = 0.14f)
+        val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = sleepPalette.containerFillColor,
+                    border = BorderStroke(1.dp, sleepPalette.ringBorderColor),
+                    modifier = Modifier.size(42.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = sleepPalette.containerFillColor,
-                        border = BorderStroke(1.dp, sleepPalette.ringBorderColor),
-                        modifier = Modifier.size(42.dp),
-                    ) {
-                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                            BedtimeSleepMoonMusicIcon(
-                                tint = sleepPalette.iconColor,
-                                size = 22.dp,
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.bedtime_spotify_settings_title),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = VeilSilver,
-                        )
-                        Text(
-                            text = stringResource(R.string.bedtime_spotify_settings_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VeilMutedSilver,
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = sleepPalette.containerFillColor,
-                        border = BorderStroke(0.75.dp, sleepPalette.ringBorderColor),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.bedtime_spotify_saved_count, playlists.size),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = sleepPalette.iconColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                        BedtimeSleepMoonMusicIcon(
+                            tint = sleepPalette.iconColor,
+                            size = 22.dp,
                         )
                     }
                 }
-
-                HorizontalDivider(color = VeilHairline)
-
-                if (playlists.isEmpty()) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.bedtime_spotify_empty_list),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VeilMutedSilver,
-                        modifier = Modifier
-                            .padding(vertical = 4.dp)
-                            .testTag("bedtime_spotify_empty_state"),
+                        text = stringResource(R.string.bedtime_spotify_settings_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = contentColor,
                     )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        playlists.forEachIndexed { index, playlist ->
-                            val isDefault = playlist.id == effectiveDefaultId
-                            val rowShape = RoundedCornerShape(14.dp)
-                            VeilCard(
-                                tier = VeilSurfaceTier.ELEVATED,
-                                shape = rowShape,
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                                onClick = { onSetDefaultPlaylist(playlist.id) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .then(
-                                        if (isDefault) {
-                                            Modifier.border(1.1.dp, sleepPalette.activeRingColor, rowShape)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    .testTag("bedtime_spotify_playlist_row_$index"),
+                    Text(
+                        text = stringResource(R.string.bedtime_spotify_settings_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor,
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = sleepPalette.containerFillColor,
+                    border = BorderStroke(0.75.dp, sleepPalette.ringBorderColor),
+                ) {
+                    Text(
+                        text = stringResource(R.string.bedtime_spotify_saved_count, playlists.size),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = sleepPalette.iconColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            HorizontalDivider(color = hairlineColor)
+
+            if (playlists.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.bedtime_spotify_empty_list),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor,
+                    modifier = Modifier
+                        .padding(vertical = 4.dp)
+                        .testTag("bedtime_spotify_empty_state"),
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    playlists.forEachIndexed { index, playlist ->
+                        val isDefault = playlist.id == effectiveDefaultId
+                        val rowShape = RoundedCornerShape(14.dp)
+                        VeilCard(
+                            tier = VeilSurfaceTier.ELEVATED,
+                            shape = rowShape,
+                            wallpaperLuminance = wallpaperLuminance,
+                            isAdaptiveNightActive = isNightActive,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                            onClick = { onSetDefaultPlaylist(playlist.id) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (isDefault) {
+                                        Modifier.border(1.1.dp, sleepPalette.activeRingColor, rowShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .testTag("bedtime_spotify_playlist_row_$index"),
+                        ) {
+                            val cardContentColor = LocalContentColor.current
+                            val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth(),
+                                IconButton(
+                                    onClick = { onSetDefaultPlaylist(playlist.id) },
+                                    modifier = Modifier.testTag("bedtime_spotify_set_default_$index"),
                                 ) {
-                                    IconButton(
-                                        onClick = { onSetDefaultPlaylist(playlist.id) },
-                                        modifier = Modifier.testTag("bedtime_spotify_set_default_$index"),
+                                    Icon(
+                                        imageVector = if (isDefault) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                                        contentDescription = stringResource(
+                                            R.string.bedtime_spotify_set_default_cd,
+                                            playlist.name,
+                                        ),
+                                        tint = if (isDefault) sleepPalette.iconColor else cardMutedColor,
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 4.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = if (isDefault) Icons.Rounded.Star else Icons.Outlined.StarOutline,
-                                            contentDescription = stringResource(
-                                                R.string.bedtime_spotify_set_default_cd,
-                                                playlist.name,
-                                            ),
-                                            tint = if (isDefault) sleepPalette.iconColor else VeilMutedSilver,
-                                        )
-                                    }
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(horizontal = 4.dp),
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = playlist.name,
-                                                style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontWeight = FontWeight.SemiBold,
-                                                ),
-                                                color = VeilSilver,
-                                                softWrap = true,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false),
-                                            )
-                                            if (isDefault) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = sleepPalette.iconColor.copy(alpha = 0.18f),
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.bedtime_spotify_default_badge),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = sleepPalette.iconColor,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                    )
-                                                }
-                                            }
-                                        }
                                         Text(
-                                            text = playlist.spotifyUri,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = VeilMutedSilver,
+                                            text = playlist.name,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = cardContentColor,
                                             softWrap = true,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
                                         )
+                                        if (isDefault) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = sleepPalette.iconColor.copy(alpha = 0.18f),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.bedtime_spotify_default_badge),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = sleepPalette.iconColor,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
                                     }
-                                    IconButton(
-                                        onClick = { onRemovePlaylist(playlist.id) },
-                                        modifier = Modifier.testTag("bedtime_spotify_remove_$index"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
-                                            contentDescription = stringResource(
-                                                R.string.bedtime_spotify_remove_cd,
-                                                playlist.name,
-                                            ),
-                                            tint = VeilErrorSoft,
-                                        )
-                                    }
+                                    Text(
+                                        text = playlist.spotifyUri,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cardMutedColor,
+                                        softWrap = true,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRemovePlaylist(playlist.id) },
+                                    modifier = Modifier.testTag("bedtime_spotify_remove_$index"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = stringResource(
+                                            R.string.bedtime_spotify_remove_cd,
+                                            playlist.name,
+                                        ),
+                                        tint = VeilErrorSoft,
+                                    )
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                HorizontalDivider(color = VeilHairline)
+            HorizontalDivider(color = hairlineColor)
 
-                if (canAddMore) {
-                    val fieldColors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = sleepPalette.iconColor,
-                        unfocusedBorderColor = VeilHairlineStrong,
-                        focusedLabelColor = sleepPalette.iconColor,
-                        unfocusedLabelColor = VeilMutedSilver,
-                        focusedTextColor = VeilSilver,
-                        unfocusedTextColor = VeilSilver,
-                        cursorColor = sleepPalette.iconColor,
-                    )
+            if (canAddMore) {
+                val fieldColors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = sleepPalette.iconColor,
+                    unfocusedBorderColor = hairlineStrongColor,
+                    focusedLabelColor = sleepPalette.iconColor,
+                    unfocusedLabelColor = mutedColor,
+                    focusedTextColor = contentColor,
+                    unfocusedTextColor = contentColor,
+                    cursorColor = sleepPalette.iconColor,
+                )
 
-                    OutlinedTextField(
-                        value = nameInput,
-                        onValueChange = {
-                            nameInput = it
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = {
+                        nameInput = it
+                        showValidationError = false
+                    },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.bedtime_spotify_name_label)) },
+                    placeholder = {
+                        Text(
+                            stringResource(R.string.bedtime_spotify_name_placeholder),
+                            color = mutedColor.copy(alpha = 0.65f),
+                        )
+                    },
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bedtime_spotify_name_input"),
+                )
+
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = {
+                        urlInput = it
+                        showValidationError = false
+                    },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.bedtime_spotify_url_label)) },
+                    placeholder = {
+                        Text(
+                            stringResource(R.string.bedtime_spotify_url_placeholder),
+                            color = mutedColor.copy(alpha = 0.65f),
+                        )
+                    },
+                    isError = showValidationError && parsedUri == null,
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bedtime_spotify_url_input"),
+                )
+
+                when {
+                    parsedUri != null -> {
+                        Text(
+                            text = stringResource(R.string.bedtime_spotify_converted_preview, parsedUri),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = sleepPalette.iconColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    showValidationError -> {
+                        Text(
+                            text = stringResource(R.string.bedtime_spotify_invalid_url),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VeilErrorSoft,
+                        )
+                    }
+                }
+
+                VeilPillButton(
+                    onClick = {
+                        val cleanUri = BedtimeSpotifyDefaults.parsePlaylistUri(urlInput)
+                        val cleanName = nameInput.trim()
+                        if (cleanUri != null && cleanName.isNotEmpty()) {
+                            onAddPlaylist(cleanName, cleanUri, playlists.isEmpty())
+                            nameInput = ""
+                            urlInput = ""
                             showValidationError = false
-                        },
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.bedtime_spotify_name_label)) },
-                        placeholder = {
-                            Text(
-                                stringResource(R.string.bedtime_spotify_name_placeholder),
-                                color = VeilMutedSilver.copy(alpha = 0.65f),
-                            )
-                        },
-                        colors = fieldColors,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("bedtime_spotify_name_input"),
-                    )
-
-                    OutlinedTextField(
-                        value = urlInput,
-                        onValueChange = {
-                            urlInput = it
-                            showValidationError = false
-                        },
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.bedtime_spotify_url_label)) },
-                        placeholder = {
-                            Text(
-                                stringResource(R.string.bedtime_spotify_url_placeholder),
-                                color = VeilMutedSilver.copy(alpha = 0.65f),
-                            )
-                        },
-                        isError = showValidationError && parsedUri == null,
-                        colors = fieldColors,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("bedtime_spotify_url_input"),
-                    )
-
-                    when {
-                        parsedUri != null -> {
-                            Text(
-                                text = stringResource(R.string.bedtime_spotify_converted_preview, parsedUri),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = sleepPalette.iconColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        } else {
+                            showValidationError = true
                         }
-                        showValidationError -> {
+                    },
+                    enabled = hasValidName && urlInput.isNotBlank(),
+                    selected = true,
+                    tier = VeilSurfaceTier.ELEVATED,
+                    wallpaperLuminance = wallpaperLuminance,
+                    isAdaptiveNightActive = isNightActive,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bedtime_spotify_add_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.bedtime_spotify_add_button),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.bedtime_spotify_max_reached),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor,
+                    modifier = Modifier.testTag("bedtime_spotify_max_reached_text"),
+                )
+            }
+
+            HorizontalDivider(color = hairlineColor)
+
+            val isConnected = spotifyConnectionState == SpotifyConnectionState.CONNECTED
+            val isConnecting = spotifyConnectionState == SpotifyConnectionState.CONNECTING
+            val statusText = when (spotifyConnectionState) {
+                SpotifyConnectionState.CONNECTED ->
+                    stringResource(R.string.bedtime_spotify_status_connected)
+                SpotifyConnectionState.CONNECTING ->
+                    stringResource(R.string.bedtime_spotify_status_connecting)
+                SpotifyConnectionState.NOT_AUTHORIZED ->
+                    stringResource(R.string.bedtime_spotify_status_not_authorized)
+            }
+            val statusColor = when (spotifyConnectionState) {
+                SpotifyConnectionState.CONNECTED -> Color(0xFF7BE8A6)
+                SpotifyConnectionState.CONNECTING -> sleepPalette.iconColor
+                SpotifyConnectionState.NOT_AUTHORIZED -> VeilErrorSoft
+            }
+
+            VeilCard(
+                tier = VeilSurfaceTier.ELEVATED,
+                shape = RoundedCornerShape(14.dp),
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isNightActive,
+                contentPadding = PaddingValues(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val cardContentColor = LocalContentColor.current
+                val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.bedtime_spotify_auth_label),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = cardMutedColor,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.testTag("bedtime_spotify_connection_status"),
+                        ) {
+                            if (isConnecting) {
+                                CircularProgressIndicator(
+                                    color = statusColor,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(10.dp),
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(statusColor),
+                                )
+                            }
                             Text(
-                                text = stringResource(R.string.bedtime_spotify_invalid_url),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = VeilErrorSoft,
+                                text = statusText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isConnected || isConnecting) statusColor else cardContentColor,
                             )
                         }
                     }
 
                     VeilPillButton(
                         onClick = {
-                            val cleanUri = BedtimeSpotifyDefaults.parsePlaylistUri(urlInput)
-                            val cleanName = nameInput.trim()
-                            if (cleanUri != null && cleanName.isNotEmpty()) {
-                                onAddPlaylist(cleanName, cleanUri, playlists.isEmpty())
-                                nameInput = ""
-                                urlInput = ""
-                                showValidationError = false
-                            } else {
-                                showValidationError = true
-                            }
+                            onDismiss()
+                            onAuthorizeSpotify()
                         },
-                        enabled = hasValidName && urlInput.isNotBlank(),
-                        selected = true,
-                        tier = VeilSurfaceTier.ELEVATED,
+                        enabled = !isConnecting,
+                        tier = VeilSurfaceTier.SUBTLE,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isNightActive,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("bedtime_spotify_add_button"),
+                            .testTag("bedtime_spotify_authorize_button"),
                     ) {
                         Text(
-                            text = stringResource(R.string.bedtime_spotify_add_button),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                } else {
-                    Text(
-                        text = stringResource(R.string.bedtime_spotify_max_reached),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VeilMutedSilver,
-                        modifier = Modifier.testTag("bedtime_spotify_max_reached_text"),
-                    )
-                }
-
-                HorizontalDivider(color = VeilHairline)
-
-                val isConnected = spotifyConnectionState == SpotifyConnectionState.CONNECTED
-                val isConnecting = spotifyConnectionState == SpotifyConnectionState.CONNECTING
-                val statusText = when (spotifyConnectionState) {
-                    SpotifyConnectionState.CONNECTED ->
-                        stringResource(R.string.bedtime_spotify_status_connected)
-                    SpotifyConnectionState.CONNECTING ->
-                        stringResource(R.string.bedtime_spotify_status_connecting)
-                    SpotifyConnectionState.NOT_AUTHORIZED ->
-                        stringResource(R.string.bedtime_spotify_status_not_authorized)
-                }
-                val statusColor = when (spotifyConnectionState) {
-                    SpotifyConnectionState.CONNECTED -> Color(0xFF7BE8A6)
-                    SpotifyConnectionState.CONNECTING -> sleepPalette.iconColor
-                    SpotifyConnectionState.NOT_AUTHORIZED -> VeilErrorSoft
-                }
-
-                VeilCard(
-                    tier = VeilSurfaceTier.ELEVATED,
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.bedtime_spotify_auth_label),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                                color = VeilMutedSilver,
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.testTag("bedtime_spotify_connection_status"),
-                            ) {
-                                if (isConnecting) {
-                                    CircularProgressIndicator(
-                                        color = statusColor,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(10.dp),
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(statusColor),
-                                    )
-                                }
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (isConnected || isConnecting) statusColor else VeilSilver,
-                                )
-                            }
-                        }
-
-                        VeilPillButton(
-                            onClick = {
-                                onDismiss()
-                                onAuthorizeSpotify()
-                            },
-                            enabled = !isConnecting,
-                            tier = VeilSurfaceTier.SUBTLE,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("bedtime_spotify_authorize_button"),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.bedtime_spotify_authorize_button),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = sleepPalette.iconColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.End,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("bedtime_spotify_settings_done"),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.bedtime_spotify_settings_done),
+                            text = stringResource(R.string.bedtime_spotify_authorize_button),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = sleepPalette.iconColor,
-                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("bedtime_spotify_settings_done"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.bedtime_spotify_settings_done),
+                        color = sleepPalette.iconColor,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
+    }
 }

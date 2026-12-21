@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +56,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -75,13 +77,11 @@ import com.example.service.BackTapHaptics
 import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
-import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
@@ -120,6 +120,12 @@ fun BackTapSettingsContent(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineColor = contentColor.copy(alpha = 0.14f)
 
     var hasAccessibilityAccess by remember {
         mutableStateOf(VeilAccessibilityService.isEnabled(context))
@@ -139,11 +145,14 @@ fun BackTapSettingsContent(
         VeilCard(
             tier = VeilSurfaceTier.ELEVATED,
             shape = RoundedCornerShape(14.dp),
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isNightActive,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 10.dp),
         ) {
+            val cardContentColor = LocalContentColor.current
             Row(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -159,7 +168,7 @@ fun BackTapSettingsContent(
                 Text(
                     text = stringResource(R.string.settings_back_tap_listener_needed),
                     style = MaterialTheme.typography.bodySmall,
-                    color = VeilSilver,
+                    color = cardContentColor,
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -167,6 +176,8 @@ fun BackTapSettingsContent(
                 onClick = onOpenNotificationAccessSettings,
                 selected = true,
                 tier = VeilSurfaceTier.ELEVATED,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isNightActive,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("setting_back_tap_grant_listener_button"),
@@ -189,7 +200,7 @@ fun BackTapSettingsContent(
         testTag = "setting_back_tap_enabled",
     )
 
-    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+    HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 8.dp))
 
     val actionOptions = listOf(
         BackTapAction.NONE to stringResource(R.string.settings_back_tap_action_none),
@@ -216,7 +227,7 @@ fun BackTapSettingsContent(
         onPickApp = onPickDoubleApp,
     )
 
-    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 10.dp))
+    HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 10.dp))
 
     // 4) Configured Triple-Tap Action Selector
     BackTapGestureActionBlock(
@@ -242,11 +253,14 @@ fun BackTapSettingsContent(
         VeilCard(
             tier = VeilSurfaceTier.ELEVATED,
             shape = RoundedCornerShape(14.dp),
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isNightActive,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("setting_back_tap_accessibility_banner"),
         ) {
+            val cardContentColor = LocalContentColor.current
             Row(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -262,7 +276,7 @@ fun BackTapSettingsContent(
                 Text(
                     text = stringResource(R.string.settings_back_tap_accessibility_needed),
                     style = MaterialTheme.typography.bodySmall,
-                    color = VeilSilver,
+                    color = cardContentColor,
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -270,6 +284,8 @@ fun BackTapSettingsContent(
                 onClick = onOpenAccessibilitySettings,
                 selected = true,
                 tier = VeilSurfaceTier.ELEVATED,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isNightActive,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("setting_back_tap_grant_accessibility_button"),
@@ -282,7 +298,7 @@ fun BackTapSettingsContent(
         }
     }
 
-    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+    HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 8.dp))
 
     // 5) Haptic Confirmation Toggle
     BackTapSwitchRow(
@@ -294,7 +310,7 @@ fun BackTapSettingsContent(
         testTag = "setting_back_tap_haptic",
     )
 
-    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 8.dp))
+    HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 8.dp))
 
     // 6) Shared Sensitivity Slider (1.5f Ultra-Light to 8.0f Firm)
     val feelLabel = stringResource(
@@ -314,7 +330,7 @@ fun BackTapSettingsContent(
             Text(
                 text = stringResource(R.string.settings_back_tap_threshold_title),
                 style = MaterialTheme.typography.bodyLarge,
-                color = VeilSilver,
+                color = contentColor,
                 modifier = Modifier.weight(1f),
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -347,6 +363,8 @@ fun BackTapSettingsContent(
                 onSetThreshold(snapped)
             },
             valueRange = BackTapDefaults.MIN_THRESHOLD..BackTapDefaults.MAX_THRESHOLD,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isNightActive,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("setting_back_tap_threshold_slider"),
@@ -359,12 +377,12 @@ fun BackTapSettingsContent(
             Text(
                 text = stringResource(R.string.settings_back_tap_scale_min),
                 style = MaterialTheme.typography.labelSmall,
-                color = VeilMutedSilver,
+                color = mutedColor,
             )
             Text(
                 text = stringResource(R.string.settings_back_tap_scale_max),
                 style = MaterialTheme.typography.labelSmall,
-                color = VeilMutedSilver,
+                color = mutedColor,
             )
         }
     }
@@ -385,11 +403,14 @@ fun BackTapSettingsContent(
     VeilCard(
         tier = VeilSurfaceTier.SUBTLE,
         shape = RoundedCornerShape(12.dp),
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isNightActive,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("setting_back_tap_quick_tap_note"),
     ) {
+        val noteMutedColor = LocalContentColor.current.copy(alpha = 0.72f)
         Row(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -398,7 +419,7 @@ fun BackTapSettingsContent(
             Icon(
                 imageVector = Icons.Outlined.Info,
                 contentDescription = null,
-                tint = VeilMutedSilver,
+                tint = noteMutedColor,
                 modifier = Modifier
                     .padding(top = 1.dp)
                     .size(16.dp),
@@ -406,7 +427,7 @@ fun BackTapSettingsContent(
             Text(
                 text = stringResource(R.string.settings_back_tap_quick_tap_note),
                 style = MaterialTheme.typography.bodySmall,
-                color = VeilMutedSilver,
+                color = noteMutedColor,
             )
         }
     }
@@ -428,6 +449,11 @@ private fun BackTapGestureActionBlock(
     onSelectAction: (String) -> Unit,
     onPickApp: () -> Unit,
 ) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -436,12 +462,12 @@ private fun BackTapGestureActionBlock(
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
-            color = VeilSilver,
+            color = contentColor,
         )
         Text(
             text = description,
             style = MaterialTheme.typography.bodyMedium,
-            color = VeilMutedSilver,
+            color = mutedColor,
         )
         Spacer(modifier = Modifier.height(8.dp))
         FlowRow(
@@ -460,6 +486,8 @@ private fun BackTapGestureActionBlock(
                     },
                     selected = selected,
                     tier = VeilSurfaceTier.SUBTLE,
+                    wallpaperLuminance = wallpaperLuminance,
+                    isAdaptiveNightActive = isNightActive,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier.testTag("${tagPrefix}_$actionId"),
                 ) {
@@ -487,11 +515,15 @@ private fun BackTapGestureActionBlock(
             VeilCard(
                 tier = VeilSurfaceTier.ELEVATED,
                 shape = RoundedCornerShape(14.dp),
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isNightActive,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("${tagPrefix}_selected_app_card"),
             ) {
+                val cardContentColor = LocalContentColor.current
+                val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -508,7 +540,7 @@ private fun BackTapGestureActionBlock(
                         Icon(
                             imageVector = Icons.Outlined.Apps,
                             contentDescription = null,
-                            tint = VeilMutedSilver,
+                            tint = cardMutedColor,
                             modifier = Modifier.size(24.dp),
                         )
                     }
@@ -519,9 +551,9 @@ private fun BackTapGestureActionBlock(
                                 ?: stringResource(R.string.settings_back_tap_app_not_selected),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             color = if (resolvedApp != null || !selectedAppPackage.isNullOrBlank()) {
-                                VeilSilver
+                                cardContentColor
                             } else {
-                                VeilMutedSilver
+                                cardMutedColor
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -530,7 +562,7 @@ private fun BackTapGestureActionBlock(
                             Text(
                                 text = resolvedApp.packageName,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = VeilMutedSilver,
+                                color = cardMutedColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -540,6 +572,8 @@ private fun BackTapGestureActionBlock(
                         onClick = onPickApp,
                         selected = true,
                         tier = VeilSurfaceTier.SUBTLE,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isNightActive,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.testTag("${tagPrefix}_pick_app_button"),
                     ) {
@@ -700,6 +734,7 @@ private fun BackTapCalibrationTestArea(
         label = "back_tap_z_meter",
     )
 
+    val adaptiveContrast = LocalAdaptiveContrast.current
     val sensorAvailable = detector.isSensorAvailable
     val meterCd = stringResource(R.string.cd_back_tap_test_meter)
     val testAreaShape = RoundedCornerShape(16.dp)
@@ -707,6 +742,8 @@ private fun BackTapCalibrationTestArea(
     VeilCard(
         tier = VeilSurfaceTier.ELEVATED,
         shape = testAreaShape,
+        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -719,6 +756,12 @@ private fun BackTapCalibrationTestArea(
             )
             .testTag("setting_back_tap_test_area"),
     ) {
+        val cardContentColor = LocalContentColor.current
+        val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
+        val isDarkInk = cardContentColor.luminance() < 0.5f
+        val canvasTrackColor = cardContentColor.copy(alpha = if (isDarkInk) 0.14f else 0.10f)
+        val canvasMarkerColor = cardContentColor.copy(alpha = 0.92f)
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -734,7 +777,7 @@ private fun BackTapCalibrationTestArea(
                             .clip(CircleShape)
                             .background(
                                 when {
-                                    !sensorAvailable -> VeilMutedSilver.copy(alpha = 0.4f)
+                                    !sensorAvailable -> cardMutedColor.copy(alpha = 0.4f)
                                     isGestureSuccessLit -> gestureSuccessAccent
                                     isSpikeLit -> accentColor
                                     else -> accentColor.copy(alpha = 0.45f)
@@ -744,7 +787,7 @@ private fun BackTapCalibrationTestArea(
                     Text(
                         text = stringResource(R.string.settings_back_tap_test_area_title),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = VeilSilver,
+                        color = cardContentColor,
                     )
                 }
 
@@ -760,7 +803,7 @@ private fun BackTapCalibrationTestArea(
                     color = when {
                         isGestureSuccessLit -> gestureSuccessAccent
                         isSpikeLit -> accentColor
-                        else -> VeilMutedSilver
+                        else -> cardMutedColor
                     },
                 )
             }
@@ -776,7 +819,7 @@ private fun BackTapCalibrationTestArea(
             ) {
                 val trackRadius = CornerRadius(size.height / 2f, size.height / 2f)
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.08f),
+                    color = canvasTrackColor,
                     cornerRadius = trackRadius,
                 )
 
@@ -801,7 +844,7 @@ private fun BackTapCalibrationTestArea(
                 val markerX = (size.width * (threshold / METER_MAX_MPS2).coerceIn(0f, 1f))
                     .coerceIn(2f, size.width - 2f)
                 drawLine(
-                    color = Color.White.copy(alpha = 0.92f),
+                    color = canvasMarkerColor,
                     start = Offset(markerX, 0f),
                     end = Offset(markerX, size.height),
                     strokeWidth = 2.5.dp.toPx(),
@@ -823,7 +866,7 @@ private fun BackTapCalibrationTestArea(
                 color = when {
                     isGestureSuccessLit -> gestureSuccessAccent
                     isSpikeLit -> accentColor
-                    else -> VeilMutedSilver
+                    else -> cardMutedColor
                 },
             )
     }
@@ -838,6 +881,9 @@ private fun BackTapSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
 ) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val adaptiveContrast = LocalAdaptiveContrast.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -852,18 +898,20 @@ private fun BackTapSwitchRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
-                color = VeilSilver,
+                color = contentColor,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = VeilMutedSilver,
+                color = mutedColor,
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
         VeilSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         )
     }
 }

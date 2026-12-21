@@ -44,6 +44,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -92,14 +93,8 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
-import com.example.ui.theme.VeilCardGlass
 import com.example.ui.theme.VeilDialog
-import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilIceCyan
-import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveContrastColor
 import java.util.UUID
@@ -193,14 +188,19 @@ fun FolderEditorDialog(
     }
 
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
+    val activeAccent = LocalVeilAccent.current
+    val veilTheme = LocalVeilTheme.current
     val previewTint = resolveAdaptiveContrastColor(
-        UnifiedVeilColorScale.colorFromArgb(globalFolderColorArgb) ?: VeilIceCyan,
+        UnifiedVeilColorScale.colorFromArgb(globalFolderColorArgb) ?: activeAccent,
         adaptiveContrast,
     )
 
     VeilDialog(
         onDismissRequest = onDismiss,
-        isAdaptiveNightActive = adaptiveContrast.isDimOrBedtime,
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isNightActive,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -208,6 +208,12 @@ fun FolderEditorDialog(
             .imePadding()
             .testTag("folder_editor_dialog"),
     ) {
+        val contentColor = LocalContentColor.current
+        val mutedColor = contentColor.copy(alpha = 0.72f)
+        val hairlineColor = contentColor.copy(alpha = 0.14f)
+        val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+        val containerTintColor = contentColor.copy(alpha = 0.08f)
+
         Text(
             text = if (existing == null) {
                 stringResource(R.string.picker_folder_title_create)
@@ -215,7 +221,7 @@ fun FolderEditorDialog(
                 stringResource(R.string.picker_folder_title_edit)
             },
             style = MaterialTheme.typography.headlineMedium,
-            color = VeilSilver,
+            color = contentColor,
         )
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -235,13 +241,13 @@ fun FolderEditorDialog(
                     label = { Text(stringResource(R.string.picker_folder_name_label)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = VeilIceCyan,
-                        unfocusedBorderColor = VeilHairlineStrong,
-                        focusedLabelColor = VeilIceCyan,
-                        unfocusedLabelColor = VeilMutedSilver,
-                        focusedTextColor = VeilSilver,
-                        unfocusedTextColor = VeilSilver,
-                        cursorColor = VeilIceCyan,
+                        focusedBorderColor = activeAccent,
+                        unfocusedBorderColor = hairlineStrongColor,
+                        focusedLabelColor = activeAccent,
+                        unfocusedLabelColor = mutedColor,
+                        focusedTextColor = contentColor,
+                        unfocusedTextColor = contentColor,
+                        cursorColor = activeAccent,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -254,7 +260,7 @@ fun FolderEditorDialog(
                 Text(
                     text = stringResource(R.string.picker_folder_category_label),
                     style = MaterialTheme.typography.labelMedium,
-                    color = VeilMutedSilver,
+                    color = mutedColor,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -269,7 +275,7 @@ fun FolderEditorDialog(
                                 .size(42.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (selected) previewTint.copy(alpha = 0.22f) else VeilCardGlass,
+                                    if (selected) previewTint.copy(alpha = 0.22f) else containerTintColor,
                                 )
                                 .border(
                                     width = if (selected) 1.dp else 0.dp,
@@ -286,7 +292,7 @@ fun FolderEditorDialog(
                             FolderVectorGlyph(
                                 iconKey = key,
                                 useFilledColor = useFilledColorIcons,
-                                tint = if (selected) previewTint else VeilSilver,
+                                tint = if (selected) previewTint else contentColor,
                                 contentDescription = key,
                                 modifier = Modifier.size(21.dp),
                             )
@@ -302,10 +308,10 @@ fun FolderEditorDialog(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = VeilCardGlass,
+                        color = containerTintColor,
                         border = BorderStroke(
                             1.dp,
-                            if (iconPackDrawable != null) VeilIceCyan else VeilHairline,
+                            if (iconPackDrawable != null) activeAccent else hairlineColor,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -328,7 +334,7 @@ fun FolderEditorDialog(
                                 Icon(
                                     imageVector = Icons.Outlined.Apps,
                                     contentDescription = null,
-                                    tint = VeilIceCyan,
+                                    tint = activeAccent,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -340,7 +346,7 @@ fun FolderEditorDialog(
                                     stringResource(R.string.picker_folder_pack_icon)
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (iconPackDrawable != null) VeilIceCyan else VeilSilver,
+                                color = if (iconPackDrawable != null) activeAccent else contentColor,
                                 softWrap = true,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -349,7 +355,7 @@ fun FolderEditorDialog(
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
                                 contentDescription = null,
-                                tint = VeilMutedSilver,
+                                tint = mutedColor,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -366,7 +372,7 @@ fun FolderEditorDialog(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.picker_folder_pack_icon_clear),
-                                tint = VeilMutedSilver,
+                                tint = mutedColor,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -384,7 +390,7 @@ fun FolderEditorDialog(
                     Text(
                         text = stringResource(R.string.picker_folder_top_widget_label),
                         style = MaterialTheme.typography.labelMedium,
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                     )
                     val editorPages = topWidget?.resolvedPages().orEmpty()
                     if (topWidget != null) {
@@ -395,7 +401,7 @@ fun FolderEditorDialog(
                                 WidgetSlotConfig.MAX_FOLDER_STACK_SIZE,
                             ),
                             style = MaterialTheme.typography.labelSmall,
-                            color = VeilIceCyan,
+                            color = activeAccent,
                         )
                     }
                 }
@@ -404,8 +410,8 @@ fun FolderEditorDialog(
                 val editorPages = topWidget?.resolvedPages().orEmpty()
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = VeilCardGlass,
-                    border = BorderStroke(1.dp, VeilHairline),
+                    color = containerTintColor,
+                    border = BorderStroke(1.dp, hairlineColor),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
@@ -424,7 +430,7 @@ fun FolderEditorDialog(
                             Icon(
                                 imageVector = Icons.Outlined.Widgets,
                                 contentDescription = null,
-                                tint = if (topWidget != null) VeilIceCyan else VeilMutedSilver,
+                                tint = if (topWidget != null) activeAccent else mutedColor,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(10.dp))
@@ -441,7 +447,7 @@ fun FolderEditorDialog(
                                     )
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (topWidget != null) VeilSilver else VeilMutedSilver,
+                                color = if (topWidget != null) contentColor else mutedColor,
                                 softWrap = true,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -458,7 +464,7 @@ fun FolderEditorDialog(
                                     Icon(
                                         imageVector = Icons.Outlined.Layers,
                                         contentDescription = stringResource(R.string.widget_stack_toggle),
-                                        tint = if (topWidget?.isStackable == true || editorPages.size > 1) VeilIceCyan else VeilMutedSilver,
+                                        tint = if (topWidget?.isStackable == true || editorPages.size > 1) activeAccent else mutedColor,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
@@ -470,7 +476,7 @@ fun FolderEditorDialog(
                                         Icon(
                                             imageVector = Icons.Outlined.Add,
                                             contentDescription = stringResource(R.string.widget_stack_add),
-                                            tint = VeilIceCyan,
+                                            tint = activeAccent,
                                             modifier = Modifier.size(16.dp),
                                         )
                                     }
@@ -482,7 +488,7 @@ fun FolderEditorDialog(
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = stringResource(R.string.cd_remove_widget),
-                                        tint = VeilMutedSilver,
+                                        tint = mutedColor,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
@@ -490,7 +496,7 @@ fun FolderEditorDialog(
                                 Icon(
                                     imageVector = Icons.Rounded.ChevronRight,
                                     contentDescription = null,
-                                    tint = VeilMutedSilver,
+                                    tint = mutedColor,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -505,8 +511,8 @@ fun FolderEditorDialog(
                                 items(editorPages, key = { it.id }) { page ->
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
-                                        color = Color.White.copy(alpha = 0.06f),
-                                        border = BorderStroke(0.75.dp, VeilHairlineStrong),
+                                        color = containerTintColor,
+                                        border = BorderStroke(0.75.dp, hairlineStrongColor),
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -515,7 +521,7 @@ fun FolderEditorDialog(
                                             Text(
                                                 text = page.label.ifBlank { page.builtInId ?: "Widget" },
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = VeilSilver,
+                                                color = contentColor,
                                                 maxLines = 1,
                                             )
                                             IconButton(
@@ -527,7 +533,7 @@ fun FolderEditorDialog(
                                                 Icon(
                                                     imageVector = Icons.Rounded.Close,
                                                     contentDescription = stringResource(R.string.widget_stack_remove_page),
-                                                    tint = VeilMutedSilver,
+                                                    tint = mutedColor,
                                                     modifier = Modifier.size(13.dp),
                                                 )
                                             }
@@ -545,7 +551,7 @@ fun FolderEditorDialog(
                 Text(
                     text = stringResource(R.string.picker_folder_apps_label, selectedKeys.size),
                     style = MaterialTheme.typography.labelMedium,
-                    color = VeilIceCyan,
+                    color = activeAccent,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 FolderAppsFilterSwitch(
@@ -568,7 +574,7 @@ fun FolderEditorDialog(
                     Text(
                         text = emptyText,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -600,7 +606,7 @@ fun FolderEditorDialog(
                         Text(
                             text = app.label,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = VeilSilver,
+                            color = contentColor,
                             softWrap = true,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -616,9 +622,9 @@ fun FolderEditorDialog(
                                 }
                             },
                             colors = CheckboxDefaults.colors(
-                                checkedColor = VeilIceCyan,
+                                checkedColor = activeAccent,
                                 checkmarkColor = Color(0xFF06131A),
-                                uncheckedColor = VeilMutedSilver,
+                                uncheckedColor = mutedColor,
                             ),
                         )
                     }
@@ -631,17 +637,22 @@ fun FolderEditorDialog(
         // Compact "Quick-Drag Slots (Max 4)" section at the bottom of the Folder Editor
         val appsByComponentKey = remember(allApps) { allApps.associateBy { it.componentKey } }
         val contactsByLookupKey = remember(deviceContacts) { deviceContacts.associateBy { it.lookupKey } }
-        val activeAccent = LocalVeilAccent.current
-        val veilTheme = LocalVeilTheme.current
 
         VeilCard(
             tier = VeilSurfaceTier.SUBTLE,
-            shape = RoundedCornerShape(veilTheme.shape.mediumCornerDp),
+            shape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp),
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isNightActive,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("folder_quick_slots_section"),
         ) {
+            val cardContentColor = LocalContentColor.current
+            val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
+            val cardHairlineColor = cardContentColor.copy(alpha = 0.14f)
+            val cardContainerTint = cardContentColor.copy(alpha = 0.08f)
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -655,7 +666,7 @@ fun FolderEditorDialog(
                 Text(
                     text = "${quickSlots.size}/${FolderQuickSlot.MAX_SLOTS}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = VeilMutedSilver,
+                    color = cardMutedColor,
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
@@ -673,11 +684,11 @@ fun FolderEditorDialog(
                         color = if (isSelectedSlot) {
                             activeAccent.copy(alpha = 0.16f)
                         } else {
-                            VeilCardGlass
+                            cardContainerTint
                         },
                         border = BorderStroke(
                             width = if (isSelectedSlot) 1.25.dp else 0.75.dp,
-                            color = if (isSelectedSlot) activeAccent else VeilHairline,
+                            color = if (isSelectedSlot) activeAccent else cardHairlineColor,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -708,14 +719,14 @@ fun FolderEditorDialog(
                                 Icon(
                                     imageVector = Icons.Outlined.Add,
                                     contentDescription = null,
-                                    tint = VeilMutedSilver,
+                                    tint = cardMutedColor,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(
                                     text = stringResource(R.string.folder_quick_slot_empty_label, slotIdx + 1),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = VeilMutedSilver,
+                                    color = cardMutedColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -754,13 +765,13 @@ fun FolderEditorDialog(
                                         size = 24.dp,
                                         ringColor = activeAccent.copy(alpha = 0.72f),
                                         fallbackContainerColor = activeAccent.copy(alpha = 0.22f),
-                                        fallbackTextColor = VeilSilver,
+                                        fallbackTextColor = cardContentColor,
                                     )
                                 } else {
                                     Icon(
                                         imageVector = Icons.Outlined.Apps,
                                         contentDescription = null,
-                                        tint = VeilSilver,
+                                        tint = cardContentColor,
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
@@ -768,7 +779,7 @@ fun FolderEditorDialog(
                                 Text(
                                     text = slotLabel.ifBlank { stringResource(R.string.folder_quick_slot_empty_label, slotIdx + 1) },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = VeilSilver,
+                                    color = cardContentColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center,
@@ -810,7 +821,7 @@ fun FolderEditorDialog(
                         Icon(
                             imageVector = Icons.Rounded.ChevronLeft,
                             contentDescription = stringResource(R.string.folder_quick_slot_move_left_cd),
-                            tint = if (idx > 0) VeilSilver else VeilMutedSilver.copy(alpha = 0.4f),
+                            tint = if (idx > 0) cardContentColor else cardMutedColor.copy(alpha = 0.4f),
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -828,7 +839,7 @@ fun FolderEditorDialog(
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
                             contentDescription = stringResource(R.string.folder_quick_slot_move_right_cd),
-                            tint = if (idx < quickSlots.lastIndex) VeilSilver else VeilMutedSilver.copy(alpha = 0.4f),
+                            tint = if (idx < quickSlots.lastIndex) cardContentColor else cardMutedColor.copy(alpha = 0.4f),
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -858,7 +869,7 @@ fun FolderEditorDialog(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.folder_quick_slot_remove_cd),
-                            tint = VeilMutedSilver,
+                            tint = cardMutedColor,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -895,12 +906,13 @@ fun FolderEditorDialog(
                 },
                 selected = true,
                 tier = VeilSurfaceTier.ELEVATED,
-                isAdaptiveNightActive = adaptiveContrast.isDimOrBedtime,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isNightActive,
                 modifier = Modifier.testTag("folder_editor_save_button"),
             ) {
                 Text(
                     text = stringResource(R.string.picker_save),
-                    color = LocalVeilAccent.current,
+                    color = activeAccent,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -928,27 +940,33 @@ fun FolderEditorDialog(
     }
 
     if (showQuickSlotTypeChooser) {
-        val activeAccent = LocalVeilAccent.current
         VeilDialog(
             onDismissRequest = {
                 showQuickSlotTypeChooser = false
                 slotActionTargetIndex = null
             },
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isNightActive,
             contentPadding = PaddingValues(20.dp),
             modifier = Modifier
                 .fillMaxWidth(0.90f)
                 .testTag("folder_quick_slot_type_chooser"),
         ) {
+            val dialogContentColor = LocalContentColor.current
+            val dialogMutedColor = dialogContentColor.copy(alpha = 0.72f)
+            val dialogHairlineColor = dialogContentColor.copy(alpha = 0.14f)
+            val dialogContainerTint = dialogContentColor.copy(alpha = 0.08f)
+
             Text(
                 text = stringResource(R.string.folder_quick_slot_choose_title),
                 style = MaterialTheme.typography.headlineSmall,
-                color = VeilSilver,
+                color = dialogContentColor,
             )
             Spacer(modifier = Modifier.height(12.dp))
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = VeilCardGlass,
-                border = BorderStroke(1.dp, VeilHairline),
+                color = dialogContainerTint,
+                border = BorderStroke(1.dp, dialogHairlineColor),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
@@ -974,18 +992,18 @@ fun FolderEditorDialog(
                         Text(
                             text = stringResource(R.string.folder_quick_slot_pick_app),
                             style = MaterialTheme.typography.titleSmall,
-                            color = VeilSilver,
+                            color = dialogContentColor,
                         )
                         Text(
                             text = stringResource(R.string.folder_quick_slot_pick_app_desc),
                             style = MaterialTheme.typography.bodySmall,
-                            color = VeilMutedSilver,
+                            color = dialogMutedColor,
                         )
                     }
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,
-                        tint = VeilMutedSilver,
+                        tint = dialogMutedColor,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -993,8 +1011,8 @@ fun FolderEditorDialog(
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = VeilCardGlass,
-                border = BorderStroke(1.dp, VeilHairline),
+                color = dialogContainerTint,
+                border = BorderStroke(1.dp, dialogHairlineColor),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
@@ -1020,18 +1038,18 @@ fun FolderEditorDialog(
                         Text(
                             text = stringResource(R.string.folder_quick_slot_pick_contact),
                             style = MaterialTheme.typography.titleSmall,
-                            color = VeilSilver,
+                            color = dialogContentColor,
                         )
                         Text(
                             text = stringResource(R.string.folder_quick_slot_pick_contact_desc),
                             style = MaterialTheme.typography.bodySmall,
-                            color = VeilMutedSilver,
+                            color = dialogMutedColor,
                         )
                     }
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,
-                        tint = VeilMutedSilver,
+                        tint = dialogMutedColor,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -1203,19 +1221,25 @@ private fun QuickSlotAppPickerDialog(
     }
     val (inFolderApps, otherApps) = sortedGroups
 
+    val adaptiveContrast = LocalAdaptiveContrast.current
     VeilDialog(
         onDismissRequest = onDismiss,
-        isAdaptiveNightActive = LocalAdaptiveContrast.current.isDimOrBedtime,
+        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier
             .fillMaxWidth(0.94f)
             .heightIn(max = 600.dp)
             .testTag("folder_quick_slot_app_picker_dialog"),
     ) {
+        val contentColor = LocalContentColor.current
+        val mutedColor = contentColor.copy(alpha = 0.72f)
+        val hairlineColor = contentColor.copy(alpha = 0.14f)
+
         Text(
             text = stringResource(R.string.folder_quick_slot_app_picker_title),
             style = MaterialTheme.typography.headlineSmall,
-            color = VeilSilver,
+            color = contentColor,
         )
         Spacer(modifier = Modifier.height(10.dp))
         OutlinedTextField(
@@ -1225,21 +1249,21 @@ private fun QuickSlotAppPickerDialog(
             placeholder = {
                 Text(
                     text = stringResource(R.string.drawer_search_placeholder),
-                    color = VeilMutedSilver,
+                    color = mutedColor,
                 )
             },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
-                    tint = VeilMutedSilver,
+                    tint = mutedColor,
                 )
             },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = activeAccent,
-                unfocusedBorderColor = VeilHairline,
-                focusedTextColor = VeilSilver,
-                unfocusedTextColor = VeilSilver,
+                unfocusedBorderColor = hairlineColor,
+                focusedTextColor = contentColor,
+                unfocusedTextColor = contentColor,
                 cursorColor = activeAccent,
             ),
             modifier = Modifier
@@ -1288,7 +1312,7 @@ private fun QuickSlotAppPickerDialog(
                         Text(
                             text = app.label,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = VeilSilver,
+                            color = contentColor,
                             softWrap = true,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -1302,7 +1326,7 @@ private fun QuickSlotAppPickerDialog(
                     Text(
                         text = stringResource(R.string.folder_quick_slot_section_all_apps),
                         style = MaterialTheme.typography.labelMedium,
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
                     )
@@ -1330,7 +1354,7 @@ private fun QuickSlotAppPickerDialog(
                         Text(
                             text = app.label,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = VeilSilver,
+                            color = contentColor,
                             softWrap = true,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -1344,7 +1368,7 @@ private fun QuickSlotAppPickerDialog(
                     Text(
                         text = stringResource(R.string.drawer_empty_results),
                         style = MaterialTheme.typography.bodySmall,
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                         modifier = Modifier.padding(vertical = 16.dp),
                     )
                 }

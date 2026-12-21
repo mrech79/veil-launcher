@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -47,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,15 +56,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SystemWidgetProviderUi
+import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilDialog
-import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilIceCyan
-import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 
 private data class AppWidgetGroup(
@@ -160,20 +157,30 @@ fun WidgetPickerDialog(
     }
 
     val veilTheme = LocalVeilTheme.current
+    val accentColor = LocalVeilAccent.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
     val isSearching = search.isNotBlank()
 
     VeilDialog(
         onDismissRequest = onDismiss,
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isNightActive,
         contentPadding = PaddingValues(20.dp),
         modifier = Modifier
             .fillMaxWidth(0.92f)
             .heightIn(max = 680.dp)
             .testTag("widget_picker_dialog"),
     ) {
+        val contentColor = LocalContentColor.current
+        val mutedColor = contentColor.copy(alpha = 0.72f)
+        val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+
         Text(
             text = stringResource(R.string.picker_widget_title),
             style = MaterialTheme.typography.headlineMedium,
-            color = VeilSilver,
+            color = contentColor,
         )
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -185,19 +192,19 @@ fun WidgetPickerDialog(
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
-                    tint = VeilMutedSilver,
+                    tint = mutedColor,
                 )
             },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = VeilIceCyan,
-                unfocusedBorderColor = VeilHairlineStrong,
-                focusedTextColor = VeilSilver,
-                unfocusedTextColor = VeilSilver,
-                focusedPlaceholderColor = VeilMutedSilver,
-                unfocusedPlaceholderColor = VeilMutedSilver,
-                cursorColor = VeilIceCyan,
+                focusedBorderColor = accentColor,
+                unfocusedBorderColor = hairlineStrongColor,
+                focusedTextColor = contentColor,
+                unfocusedTextColor = contentColor,
+                focusedPlaceholderColor = mutedColor,
+                unfocusedPlaceholderColor = mutedColor,
+                cursorColor = accentColor,
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -218,14 +225,18 @@ fun WidgetPickerDialog(
                     VeilCard(
                         tier = VeilSurfaceTier.ELEVATED,
                         shape = cardShape,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isNightActive,
                         contentPadding = PaddingValues(0.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, VeilIceCyan.copy(alpha = 0.45f), cardShape)
+                            .border(1.dp, accentColor.copy(alpha = 0.45f), cardShape)
                             .clip(cardShape)
                             .clickable { showVeilGallery = true }
                             .testTag("widget_open_veil_gallery_card"),
                     ) {
+                        val cardContentColor = LocalContentColor.current
+                        val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -237,10 +248,10 @@ fun WidgetPickerDialog(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(11.dp))
-                                    .background(VeilIceCyan.copy(alpha = 0.16f))
+                                    .background(accentColor.copy(alpha = 0.16f))
                                     .border(
                                         0.75.dp,
-                                        VeilIceCyan.copy(alpha = 0.35f),
+                                        accentColor.copy(alpha = 0.35f),
                                         RoundedCornerShape(11.dp),
                                     ),
                                 contentAlignment = Alignment.Center,
@@ -248,7 +259,7 @@ fun WidgetPickerDialog(
                                 Icon(
                                     imageVector = Icons.Outlined.Widgets,
                                     contentDescription = null,
-                                    tint = VeilIceCyan,
+                                    tint = accentColor,
                                     modifier = Modifier.size(21.dp),
                                 )
                             }
@@ -257,12 +268,12 @@ fun WidgetPickerDialog(
                                 Text(
                                     text = stringResource(R.string.picker_widget_veil_card_title),
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = VeilSilver,
+                                    color = cardContentColor,
                                 )
                                 Text(
                                     text = stringResource(R.string.picker_widget_veil_card_desc),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = VeilMutedSilver,
+                                    color = cardMutedColor,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -271,7 +282,7 @@ fun WidgetPickerDialog(
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowRight,
                                 contentDescription = stringResource(R.string.picker_widget_veil_card_title),
-                                tint = VeilIceCyan,
+                                tint = accentColor,
                             )
                         }
                     }
@@ -282,7 +293,7 @@ fun WidgetPickerDialog(
                 Text(
                     text = stringResource(R.string.picker_widget_system_section).uppercase(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = VeilIceCyan,
+                    color = accentColor,
                     modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                 )
             }
@@ -292,7 +303,7 @@ fun WidgetPickerDialog(
                     Text(
                         text = stringResource(R.string.picker_widget_no_system),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = VeilMutedSilver,
+                        color = mutedColor,
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                 }
@@ -308,18 +319,25 @@ fun WidgetPickerDialog(
                     VeilCard(
                         tier = VeilSurfaceTier.ELEVATED,
                         shape = groupShape,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isNightActive,
                         contentPadding = PaddingValues(0.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(
                                 if (isExpanded) {
-                                    Modifier.border(1.dp, VeilIceCyan.copy(alpha = 0.45f), groupShape)
+                                    Modifier.border(1.dp, accentColor.copy(alpha = 0.45f), groupShape)
                                 } else {
                                     Modifier
                                 },
                             )
                             .testTag("widget_app_group_${group.packageName}"),
                     ) {
+                        val cardContentColor = LocalContentColor.current
+                        val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
+                        val cardHairlineColor = cardContentColor.copy(alpha = 0.14f)
+                        val cardContainerTint = cardContentColor.copy(alpha = 0.08f)
+
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -336,7 +354,7 @@ fun WidgetPickerDialog(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .background(cardContainerTint)
                                         .padding(4.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -352,7 +370,7 @@ fun WidgetPickerDialog(
                                         Icon(
                                             imageVector = Icons.Outlined.Widgets,
                                             contentDescription = null,
-                                            tint = VeilSilver,
+                                            tint = cardContentColor,
                                             modifier = Modifier.size(22.dp),
                                         )
                                     }
@@ -368,7 +386,7 @@ fun WidgetPickerDialog(
                                         Text(
                                             text = group.appName,
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = VeilSilver,
+                                            color = cardContentColor,
                                             softWrap = true,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
@@ -377,12 +395,12 @@ fun WidgetPickerDialog(
                                         if (group.isWorkProfile) {
                                             Surface(
                                                 shape = RoundedCornerShape(6.dp),
-                                                color = VeilIceCyan.copy(alpha = 0.16f),
+                                                color = accentColor.copy(alpha = 0.16f),
                                             ) {
                                                 Text(
                                                     text = stringResource(R.string.picker_widget_work_badge),
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = VeilIceCyan,
+                                                    color = accentColor,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                 )
                                             }
@@ -391,7 +409,7 @@ fun WidgetPickerDialog(
                                     Text(
                                         text = widgetCountLabel(group.providers.size),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = VeilMutedSilver,
+                                        color = cardMutedColor,
                                     )
                                 }
 
@@ -406,7 +424,7 @@ fun WidgetPickerDialog(
                                     } else {
                                         stringResource(R.string.cd_expand_widget_group, group.appName)
                                     },
-                                    tint = if (isExpanded) VeilIceCyan else VeilMutedSilver,
+                                    tint = if (isExpanded) accentColor else cardMutedColor,
                                 )
                             }
 
@@ -423,7 +441,7 @@ fun WidgetPickerDialog(
                                         .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    HorizontalDivider(color = VeilHairline)
+                                    HorizontalDivider(color = cardHairlineColor)
                                     group.providers.forEach { provider ->
                                         SystemWidgetOptionCard(
                                             provider = provider,
@@ -447,9 +465,11 @@ fun WidgetPickerDialog(
                 VeilPillButton(
                     onClick = onClear,
                     tier = VeilSurfaceTier.SUBTLE,
+                    wallpaperLuminance = wallpaperLuminance,
+                    isAdaptiveNightActive = isNightActive,
                     modifier = Modifier.testTag("widget_picker_clear_btn"),
                 ) {
-                    Text(stringResource(R.string.picker_clear), color = VeilMutedSilver)
+                    Text(stringResource(R.string.picker_clear), color = mutedColor)
                 }
             }
         }
@@ -461,10 +481,16 @@ private fun SystemWidgetOptionCard(
     provider: SystemWidgetProviderUi,
     onClick: () -> Unit,
 ) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val containerTintColor = contentColor.copy(alpha = 0.08f)
+    val accentColor = LocalVeilAccent.current
+
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color.White.copy(alpha = 0.05f),
-        border = BorderStroke(0.75.dp, VeilHairlineStrong),
+        color = containerTintColor,
+        border = BorderStroke(0.75.dp, hairlineStrongColor),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
@@ -485,7 +511,7 @@ private fun SystemWidgetOptionCard(
                 Text(
                     text = provider.label,
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = VeilSilver,
+                    color = contentColor,
                     softWrap = true,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -494,12 +520,12 @@ private fun SystemWidgetOptionCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = VeilIceCyan.copy(alpha = 0.14f),
+                    color = accentColor.copy(alpha = 0.14f),
                 ) {
                     Text(
                         text = provider.sizeLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = VeilIceCyan,
+                        color = accentColor,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                     )
                 }
@@ -509,7 +535,7 @@ private fun SystemWidgetOptionCard(
                 Text(
                     text = provider.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = VeilMutedSilver,
+                    color = mutedColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -521,7 +547,7 @@ private fun SystemWidgetOptionCard(
                         .fillMaxWidth()
                         .heightIn(min = 56.dp, max = 128.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.04f))
+                        .background(contentColor.copy(alpha = 0.06f))
                         .padding(8.dp),
                     contentAlignment = Alignment.Center,
                 ) {

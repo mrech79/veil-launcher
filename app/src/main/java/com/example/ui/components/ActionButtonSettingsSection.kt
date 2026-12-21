@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -80,11 +81,7 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
-import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
@@ -132,10 +129,14 @@ fun ActionButtonSettingsContent(
     onMoveFolderToDesktop: (String) -> Unit,
     onReorderFanFolders: (List<String>) -> Unit,
 ) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineColor = contentColor.copy(alpha = 0.14f)
+
     Text(
         text = stringResource(R.string.settings_cross_pad_hint),
         style = MaterialTheme.typography.bodySmall,
-        color = VeilMutedSilver,
+        color = mutedColor,
         modifier = Modifier.padding(bottom = 10.dp),
     )
 
@@ -230,7 +231,7 @@ fun ActionButtonSettingsContent(
         }
     }
 
-    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+    HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 12.dp))
 
     val isButtonAtDefaultCorner =
         actionButtonHorizontalBias >= 0.995f &&
@@ -244,12 +245,12 @@ fun ActionButtonSettingsContent(
             Text(
                 text = stringResource(R.string.settings_action_button_position_title),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = VeilSilver,
+                color = contentColor,
             )
             Text(
                 text = stringResource(R.string.settings_action_button_position_desc),
                 style = MaterialTheme.typography.bodySmall,
-                color = VeilMutedSilver,
+                color = mutedColor,
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
@@ -264,7 +265,7 @@ fun ActionButtonSettingsContent(
                 Text(
                     text = stringResource(R.string.settings_action_button_reset_pos_btn),
                     style = MaterialTheme.typography.labelLarge,
-                    color = VeilMutedSilver,
+                    color = mutedColor,
                 )
             }
             Spacer(modifier = Modifier.width(4.dp))
@@ -293,7 +294,7 @@ fun ActionButtonSettingsContent(
         }
     }
 
-    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+    HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 12.dp))
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -310,12 +311,12 @@ fun ActionButtonSettingsContent(
             Text(
                 text = stringResource(R.string.settings_action_button_haptic_title),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = VeilSilver,
+                color = contentColor,
             )
             Text(
                 text = stringResource(R.string.settings_action_button_haptic_desc),
                 style = MaterialTheme.typography.bodySmall,
-                color = VeilMutedSilver,
+                color = mutedColor,
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -328,7 +329,7 @@ fun ActionButtonSettingsContent(
         )
     }
 
-    HorizontalDivider(color = VeilHairline.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
+    HorizontalDivider(color = hairlineColor.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -345,12 +346,12 @@ fun ActionButtonSettingsContent(
             Text(
                 text = stringResource(R.string.settings_radial_level2_scroll_sound_title),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = VeilSilver,
+                color = contentColor,
             )
             Text(
                 text = stringResource(R.string.settings_radial_level2_scroll_sound_desc),
                 style = MaterialTheme.typography.bodySmall,
-                color = VeilMutedSilver,
+                color = mutedColor,
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -363,7 +364,7 @@ fun ActionButtonSettingsContent(
         )
     }
 
-    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+    HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 12.dp))
 
     val clampedTierSlideDp = radialTierSlideDistanceDp.coerceIn(
         RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
@@ -382,6 +383,8 @@ fun ActionButtonSettingsContent(
             .fillMaxWidth()
             .testTag("setting_radial_tier_slide_distance_card"),
     ) {
+        val cardContentColor = LocalContentColor.current
+        val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -392,12 +395,12 @@ fun ActionButtonSettingsContent(
                     Text(
                         text = stringResource(R.string.settings_radial_tier_slide_distance_title),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = VeilSilver,
+                        color = cardContentColor,
                     )
                     Text(
                         text = stringResource(R.string.settings_radial_tier_slide_distance_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = VeilMutedSilver,
+                        color = cardMutedColor,
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -418,7 +421,7 @@ fun ActionButtonSettingsContent(
                             Text(
                                 text = stringResource(R.string.settings_radial_tier_slide_distance_reset),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = VeilMutedSilver,
+                                color = cardMutedColor,
                             )
                         }
                     }
@@ -473,12 +476,12 @@ fun ActionButtonSettingsContent(
                 Text(
                     text = stringResource(R.string.settings_radial_tier_slide_distance_shorter),
                     style = MaterialTheme.typography.labelSmall,
-                    color = VeilMutedSilver,
+                    color = cardMutedColor,
                 )
                 Text(
                     text = stringResource(R.string.settings_radial_tier_slide_distance_longer),
                     style = MaterialTheme.typography.labelSmall,
-                    color = VeilMutedSilver,
+                    color = cardMutedColor,
                 )
             }
         }
@@ -495,6 +498,8 @@ fun ActionButtonSettingsContent(
             .fillMaxWidth()
             .testTag("setting_radial_clear_system_shade_card"),
     ) {
+        val cardContentColor = LocalContentColor.current
+        val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -504,12 +509,12 @@ fun ActionButtonSettingsContent(
                 Text(
                     text = stringResource(R.string.settings_radial_clear_system_shade_title),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = VeilSilver,
+                    color = cardContentColor,
                 )
                 Text(
                     text = stringResource(R.string.settings_radial_clear_system_shade_desc),
                     style = MaterialTheme.typography.bodySmall,
-                    color = VeilMutedSilver,
+                    color = cardMutedColor,
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
@@ -523,7 +528,7 @@ fun ActionButtonSettingsContent(
         }
     }
 
-    HorizontalDivider(color = VeilHairline, modifier = Modifier.padding(vertical = 12.dp))
+    HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 12.dp))
 
     val fanFolders = remember(homeFolders) {
         homeFolders.filter { it.folder.showInRadialFan }
@@ -537,7 +542,7 @@ fun ActionButtonSettingsContent(
             Text(
                 text = fanFoldersTitle,
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = VeilSilver,
+                color = contentColor,
             )
             Text(
                 text = if (fanFolders.size > 1) {
@@ -546,7 +551,7 @@ fun ActionButtonSettingsContent(
                     stringResource(R.string.settings_fan_folders_desc)
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = VeilMutedSilver,
+                color = mutedColor,
             )
         }
         Spacer(modifier = Modifier.width(10.dp))
@@ -589,7 +594,7 @@ fun ActionButtonSettingsContent(
             Text(
                 text = stringResource(R.string.settings_fan_folders_empty),
                 style = MaterialTheme.typography.bodySmall,
-                color = VeilMutedSilver,
+                color = LocalContentColor.current.copy(alpha = 0.72f),
             )
         }
     } else {
@@ -770,6 +775,9 @@ private fun ReorderableFanFoldersList(
                     )
                     .testTag("setting_fan_folder_row_${folder.id}"),
             ) {
+                val rowContentColor = LocalContentColor.current
+                val rowMutedColor = rowContentColor.copy(alpha = 0.72f)
+                val rowHairlineColor = rowContentColor.copy(alpha = 0.14f)
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -818,14 +826,14 @@ private fun ReorderableFanFoldersList(
                                 Text(
                                     text = folder.name,
                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = VeilSilver,
+                                    color = rowContentColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = appCountLabel,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = VeilMutedSilver,
+                                    color = rowMutedColor,
                                     maxLines = 1,
                                 )
                             }
@@ -966,14 +974,14 @@ private fun ReorderableFanFoldersList(
                                 Icon(
                                     imageVector = Icons.Rounded.DragIndicator,
                                     contentDescription = null,
-                                    tint = if (isDragged) accentColor else VeilMutedSilver,
+                                    tint = if (isDragged) accentColor else rowMutedColor,
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
                         }
                     }
                     HorizontalDivider(
-                        color = VeilHairline.copy(alpha = 0.55f),
+                        color = rowHairlineColor.copy(alpha = 0.55f),
                         modifier = Modifier.padding(horizontal = 10.dp),
                     )
                     Row(
@@ -1064,12 +1072,15 @@ private fun CrossPadActionNode(
     modifier: Modifier = Modifier,
 ) {
     val veilTheme = LocalVeilTheme.current
-    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
     val isAssigned = app != null
     val nodeShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
     val accentBorderColor = when {
         isAssigned -> accentColor.copy(alpha = 0.62f)
-        isCenter -> VeilHairlineStrong
+        isCenter -> hairlineStrongColor
         else -> Color.Transparent
     }
     Column(
@@ -1080,7 +1091,8 @@ private fun CrossPadActionNode(
             .veilSurface(
                 tier = if (isCenter || isAssigned) VeilSurfaceTier.ELEVATED else VeilSurfaceTier.SUBTLE,
                 shape = nodeShape,
-                isAdaptiveNightActive = isNightActive,
+                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
             )
             .then(
                 if (isAssigned || isCenter) {
@@ -1106,7 +1118,7 @@ private fun CrossPadActionNode(
         Text(
             text = directionLabel.uppercase(),
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = if (isAssigned || isCenter) accentColor else VeilMutedSilver,
+            color = if (isAssigned || isCenter) accentColor else mutedColor,
             maxLines = 1,
         )
         Spacer(modifier = Modifier.height(6.dp))
@@ -1121,7 +1133,7 @@ private fun CrossPadActionNode(
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.labelSmall,
-                color = VeilSilver,
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -1130,14 +1142,14 @@ private fun CrossPadActionNode(
             Icon(
                 imageVector = if (isCenter) Icons.Outlined.TouchApp else Icons.Outlined.Add,
                 contentDescription = null,
-                tint = VeilMutedSilver,
+                tint = mutedColor,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = stringResource(R.string.settings_button_not_assigned),
                 style = MaterialTheme.typography.labelSmall,
-                color = VeilMutedSilver,
+                color = mutedColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
