@@ -343,6 +343,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            if (menuDismissController.isDismissInFlight()) {
+                wasPaused = false
+                return
+            }
             val snapshot = viewModel.uiState.value
             val hasOpenOverlay = menuDismissController.hasActiveOverlays() ||
                 snapshot.isDrawerOpen ||
@@ -364,8 +368,11 @@ class MainActivity : ComponentActivity() {
             val elapsedSinceResume = SystemClock.elapsedRealtime() - lastResumedElapsedMs
             if (!wasPaused && !hasOpenOverlay && elapsedSinceResume > 450L) {
                 viewModel.openDrawer()
+            } else if (hasOpenOverlay) {
+                if (menuDismissController.dismissAll()) {
+                    viewModel.goToHomeScreen()
+                }
             } else {
-                menuDismissController.dismissAll()
                 viewModel.goToHomeScreen()
             }
             wasPaused = false

@@ -5,7 +5,10 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -306,10 +309,6 @@ fun SettingsBottomSheet(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
 ) {
-    BackHandler(enabled = state.isSettingsOpen) {
-        onDismiss()
-    }
-
     val context = LocalContext.current
     val density = LocalDensity.current
     val veilTheme = LocalVeilTheme.current
@@ -328,17 +327,34 @@ fun SettingsBottomSheet(
     }
     val swipeUpThresholdPx = with(density) { 48.dp.toPx() }
     val handleDismissThresholdPx = with(density) { 44.dp.toPx() }
+    var isDismissing by remember(state.isSettingsOpen) { mutableStateOf(false) }
+    var swipeDismissInFlight by remember(state.isSettingsOpen) { mutableStateOf(false) }
     var subDialog by remember { mutableStateOf<SettingsSubDialog?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var expandedGroups by remember { mutableStateOf(emptySet<String>()) }
     val actionButtonBringIntoView = remember { BringIntoViewRequester() }
 
-    VeilDismissAllEffect(
-        enabled = state.isSettingsOpen,
-        onDismiss = {
+    val requestDismiss: () -> Unit = {
+        if (state.isSettingsOpen && !isDismissing) {
+            isDismissing = true
             subDialog = null
             onDismiss()
-        },
+        }
+    }
+    val requestGestureDismiss: () -> Unit = {
+        if (!swipeDismissInFlight) {
+            requestDismiss()
+        }
+    }
+    val latestRequestGestureDismiss by rememberUpdatedState(requestGestureDismiss)
+
+    BackHandler(enabled = state.isSettingsOpen && !isDismissing && !swipeDismissInFlight) {
+        requestDismiss()
+    }
+
+    VeilDismissAllEffect(
+        enabled = state.isSettingsOpen && !isDismissing,
+        onDismiss = requestDismiss,
     )
 
     LaunchedEffect(state.isSettingsOpen, state.settingsTargetGroupId) {
@@ -383,7 +399,7 @@ fun SettingsBottomSheet(
                     pushedUp += -available.y
                     if (pushedUp >= swipeUpThresholdPx) {
                         pushedUp = 0f
-                        onDismiss()
+                        latestRequestGestureDismiss()
                     }
                 } else {
                     pushedUp = 0f
@@ -394,7 +410,7 @@ fun SettingsBottomSheet(
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (available.y < -850f && consumed.y == 0f) {
                     pushedUp = 0f
-                    onDismiss()
+                    latestRequestGestureDismiss()
                 } else {
                     pushedUp = 0f
                 }
@@ -808,103 +824,108 @@ fun SettingsBottomSheet(
         else -> stringResource(R.string.settings_privacy_full)
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .veilBottomHomeSwipeToDismiss(
-                enabled = state.isSettingsOpen,
-                onSwipeUpDismiss = {
-                    subDialog = null
-                    onDismiss()
-                    dismissController.dismissAll()
-                },
-            ),
+    val sheetCornerDp = veilTheme.shape.largeCornerDp.dp
+    val sheetShape = RoundedCornerShape(topStart = sheetCornerDp, topEnd = sheetCornerDp)
+    AnimatedVisibility(
+        visible = state.isSettingsOpen,
+        enter = EnterTransition.None,
+        exit = ExitTransition.None,
+        modifier = Modifier.fillMaxSize(),
     ) {
-        AnimatedVisibility(
-            visible = state.isSettingsOpen,
-            enter = fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
-            exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
-            modifier = Modifier.fillMaxSize(),
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .veilBottomHomeSwipeToDismiss(
+                    enabled = state.isSettingsOpen && !isDismissing && !swipeDismissInFlight,
+                    onSwipeUpDismiss = {
+                        if (state.isSettingsOpen && !isDismissing && !swipeDismissInFlight) {
+                            swipeDismissInFlight = true
+                            subDialog = null
+                            dismissController.dismissAll()
+                        }
+                    },
+                ),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .animateEnterExit(
+                        enter = fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
+                        exit = fadeOut(animationSpec = tween(160)),
+                    )
                     .background(Color.Black.copy(alpha = 0.52f))
                     .clickable(
+                        enabled = state.isSettingsOpen && !isDismissing && !swipeDismissInFlight,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onDismiss,
+                        onClick = requestDismiss,
                     ),
             )
-        }
 
-        val sheetCornerDp = veilTheme.shape.largeCornerDp.dp
-        val sheetShape = RoundedCornerShape(topStart = sheetCornerDp, topEnd = sheetCornerDp)
-        AnimatedVisibility(
-            visible = state.isSettingsOpen,
-            enter = slideInVertically(
-                initialOffsetY = { it },
-                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
-            ) + fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
-            exit = slideOutVertically(
-                targetOffsetY = { it },
-                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
-            ) + fadeOut(
-                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-            ),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .widthIn(max = 600.dp)
-                .windowInsetsPadding(
-                    WindowInsets.statusBars
-                        .union(WindowInsets.displayCutout)
-                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                )
-                .padding(top = 12.dp),
-        ) {
-            CompositionLocalProvider(LocalContentColor provides sheetVisuals.effectiveContentColor) {
-                val contentColor = LocalContentColor.current
-                val mutedColor = contentColor.copy(alpha = 0.72f)
-                val hairlineColor = contentColor.copy(alpha = 0.14f)
-                val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
-                val containerTintColor = contentColor.copy(alpha = 0.08f)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .widthIn(max = 600.dp)
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    )
+                    .padding(top = 12.dp)
+                    .animateEnterExit(
+                        enter = slideInVertically(
+                            initialOffsetY = { it },
+                            animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                        ) + fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
+                        exit = slideOutVertically(
+                            targetOffsetY = { it / 4 },
+                            animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+                        ) + fadeOut(animationSpec = tween(160)),
+                    ),
+            ) {
+                CompositionLocalProvider(LocalContentColor provides sheetVisuals.effectiveContentColor) {
+                    val contentColor = LocalContentColor.current
+                    val mutedColor = contentColor.copy(alpha = 0.72f)
+                    val hairlineColor = contentColor.copy(alpha = 0.14f)
+                    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+                    val containerTintColor = contentColor.copy(alpha = 0.08f)
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .veilSurface(
-                            tier = VeilSurfaceTier.OVERLAY,
-                            shape = sheetShape,
-                            wallpaperLuminance = wallpaperLuma,
-                            isAdaptiveNightActive = isNightActive,
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
-                        .testTag("settings_bottom_sheet"),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .pointerInput(handleDismissThresholdPx) {
-                                var dragY = 0f
-                                detectVerticalDragGestures(
-                                    onDragStart = { dragY = 0f },
-                                    onVerticalDrag = { _, dragAmount ->
-                                        dragY += dragAmount
-                                        if (dragY >= handleDismissThresholdPx) {
-                                            dragY = 0f
-                                            onDismiss()
-                                        }
-                                    },
-                                    onDragEnd = { dragY = 0f },
-                                    onDragCancel = { dragY = 0f },
-                                )
-                            }
+                            .veilSurface(
+                                tier = VeilSurfaceTier.OVERLAY,
+                                shape = sheetShape,
+                                wallpaperLuminance = wallpaperLuma,
+                                isAdaptiveNightActive = isNightActive,
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                            )
+                            .testTag("settings_bottom_sheet"),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pointerInput(handleDismissThresholdPx) {
+                                    var dragY = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = { dragY = 0f },
+                                        onVerticalDrag = { _, dragAmount ->
+                                            dragY += dragAmount
+                                            if (dragY >= handleDismissThresholdPx) {
+                                                dragY = 0f
+                                                latestRequestGestureDismiss()
+                                            }
+                                        },
+                                        onDragEnd = { dragY = 0f },
+                                        onDragCancel = { dragY = 0f },
+                                    )
+                                }
                             .padding(top = 12.dp, bottom = 8.dp),
                     ) {
                         Box(
@@ -1002,7 +1023,7 @@ fun SettingsBottomSheet(
                             .testTag("settings_top_bar_wake_alarm_switch"),
                     )
                 }
-                IconButton(onClick = onDismiss) {
+                IconButton(onClick = requestGestureDismiss) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = stringResource(R.string.picker_done),
@@ -2387,6 +2408,7 @@ fun SettingsBottomSheet(
                     tint = mutedColor,
                 )
             }
+                        }
                     }
                 }
             }

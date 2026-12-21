@@ -8,6 +8,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -170,6 +172,29 @@ fun WallpaperStyleDialog(
     }
     var selectedTarget by remember(displayPendingDraft) { mutableStateOf(WallpaperTarget.BOTH) }
     var activeCollectionModalKind by remember { mutableStateOf<WallpaperCollectionKind?>(null) }
+    var retainedCollectionModalKind by remember { mutableStateOf<WallpaperCollectionKind?>(null) }
+    if (activeCollectionModalKind != null) {
+        retainedCollectionModalKind = activeCollectionModalKind
+    }
+    LaunchedEffect(visible) {
+        if (!visible) {
+            activeCollectionModalKind = null
+        }
+    }
+    var isDismissing by remember(visible) { mutableStateOf(false) }
+    var swipeDismissInFlight by remember(visible) { mutableStateOf(false) }
+    val requestDismiss: () -> Unit = {
+        if (visible && !isDismissing) {
+            isDismissing = true
+            activeCollectionModalKind = null
+            onDismiss()
+        }
+    }
+    val requestGestureDismiss: () -> Unit = {
+        if (!swipeDismissInFlight) {
+            requestDismiss()
+        }
+    }
 
     val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(50),
@@ -204,7 +229,10 @@ fun WallpaperStyleDialog(
     }
 
     val dismissController = LocalVeilMenuDismissController.current
-    VeilDismissAllEffect(enabled = visible, onDismiss = onDismiss)
+    VeilDismissAllEffect(
+        enabled = visible && !isDismissing,
+        onDismiss = requestDismiss,
+    )
 
     AnimatedVisibility(
         visible = visible,
@@ -214,11 +242,11 @@ fun WallpaperStyleDialog(
             .fillMaxSize()
             .zIndex(35f),
     ) {
-        BackHandler(enabled = visible) {
+        BackHandler(enabled = visible && !isDismissing && !swipeDismissInFlight) {
             if (displayPendingDraft != null) {
                 onDiscardDraft()
             } else {
-                onDismiss()
+                requestDismiss()
             }
         }
 
@@ -228,9 +256,13 @@ fun WallpaperStyleDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .veilBottomHomeSwipeToDismiss(
+                    enabled = visible && !isDismissing && !swipeDismissInFlight,
                     onSwipeUpDismiss = {
-                        onDismiss()
-                        dismissController.dismissAll()
+                        if (visible && !isDismissing && !swipeDismissInFlight) {
+                            swipeDismissInFlight = true
+                            activeCollectionModalKind = null
+                            dismissController.dismissAll()
+                        }
                     },
                 )
                 .clickable(
@@ -240,18 +272,19 @@ fun WallpaperStyleDialog(
                 )
                 .testTag("wallpaper_style_dialog"),
         ) {
-            Box(
-                contentAlignment = Alignment.TopCenter,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(
-                        WindowInsets.statusBars
-                            .union(WindowInsets.displayCutout)
-                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                    )
-                    .navigationBarsPadding()
-                    .padding(top = 10.dp),
-            ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    contentAlignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(
+                            WindowInsets.statusBars
+                                .union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        )
+                        .navigationBarsPadding()
+                        .padding(top = 10.dp),
+                ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -336,7 +369,7 @@ fun WallpaperStyleDialog(
                         }
 
                         IconButton(
-                            onClick = onDismiss,
+                            onClick = requestGestureDismiss,
                             modifier = Modifier.testTag("wallpaper_style_close_btn"),
                         ) {
                             Icon(
@@ -454,6 +487,7 @@ fun WallpaperStyleDialog(
                         )
                     }
                 }
+                }
 
                 if (isBusy) {
                     Box(
@@ -485,48 +519,60 @@ fun WallpaperStyleDialog(
                         }
                     }
                 }
-                val openModalKind = activeCollectionModalKind
-                if (openModalKind != null && displayPendingDraft == null) {
-                    val isPhotoModal = openModalKind == WallpaperCollectionKind.PHOTOS
-                    WallpaperCollectionManagerModal(
-                        kind = openModalKind,
-                        itemPaths = if (isPhotoModal) hubState.photoPoolPaths else hubState.effectiveVideoPaths(),
-                        itemNames = if (isPhotoModal) hubState.photoPoolNames else hubState.effectiveVideoNames(),
-                        activeIndex = if (isPhotoModal) hubState.activePhotoIndex else hubState.activeVideoIndex,
-                        isCollectionActive = if (isPhotoModal) {
-                            hubState.sourceKind == com.example.model.WallpaperSourceKind.UPLOADED_PHOTOS
-                        } else {
-                            hubState.sourceKind == com.example.model.WallpaperSourceKind.VIDEO
-                        },
-                        isSolarShuffle = if (isPhotoModal) hubState.isPhotoSolarShuffle else hubState.isVideoSolarShuffle,
-                        brightnessScores = if (isPhotoModal) {
-                            hubState.photoBrightnessScores
-                        } else {
-                            hubState.videoBrightnessScores
-                        },
-                        isBusy = isBusy,
-                        accentColor = accentColor,
-                        dayNightSplitPercent = hubState.dayNightSplitPercent,
-                        onDayNightSplitChange = onSetDayNightSplitPercent,
-                        onSelectItem = { idx ->
-                            if (isPhotoModal) onSelectPhotoFromCollection(idx) else onSelectVideoFromCollection(idx)
-                        },
-                        onRemoveItem = { idx ->
-                            if (isPhotoModal) onRemovePhotoFromCollection(idx) else onRemoveVideoFromCollection(idx)
-                        },
-                        onAddMore = {
-                            if (isPhotoModal) {
-                                appendPhotoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
+
+                val isCollectionModalVisible = activeCollectionModalKind != null && displayPendingDraft == null
+                AnimatedVisibility(
+                    visible = isCollectionModalVisible,
+                    enter = fadeIn(animationSpec = tween(150)) +
+                        scaleIn(initialScale = 0.96f, animationSpec = tween(150)),
+                    exit = fadeOut(animationSpec = tween(150)) +
+                        scaleOut(targetScale = 0.96f, animationSpec = tween(150)),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    val modalKind = activeCollectionModalKind ?: retainedCollectionModalKind
+                    if (modalKind != null) {
+                        val isPhotoModal = modalKind == WallpaperCollectionKind.PHOTOS
+                        WallpaperCollectionManagerModal(
+                            kind = modalKind,
+                            itemPaths = if (isPhotoModal) hubState.photoPoolPaths else hubState.effectiveVideoPaths(),
+                            itemNames = if (isPhotoModal) hubState.photoPoolNames else hubState.effectiveVideoNames(),
+                            activeIndex = if (isPhotoModal) hubState.activePhotoIndex else hubState.activeVideoIndex,
+                            isCollectionActive = if (isPhotoModal) {
+                                hubState.sourceKind == com.example.model.WallpaperSourceKind.UPLOADED_PHOTOS
                             } else {
-                                appendVideoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
-                                )
-                            }
-                        },
-                        onDismiss = { activeCollectionModalKind = null },
-                    )
+                                hubState.sourceKind == com.example.model.WallpaperSourceKind.VIDEO
+                            },
+                            isSolarShuffle = if (isPhotoModal) hubState.isPhotoSolarShuffle else hubState.isVideoSolarShuffle,
+                            brightnessScores = if (isPhotoModal) {
+                                hubState.photoBrightnessScores
+                            } else {
+                                hubState.videoBrightnessScores
+                            },
+                            isBusy = isBusy,
+                            accentColor = accentColor,
+                            dayNightSplitPercent = hubState.dayNightSplitPercent,
+                            onDayNightSplitChange = onSetDayNightSplitPercent,
+                            onSelectItem = { idx ->
+                                if (isPhotoModal) onSelectPhotoFromCollection(idx) else onSelectVideoFromCollection(idx)
+                            },
+                            onRemoveItem = { idx ->
+                                if (isPhotoModal) onRemovePhotoFromCollection(idx) else onRemoveVideoFromCollection(idx)
+                            },
+                            onAddMore = {
+                                if (isPhotoModal) {
+                                    appendPhotoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                } else {
+                                    appendVideoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+                                    )
+                                }
+                            },
+                            onDismiss = { activeCollectionModalKind = null },
+                            backHandlerEnabled = isCollectionModalVisible,
+                        )
+                    }
                 }
             }
         }

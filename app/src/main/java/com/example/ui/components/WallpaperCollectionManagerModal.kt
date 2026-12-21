@@ -1,15 +1,13 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
-import android.os.Build
-import android.view.Gravity
-import android.view.ViewGroup
-import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +27,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -62,7 +59,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,20 +71,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.WallpaperShuffleResolver
 import com.example.ui.theme.LocalAdaptiveContrast
@@ -133,6 +122,7 @@ internal fun WallpaperCollectionManagerModal(
     onRemoveItem: (Int) -> Unit,
     onAddMore: () -> Unit,
     onDismiss: () -> Unit,
+    backHandlerEnabled: Boolean = true,
 ) {
     val activeTheme = LocalVeilTheme.current
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -167,84 +157,43 @@ internal fun WallpaperCollectionManagerModal(
     }
     val subtitle = if (modeLabel != null) "$countLabel • $modeLabel" else countLabel
 
-    val parentDensity = LocalDensity.current
-    val parentTopSafeInsetDp = with(parentDensity) {
-        WindowInsets.statusBars
-            .union(WindowInsets.displayCutout)
-            .getTop(parentDensity)
-            .toDp()
-    }
+    BackHandler(enabled = backHandlerEnabled, onBack = onDismiss)
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.65f))
+            .clickable(
+                enabled = backHandlerEnabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            )
+            .windowInsetsPadding(
+                WindowInsets.statusBars
+                    .union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            )
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
     ) {
-        val dialogView = LocalView.current
-        SideEffect {
-            val win = (dialogView.parent as? DialogWindowProvider)?.window
-            if (win != null) {
-                WindowCompat.setDecorFitsSystemWindows(win, false)
-                win.setLayout(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                win.setGravity(Gravity.FILL)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val lp = win.attributes
-                    lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    } else {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-                    win.attributes = lp
-                }
-                @Suppress("DEPRECATION")
-                win.statusBarColor = android.graphics.Color.TRANSPARENT
-                @Suppress("DEPRECATION")
-                win.navigationBarColor = android.graphics.Color.TRANSPARENT
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    win.isNavigationBarContrastEnforced = false
-                }
-                ViewCompat.requestApplyInsets(win.decorView)
-            }
-        }
-
-        val dialogDensity = LocalDensity.current
-        val dialogTopSafeInsetDp = with(dialogDensity) {
-            WindowInsets.statusBars
-                .union(WindowInsets.displayCutout)
-                .getTop(dialogDensity)
-                .toDp()
-        }
-        val fallbackExtraTopDp = (parentTopSafeInsetDp - dialogTopSafeInsetDp).coerceAtLeast(0.dp)
-
-        Box(
-            contentAlignment = Alignment.Center,
+        Surface(
+            shape = ModalContainerShape,
+            color = surfaceColor,
+            contentColor = onSurfaceColor,
+            border = BorderStroke(1.dp, VeilHairlineStrong),
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.65f))
-                .windowInsetsPadding(
-                    WindowInsets.statusBars
-                        .union(WindowInsets.displayCutout)
-                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                .fillMaxWidth()
+                .widthIn(max = 560.dp)
+                .fillMaxHeight(0.84f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
                 )
-                .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = fallbackExtraTopDp + 12.dp, bottom = 20.dp),
+                .testTag("wallpaper_collection_manager_modal"),
         ) {
-            Surface(
-                shape = ModalContainerShape,
-                color = surfaceColor,
-                contentColor = onSurfaceColor,
-                border = BorderStroke(1.dp, VeilHairlineStrong),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 560.dp)
-                    .fillMaxHeight(0.84f)
-                    .testTag("wallpaper_collection_manager_modal"),
-            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -573,7 +522,6 @@ internal fun WallpaperCollectionManagerModal(
             }
         }
     }
-}
 
 @Composable
 private fun CollectionSectionHeader(

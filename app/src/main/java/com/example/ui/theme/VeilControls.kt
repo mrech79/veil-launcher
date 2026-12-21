@@ -99,6 +99,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -603,24 +604,60 @@ fun VeilSlider(
  * when the system home gesture fires (`MainActivity.onNewIntent`) or via the bottom-center
  * swipe-up fallback near the navigation bar.
  */
-class VeilMenuDismissController {
+class VeilMenuDismissController(
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val dismissCooldownMs: Long = DEFAULT_DISMISS_COOLDOWN_MS,
+) {
     private val _dismissAllEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val dismissAllEvents: SharedFlow<Unit> = _dismissAllEvents.asSharedFlow()
 
     private val activeOverlayCount = AtomicInteger(0)
+    private val lastDismissAllElapsedMs = AtomicLong(Long.MIN_VALUE)
 
     fun hasActiveOverlays(): Boolean = activeOverlayCount.get() > 0
 
+    /**
+     * Returns true while a recently dispatched [dismissAll] close transition is still settling,
+     * allowing callers such as `MainActivity.onNewIntent` to treat colliding system Home
+     * gestures as idempotent no-ops instead of snapping animations or opening the drawer.
+     */
+    fun isDismissInFlight(): Boolean {
+        val lastMs = lastDismissAllElapsedMs.get()
+        if (lastMs == Long.MIN_VALUE) return false
+        return (nowMs() - lastMs) in 0L until dismissCooldownMs
+    }
+
     fun registerOverlay() {
         activeOverlayCount.incrementAndGet()
+        lastDismissAllElapsedMs.set(Long.MIN_VALUE)
     }
 
     fun unregisterOverlay() {
         activeOverlayCount.updateAndGet { count -> (count - 1).coerceAtLeast(0) }
     }
 
-    fun dismissAll() {
-        _dismissAllEvents.tryEmit(Unit)
+    /**
+     * Emits a global dismiss-all event at most once per active close window so back-to-back
+     * swipe-up + system Home gesture triggers remain idempotent.
+     *
+     * @return `true` if a new dismiss-all event was emitted, `false` if a dismiss is already in flight.
+     */
+    fun dismissAll(): Boolean {
+        val now = nowMs()
+        while (true) {
+            val previous = lastDismissAllElapsedMs.get()
+            if (previous != Long.MIN_VALUE && (now - previous) in 0L until dismissCooldownMs) {
+                return false
+            }
+            if (lastDismissAllElapsedMs.compareAndSet(previous, now)) {
+                _dismissAllEvents.tryEmit(Unit)
+                return true
+            }
+        }
+    }
+
+    companion object {
+        const val DEFAULT_DISMISS_COOLDOWN_MS: Long = 380L
     }
 }
 
@@ -630,7 +667,7 @@ val LocalVeilMenuDismissController = staticCompositionLocalOf<VeilMenuDismissCon
 
 /**
  * Registers an active Veil menu/dialog/overlay with [LocalVeilMenuDismissController] and invokes
- * [onDismiss] whenever a global dismiss-all event is emitted.
+ * [onDismiss] at most once per active open session whenever a global dismiss-all event is emitted.
  */
 @Composable
 fun VeilDismissAllEffect(
@@ -639,6 +676,7 @@ fun VeilDismissAllEffect(
 ) {
     val controller = LocalVeilMenuDismissController.current
     val currentOnDismiss by rememberUpdatedState(onDismiss)
+    var dismissedInSession by remember(controller, enabled) { mutableStateOf(false) }
     DisposableEffect(controller, enabled) {
         if (!enabled) return@DisposableEffect onDispose {}
         controller.registerOverlay()
@@ -649,7 +687,10 @@ fun VeilDismissAllEffect(
     LaunchedEffect(controller, enabled) {
         if (!enabled) return@LaunchedEffect
         controller.dismissAllEvents.collect {
-            currentOnDismiss()
+            if (!dismissedInSession) {
+                dismissedInSession = true
+                currentOnDismiss()
+            }
         }
     }
 }
@@ -814,7 +855,6 @@ fun VeilDialog(
                 .fillMaxSize()
                 .veilBottomHomeSwipeToDismiss(
                     onSwipeUpDismiss = {
-                        latestOnDismiss()
                         dismissController.dismissAll()
                     },
                 ),
