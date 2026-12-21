@@ -85,6 +85,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -103,6 +104,7 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.ContactBubbleThread
 import com.example.model.QuickReplyBubbleDefaults
+import com.example.service.VeilNotificationListener
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
@@ -241,7 +243,8 @@ fun QuickReplyContactBubblesOverlay(
         val estimatedCardHeightPx = if (cardSizePx.height > 0) {
             cardSizePx.height.toFloat()
         } else {
-            with(density) { 172.dp.toPx() }
+            val fallbackHeightDp = if (expandedBubble?.messageText.isNullOrBlank()) 124.dp else 172.dp
+            with(density) { fallbackHeightDp.toPx() }
         }
         val bottomSafePx = maxOf(navBottomPx, imeBottomPx) + with(density) { 14.dp.toPx() }
         val maxBubbleBottomPx = minOf(maxAnchorYPx + bubbleSizePx, containerHeightPx - bottomSafePx)
@@ -703,36 +706,38 @@ fun QuickReplyContactBubblesOverlay(
                             .padding(vertical = 10.dp)
                             .testTag("quick_reply_inner_container_${activeBubble.threadId}"),
                     ) {
-                        // Incoming message preview area: ONLY header name/time & this section open the messaging app
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClickLabel = openConversationLabel,
-                                    onClick = {
-                                        if (!isCardDismissing) {
-                                            latestOnOpenConversation(latestActiveBubble)
-                                        }
-                                    },
-                                )
-                                .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
-                                .testTag("quick_reply_preview_area_${activeBubble.threadId}"),
-                        ) {
-                            Text(
-                                text = activeBubble.messageText,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 14.5.sp,
-                                    lineHeight = 20.sp,
-                                ),
-                                color = primaryInk.copy(alpha = 0.92f),
-                                maxLines = 5,
-                                overflow = TextOverflow.Ellipsis,
+                        // Incoming message preview area: ONLY rendered when an actual incoming message exists.
+                        if (activeBubble.messageText.isNotBlank()) {
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState()),
-                            )
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClickLabel = openConversationLabel,
+                                        onClick = {
+                                            if (!isCardDismissing) {
+                                                latestOnOpenConversation(latestActiveBubble)
+                                            }
+                                        },
+                                    )
+                                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                                    .testTag("quick_reply_preview_area_${activeBubble.threadId}"),
+                            ) {
+                                Text(
+                                    text = activeBubble.messageText,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 14.5.sp,
+                                        lineHeight = 20.sp,
+                                    ),
+                                    color = primaryInk.copy(alpha = 0.92f),
+                                    maxLines = 5,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState()),
+                                )
+                            }
                         }
 
                         // Bottom attachment + input pill + Microphone + Send buttons.
@@ -873,6 +878,7 @@ fun QuickReplyContactBubblesOverlay(
                                             )
                                             .testTag("quick_reply_input_container_${activeBubble.threadId}"),
                                     ) {
+                                        val placeholderText = rememberQuickReplyComposerPlaceholder(activeBubble)
                                         BasicTextField(
                                             value = draftText,
                                             onValueChange = { value ->
@@ -908,7 +914,7 @@ fun QuickReplyContactBubblesOverlay(
                                                 ) {
                                                     if (draftText.isEmpty()) {
                                                         Text(
-                                                            text = stringResource(R.string.quick_reply_type_message),
+                                                            text = placeholderText,
                                                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                                                             color = secondaryInk.copy(alpha = 0.85f),
                                                             maxLines = 1,
@@ -1423,3 +1429,32 @@ private fun rememberRelativeTimestampLabel(timestampMs: Long): String {
         else -> "${diffDays}d"
     }
 }
+
+@Composable
+private fun rememberQuickReplyComposerPlaceholder(bubble: ContactBubbleThread): String {
+    val context = LocalContext.current
+    val resolvedChannel = remember(
+        bubble.threadId,
+        bubble.hasReplyAction,
+        bubble.replyChannelName,
+        bubble.packageName,
+    ) {
+        bubble.replyChannelName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (bubble.hasReplyAction) {
+                VeilNotificationListener.resolveAppDisplayName(context, bubble.packageName)
+            } else {
+                VeilNotificationListener.resolveDefaultMessagingChannelName(context)
+            }
+    }
+    return when {
+        bubble.hasReplyAction && !resolvedChannel.isNullOrBlank() ->
+            stringResource(R.string.quick_reply_placeholder_reply_via, resolvedChannel)
+        bubble.hasReplyAction ->
+            stringResource(R.string.quick_reply_placeholder_reply_fallback)
+        !resolvedChannel.isNullOrBlank() ->
+            stringResource(R.string.quick_reply_placeholder_send_via, resolvedChannel)
+        else ->
+            stringResource(R.string.quick_reply_placeholder_message_fallback)
+    }
+}
+

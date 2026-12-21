@@ -336,6 +336,8 @@ class LauncherViewModel(
                         msg.conversationId?.trim()?.takeIf { it.isNotEmpty() }
                             ?: msg.conversationTitle.trim().takeIf { it.isNotEmpty() }
                     }.toSet(),
+                    hasReplyAction = true,
+                    replyChannelName = latestMsg.replyChannelName,
                 )
             }.sortedByDescending { it.timestampMs }
         } else {
@@ -387,6 +389,8 @@ class LauncherViewModel(
                         msg.conversationId?.trim()?.takeIf { it.isNotEmpty() }
                             ?: msg.conversationTitle.trim().takeIf { it.isNotEmpty() }
                     }.toSet(),
+                    hasReplyAction = true,
+                    replyChannelName = latestMsg.replyChannelName,
                 )
             }
         } else {
@@ -4619,13 +4623,15 @@ class LauncherViewModel(
             senderName = displayName,
             initials = initials,
             photoBitmap = deviceContact?.photoBitmap,
-            messageText = appContext.getString(R.string.quick_reply_start_message_hint, displayName),
+            messageText = "",
             timestampMs = System.currentTimeMillis(),
             unreadCount = 0,
             latestSbnKey = "",
             sbnKeys = emptyList(),
             packageName = "",
             hasMarkAsReadAction = false,
+            hasReplyAction = false,
+            replyChannelName = VeilNotificationListener.resolveDefaultMessagingChannelName(appContext),
         )
         interactionStateFlow.update { current ->
             current.copy(

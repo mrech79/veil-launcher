@@ -913,6 +913,8 @@ data class ContactBubbleThread(
     val packageName: String,
     val hasMarkAsReadAction: Boolean = false,
     val conversationIds: Set<String> = emptySet(),
+    val hasReplyAction: Boolean = latestSbnKey.isNotBlank() || sbnKeys.any { it.isNotBlank() },
+    val replyChannelName: String? = null,
 )
 
 @Immutable

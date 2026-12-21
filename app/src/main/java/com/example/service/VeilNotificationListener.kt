@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -28,6 +29,7 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.UserManager
 import android.provider.Settings
+import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.widget.Toast
@@ -85,6 +87,7 @@ data class ReplyableMessagingNotification(
     val markAsReadAction: Notification.Action?,
     val contentIntent: PendingIntent? = null,
     val conversationId: String? = null,
+    val replyChannelName: String? = null,
 )
 
 data class NotificationListenerSnapshot(
@@ -1134,6 +1137,18 @@ class VeilNotificationListener : NotificationListenerService() {
             } else {
                 null
             }
+            val channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                notification.channelId?.trim()?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+            val replyChannelName = resolveNotificationReplyChannelName(
+                context = context,
+                packageName = pkg,
+                replyAction = replyAction,
+                extras = extras,
+                channelId = channelId,
+            )
             return ReplyableMessagingNotification(
                 sbnKey = key,
                 packageName = pkg,
@@ -1150,7 +1165,84 @@ class VeilNotificationListener : NotificationListenerService() {
                 markAsReadAction = markAsReadAction,
                 contentIntent = notification.contentIntent,
                 conversationId = shortcutId ?: conversationTitle.ifBlank { null },
+                replyChannelName = replyChannelName,
             )
+        }
+
+        private val RCS_TOKEN_REGEX = Regex("""(^|[^A-Za-z0-9])rcs([^A-Za-z0-9]|$)""", RegexOption.IGNORE_CASE)
+        private val SMS_TOKEN_REGEX = Regex("""(^|[^A-Za-z0-9])sms([^A-Za-z0-9]|$)""", RegexOption.IGNORE_CASE)
+        private val MMS_TOKEN_REGEX = Regex("""(^|[^A-Za-z0-9])mms([^A-Za-z0-9]|$)""", RegexOption.IGNORE_CASE)
+
+        internal fun resolveNotificationReplyChannelName(
+            context: Context,
+            packageName: String,
+            replyAction: Notification.Action,
+            extras: Bundle,
+            channelId: String? = null,
+        ): String? {
+            val candidates = buildList {
+                replyAction.remoteInputs?.forEach { input ->
+                    input.label?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                }
+                extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
+                    ?.toString()
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let(::add)
+                extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)
+                    ?.toString()
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let(::add)
+                replyAction.title?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                channelId?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+            }
+            for (candidate in candidates) {
+                when {
+                    RCS_TOKEN_REGEX.containsMatchIn(candidate) -> return "RCS"
+                    SMS_TOKEN_REGEX.containsMatchIn(candidate) ||
+                        candidate.contains("text message", ignoreCase = true) -> return "SMS"
+                    MMS_TOKEN_REGEX.containsMatchIn(candidate) -> return "MMS"
+                }
+            }
+            return resolveAppDisplayName(context, packageName)
+        }
+
+        internal fun resolveAppDisplayName(context: Context, packageName: String): String? {
+            val cleanPackage = packageName.trim()
+            if (cleanPackage.isEmpty()) return null
+            return runCatching {
+                val appInfo = context.packageManager.getApplicationInfo(cleanPackage, 0)
+                context.packageManager.getApplicationLabel(appInfo)
+                    .toString()
+                    .trim()
+                    .takeIf { it.isNotEmpty() }
+            }.getOrNull()
+        }
+
+        internal fun resolveDefaultMessagingChannelName(context: Context): String? {
+            val defaultSmsPackage = runCatching {
+                Telephony.Sms.getDefaultSmsPackage(context)
+            }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+
+            val smsIntentPackage = runCatching {
+                val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
+                context.packageManager
+                    .resolveActivity(smsIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                    ?.activityInfo
+                    ?.packageName
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() && it != "android" }
+            }.getOrNull()
+
+            if (defaultSmsPackage != null || smsIntentPackage != null) {
+                return "SMS"
+            }
+
+            val hasTelephony = runCatching {
+                context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+            }.getOrDefault(false)
+            return if (hasTelephony) "SMS" else null
         }
 
         private fun extractMessageSenderName(bundle: Bundle): String {

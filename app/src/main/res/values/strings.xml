@@ -497,7 +497,10 @@
     <string name="picker_contacts_search">Search name or number…</string>
     <string name="picker_contacts_empty">No contacts found</string>
     <string name="picker_contacts_no_phone">Saved contact</string>
-    <string name="quick_reply_type_message">Type a message…</string>
+    <string name="quick_reply_placeholder_reply_via">Reply via %1$s</string>
+    <string name="quick_reply_placeholder_send_via">Send message via %1$s</string>
+    <string name="quick_reply_placeholder_reply_fallback">Reply…</string>
+    <string name="quick_reply_placeholder_message_fallback">Message…</string>
     <string name="quick_reply_time_now">Now</string>
     <string name="quick_reply_speech_prompt">Dictate your reply</string>
     <string name="quick_reply_speech_unavailable">Speech recognition is unavailable on this device</string>
@@ -828,5 +831,4 @@
     <string name="radial_menu_slide_up_shortcuts">Slide ↑ for Shortcuts</string>
     <string name="radial_menu_level2_scrub_hint">Slide ←→ · ↓ Back</string>
     <string name="radial_menu_level2_alerts_hint">Slide ↑ Alerts · ↓ Back</string>
-    <string name="quick_reply_start_message_hint">Start a message to %1$s</string>
 </resources>
