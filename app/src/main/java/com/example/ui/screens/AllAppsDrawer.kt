@@ -46,14 +46,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -144,13 +141,10 @@ import com.example.model.AppsLoadState
 import com.example.model.DeviceContact
 import com.example.model.DrawerProfileFilter
 import com.example.model.FolderPopupDefaults
-import com.example.model.FolderPopupLayout
 import com.example.model.UnifiedVeilColorScale
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
-import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilComponentKeys
@@ -182,7 +176,6 @@ fun AllAppsDrawer(
     autoOpenKeyboard: Boolean = false,
     popupLayout: String = FolderPopupDefaults.DEFAULT_LAYOUT,
     showAppNames: Boolean = true,
-    popupOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     sectionTopOffsetDp: Float = 12f,
     appIconColorArgb: Long? = null,
     labelFontColorArgb: Long? = null,
@@ -238,13 +231,9 @@ fun AllAppsDrawer(
         ) + fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
         modifier = modifier,
     ) {
-        val listState = rememberLazyListState()
         val gridState = rememberLazyGridState()
-        val isTileLayout = popupLayout == FolderPopupLayout.TILE
         val safeTileColumns = 4
         val adaptiveContrast = LocalAdaptiveContrast.current
-        val surfaceStyle = LocalSurfaceStyle.current
-        val isLightWallpaper = LocalIsLightWallpaper.current
         val masterAccentColor = LocalMasterAccentColor.current
         val drawerVisuals = remember(veilTheme, adaptiveContrast) {
             resolveVeilSurfaceVisuals(
@@ -402,7 +391,7 @@ fun AllAppsDrawer(
             searchQuery.any { it.isLetter() }
 
         // Allow pulling down at top OR swiping up at bottom/overscroll to return to Home screen
-        val drawerNestedScroll = remember(isTileLayout, listState, gridState, swipeUpThresholdPx) {
+        val drawerNestedScroll = remember(gridState, swipeUpThresholdPx) {
             var pulledDown = 0f
             var pushedUp = 0f
             var closedOnDrag = false
@@ -412,18 +401,9 @@ fun AllAppsDrawer(
                     available: Offset,
                     source: NestedScrollSource,
                 ): Offset {
-                    val atTop = if (isTileLayout) {
-                        gridState.firstVisibleItemIndex == 0 &&
-                            gridState.firstVisibleItemScrollOffset == 0
-                    } else {
-                        listState.firstVisibleItemIndex == 0 &&
-                            listState.firstVisibleItemScrollOffset == 0
-                    }
-                    val atBottom = if (isTileLayout) {
-                        !gridState.canScrollForward
-                    } else {
-                        !listState.canScrollForward
-                    }
+                    val atTop = gridState.firstVisibleItemIndex == 0 &&
+                        gridState.firstVisibleItemScrollOffset == 0
+                    val atBottom = !gridState.canScrollForward
                     if (atTop && source == NestedScrollSource.UserInput && available.y > 0f && consumed.y == 0f) {
                         pulledDown += available.y
                         pushedUp = 0f
@@ -464,7 +444,6 @@ fun AllAppsDrawer(
 
         val drawerTopCorner = veilTheme.shape.largeCornerDp.coerceAtLeast(18f).dp
         val drawerSheetShape = RoundedCornerShape(topStart = drawerTopCorner, topEnd = drawerTopCorner)
-        val quickResultsCardColor = drawerVisuals.baseColor
         val quickResultsBorderColor = drawerVisuals.borderHighlightColor
 
         Box(
@@ -754,7 +733,6 @@ fun AllAppsDrawer(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        val obsidianCardColor = quickResultsCardColor
                         val obsidianBorderColor = drawerVisuals.borderHighlightColor.copy(
                             alpha = maxOf(drawerVisuals.borderHighlightColor.alpha, 0.28f),
                         )
@@ -840,7 +818,7 @@ fun AllAppsDrawer(
                                     modifier = Modifier.testTag("drawer_empty_results"),
                                 )
                             }
-                        } else if (isTileLayout) {
+                        } else {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(safeTileColumns),
                                 state = gridState,
@@ -874,7 +852,6 @@ fun AllAppsDrawer(
                                         DrawerInstantAnswerCard(
                                             result = instantAnswer,
                                             isCopied = copiedAnswerText == instantAnswer.copyText,
-                                            cardColor = obsidianCardColor,
                                             borderColor = obsidianBorderColor,
                                             primaryInkColor = primaryInkColor,
                                             mutedInkColor = mutedInkColor,
@@ -905,7 +882,6 @@ fun AllAppsDrawer(
                                     ) {
                                         DrawerSystemSettingsSection(
                                             settings = matchedSettings,
-                                            cardColor = quickResultsCardColor,
                                             borderColor = quickResultsBorderColor,
                                             primaryInkColor = primaryInkColor,
                                             mutedInkColor = mutedInkColor,
@@ -989,7 +965,6 @@ fun AllAppsDrawer(
                                         DrawerContactsSection(
                                             contacts = matchedContacts,
                                             showHeader = false,
-                                            cardColor = obsidianCardColor,
                                             borderColor = obsidianBorderColor,
                                             primaryInkColor = primaryInkColor,
                                             mutedInkColor = mutedInkColor,
@@ -999,7 +974,6 @@ fun AllAppsDrawer(
                                         )
                                     } else {
                                         DrawerContactsPermissionCard(
-                                            cardColor = obsidianCardColor,
                                             borderColor = obsidianBorderColor,
                                             primaryInkColor = primaryInkColor,
                                             mutedInkColor = mutedInkColor,
@@ -1033,182 +1007,6 @@ fun AllAppsDrawer(
                                     DrawerPlacesSection(
                                         predictions = visiblePlacePredictions,
                                         showHeader = false,
-                                        cardColor = obsidianCardColor,
-                                        borderColor = obsidianBorderColor,
-                                        primaryInkColor = primaryInkColor,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        onPlaceClick = handlePlaceClick,
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        // Clean vertical list with NO A-Z alphabet scrollbar
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .nestedScroll(drawerNestedScroll)
-                                .testTag("drawer_app_list"),
-                            contentPadding = PaddingValues(top = effectiveTopPadding, bottom = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            if (isSearching && instantAnswer != null) {
-                                item(key = "header_instant_answer") {
-                                    DrawerSearchSectionHeader(
-                                        title = stringResource(R.string.drawer_section_instant_answer),
-                                        icon = Icons.Rounded.Calculate,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        textShadow = textShadow,
-                                        testTag = "drawer_section_header_instant_answer",
-                                    )
-                                }
-                                item(key = "card_instant_answer") {
-                                    DrawerInstantAnswerCard(
-                                        result = instantAnswer,
-                                        isCopied = copiedAnswerText == instantAnswer.copyText,
-                                        cardColor = obsidianCardColor,
-                                        borderColor = obsidianBorderColor,
-                                        primaryInkColor = primaryInkColor,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        onCopy = handleCopyInstantAnswer,
-                                    )
-                                }
-                            }
-
-                            if (isSearching && matchedSettings.isNotEmpty()) {
-                                item(key = "header_settings") {
-                                    DrawerSearchSectionHeader(
-                                        title = stringResource(R.string.drawer_section_system_settings),
-                                        icon = Icons.Rounded.Settings,
-                                        count = matchedSettings.size,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        textShadow = textShadow,
-                                        testTag = "drawer_section_header_settings",
-                                    )
-                                }
-                                item(key = "card_settings") {
-                                    DrawerSystemSettingsSection(
-                                        settings = matchedSettings,
-                                        cardColor = quickResultsCardColor,
-                                        borderColor = quickResultsBorderColor,
-                                        primaryInkColor = primaryInkColor,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        onSettingClick = handleSettingClick,
-                                    )
-                                }
-                            }
-
-                            if (filteredApps.isNotEmpty()) {
-                                if (isSearching) {
-                                    item(key = "header_apps") {
-                                        DrawerSearchSectionHeader(
-                                            title = stringResource(R.string.drawer_section_apps),
-                                            icon = Icons.Rounded.Apps,
-                                            count = filteredApps.size,
-                                            mutedInkColor = mutedInkColor,
-                                            accentColor = accentColor,
-                                            textShadow = textShadow,
-                                            testTag = "drawer_section_header_apps",
-                                        )
-                                    }
-                                }
-                                items(
-                                    items = filteredApps,
-                                    key = { it.componentKey },
-                                ) { app ->
-                                    DrawerAppRow(
-                                        app = app,
-                                        showLabel = showAppNames,
-                                        isFavorite = app.componentKey in favoriteKeys,
-                                        hasUnread = showNotificationDots && app.badgeKey() in unreadAppKeys,
-                                        menuIconScale = menuIconScale,
-                                        useMonochromeIcons = useMonochromeIcons,
-                                        appIconTint = customAppIconTint,
-                                        defaultIconTint = primaryInkColor,
-                                        labelColor = effectiveLabelColor,
-                                        packBitmap = appPackIcons[app.componentKey],
-                                        folders = folders,
-                                        textShadow = textShadow,
-                                        onLaunch = { onLaunchApp(app) },
-                                        onToggleFavorite = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onToggleFavorite(app.componentKey)
-                                        },
-                                        onDismissUnread = { onDismissAlert(app.badgeKey()) },
-                                        onRenameApp = { onRenameApp(app) },
-                                        onChangeAppIcon = { onChangeAppIcon(app) },
-                                        onAddToFolder = { folderId ->
-                                            onAddAppToFolder(folderId, app.componentKey)
-                                        },
-                                        onOpenAppInfo = { onOpenAppInfo(app) },
-                                        onUninstallApp = { onUninstallApp(app) },
-                                    )
-                                }
-                            }
-
-                            if (hasContactsResults) {
-                                item(key = "header_contacts") {
-                                    DrawerSearchSectionHeader(
-                                        title = stringResource(R.string.drawer_contacts_section_label),
-                                        icon = Icons.Rounded.Contacts,
-                                        count = matchedContacts.size.takeIf { it > 0 },
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        textShadow = textShadow,
-                                        testTag = "drawer_section_header_contacts",
-                                    )
-                                }
-                                item(key = "card_contacts") {
-                                    if (matchedContacts.isNotEmpty()) {
-                                        DrawerContactsSection(
-                                            contacts = matchedContacts,
-                                            showHeader = false,
-                                            cardColor = obsidianCardColor,
-                                            borderColor = obsidianBorderColor,
-                                            primaryInkColor = primaryInkColor,
-                                            mutedInkColor = mutedInkColor,
-                                            accentColor = accentColor,
-                                            onDialContact = handleDialContact,
-                                            onMessageContact = handleMessageContact,
-                                        )
-                                    } else {
-                                        DrawerContactsPermissionCard(
-                                            cardColor = obsidianCardColor,
-                                            borderColor = obsidianBorderColor,
-                                            primaryInkColor = primaryInkColor,
-                                            mutedInkColor = mutedInkColor,
-                                            accentColor = accentColor,
-                                            onAllow = onRequestContactsPermission,
-                                            onDismiss = { dismissedContactsPrompt = true },
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (isSearching && visiblePlacePredictions.isNotEmpty()) {
-                                item(key = "header_places") {
-                                    DrawerSearchSectionHeader(
-                                        title = stringResource(R.string.drawer_places_section_label),
-                                        icon = Icons.Rounded.Place,
-                                        count = visiblePlacePredictions.size,
-                                        mutedInkColor = mutedInkColor,
-                                        accentColor = accentColor,
-                                        textShadow = textShadow,
-                                        testTag = "drawer_section_header_places",
-                                    )
-                                }
-                                item(key = "drawer_places_section") {
-                                    DrawerPlacesSection(
-                                        predictions = visiblePlacePredictions,
-                                        showHeader = false,
-                                        cardColor = obsidianCardColor,
                                         borderColor = obsidianBorderColor,
                                         primaryInkColor = primaryInkColor,
                                         mutedInkColor = mutedInkColor,
@@ -1348,133 +1146,6 @@ private fun DrawerAppTile(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-
-        DrawerAppContextMenu(
-            expanded = menuExpanded,
-            app = app,
-            isFavorite = isFavorite,
-            hasUnread = hasUnread,
-            folders = folders,
-            accentColor = accentColor,
-            onDismiss = { menuExpanded = false },
-            onToggleFavorite = onToggleFavorite,
-            onRenameApp = onRenameApp,
-            onChangeAppIcon = onChangeAppIcon,
-            onDismissUnread = onDismissUnread,
-            onAddToFolder = onAddToFolder,
-            onOpenAppInfo = onOpenAppInfo,
-            onUninstallApp = onUninstallApp,
-        )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun DrawerAppRow(
-    app: AppItem,
-    showLabel: Boolean,
-    isFavorite: Boolean,
-    hasUnread: Boolean,
-    menuIconScale: Float,
-    useMonochromeIcons: Boolean,
-    appIconTint: Color?,
-    defaultIconTint: Color = VeilSilver,
-    labelColor: Color,
-    packBitmap: ImageBitmap?,
-    folders: List<AppFolder>,
-    textShadow: Shadow? = null,
-    onLaunch: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onDismissUnread: () -> Unit,
-    onRenameApp: () -> Unit,
-    onChangeAppIcon: () -> Unit,
-    onAddToFolder: (String) -> Unit,
-    onOpenAppInfo: () -> Unit,
-    onUninstallApp: () -> Unit,
-) {
-    val accentColor = LocalVeilAccent.current
-    var menuExpanded by remember { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
-    val cdUnread = stringResource(R.string.cd_unread_indicator)
-    val iconSizeDp = (34f * menuIconScale).dp
-    val minRowHeightDp = maxOf(52f, 34f * menuIconScale + 18f).dp
-
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = minRowHeightDp)
-                .clip(RoundedCornerShape(14.dp))
-                .combinedClickable(
-                    onClick = onLaunch,
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menuExpanded = true
-                    },
-                )
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-                .testTag("drawer_app_${app.packageName}"),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                MonochromeAppIcon(
-                    app = app,
-                    size = iconSizeDp,
-                    tint = appIconTint ?: defaultIconTint,
-                    showGlassBackdrop = false,
-                    packBitmap = packBitmap,
-                    monochrome = useMonochromeIcons,
-                    tintBitmap = appIconTint != null,
-                )
-                if (hasUnread) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 2.dp, y = (-2).dp)
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(accentColor)
-                            .border(1.5.dp, Color(0xFF0A0D12), CircleShape)
-                            .semantics { contentDescription = cdUnread }
-                            .testTag("drawer_app_unread_dot_${app.packageName}"),
-                    )
-                }
-            }
-            if (showLabel) {
-                Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = app.label,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Normal,
-                        shadow = textShadow,
-                    ),
-                    color = labelColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
-            if (app.isWorkProfile) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Outlined.WorkOutline,
-                    contentDescription = stringResource(R.string.cd_work_badge),
-                    tint = accentColor,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            if (isFavorite) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Rounded.Favorite,
-                    contentDescription = null,
-                    tint = accentColor.copy(alpha = 0.75f),
-                    modifier = Modifier.size(15.dp),
                 )
             }
         }
@@ -1701,7 +1372,6 @@ private fun DrawerAppContextMenu(
 private fun DrawerInstantAnswerCard(
     result: DrawerInstantResult,
     isCopied: Boolean,
-    cardColor: Color,
     borderColor: Color,
     primaryInkColor: Color,
     mutedInkColor: Color,
@@ -1868,7 +1538,6 @@ private fun DrawerSearchSectionHeader(
 @Composable
 private fun DrawerSystemSettingsSection(
     settings: List<SystemSettingSearchItem>,
-    cardColor: Color,
     borderColor: Color,
     primaryInkColor: Color,
     mutedInkColor: Color,
@@ -1972,7 +1641,6 @@ private fun DrawerSystemSettingsSection(
 private fun DrawerContactsSection(
     contacts: List<DeviceContact>,
     showHeader: Boolean = true,
-    cardColor: Color,
     borderColor: Color,
     primaryInkColor: Color,
     mutedInkColor: Color,
@@ -2112,7 +1780,6 @@ private fun DrawerContactsSection(
 
 @Composable
 private fun DrawerContactsPermissionCard(
-    cardColor: Color,
     borderColor: Color,
     primaryInkColor: Color,
     mutedInkColor: Color,
@@ -2234,7 +1901,6 @@ internal fun launchPlaceNavigationIntent(context: Context, fullText: String): Bo
 private fun DrawerPlacesSection(
     predictions: List<com.example.model.PlacePredictionItem>,
     showHeader: Boolean = true,
-    cardColor: Color,
     borderColor: Color,
     primaryInkColor: Color,
     mutedInkColor: Color,

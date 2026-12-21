@@ -26,7 +26,6 @@ import android.provider.OpenableColumns
 import android.service.wallpaper.WallpaperService
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.WallpaperConfigStore
-import com.example.model.BuiltInLandscapeItem
 import com.example.model.PendingWallpaperDraft
 import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
@@ -72,7 +71,6 @@ data class ImportedPoolResult(
 object WallpaperMediaManager {
 
     private const val WALLPAPERS_DIR = "wallpapers"
-    private const val BUILTIN_PREFIX = "builtin_"
     private const val MAX_PHOTO_LONG_SIDE_PX = 2200
     private const val MAX_MULTI_SELECT_PHOTOS = 50
     private const val MAX_MULTI_SELECT_VIDEOS = 25
@@ -82,34 +80,6 @@ object WallpaperMediaManager {
 
     fun wallpapersDir(context: Context): File =
         File(context.filesDir, WALLPAPERS_DIR).apply { mkdirs() }
-
-    fun ensureLandscapeAssetFile(
-        context: Context,
-        item: BuiltInLandscapeItem,
-    ): File? {
-        val outFile = File(wallpapersDir(context), "${BUILTIN_PREFIX}${item.id}.jpg")
-        if (outFile.exists() && outFile.length() > 1024L) {
-            return outFile
-        }
-        val copiedRaw = runCatching {
-            context.resources.openRawResource(item.drawableResId).use { input ->
-                FileOutputStream(outFile).use { output ->
-                    input.copyTo(output, bufferSize = 32 * 1024)
-                }
-            }
-            outFile.exists() && outFile.length() > 1024L
-        }.getOrDefault(false)
-        if (copiedRaw) return outFile
-
-        return runCatching {
-            val bmp = BitmapFactory.decodeResource(context.resources, item.drawableResId) ?: return null
-            FileOutputStream(outFile).use { fos ->
-                bmp.compress(Bitmap.CompressFormat.JPEG, 94, fos)
-            }
-            bmp.recycle()
-            outFile.takeIf { it.exists() && it.length() > 0L }
-        }.getOrNull()
-    }
 
     fun computeTargetWallpaperSize(context: Context): Pair<Int, Int> {
         val dm = context.resources.displayMetrics
@@ -423,10 +393,9 @@ object WallpaperMediaManager {
         fitMode: String = WallpaperFitMode.COVER,
     ): PendingWallpaperDraft = withContext(Dispatchers.IO) {
         val (targetW, targetH) = computeTargetWallpaperSize(context)
-        val imagePath = hubState.activeImagePath { item ->
-            ensureLandscapeAssetFile(context, item)?.absolutePath
-        }
-        val imageLabel = hubState.activeSourceSummary()
+        val sanitizedHub = hubState.sanitized()
+        val imagePath = sanitizedHub.activeImagePath()
+        val imageLabel = sanitizedHub.activeSourceSummary()
         val baseSeasonal = SeasonalWallpaperConfig(
             backgroundPhotoPath = imagePath,
             backgroundPhotoName = imageLabel,
@@ -1051,16 +1020,11 @@ object WallpaperMediaManager {
         prefsRepository: LauncherPreferencesRepository,
     ) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val isVideoSource = hubState.sourceKind == com.example.model.WallpaperSourceKind.VIDEO
-        val resolvedVideoPath = if (isVideoSource) hubState.activeVideoPoolPath() else null
-        val resolvedImagePath = if (!isVideoSource) {
-            hubState.activeImagePath { item ->
-                ensureLandscapeAssetFile(context, item)?.absolutePath
-            }
-        } else {
-            null
-        }
-        val resolvedName = hubState.activeSourceSummary()
+        val sanitizedHub = hubState.sanitized()
+        val isVideoSource = sanitizedHub.sourceKind == com.example.model.WallpaperSourceKind.VIDEO
+        val resolvedVideoPath = if (isVideoSource) sanitizedHub.activeVideoPoolPath() else null
+        val resolvedImagePath = if (!isVideoSource) sanitizedHub.activeImagePath() else null
+        val resolvedName = sanitizedHub.activeSourceSummary()
 
         fun updateSlot(spec: WallpaperSlotSpec): WallpaperSlotSpec {
             if (!spec.tracksHubSource) return spec
@@ -1122,7 +1086,7 @@ object WallpaperMediaManager {
         prefsRepository.setWallpaperSpecs(
             homeSpec = nextHome,
             lockSpec = nextLock,
-            hubState = hubState,
+            hubState = sanitizedHub,
             notifyService = true,
         )
 
@@ -1147,7 +1111,7 @@ object WallpaperMediaManager {
 
         cleanupOrphanedFiles(
             context = context,
-            keepPaths = collectReferencedPaths(nextHome, nextLock, hubState),
+            keepPaths = collectReferencedPaths(nextHome, nextLock, sanitizedHub),
         )
     }
 
@@ -1256,10 +1220,7 @@ object WallpaperMediaManager {
     private fun cleanupOrphanedFiles(context: Context, keepPaths: Set<String>) {
         val dir = wallpapersDir(context)
         dir.listFiles()?.forEach { file ->
-            if (file.isFile &&
-                file.absolutePath !in keepPaths &&
-                !file.name.startsWith(BUILTIN_PREFIX)
-            ) {
+            if (file.isFile && file.absolutePath !in keepPaths) {
                 // Keep files created very recently (< 10 mins) just in case user is mid-edit in Studio
                 val ageMs = System.currentTimeMillis() - file.lastModified()
                 if (ageMs > 10L * 60L * 1000L || !file.name.startsWith("studio_")) {

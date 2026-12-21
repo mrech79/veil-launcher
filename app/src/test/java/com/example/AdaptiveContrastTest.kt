@@ -151,14 +151,7 @@ class AdaptiveContrastTest {
     assertFalse(fullOledState.isOverrideActive)
     assertEquals(1.0f, fullOledState.brightnessFraction, 0.001f)
 
-    // 4) Custom threshold slider clamps 5..50% in DataStore and drives low-brightness cutoff
-    repo.setAdaptiveContrastBrightnessThresholdPercent(2)
-    assertEquals(5, repo.preferencesFlow.first().adaptiveContrastBrightnessThresholdPercent)
-    repo.setAdaptiveContrastBrightnessThresholdPercent(80)
-    assertEquals(50, repo.preferencesFlow.first().adaptiveContrastBrightnessThresholdPercent)
-    repo.setAdaptiveContrastBrightnessThresholdPercent(40)
-    assertEquals(40, repo.preferencesFlow.first().adaptiveContrastBrightnessThresholdPercent)
-
+    // 4) Custom brightness threshold drives low-brightness cutoff
     Settings.System.putFloat(context.contentResolver, "screen_brightness_float", 0.02f) // 35% slider
     val belowFortyState = readAdaptiveContrastState(context, dayConfig, brightnessThresholdPercent = 40)
     assertEquals(35, belowFortyState.brightnessPercent)

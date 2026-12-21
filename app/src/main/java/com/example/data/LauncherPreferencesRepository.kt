@@ -422,7 +422,7 @@ class LauncherPreferencesRepository(
                 runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
             } ?: WallpaperSlotSpec(),
             wallpaperHubState = prefs[Keys.WALLPAPER_HUB_STATE_JSON]?.let { json ->
-                runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()
+                runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()?.sanitized()
             } ?: WallpaperHubState(),
             homeDoubleTapAction = prefs[Keys.HOME_DOUBLE_TAP_ACTION]
                 ?.takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
@@ -913,7 +913,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] = parsed.edgePanelAutoHideIdle
             prefs[Keys.HOME_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(parsed.homeWallpaperSpec)
             prefs[Keys.LOCK_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(parsed.lockWallpaperSpec)
-            prefs[Keys.WALLPAPER_HUB_STATE_JSON] = wallpaperHubStateAdapter.toJson(parsed.wallpaperHubState)
+            prefs[Keys.WALLPAPER_HUB_STATE_JSON] = wallpaperHubStateAdapter.toJson(parsed.wallpaperHubState.sanitized())
             prefs[Keys.HOME_DOUBLE_TAP_ACTION] = parsed.homeDoubleTapAction
                 .takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN
@@ -1020,7 +1020,7 @@ class LauncherPreferencesRepository(
             context = context,
             home = parsed.homeWallpaperSpec,
             lock = parsed.lockWallpaperSpec,
-            hubState = parsed.wallpaperHubState,
+            hubState = parsed.wallpaperHubState.sanitized(),
             notifyService = true,
         )
         return true
@@ -1653,16 +1653,6 @@ class LauncherPreferencesRepository(
         }
     }
 
-    suspend fun setAdaptiveNightContrastEnabled(@Suppress("UNUSED_PARAMETER") enabled: Boolean) {
-        context.launcherDataStore.edit { it[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true }
-    }
-
-    suspend fun setAdaptiveContrastBrightnessThresholdPercent(@Suppress("UNUSED_PARAMETER") percent: Int) {
-        context.launcherDataStore.edit {
-            it[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
-        }
-    }
-
     suspend fun setAutoOpenDrawerKeyboard(enabled: Boolean) {
         context.launcherDataStore.edit { it[Keys.AUTO_OPEN_DRAWER_KEYBOARD] = enabled }
     }
@@ -2127,12 +2117,12 @@ class LauncherPreferencesRepository(
                 runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
             } ?: WallpaperSlotSpec()
             val currentHub = prefs[Keys.WALLPAPER_HUB_STATE_JSON]?.let { json ->
-                runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()
+                runCatching { wallpaperHubStateAdapter.fromJson(json) }.getOrNull()?.sanitized()
             } ?: WallpaperHubState()
 
             resolvedHome = homeSpec ?: currentHome
             resolvedLock = lockSpec ?: currentLock
-            resolvedHub = hubState ?: currentHub
+            resolvedHub = (hubState ?: currentHub).sanitized()
             prefs[Keys.HOME_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(resolvedHome)
             prefs[Keys.LOCK_WALLPAPER_SPEC_JSON] = wallpaperSlotAdapter.toJson(resolvedLock)
             prefs[Keys.WALLPAPER_HUB_STATE_JSON] = wallpaperHubStateAdapter.toJson(resolvedHub)

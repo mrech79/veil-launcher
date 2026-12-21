@@ -21,7 +21,6 @@ import com.example.data.WallpaperConfigStore
 import com.example.data.formatSpotifyConnectionErrorMessage
 import com.example.data.selectPreferredSpotifyDevice
 import com.example.data.wakeSpotifyInBackground
-import com.example.model.BuiltInLandscapeCatalog
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockStyleId
 import com.example.model.DailyWeatherForecast
@@ -877,39 +876,15 @@ class WallpaperClockAndMediaTest {
   }
 
   @Test
-  fun `wallpaper shuffle resolver advances multi-photo pools and built-in landscapes daily and on next`() {
-    assertEquals(5, BuiltInLandscapeCatalog.items.size)
-
-    val day1Ms = 1_780_000_000_000L
-    val day2Ms = day1Ms + 86_400_000L
-
-    val photoHub = WallpaperHubState(
-      sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
-      photoPoolPaths = listOf("/p1.jpg", "/p2.jpg", "/p3.jpg"),
-      photoPoolNames = listOf("Photo 1", "Photo 2", "Photo 3"),
-      activePhotoIndex = 0,
-      lastShuffleEpochDay = WallpaperShuffleResolver.localEpochDay(day1Ms),
+  fun `legacy built-in landscapes source kind falls back gracefully to system dark gradient`() {
+    val legacyHub = WallpaperHubState(
+      sourceKind = "built_in_landscapes",
     )
-    assertTrue(photoHub.isMultiPhotoShuffling)
-    assertEquals(photoHub, WallpaperShuffleResolver.rotateIfNewDay(photoHub, nowMs = day1Ms))
-
-    val photoDay2 = WallpaperShuffleResolver.rotateIfNewDay(photoHub, nowMs = day2Ms)
-    assertEquals(1, photoDay2.activePhotoIndex)
-    assertEquals("/p2.jpg", photoDay2.activePhotoPath())
-
-    val photoNext = WallpaperShuffleResolver.advanceNext(photoDay2, nowMs = day2Ms)
-    assertEquals(2, photoNext.activePhotoIndex)
-    val photoWrap = WallpaperShuffleResolver.advanceNext(photoNext, nowMs = day2Ms)
-    assertEquals(0, photoWrap.activePhotoIndex)
-
-    val landscapeHub = WallpaperHubState(
-      sourceKind = WallpaperSourceKind.BUILT_IN_LANDSCAPES,
-      activeLandscapeIndex = 4,
-      lastShuffleEpochDay = WallpaperShuffleResolver.localEpochDay(day1Ms),
-    )
-    val landscapeDay2 = WallpaperShuffleResolver.rotateIfNewDay(landscapeHub, nowMs = day2Ms)
-    assertEquals(0, landscapeDay2.activeLandscapeIndex)
-    assertEquals("Alpine Lake", landscapeDay2.activeLandscape().title)
+    val sanitized = legacyHub.sanitized()
+    assertEquals(WallpaperSourceKind.SYSTEM, sanitized.sourceKind)
+    assertEquals("Dark Gradient", sanitized.activeSourceSummary())
+    assertEquals(null, sanitized.activeImagePath())
+    assertEquals(WallpaperSourceKind.SYSTEM, WallpaperShuffleResolver.advanceNext(legacyHub).sourceKind)
   }
 
   @Test
@@ -1048,7 +1023,7 @@ class WallpaperClockAndMediaTest {
       previewWeatherMode = DynamicPreviewWeatherMode.DUSK_DAWN,
     )
     repo.setWallpaperHubState(uploadedPhotoHub)
-    // Switching source mode to VIDEO or BUILT_IN_LANDSCAPES must preserve uploaded photo pool.
+    // Switching source mode to VIDEO or SYSTEM must preserve uploaded photo pool.
     val switchedToVideo = uploadedPhotoHub.copy(sourceKind = WallpaperSourceKind.VIDEO)
     repo.setWallpaperHubState(switchedToVideo)
     val persistedAfterVideo = repo.preferencesFlow.first().wallpaperHubState
@@ -1058,8 +1033,7 @@ class WallpaperClockAndMediaTest {
     assertEquals(1, persistedAfterVideo.activePhotoIndex)
 
     val customHub = persistedAfterVideo.copy(
-      sourceKind = WallpaperSourceKind.BUILT_IN_LANDSCAPES,
-      activeLandscapeIndex = 2,
+      sourceKind = WallpaperSourceKind.SYSTEM,
       previewWeatherMode = DynamicPreviewWeatherMode.CLOUDY,
     )
     repo.setWallpaperHubState(customHub)

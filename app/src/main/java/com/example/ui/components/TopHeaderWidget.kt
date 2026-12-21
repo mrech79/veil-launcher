@@ -381,7 +381,6 @@ fun BuiltInHeaderCard(
     onRequestAddBuiltInStackPage: () -> Unit,
     onRemoveDisplayedBuiltInHeaderPage: (StackedWidgetPage?) -> Unit,
     onOpenClockSettings: () -> Unit,
-    onOpenWeatherWidgetSettings: () -> Unit = {},
     onOpenWidgetSettings: (WidgetSettingsTarget) -> Unit = { onOpenClockSettings() },
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,

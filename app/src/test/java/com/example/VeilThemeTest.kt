@@ -55,7 +55,6 @@ class VeilThemeTest {
 
     repo.setSurfaceStyle(SurfaceStyleId.CLEAR)
     repo.setMasterAccentColorArgb(0xFF1E88E5L)
-    repo.setAdaptiveNightContrastEnabled(false)
     repo.setWidgetAppearanceMode(WidgetAppearanceMode.FOLLOW_THEME)
 
     val loaded = repo.preferencesFlow.first()
@@ -64,7 +63,6 @@ class VeilThemeTest {
     assertEquals(0xFF1E88E5L, loaded.globalFolderColorArgb)
     assertEquals(0xFF1E88E5L, loaded.appIconColorArgb)
     assertEquals(0xFF1E88E5L, loaded.labelFontColorArgb)
-    assertFalse(loaded.adaptiveNightContrastEnabled)
     assertEquals(WidgetAppearanceMode.FOLLOW_THEME, loaded.widgetAppearanceMode)
   }
 

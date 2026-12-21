@@ -1106,9 +1106,6 @@ class VeilComposeUiTest {
             isBusy = false,
             onPickPhotoUris = {},
             onPickVideoUri = {},
-            onSelectBuiltInLandscapes = {},
-            onApplyBuiltInLandscapeStatic = {},
-            onAdvanceShuffleNext = {},
             dynamicWeatherEffectsEnabled = true,
             onToggleDynamicWeatherEffects = {},
             onCyclePreviewWeather = {},
@@ -1125,8 +1122,6 @@ class VeilComposeUiTest {
             activeThemeId = activeTheme.id,
             customThemes = emptyList(),
             activeThemeOverrides = emptyMap(),
-            adaptiveNightContrastEnabled = true,
-            adaptiveContrastStatus = AdaptiveNightContrastStatus(),
           )
         }
       }
@@ -1191,9 +1186,6 @@ class VeilComposeUiTest {
               isBusy = false,
               onPickPhotoUris = {},
               onPickVideoUri = {},
-              onSelectBuiltInLandscapes = {},
-              onApplyBuiltInLandscapeStatic = {},
-              onAdvanceShuffleNext = {},
               onCyclePreviewWeather = {},
               onRequestWeatherPermission = {},
               onOpenSeasonalStudio = {},
@@ -1311,9 +1303,6 @@ class VeilComposeUiTest {
               isBusy = false,
               onPickPhotoUris = {},
               onPickVideoUri = {},
-              onSelectBuiltInLandscapes = {},
-              onApplyBuiltInLandscapeStatic = {},
-              onAdvanceShuffleNext = {},
               onCyclePreviewWeather = {},
               onRequestWeatherPermission = {},
               onOpenSeasonalStudio = {},
@@ -1382,9 +1371,6 @@ class VeilComposeUiTest {
               isBusy = false,
               onPickPhotoUris = {},
               onPickVideoUri = {},
-              onSelectBuiltInLandscapes = {},
-              onApplyBuiltInLandscapeStatic = {},
-              onAdvanceShuffleNext = {},
               onCyclePreviewWeather = {},
               onRequestWeatherPermission = {},
               onOpenSeasonalStudio = {},
@@ -1531,9 +1517,6 @@ class VeilComposeUiTest {
               isBusy = false,
               onPickPhotoUris = {},
               onPickVideoUri = {},
-              onSelectBuiltInLandscapes = {},
-              onApplyBuiltInLandscapeStatic = {},
-              onAdvanceShuffleNext = {},
               dynamicWeatherEffectsEnabled = dynamicWeatherEnabled,
               onToggleDynamicWeatherEffects = { next ->
                 runBlocking {
@@ -1642,113 +1625,6 @@ class VeilComposeUiTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("setting_adaptive_night_contrast").assertDoesNotExist()
     composeTestRule.onNodeWithTag("setting_wallpaper_styles_themes").performScrollTo().assertIsDisplayed()
-  }
-
-  @Test
-  fun `wallpaper and contrast tab owns unified adaptive night contrast toggle, threshold slider, and status pill`() = runBlocking<Unit> {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    val repo = LauncherPreferencesRepository(context)
-    repo.setAdaptiveNightContrastEnabled(true)
-    repo.setAdaptiveContrastBrightnessThresholdPercent(20)
-
-    var enabled by mutableStateOf(repo.preferencesFlow.first().adaptiveNightContrastEnabled)
-    var threshold by mutableStateOf(repo.preferencesFlow.first().adaptiveContrastBrightnessThresholdPercent)
-    val activeTheme = VeilThemePresets.Frosted
-
-    composeTestRule.mainClock.autoAdvance = false
-    try {
-      composeTestRule.setContent {
-        CompositionLocalProvider(LocalVeilTheme provides activeTheme) {
-          MyApplicationTheme {
-            WallpaperStyleDialog(
-              visible = true,
-              initialTab = WallpaperThemeHubTab.WALLPAPER_CONTRAST,
-              homeSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
-              lockSpec = WallpaperSlotSpec(kind = WallpaperKind.SYSTEM),
-              hubState = WallpaperHubState(),
-              weatherState = WeatherState.Loading,
-              useFahrenheit = true,
-              pendingDraft = null,
-              isVeilLiveWallpaperActive = false,
-              isBusy = false,
-              onPickPhotoUris = {},
-              onPickVideoUri = {},
-              onSelectBuiltInLandscapes = {},
-              onApplyBuiltInLandscapeStatic = {},
-              onAdvanceShuffleNext = {},
-              dynamicWeatherEffectsEnabled = true,
-              onToggleDynamicWeatherEffects = {},
-              onCyclePreviewWeather = {},
-              onRequestWeatherPermission = {},
-              onOpenSeasonalStudio = {},
-              onToggleDraftFitMode = {},
-              onApplyDraft = {},
-              onDiscardDraft = {},
-              onClearSlot = {},
-              onActivateSystemLiveWallpaper = {},
-              onOpenSystemWallpaperChooser = {},
-              onDismiss = {},
-              activeTheme = activeTheme,
-              activeThemeId = activeTheme.id,
-              adaptiveNightContrastEnabled = enabled,
-              adaptiveContrastStatus = AdaptiveNightContrastStatus(
-                brightnessPercent = 12,
-                thresholdPercent = threshold,
-                isBedtimeOrNightActive = true,
-                wallpaperLuminance = 0.25f,
-                isLightWallpaperRegion = false,
-                adaptiveNightContrastEnabled = enabled,
-                isNightOverrideActive = enabled,
-              ),
-              onSetAdaptiveNightContrastEnabled = { next ->
-                runBlocking {
-                  repo.setAdaptiveNightContrastEnabled(next)
-                  enabled = repo.preferencesFlow.first().adaptiveNightContrastEnabled
-                }
-              },
-              onSetAdaptiveContrastBrightnessThresholdPercent = { next ->
-                runBlocking {
-                  repo.setAdaptiveContrastBrightnessThresholdPercent(next)
-                  threshold = repo.preferencesFlow.first().adaptiveContrastBrightnessThresholdPercent
-                }
-              },
-            )
-          }
-        }
-      }
-
-      composeTestRule.mainClock.advanceTimeBy(400L)
-      composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_card", useUnmergedTree = true)
-        .performScrollTo()
-        .assertIsDisplayed()
-      composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_switch", useUnmergedTree = true)
-        .assertIsOn()
-      composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_threshold_slider", useUnmergedTree = true)
-        .performScrollTo()
-        .assertIsDisplayed()
-      composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_status", useUnmergedTree = true)
-        .performScrollTo()
-        .assertIsDisplayed()
-
-      composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_switch", useUnmergedTree = true)
-        .performScrollTo()
-        .performClick()
-      composeTestRule.mainClock.advanceTimeBy(600L)
-
-      assertFalse(enabled)
-      assertFalse(repo.preferencesFlow.first().adaptiveNightContrastEnabled)
-      composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_night_switch", useUnmergedTree = true)
-        .assertIsOff()
-      composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_threshold_slider", useUnmergedTree = true)
-        .assertDoesNotExist()
-      composeTestRule.onNodeWithTag("wallpaper_hub_adaptive_status", useUnmergedTree = true)
-        .performScrollTo()
-        .assertIsDisplayed()
-    } finally {
-      composeTestRule.mainClock.autoAdvance = true
-      repo.setAdaptiveNightContrastEnabled(true)
-      repo.setAdaptiveContrastBrightnessThresholdPercent(15)
-    }
   }
 
   @Test

@@ -2727,7 +2727,6 @@ private fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
 ) {
-    val accentColor = LocalVeilAccent.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier

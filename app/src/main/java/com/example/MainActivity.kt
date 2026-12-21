@@ -350,7 +350,6 @@ class MainActivity : ComponentActivity() {
                 snapshot.isWallpaperStyleOpen ||
                 snapshot.isSeasonalStudioOpen ||
                 snapshot.isClockSettingsOpen ||
-                snapshot.isWeatherWidgetSettingsOpen ||
                 snapshot.editingWidgetSettingsTarget != null ||
                 snapshot.isEdgePanelOpen ||
                 snapshot.isBedtimeSpotifySettingsOpen ||
@@ -869,7 +868,6 @@ class MainActivity : ComponentActivity() {
                 val hasDarkSurfaceAtBottom = state.isDrawerOpen ||
                     state.isSettingsOpen ||
                     state.isClockSettingsOpen ||
-                    state.isWeatherWidgetSettingsOpen ||
                     state.isWallpaperStyleOpen ||
                     state.isSeasonalStudioOpen ||
                     state.isEdgePanelOpen ||
@@ -926,7 +924,6 @@ class MainActivity : ComponentActivity() {
                                 viewModel.openSettings(com.example.ui.screens.SettingsGroupId.ACTION_BUTTON)
                             },
                             onOpenClockSettings = viewModel::openClockSettings,
-                            onOpenWeatherWidgetSettings = viewModel::openWeatherWidgetSettings,
                             onOpenWidgetSettings = viewModel::openWidgetSettings,
                             onOpenAddWidgetAtPosition = { x, y ->
                                 pendingHomeInsertPosDp = x to y
@@ -1171,7 +1168,6 @@ class MainActivity : ComponentActivity() {
                             autoOpenKeyboard = state.preferences.autoOpenDrawerKeyboard,
                             popupLayout = state.preferences.folderPopupLayout,
                             showAppNames = state.preferences.drawerShowAppNames,
-                            popupOpacity = state.preferences.folderPopupOpacity,
                             sectionTopOffsetDp = state.preferences.folderSectionOffsetDp,
                             appIconColorArgb = state.preferences.appIconColorArgb,
                             labelFontColorArgb = state.preferences.labelFontColorArgb,
@@ -1410,7 +1406,6 @@ class MainActivity : ComponentActivity() {
             onSelectPhotoFromCollection = viewModel::selectPhotoFromCollection,
             onRemovePhotoFromCollection = viewModel::removePhotoFromCollection,
             onShufflePhotos = viewModel::shufflePhotoCollection,
-            onApplySavedPhotoStatic = viewModel::applyActiveSavedPhotoAsStaticDraft,
             onClearSavedPhotos = viewModel::clearSavedUploadedPhotos,
             onPickVideoUri = viewModel::pickVideoForWallpaper,
             onPickVideoUris = viewModel::pickVideosForWallpaper,
@@ -1420,9 +1415,6 @@ class MainActivity : ComponentActivity() {
             onRemoveVideoFromCollection = viewModel::removeVideoFromCollection,
             onShuffleVideos = viewModel::shuffleVideoCollection,
             onClearSavedVideos = viewModel::clearSavedUploadedVideos,
-            onSelectBuiltInLandscapes = viewModel::selectBuiltInLandscapes,
-            onApplyBuiltInLandscapeStatic = viewModel::applyActiveLandscapeAsStaticDraft,
-            onAdvanceShuffleNext = viewModel::advanceWallpaperShuffleNext,
             onSetDayNightSplitPercent = viewModel::setDayNightSplitPercent,
             dynamicWeatherEffectsEnabled = state.preferences.dynamicWeatherWallpaperEnabled,
             onToggleDynamicWeatherEffects = viewModel::setDynamicWeatherWallpaperEnabled,
@@ -1457,10 +1449,6 @@ class MainActivity : ComponentActivity() {
             onUpdateMasterThemeEdits = viewModel::updateActiveThemeMasterEdits,
             onSetComponentOverride = viewModel::setComponentOverride,
             onRestoreDefaultTheme = viewModel::restoreDefaultTheme,
-            adaptiveNightContrastEnabled = state.preferences.adaptiveNightContrastEnabled,
-            adaptiveContrastStatus = state.adaptiveContrastStatus,
-            onSetAdaptiveNightContrastEnabled = viewModel::setAdaptiveNightContrastEnabled,
-            onSetAdaptiveContrastBrightnessThresholdPercent = viewModel::setAdaptiveContrastBrightnessThresholdPercent,
         )
 
         if (state.isSeasonalStudioOpen) {

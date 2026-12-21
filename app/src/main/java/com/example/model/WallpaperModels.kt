@@ -1,7 +1,6 @@
 package com.example.model
 
 import androidx.compose.runtime.Immutable
-import com.example.R
 import com.squareup.moshi.JsonClass
 import java.util.Calendar
 import java.util.Locale
@@ -28,52 +27,8 @@ object WallpaperSourceKind {
     const val SYSTEM = "system"
     const val UPLOADED_PHOTOS = "uploaded_photos"
     const val VIDEO = "video"
-    const val BUILT_IN_LANDSCAPES = "built_in_landscapes"
 
-    val allSources = setOf(SYSTEM, UPLOADED_PHOTOS, VIDEO, BUILT_IN_LANDSCAPES)
-}
-
-@Immutable
-data class BuiltInLandscapeItem(
-    val id: String,
-    val title: String,
-    val drawableResId: Int,
-)
-
-object BuiltInLandscapeCatalog {
-    val items: List<BuiltInLandscapeItem> = listOf(
-        BuiltInLandscapeItem(
-            id = "alpine_lake",
-            title = "Alpine Lake",
-            drawableResId = R.drawable.img_landscape_alpine_lake_1797451418428,
-        ),
-        BuiltInLandscapeItem(
-            id = "misty_fjord",
-            title = "Misty Fjord",
-            drawableResId = R.drawable.img_landscape_misty_fjord_1797451419459,
-        ),
-        BuiltInLandscapeItem(
-            id = "pine_ridge",
-            title = "Evergreen Ridge",
-            drawableResId = R.drawable.img_landscape_pine_ridge_1797451417462,
-        ),
-        BuiltInLandscapeItem(
-            id = "golden_coast",
-            title = "Quiet Cove",
-            drawableResId = R.drawable.img_landscape_golden_coast_1797451418843,
-        ),
-        BuiltInLandscapeItem(
-            id = "snow_peaks",
-            title = "Frozen Peaks",
-            drawableResId = R.drawable.img_landscape_snow_peaks_1797451418681,
-        ),
-    )
-
-    fun itemAt(index: Int): BuiltInLandscapeItem {
-        if (items.isEmpty()) return error("BuiltInLandscapeCatalog cannot be empty")
-        val safeIdx = ((index % items.size) + items.size) % items.size
-        return items[safeIdx]
-    }
+    val allSources = setOf(SYSTEM, UPLOADED_PHOTOS, VIDEO)
 }
 
 object WallpaperFitMode {
@@ -838,7 +793,6 @@ data class WallpaperHubState(
     val photoBrightnessScores: Map<String, Float> = emptyMap(),
     val activePhotoIndex: Int = 0,
     val isPhotoPinned: Boolean = false,
-    val activeLandscapeIndex: Int = 0,
     val lastSolarWindowKey: String? = null,
     val cachedSunriseMinutes: Int? = null,
     val cachedSunsetMinutes: Int? = null,
@@ -880,8 +834,12 @@ data class WallpaperHubState(
         }
     }
 
-    fun activeLandscape(): BuiltInLandscapeItem =
-        BuiltInLandscapeCatalog.itemAt(activeLandscapeIndex)
+    fun sanitized(): WallpaperHubState =
+        if (sourceKind in WallpaperSourceKind.allSources) {
+            this
+        } else {
+            copy(sourceKind = WallpaperSourceKind.SYSTEM)
+        }
 
     fun activePhotoPath(): String? {
         if (photoPoolPaths.isEmpty()) return null
@@ -929,20 +887,9 @@ data class WallpaperHubState(
         return names[idx]
     }
 
-    fun activeImagePath(landscapePathProvider: (BuiltInLandscapeItem) -> String?): String? =
-        when (sourceKind) {
-            WallpaperSourceKind.BUILT_IN_LANDSCAPES -> landscapePathProvider(activeLandscape())
-            WallpaperSourceKind.UPLOADED_PHOTOS -> activePhotoPath()
-            else -> activePhotoPath()
-        }
+    fun activeImagePath(): String? = activePhotoPath()
 
     fun activeSourceSummary(): String = when (sourceKind) {
-        WallpaperSourceKind.BUILT_IN_LANDSCAPES -> {
-            val item = activeLandscape()
-            val pos = ((activeLandscapeIndex % BuiltInLandscapeCatalog.items.size) + BuiltInLandscapeCatalog.items.size) %
-                BuiltInLandscapeCatalog.items.size + 1
-            "${item.title} ($pos/${BuiltInLandscapeCatalog.items.size})"
-        }
         WallpaperSourceKind.UPLOADED_PHOTOS -> {
             val count = photoPoolPaths.size
             if (count > 1) {
@@ -1261,13 +1208,7 @@ object WallpaperShuffleResolver {
     ): WallpaperHubState = when (state.sourceKind) {
         WallpaperSourceKind.UPLOADED_PHOTOS -> shufflePhotos(state, weatherState, nowMs)
         WallpaperSourceKind.VIDEO -> shuffleVideos(state, weatherState, nowMs)
-        WallpaperSourceKind.BUILT_IN_LANDSCAPES -> {
-            val count = BuiltInLandscapeCatalog.items.size.coerceAtLeast(1)
-            state.copy(
-                activeLandscapeIndex = (state.activeLandscapeIndex + 1) % count,
-            )
-        }
-        else -> state
+        else -> state.sanitized()
     }
 
     private fun pickDifferentFromCandidates(candidates: List<Int>, currentIndex: Int): Int {

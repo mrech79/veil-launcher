@@ -76,7 +76,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
-import com.example.model.AdaptiveNightContrastStatus
 import com.example.model.PendingWallpaperDraft
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WallpaperFitMode
@@ -118,7 +117,6 @@ fun WallpaperStyleDialog(
     onSelectPhotoFromCollection: (Int) -> Unit = {},
     onRemovePhotoFromCollection: (Int) -> Unit = {},
     onShufflePhotos: () -> Unit = {},
-    onApplySavedPhotoStatic: () -> Unit = {},
     onClearSavedPhotos: () -> Unit = {},
     onPickVideoUri: (android.net.Uri) -> Unit = {},
     onPickVideoUris: (List<android.net.Uri>) -> Unit = { uris -> uris.firstOrNull()?.let(onPickVideoUri) },
@@ -128,9 +126,6 @@ fun WallpaperStyleDialog(
     onRemoveVideoFromCollection: (Int) -> Unit = {},
     onShuffleVideos: () -> Unit = {},
     onClearSavedVideos: () -> Unit = {},
-    onSelectBuiltInLandscapes: () -> Unit = {},
-    onApplyBuiltInLandscapeStatic: () -> Unit = {},
-    onAdvanceShuffleNext: () -> Unit = {},
     onSetDayNightSplitPercent: (Int) -> Unit = {},
     dynamicWeatherEffectsEnabled: Boolean = true,
     onToggleDynamicWeatherEffects: (Boolean) -> Unit = {},
@@ -155,10 +150,6 @@ fun WallpaperStyleDialog(
     onUpdateMasterThemeEdits: (VeilMasterThemeEdits?) -> Unit = {},
     onSetComponentOverride: (String, VeilComponentOverride?) -> Unit = { _, _ -> },
     onRestoreDefaultTheme: () -> Unit = {},
-    adaptiveNightContrastEnabled: Boolean = true,
-    adaptiveContrastStatus: AdaptiveNightContrastStatus = AdaptiveNightContrastStatus(),
-    onSetAdaptiveNightContrastEnabled: (Boolean) -> Unit = {},
-    onSetAdaptiveContrastBrightnessThresholdPercent: (Int) -> Unit = {},
     initialTab: WallpaperThemeHubTab = WallpaperThemeHubTab.THEMES,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -457,7 +448,6 @@ fun WallpaperStyleDialog(
                             onSelectTarget = { selectedTarget = it },
                             onToggleFitMode = onToggleDraftFitMode,
                             onApply = { onApplyDraft(selectedTarget) },
-                            onCancel = onDiscardDraft,
                         )
                     }
                 }
@@ -551,7 +541,6 @@ private fun WallpaperApplyDraftBody(
     onSelectTarget: (WallpaperTarget) -> Unit,
     onToggleFitMode: () -> Unit,
     onApply: () -> Unit,
-    onCancel: () -> Unit,
 ) {
     val previewSpec = remember(draft) {
         WallpaperSlotSpec(

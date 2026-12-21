@@ -1310,7 +1310,6 @@ data class LauncherUiState(
     val isSettingsOpen: Boolean = false,
     val settingsTargetGroupId: String? = null,
     val isClockSettingsOpen: Boolean = false,
-    val isWeatherWidgetSettingsOpen: Boolean = false,
     val editingWidgetSettingsTarget: WidgetSettingsTarget? = null,
     val editingClockWidgetSlotId: String? = null,
     val isPendingClockWidgetInsert: Boolean = false,

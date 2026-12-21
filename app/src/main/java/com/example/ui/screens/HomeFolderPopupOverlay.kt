@@ -53,18 +53,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Edit
@@ -113,7 +108,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -146,10 +140,8 @@ import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.LauncherWidgetHost
 import com.example.model.AppItem
-import com.example.model.FolderPopupLayout
 import com.example.model.HomeFolderUi
 import com.example.model.LauncherUiState
-import com.example.model.NotificationPreviewPrivacy
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WidgetSlotConfig
@@ -160,9 +152,7 @@ import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.WidgetSlotView
 import com.example.ui.components.monochromeTintColorFilter
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
-import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.UnreadFolderOrange
@@ -256,7 +246,6 @@ internal fun PinnedOpenFolderOverlay(
     onMoveToRadialFan: () -> Unit = {},
     onDeleteFolder: () -> Unit,
     onOpenClockSettings: () -> Unit,
-    onOpenWeatherWidgetSettings: () -> Unit = {},
     onOpenFolderWidgetSettings: (pageId: String?) -> Unit = { onOpenClockSettings() },
     onEnterWidgetEditMode: (String) -> Unit,
     onExitWidgetEditMode: () -> Unit,
@@ -276,8 +265,6 @@ internal fun PinnedOpenFolderOverlay(
     val veilTheme = LocalVeilTheme.current
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val surfaceStyle = LocalSurfaceStyle.current
-    val isLightWallpaper = LocalIsLightWallpaper.current
     val masterAccent = LocalMasterAccentColor.current
     val popupVisuals = remember(veilTheme, adaptiveContrast) {
         resolveVeilSurfaceVisuals(
@@ -301,7 +288,6 @@ internal fun PinnedOpenFolderOverlay(
     val popupIsLight = !adaptiveContrast.isOverrideActive &&
         popupVisuals.effectiveContentColor.luminance() < 0.45f
     val density = LocalDensity.current
-    val popupTextShadow: Shadow? = null
     val defaultPopupInk = remember(popupLuma, popupIsLight, adaptiveContrast) {
         if (adaptiveContrast.isOverrideActive) {
             Color.White
@@ -354,9 +340,7 @@ internal fun PinnedOpenFolderOverlay(
             )
         }
     }
-    val isRightAligned = false
     val isReordering = state.reorderingFolderId == folderUi.folder.id
-    val isTileLayout = state.preferences.folderPopupLayout == FolderPopupLayout.TILE
     val tileColumns = 4
     val showTileLabels = state.preferences.folderPopupShowLabels
 
@@ -444,12 +428,7 @@ internal fun PinnedOpenFolderOverlay(
     }
     val folderWidgetKey = "folder_${folderUi.folder.id}"
     val showFolderUnread = state.preferences.showNotificationDots && folderUi.hasUnread
-    val iconScale = state.preferences.menuIconScale
-    val baseFolderAppIcon = 28f
-    val folderAppIconSize = (baseFolderAppIcon * iconScale).dp
-    val minFolderAppRowHeight = maxOf(48f, baseFolderAppIcon * iconScale + 14f).dp
     val tileIconSize = if (tileColumns == 4) 45.dp else 50.dp
-    val unreadMessages = state.unreadMessagesByBadgeKey
 
     var allowItemEntranceStagger by remember(folderUi.folder.id) { mutableStateOf(true) }
     LaunchedEffect(folderUi.folder.id) {
@@ -683,7 +662,6 @@ internal fun PinnedOpenFolderOverlay(
                                         } else {
                                             MaterialTheme.typography.titleMedium.fontWeight
                                         },
-                                        shadow = popupTextShadow,
                                     ),
                                     color = effectiveLabelColor,
                                     maxLines = 1,
@@ -723,7 +701,6 @@ internal fun PinnedOpenFolderOverlay(
                                         text = workStatusText,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Medium,
-                                            shadow = popupTextShadow,
                                         ),
                                         color = if (isWorkProfileActive) workActiveBlue else mutedLabelColor,
                                         maxLines = 1,
@@ -872,7 +849,6 @@ internal fun PinnedOpenFolderOverlay(
                             onRemoveStackPage = onRemoveFolderStackPage,
                             onDeleteWidget = onClearFolderWidget,
                             onOpenClockSettings = onOpenClockSettings,
-                            onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
                             onOpenPageSettings = onOpenFolderWidgetSettings,
                             onRequestWeatherPermission = onRequestWeatherPermission,
                             onOpenWeatherApp = onOpenWeatherApp,
@@ -885,7 +861,7 @@ internal fun PinnedOpenFolderOverlay(
                     if (folderUi.apps.isEmpty()) {
                         Text(
                             text = stringResource(R.string.empty_folder_hint),
-                            style = MaterialTheme.typography.bodyMedium.copy(shadow = popupTextShadow),
+                            style = MaterialTheme.typography.bodyMedium,
                             color = mutedLabelColor,
                             modifier = Modifier.padding(vertical = 12.dp),
                         )
@@ -900,7 +876,6 @@ internal fun PinnedOpenFolderOverlay(
                         val dragOffsetY = remember(folderUi.folder.id) { mutableFloatStateOf(0f) }
                         val settleOffsetX = remember(folderUi.folder.id) { Animatable(0f) }
                         val settleOffsetY = remember(folderUi.folder.id) { Animatable(0f) }
-                        var rowHeightPx by remember { mutableFloatStateOf(140f) }
                         var cellWidthPx by remember { mutableFloatStateOf(180f) }
                         var cellHeightPx by remember { mutableFloatStateOf(180f) }
                         var removeDropBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
@@ -984,8 +959,7 @@ internal fun PinnedOpenFolderOverlay(
                             }
                         }
 
-                        if (isTileLayout) {
-                            val gridState = rememberLazyGridState()
+                        val gridState = rememberLazyGridState()
                             LaunchedEffect(folderUi.folder.id) {
                                 gridState.scrollToItem(0)
                             }
@@ -1293,7 +1267,6 @@ internal fun PinnedOpenFolderOverlay(
                                                         style = MaterialTheme.typography.labelMedium.copy(
                                                             fontSize = 12.sp,
                                                             fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Medium,
-                                                            shadow = popupTextShadow,
                                                         ),
                                                         color = effectiveLabelColor,
                                                         maxLines = 1,
@@ -1321,397 +1294,6 @@ internal fun PinnedOpenFolderOverlay(
                                     }
                                 }
                             }
-                        } else {
-                            val folderListState = rememberLazyListState()
-                            LaunchedEffect(folderUi.folder.id) {
-                                folderListState.scrollToItem(0)
-                            }
-                            val canFolderScrollBackward by remember {
-                                derivedStateOf { folderListState.canScrollBackward }
-                            }
-                            val canFolderScrollForward by remember {
-                                derivedStateOf { folderListState.canScrollForward }
-                            }
-                            val rowSpacingPx = with(density) { 2.dp.toPx() }
-                            val dragShadowElevationPx = with(density) { 12.dp.toPx() }
-
-                            LazyColumn(
-                                state = folderListState,
-                                horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f, fill = false)
-                                    .verticalFadingEdge(
-                                        fadeTop = canFolderScrollBackward,
-                                        fadeBottom = canFolderScrollForward,
-                                        topFadeHeight = 16.dp,
-                                        bottomFadeHeight = 28.dp,
-                                    )
-                                    .testTag("open_folder_app_list"),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                itemsIndexed(
-                                    items = draggableApps,
-                                    key = { _, app -> "open_${folderUi.folder.id}_${app.componentKey}" },
-                                ) { index, app ->
-                                    val isDragged = draggedKey == app.componentKey
-                                    val isSettling = settlingKey == app.componentKey
-                                    val dragScale by animateFloatAsState(
-                                        targetValue = if (isDragged) 1.06f else 1f,
-                                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-                                        label = "list_drag_scale",
-                                    )
-                                    val appHasUnread = state.preferences.showNotificationDots &&
-                                        app.badgeKey() in folderUi.unreadBadgeKeys
-                                    val showFullPreview = state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL
-                                    val previewText = unreadMessages[app.badgeKey()]?.takeIf { appHasUnread && showFullPreview }
-                                    var appMenuExpanded by remember(app.componentKey) { mutableStateOf(false) }
-                                    val rowInteractionSource = remember { MutableInteractionSource() }
-                                    val isPressed by rowInteractionSource.collectIsPressedAsState()
-                                    var rowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-
-                                    StaggeredFolderItemContainer(
-                                        folderId = folderUi.folder.id,
-                                        index = index,
-                                        animateOnOpen = allowItemEntranceStagger,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .animateItem(
-                                                fadeInSpec = null,
-                                                fadeOutSpec = null,
-                                                placementSpec = if (isDragged) null else veilTheme.motion.fluid.toAnimationSpec(),
-                                            )
-                                            .zIndex(if (isDragged) 10f else if (isSettling) 5f else 0f)
-                                            .graphicsLayer {
-                                                translationY = when {
-                                                    isDragged -> dragOffsetY.floatValue
-                                                    isSettling -> settleOffsetY.value
-                                                    else -> 0f
-                                                }
-                                                scaleX = dragScale
-                                                scaleY = dragScale
-                                                shadowElevation = if (isDragged) dragShadowElevationPx else 0f
-                                            }
-                                            .onGloballyPositioned { coords ->
-                                                rowCoords = coords
-                                            }
-                                            .onSizeChanged { size ->
-                                                if (size.height > 0) {
-                                                    rowHeightPx = size.height.toFloat()
-                                                }
-                                            },
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(min = minFolderAppRowHeight)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .then(
-                                                    if (isDragged) {
-                                                        Modifier
-                                                            .veilSurface(
-                                                                tier = VeilSurfaceTier.ELEVATED,
-                                                                shape = RoundedCornerShape(12.dp),
-                                                                wallpaperLuminance = state.adaptiveContrastStatus.wallpaperLuminance,
-                                                                isAdaptiveNightActive = adaptiveContrast.isDimOrBedtime,
-                                                            )
-                                                            .border(1.25.dp, accentColor, RoundedCornerShape(12.dp))
-                                                    } else if (isReordering) {
-                                                        Modifier.background(Color.White.copy(alpha = 0.03f))
-                                                    } else {
-                                                        Modifier.background(
-                                                            VeilHairline.copy(alpha = if (isPressed) 0.22f else 0f),
-                                                        )
-                                                    },
-                                                )
-                                                .semantics(mergeDescendants = true) {
-                                                    onClick(label = app.label) {
-                                                        if (!isClosing && !isReordering) onLaunchApp(app)
-                                                        true
-                                                    }
-                                                    onLongClick(label = app.label) {
-                                                        if (!isClosing && !isReordering) {
-                                                            appMenuExpanded = true
-                                                        }
-                                                        true
-                                                    }
-                                                }
-                                                .folderItemGestures(
-                                                    itemKey = "list_${folderUi.folder.id}_${app.componentKey}",
-                                                    isReordering = isReordering,
-                                                    enabled = !isClosing,
-                                                    haptics = haptics,
-                                                    interactionSource = rowInteractionSource,
-                                                    rootCoordsProvider = { rowCoords },
-                                                    onTap = { onLaunchApp(app) },
-                                                    onLongPressMenu = { appMenuExpanded = true },
-                                                    onStartDrag = {
-                                                        if (draggableApps.any { it.componentKey == app.componentKey }) {
-                                                            settlingKey = null
-                                                            draggedKey = app.componentKey
-                                                            dragOffsetY.floatValue = 0f
-                                                            isHoveringRemoveZone = false
-                                                        }
-                                                    },
-                                                    onDragDelta = { _, dy, pointerRootPos ->
-                                                        val activeKey = draggedKey ?: return@folderItemGestures
-                                                        dragOffsetY.floatValue += dy
-                                                        isHoveringRemoveZone = !isReordering &&
-                                                            removeDropBoundsInRoot != Rect.Zero &&
-                                                            removeDropBoundsInRoot.contains(pointerRootPos)
-
-                                                        val stepPx = (rowHeightPx + rowSpacingPx).coerceAtLeast(48f)
-                                                        var safety = 0
-                                                        while (safety++ < 8) {
-                                                            val from = draggableApps.indexOfFirst { it.componentKey == activeKey }
-                                                            if (from !in draggableApps.indices) break
-                                                            if (dragOffsetY.floatValue > stepPx * 0.50f &&
-                                                                from < draggableApps.lastIndex
-                                                            ) {
-                                                                val moved = draggableApps.removeAt(from)
-                                                                draggableApps.add(from + 1, moved)
-                                                                dragOffsetY.floatValue -= stepPx
-                                                                if (veilTheme.motion.hapticsEnabled) {
-                                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                                }
-                                                            } else if (dragOffsetY.floatValue < -stepPx * 0.50f && from > 0) {
-                                                                val moved = draggableApps.removeAt(from)
-                                                                draggableApps.add(from - 1, moved)
-                                                                dragOffsetY.floatValue += stepPx
-                                                                if (veilTheme.motion.hapticsEnabled) {
-                                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                                }
-                                                            } else {
-                                                                break
-                                                            }
-                                                        }
-                                                    },
-                                                    onFinishDrag = {
-                                                        val activeKey = draggedKey
-                                                        val finishedIdx = if (activeKey != null) {
-                                                            draggableApps.indexOfFirst { it.componentKey == activeKey }
-                                                        } else {
-                                                            -1
-                                                        }
-                                                        val residualY = dragOffsetY.floatValue
-                                                        draggedKey = null
-                                                        dragOffsetY.floatValue = 0f
-                                                        val dropOnRemove = !isReordering && isHoveringRemoveZone
-                                                        isHoveringRemoveZone = false
-
-                                                        if (finishedIdx in draggableApps.indices) {
-                                                            val draggedApp = draggableApps[finishedIdx]
-                                                            if (dropOnRemove) {
-                                                                if (veilTheme.motion.hapticsEnabled) {
-                                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                                }
-                                                                onRemoveAppFromFolder(draggedApp)
-                                                            } else {
-                                                                onCommitFolderOrder(draggableApps.map { it.componentKey })
-                                                                if (abs(residualY) > 1f) {
-                                                                    settlingKey = draggedApp.componentKey
-                                                                    folderDragScope.launch {
-                                                                        settleOffsetY.snapTo(residualY)
-                                                                        settleOffsetY.animateTo(
-                                                                            targetValue = 0f,
-                                                                            animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
-                                                                        )
-                                                                        if (settlingKey == draggedApp.componentKey) {
-                                                                            settlingKey = null
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    },
-                                                )
-                                                .padding(horizontal = 6.dp, vertical = 6.dp)
-                                                .testTag("folder_app_${app.packageName}"),
-                                        ) {
-                                            if (!isRightAligned) {
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier.graphicsLayer {
-                                                        if (appHasUnread && !isReordering) {
-                                                            translationX = unreadVibrationXPx
-                                                            translationY = unreadBounceYPx
-                                                            rotationZ = unreadVibrationRotDeg
-                                                        }
-                                                    },
-                                                ) {
-                                                    MonochromeAppIcon(
-                                                        app = app,
-                                                        size = folderAppIconSize,
-                                                        tint = customAppIconTint ?: defaultPopupInk,
-                                                        showGlassBackdrop = false,
-                                                        packBitmap = state.appPackIcons[app.componentKey],
-                                                        monochrome = state.preferences.useMonochromeIcons,
-                                                        tintBitmap = state.preferences.appIconColorArgb != null,
-                                                        isPaused = app.isWorkProfile && isWorkProfilePaused,
-                                                    )
-                                                    if (appHasUnread && !isReordering) {
-                                                        val appUnreadCount = folderUi.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
-                                                        UnreadIndicatorDot(
-                                                            size = 8.dp,
-                                                            count = appUnreadCount,
-                                                            withDarkBorder = true,
-                                                            scale = syncedDotScale,
-                                                            modifier = Modifier
-                                                                .align(Alignment.TopEnd)
-                                                                .offset(x = 2.dp, y = (-2).dp)
-                                                                .testTag("folder_app_unread_dot_${app.packageName}"),
-                                                        )
-                                                    }
-                                                }
-                                                Spacer(modifier = Modifier.width(12.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Text(
-                                                            text = app.label,
-                                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                                fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Normal,
-                                                                shadow = popupTextShadow,
-                                                            ),
-                                                            color = effectiveLabelColor,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            modifier = Modifier.weight(1f, fill = false),
-                                                        )
-                                                        if (appHasUnread && !isReordering) {
-                                                            Spacer(modifier = Modifier.width(8.dp))
-                                                            UnreadIndicatorDot(
-                                                                size = 6.dp,
-                                                                scale = syncedDotScale,
-                                                                modifier = Modifier.testTag("folder_app_label_unread_dot_${app.packageName}"),
-                                                            )
-                                                        }
-                                                    }
-                                                    if (!previewText.isNullOrBlank() && !isReordering) {
-                                                        Text(
-                                                            text = previewText,
-                                                            style = MaterialTheme.typography.bodyMedium.copy(shadow = popupTextShadow),
-                                                            color = mutedLabelColor,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                    }
-                                                }
-                                                if (isReordering) {
-                                                    Spacer(modifier = Modifier.width(8.dp))
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.DragHandle,
-                                                        contentDescription = stringResource(R.string.folder_action_reorder_apps),
-                                                        tint = if (isDragged) accentColor else VeilMutedSilver,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                }
-                                            } else {
-                                                if (isReordering) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.DragHandle,
-                                                        contentDescription = stringResource(R.string.folder_action_reorder_apps),
-                                                        tint = if (isDragged) accentColor else VeilMutedSilver,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                    Spacer(modifier = Modifier.width(8.dp))
-                                                }
-                                                Column(
-                                                    horizontalAlignment = Alignment.End,
-                                                    modifier = Modifier.weight(1f),
-                                                ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.End,
-                                                    ) {
-                                                        if (appHasUnread && !isReordering) {
-                                                            UnreadIndicatorDot(
-                                                                size = 6.dp,
-                                                                scale = syncedDotScale,
-                                                                modifier = Modifier.testTag("folder_app_label_unread_dot_${app.packageName}"),
-                                                            )
-                                                            Spacer(modifier = Modifier.width(8.dp))
-                                                        }
-                                                        Text(
-                                                            text = app.label,
-                                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                                fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Normal,
-                                                                shadow = popupTextShadow,
-                                                            ),
-                                                            color = effectiveLabelColor,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            textAlign = TextAlign.End,
-                                                            modifier = Modifier.weight(1f, fill = false),
-                                                        )
-                                                    }
-                                                    if (!previewText.isNullOrBlank() && !isReordering) {
-                                                        Text(
-                                                            text = previewText,
-                                                            style = MaterialTheme.typography.bodyMedium.copy(shadow = popupTextShadow),
-                                                            color = mutedLabelColor,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            textAlign = TextAlign.End,
-                                                        )
-                                                    }
-                                                }
-                                                Spacer(modifier = Modifier.width(12.dp))
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier.graphicsLayer {
-                                                        if (appHasUnread && !isReordering) {
-                                                            translationX = unreadVibrationXPx
-                                                            translationY = unreadBounceYPx
-                                                            rotationZ = unreadVibrationRotDeg
-                                                        }
-                                                    },
-                                                ) {
-                                                    MonochromeAppIcon(
-                                                        app = app,
-                                                        size = folderAppIconSize,
-                                                        tint = customAppIconTint ?: defaultPopupInk,
-                                                        showGlassBackdrop = false,
-                                                        packBitmap = state.appPackIcons[app.componentKey],
-                                                        monochrome = state.preferences.useMonochromeIcons,
-                                                        tintBitmap = state.preferences.appIconColorArgb != null,
-                                                        isPaused = app.isWorkProfile && isWorkProfilePaused,
-                                                    )
-                                                    if (appHasUnread && !isReordering) {
-                                                        val appUnreadCount = folderUi.unreadCountsByBadgeKey[app.badgeKey()] ?: 1
-                                                        UnreadIndicatorDot(
-                                                            size = 8.dp,
-                                                            count = appUnreadCount,
-                                                            withDarkBorder = true,
-                                                            scale = syncedDotScale,
-                                                            modifier = Modifier
-                                                                .align(Alignment.TopEnd)
-                                                                .offset(x = 2.dp, y = (-2).dp)
-                                                                .testTag("folder_app_unread_dot_${app.packageName}"),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        if (!isReordering) {
-                                            AppUnreadActionMenu(
-                                                expanded = appMenuExpanded,
-                                                hasUnread = appHasUnread,
-                                                onDismiss = { appMenuExpanded = false },
-                                                onRenameApp = { onRenameApp(app) },
-                                                onChangeAppIcon = { onChangeAppIcon(app) },
-                                                onDismissUnread = { onDismissUnread(app) },
-                                                onOpenAppInfo = { onOpenAppInfo(app) },
-                                                onUninstallApp = { onUninstallApp(app) },
-                                                onRemoveFromFolder = { onRemoveAppFromFolder(app) },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
 
                         AnimatedVisibility(
                             visible = draggedKey != null && !isReordering,
@@ -1950,15 +1532,9 @@ private fun Modifier.folderItemGestures(
 private fun AppUnreadActionMenu(
     expanded: Boolean,
     hasUnread: Boolean,
-    canMoveUp: Boolean = false,
-    canMoveDown: Boolean = false,
-    canReorderFavorites: Boolean = false,
     onDismiss: () -> Unit,
     onRenameApp: () -> Unit,
     onChangeAppIcon: () -> Unit,
-    onMoveUp: () -> Unit = {},
-    onMoveDown: () -> Unit = {},
-    onReorderFavorites: () -> Unit = {},
     onDismissUnread: () -> Unit,
     onOpenAppInfo: () -> Unit,
     onUninstallApp: () -> Unit,
@@ -2025,75 +1601,6 @@ private fun AppUnreadActionMenu(
                 onChangeAppIcon()
             },
         )
-        if (canReorderFavorites) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.action_reorder_favorites),
-                        color = VeilSilver,
-                        softWrap = true,
-                        maxLines = 2,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.DragHandle,
-                        contentDescription = null,
-                        tint = accentColor,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onReorderFavorites()
-                },
-            )
-        }
-        if (canMoveUp) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.action_move_up),
-                        color = VeilSilver,
-                        softWrap = true,
-                        maxLines = 2,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.ArrowUpward,
-                        contentDescription = null,
-                        tint = VeilMutedSilver,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onMoveUp()
-                },
-            )
-        }
-        if (canMoveDown) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.action_move_down),
-                        color = VeilSilver,
-                        softWrap = true,
-                        maxLines = 2,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.ArrowDownward,
-                        contentDescription = null,
-                        tint = VeilMutedSilver,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onMoveDown()
-                },
-            )
-        }
         if (hasUnread) {
             DropdownMenuItem(
                 text = {

@@ -92,13 +92,10 @@ import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
-import com.example.wallpaper.WallpaperMediaManager
 import com.example.wallpaper.WallpaperSpecCanvas
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.withContext
 
 private const val SCROLL_PREVIEW_SETTLE_DELAY_MS = 140L
 private const val PREVIEW_CARD_MAX_DECODE_PX = 512
@@ -237,23 +234,12 @@ internal fun WallpaperOverviewBody(
         )
     }
 
-    var resolvedHubImagePath by remember(
+    val resolvedHubImagePath = remember(
         hubState.sourceKind,
         hubState.activePhotoIndex,
         hubState.photoPoolPaths,
     ) {
-        mutableStateOf<String?>(hubState.activePhotoPath())
-    }
-    LaunchedEffect(
-        hubState.sourceKind,
-        hubState.activePhotoIndex,
-        hubState.photoPoolPaths,
-    ) {
-        resolvedHubImagePath = withContext(Dispatchers.IO) {
-            hubState.activeImagePath { item ->
-                WallpaperMediaManager.ensureLandscapeAssetFile(context, item)?.absolutePath
-            }
-        }
+        hubState.activeImagePath()
     }
     val displayedHubImagePath = rememberFrozenWhileScrolling(resolvedHubImagePath, isScrolling)
 

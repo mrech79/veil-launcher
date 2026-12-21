@@ -244,7 +244,6 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenButtonSettings: () -> Unit = onOpenSettings,
     onOpenClockSettings: (String?) -> Unit,
-    onOpenWeatherWidgetSettings: () -> Unit = {},
     onOpenWidgetSettings: (WidgetSettingsTarget) -> Unit = { onOpenClockSettings(null) },
     onOpenAddWidgetAtPosition: (Float, Float) -> Unit,
     onOpenAddAppAtPosition: (Float, Float) -> Unit,
@@ -516,7 +515,6 @@ fun HomeScreen(
         state.isDrawerOpen,
         state.isSettingsOpen,
         state.isClockSettingsOpen,
-        state.isWeatherWidgetSettingsOpen,
         state.isWallpaperStyleOpen,
         state.isSeasonalStudioOpen,
         hasExpandedFolder,
@@ -528,7 +526,6 @@ fun HomeScreen(
         if (state.isDrawerOpen ||
             state.isSettingsOpen ||
             state.isClockSettingsOpen ||
-            state.isWeatherWidgetSettingsOpen ||
             state.isWallpaperStyleOpen ||
             state.isSeasonalStudioOpen ||
             hasExpandedFolder ||
@@ -699,7 +696,6 @@ fun HomeScreen(
                 state.isDrawerOpen,
                 state.isSettingsOpen,
                 state.isClockSettingsOpen,
-                state.isWeatherWidgetSettingsOpen,
                 state.isWallpaperStyleOpen,
                 state.isSeasonalStudioOpen,
                 state.shadeStage,
@@ -763,7 +759,6 @@ fun HomeScreen(
                                 state.isDrawerOpen ||
                                 state.isSettingsOpen ||
                                 state.isClockSettingsOpen ||
-                                state.isWeatherWidgetSettingsOpen ||
                                 state.isWallpaperStyleOpen ||
                                 state.isSeasonalStudioOpen ||
                                 state.shadeStage > 0
@@ -1400,7 +1395,6 @@ fun HomeScreen(
                     onRequestAddBuiltInStackPage = onRequestAddBuiltInStackPage,
                     onRemoveDisplayedBuiltInHeaderPage = onRemoveDisplayedBuiltInHeaderPage,
                     onOpenClockSettings = { onOpenClockSettings(null) },
-                    onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
                     onOpenWidgetSettings = onOpenWidgetSettings,
                     onRequestWeatherPermission = onRequestWeatherPermission,
                     onOpenWeatherApp = onOpenWeatherApp,
@@ -1499,7 +1493,6 @@ fun HomeScreen(
                             }
                         },
                         onOpenClockSettings = { onOpenClockSettings(slot.id) },
-                        onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
                         onOpenPageSettings = { pageId ->
                             onOpenWidgetSettings(WidgetSettingsTarget.HeaderWidget(slot.id, pageId))
                         },
@@ -2652,7 +2645,6 @@ fun HomeScreen(
                 !state.isDrawerOpen &&
                 !state.isSettingsOpen &&
                 !state.isClockSettingsOpen &&
-                !state.isWeatherWidgetSettingsOpen &&
                 !state.isWallpaperStyleOpen &&
                 !state.isSeasonalStudioOpen &&
                 !hasExpandedFolder &&
@@ -2843,7 +2835,6 @@ fun HomeScreen(
                 onMoveToRadialFan = { onAbsorbFolderToRadialFan(activePopupFolder.folder.id) },
                 onDeleteFolder = { onDeleteFolder(activePopupFolder.folder.id) },
                 onOpenClockSettings = { onOpenClockSettings(null) },
-                onOpenWeatherWidgetSettings = onOpenWeatherWidgetSettings,
                 onOpenFolderWidgetSettings = { pageId ->
                     onOpenWidgetSettings(
                         WidgetSettingsTarget.FolderWidget(activePopupFolder.folder.id, pageId),
@@ -2876,7 +2867,6 @@ fun HomeScreen(
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
-            !state.isWeatherWidgetSettingsOpen &&
             !state.isWallpaperStyleOpen &&
             !state.isSeasonalStudioOpen &&
             !hasExpandedFolder &&
@@ -2912,7 +2902,6 @@ fun HomeScreen(
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
-            !state.isWeatherWidgetSettingsOpen &&
             !state.isWallpaperStyleOpen &&
             !state.isSeasonalStudioOpen &&
             !hasExpandedFolder &&
@@ -2948,7 +2937,6 @@ fun HomeScreen(
             !state.isDrawerOpen &&
             !state.isSettingsOpen &&
             !state.isClockSettingsOpen &&
-            !state.isWeatherWidgetSettingsOpen &&
             !hasExpandedFolder &&
             state.shadeStage == 0 &&
             !state.isEdgePanelOpen

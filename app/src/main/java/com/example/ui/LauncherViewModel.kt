@@ -47,7 +47,6 @@ import com.example.model.AdaptiveNightContrastStatus
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
-import com.example.model.BuiltInLandscapeCatalog
 import com.example.model.BuiltInWidgetId
 import com.example.model.ContactBubbleFilterMode
 import com.example.model.ContactBubbleThread
@@ -147,7 +146,6 @@ private data class InteractionState(
     val isSettingsOpen: Boolean = false,
     val settingsTargetGroupId: String? = null,
     val isClockSettingsOpen: Boolean = false,
-    val isWeatherWidgetSettingsOpen: Boolean = false,
     val editingWidgetSettingsTarget: WidgetSettingsTarget? = null,
     val editingClockWidgetSlotId: String? = null,
     val pendingClockWidgetInsert: PendingClockWidgetInsert? = null,
@@ -843,7 +841,6 @@ class LauncherViewModel(
             isSettingsOpen = ui.isSettingsOpen,
             settingsTargetGroupId = ui.settingsTargetGroupId,
             isClockSettingsOpen = ui.isClockSettingsOpen || ui.editingWidgetSettingsTarget != null,
-            isWeatherWidgetSettingsOpen = ui.isWeatherWidgetSettingsOpen,
             editingWidgetSettingsTarget = ui.editingWidgetSettingsTarget,
             editingClockWidgetSlotId = ui.editingClockWidgetSlotId,
             isPendingClockWidgetInsert = ui.pendingClockWidgetInsert != null,
@@ -1608,7 +1605,6 @@ class LauncherViewModel(
                 isDrawerOpen = true,
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
-                isWeatherWidgetSettingsOpen = false,
                 editingWidgetSettingsTarget = null,
                 editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
@@ -1635,7 +1631,6 @@ class LauncherViewModel(
                 isDrawerOpen = false,
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
-                isWeatherWidgetSettingsOpen = false,
                 editingWidgetSettingsTarget = null,
                 editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
@@ -1660,7 +1655,6 @@ class LauncherViewModel(
                 drawerSearchQuery = "",
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
-                isWeatherWidgetSettingsOpen = false,
                 editingWidgetSettingsTarget = null,
                 editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
@@ -1721,7 +1715,6 @@ class LauncherViewModel(
                 isSettingsOpen = true,
                 settingsTargetGroupId = targetGroupId,
                 isClockSettingsOpen = false,
-                isWeatherWidgetSettingsOpen = false,
                 editingWidgetSettingsTarget = null,
                 editingClockWidgetSlotId = null,
                 isWallpaperStyleOpen = false,
@@ -1748,7 +1741,6 @@ class LauncherViewModel(
             it.copy(
                 editingWidgetSettingsTarget = target,
                 isClockSettingsOpen = true,
-                isWeatherWidgetSettingsOpen = false,
                 editingClockWidgetSlotId = (target as? WidgetSettingsTarget.HeaderWidget)?.slotId,
                 pendingClockWidgetInsert = null,
                 editingWidgetKey = null,
@@ -1761,7 +1753,6 @@ class LauncherViewModel(
             it.copy(
                 editingWidgetSettingsTarget = null,
                 isClockSettingsOpen = false,
-                isWeatherWidgetSettingsOpen = false,
                 editingClockWidgetSlotId = null,
                 pendingClockWidgetInsert = null,
             )
@@ -1775,22 +1766,6 @@ class LauncherViewModel(
             WidgetSettingsTarget.BuiltInHeader
         }
         openWidgetSettings(target)
-    }
-
-    fun openWeatherWidgetSettings() {
-        // Legacy fallback: route to built-in header or first weather widget if any
-        val weatherSlot = uiState.value.preferences.headerWidgets.firstOrNull { slot ->
-            slot.resolvedPages().any { it.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST }
-        }
-        if (weatherSlot != null) {
-            openWidgetSettings(WidgetSettingsTarget.HeaderWidget(slotId = weatherSlot.id))
-        } else {
-            openWidgetSettings(WidgetSettingsTarget.BuiltInHeader)
-        }
-    }
-
-    fun closeWeatherWidgetSettings() {
-        closeWidgetSettings()
     }
 
     fun openClockSettingsForNewWidget(
@@ -1897,7 +1872,6 @@ class LauncherViewModel(
                 isSettingsOpen = false,
                 isDrawerOpen = false,
                 isClockSettingsOpen = false,
-                isWeatherWidgetSettingsOpen = false,
                 editingWidgetSettingsTarget = null,
                 editingClockWidgetSlotId = null,
                 isEdgePanelOpen = false,
@@ -1924,11 +1898,7 @@ class LauncherViewModel(
         viewModelScope.launch {
             val prefs = uiState.value.preferences
             val hub = prefs.wallpaperHubState
-            val resolvedPhotoPath = withContext(Dispatchers.IO) {
-                initialConfig?.backgroundPhotoPath ?: hub.activeImagePath { item ->
-                    WallpaperMediaManager.ensureLandscapeAssetFile(appContext, item)?.absolutePath
-                }
-            }
+            val resolvedPhotoPath = initialConfig?.backgroundPhotoPath ?: hub.activeImagePath()
             val resolvedPhotoName = initialConfig?.backgroundPhotoName
                 ?: if (resolvedPhotoPath != null) hub.activeSourceSummary() else null
             val manualBase = (initialConfig ?: SeasonalWallpaperConfig()).copy(
@@ -2834,52 +2804,6 @@ class LauncherViewModel(
         }
     }
 
-    fun selectBuiltInLandscapes() {
-        viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
-            val weather = weatherStateFlow.value
-            val currentHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
-            // Only update the active source mode; preserve saved uploaded photos.
-            val updatedHub = currentHub.copy(
-                sourceKind = WallpaperSourceKind.BUILT_IN_LANDSCAPES,
-            )
-            withContext(Dispatchers.IO) {
-                WallpaperMediaManager.ensureLandscapeAssetFile(appContext, updatedHub.activeLandscape())
-            }
-            WallpaperMediaManager.syncTrackingSlotsWithHub(
-                context = appContext,
-                hubState = updatedHub,
-                weatherState = weather,
-                currentHome = prefs.homeWallpaperSpec,
-                currentLock = prefs.lockWallpaperSpec,
-                prefsRepository = prefsRepository,
-            )
-            SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
-        }
-    }
-
-    fun applyActiveLandscapeAsStaticDraft() {
-        viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
-            val weather = weatherStateFlow.value
-            val updatedHub = prefs.wallpaperHubState
-                .withSunTimesFromWeather(weather)
-                .copy(sourceKind = WallpaperSourceKind.BUILT_IN_LANDSCAPES)
-            val file = withContext(Dispatchers.IO) {
-                WallpaperMediaManager.ensureLandscapeAssetFile(appContext, updatedHub.activeLandscape())
-            } ?: return@launch
-            prefsRepository.setWallpaperHubState(updatedHub)
-            SolarShuffleScheduler.syncSchedule(appContext, updatedHub, weather)
-            val draft = WallpaperMediaManager.buildStaticPhotoDraftFromPath(
-                context = appContext,
-                mediaPath = file.absolutePath,
-                displayName = updatedHub.activeSourceSummary(),
-                tracksHubSource = true,
-            )
-            interactionStateFlow.update { it.copy(pendingWallpaperDraft = draft) }
-        }
-    }
-
     fun advanceWallpaperShuffleNext() {
         viewModelScope.launch {
             val prefs = prefsRepository.preferencesFlow.first()
@@ -2889,11 +2813,6 @@ class LauncherViewModel(
                 state = scoredHub,
                 weatherState = weather,
             )
-            if (nextHub.sourceKind == WallpaperSourceKind.BUILT_IN_LANDSCAPES) {
-                withContext(Dispatchers.IO) {
-                    WallpaperMediaManager.ensureLandscapeAssetFile(appContext, nextHub.activeLandscape())
-                }
-            }
             WallpaperMediaManager.syncTrackingSlotsWithHub(
                 context = appContext,
                 hubState = nextHub,
@@ -2956,35 +2875,23 @@ class LauncherViewModel(
             }
 
             val existingPhotoIdx = currentHub.photoPoolPaths.indexOf(resolvedPhotoPath)
-            val landscapeIdx = if (existingPhotoIdx < 0) {
-                val fileName = File(resolvedPhotoPath).name
-                BuiltInLandscapeCatalog.items.indexOfFirst { item ->
-                    fileName == "builtin_${item.id}.jpg"
-                }
-            } else {
-                -1
-            }
 
             val displayName: String = config.backgroundPhotoName?.takeIf { it.isNotBlank() }
-                ?: when {
-                    existingPhotoIdx >= 0 -> currentHub.photoPoolNames.getOrNull(existingPhotoIdx)?.takeIf { it.isNotBlank() }
-                    landscapeIdx >= 0 -> BuiltInLandscapeCatalog.items[landscapeIdx].title
-                    else -> null
+                ?: if (existingPhotoIdx >= 0) {
+                    currentHub.photoPoolNames.getOrNull(existingPhotoIdx)?.takeIf { it.isNotBlank() }
+                } else {
+                    null
                 }
                 ?: appContext.getString(R.string.wallpaper_studio_default_bg)
 
-            val updatedHub = when {
-                existingPhotoIdx >= 0 -> currentHub.copy(
+            val updatedHub = if (existingPhotoIdx >= 0) {
+                currentHub.copy(
                     sourceKind = WallpaperSourceKind.UPLOADED_PHOTOS,
                     activePhotoIndex = existingPhotoIdx,
                     isPhotoPinned = true,
                 )
-                landscapeIdx >= 0 -> currentHub.copy(
-                    sourceKind = WallpaperSourceKind.BUILT_IN_LANDSCAPES,
-                    activeLandscapeIndex = landscapeIdx,
-                    isPhotoPinned = true,
-                )
-                else -> currentHub.copy(
+            } else {
+                currentHub.copy(
                     isPhotoPinned = true,
                     isVideoPinned = true,
                 )
@@ -2997,7 +2904,7 @@ class LauncherViewModel(
                 mediaPath = resolvedPhotoPath,
                 displayName = displayName,
                 fitMode = config.fitMode,
-                tracksHubSource = existingPhotoIdx >= 0 || landscapeIdx >= 0,
+                tracksHubSource = existingPhotoIdx >= 0,
             )
             val result = runCatching {
                 WallpaperMediaManager.applyWallpaperDraft(
@@ -4049,14 +3956,6 @@ class LauncherViewModel(
                 refreshWeather(silentIfLoaded = true)
             }
         }
-    }
-
-    fun setAdaptiveNightContrastEnabled(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setAdaptiveNightContrastEnabled(enabled) }
-    }
-
-    fun setAdaptiveContrastBrightnessThresholdPercent(percent: Int) {
-        viewModelScope.launch { prefsRepository.setAdaptiveContrastBrightnessThresholdPercent(percent) }
     }
 
     fun setAutoOpenDrawerKeyboard(enabled: Boolean) {

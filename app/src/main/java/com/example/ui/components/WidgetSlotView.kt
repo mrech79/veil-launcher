@@ -217,7 +217,6 @@ fun WidgetSlotView(
     onDragCenterChanged: (Offset?) -> Unit = {},
     onDragDroppedAtCenter: (Offset) -> Boolean = { false },
     onOpenClockSettings: () -> Unit = {},
-    onOpenWeatherWidgetSettings: () -> Unit = {},
     onOpenPageSettings: (pageId: String?) -> Unit = { onOpenClockSettings() },
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
