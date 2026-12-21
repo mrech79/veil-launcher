@@ -53,10 +53,12 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -113,9 +115,10 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalSurfaceStyle
+import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
-import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
@@ -125,9 +128,11 @@ import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveMenuAdaptiveTint
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveSurfacePalette
+import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -228,6 +233,9 @@ fun WidgetSlotView(
     val coroutineScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val veilTheme = LocalVeilTheme.current
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val accentColor = LocalVeilAccent.current
     val isFreeform = canvasMaxWidthDp != null && canvasMaxHeightDp != null
 
     var liveWidthFraction by remember(slot.id) { mutableFloatStateOf(slot.widthFraction) }
@@ -638,18 +646,36 @@ fun WidgetSlotView(
                 }
 
                 if (isDropTargetHighlighted) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = VeilDarkGlassDeep,
-                        border = BorderStroke(1.dp, VeilIceCyan),
+                    val dropVisuals = remember(veilTheme, adaptiveContrast) {
+                        resolveVeilSurfaceVisuals(
+                            theme = veilTheme,
+                            tier = VeilSurfaceTier.OVERLAY,
+                            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                        )
+                    }
+                    val dropAccent = remember(accentColor, dropVisuals, adaptiveContrast) {
+                        resolveMenuAdaptiveTint(
+                            baseColor = accentColor,
+                            visuals = dropVisuals,
+                            adaptive = adaptiveContrast,
+                        )
+                    }
+                    Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .padding(8.dp),
+                            .padding(8.dp)
+                            .veilSurface(
+                                tier = VeilSurfaceTier.OVERLAY,
+                                shape = RoundedCornerShape(veilTheme.shape.smallCornerDp.dp),
+                                wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                            ),
                     ) {
                         Text(
                             text = stringResource(R.string.widget_drop_to_stack),
                             style = MaterialTheme.typography.labelMedium,
-                            color = VeilIceCyan,
+                            color = dropAccent,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
@@ -861,6 +887,28 @@ fun WidgetSlotView(
                     )
 
                     // Floating Pixel-style Edit Toolbar above the widget
+                    val toolbarVisuals = remember(veilTheme, adaptiveContrast) {
+                        resolveVeilSurfaceVisuals(
+                            theme = veilTheme,
+                            tier = VeilSurfaceTier.OVERLAY,
+                            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                        )
+                    }
+                    val toolbarAccent = remember(accentColor, toolbarVisuals, adaptiveContrast) {
+                        resolveMenuAdaptiveTint(
+                            baseColor = accentColor,
+                            visuals = toolbarVisuals,
+                            adaptive = adaptiveContrast,
+                        )
+                    }
+                    val toolbarDestructive = remember(toolbarVisuals, adaptiveContrast) {
+                        resolveMenuAdaptiveTint(
+                            baseColor = VeilErrorSoft,
+                            visuals = toolbarVisuals,
+                            adaptive = adaptiveContrast,
+                        )
+                    }
                     Popup(
                         alignment = Alignment.TopCenter,
                         offset = IntOffset(0, -with(density) { 58.dp.roundToPx() }),
@@ -871,113 +919,123 @@ fun WidgetSlotView(
                                 .veilSurface(
                                     tier = VeilSurfaceTier.OVERLAY,
                                     shape = CircleShape,
+                                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                                    isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
                                 )
                                 .testTag("widget_edit_toolbar_$widgetKey"),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
+                            CompositionLocalProvider(LocalContentColor provides toolbarVisuals.effectiveContentColor) {
+                                val toolbarContentColor = LocalContentColor.current
+                                val toolbarMutedColor = toolbarContentColor.copy(alpha = 0.72f)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (showAsStack) VeilIceCyan.copy(alpha = 0.18f) else Color.Transparent,
-                                        )
-                                        .clickable { onToggleStackable(!slot.isStackable) }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        .testTag("widget_edit_stack_toggle"),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Layers,
-                                        contentDescription = stringResource(R.string.widget_stack_toggle),
-                                        tint = if (showAsStack) VeilIceCyan else VeilSilver,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = stringResource(R.string.widget_stack_count, pages.size, maxStackSize),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (showAsStack) VeilIceCyan else VeilSilver,
-                                    )
-                                }
-
-                                if (pages.size < maxStackSize) {
-                                    IconButton(
-                                        onClick = onRequestAddStackPage,
-                                        modifier = Modifier.testTag("widget_edit_add_stack"),
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (showAsStack) toolbarAccent.copy(alpha = 0.18f) else Color.Transparent,
+                                            )
+                                            .clickable { onToggleStackable(!slot.isStackable) }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .testTag("widget_edit_stack_toggle"),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Add,
-                                            contentDescription = stringResource(R.string.widget_stack_add),
-                                            tint = VeilIceCyan,
+                                            imageVector = Icons.Outlined.Layers,
+                                            contentDescription = stringResource(R.string.widget_stack_toggle),
+                                            tint = if (showAsStack) toolbarAccent else toolbarContentColor,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = stringResource(R.string.widget_stack_count, pages.size, maxStackSize),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (showAsStack) toolbarAccent else toolbarContentColor,
+                                        )
+                                    }
+
+                                    if (pages.size < maxStackSize) {
+                                        IconButton(
+                                            onClick = onRequestAddStackPage,
+                                            modifier = Modifier.testTag("widget_edit_add_stack"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Add,
+                                                contentDescription = stringResource(R.string.widget_stack_add),
+                                                tint = toolbarAccent,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+
+                                    if (pages.size > 1 && currentVisiblePage != null) {
+                                        IconButton(
+                                            onClick = { onRemoveStackPage(currentVisiblePage) },
+                                            modifier = Modifier.testTag("widget_edit_remove_page"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Remove,
+                                                contentDescription = stringResource(R.string.widget_stack_remove_page),
+                                                tint = toolbarMutedColor,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+
+                                    if (hasCustomLayout) {
+                                        IconButton(
+                                            onClick = {
+                                                liveWidthFraction = 1.0f
+                                                liveOffsetXDp = 0f
+                                                liveOffsetYDp = if (isFreeform) 200f else 0f
+                                                onCommitLayout(1.0f, null, 0f, liveOffsetYDp)
+                                            },
+                                            modifier = Modifier.testTag("widget_edit_reset"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Refresh,
+                                                contentDescription = stringResource(R.string.widget_reset_layout),
+                                                tint = toolbarMutedColor,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+
+                                    IconButton(
+                                        onClick = { onRemoveDisplayedPage(currentVisiblePage) },
+                                        modifier = Modifier.testTag("widget_edit_delete"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = stringResource(R.string.cd_remove_widget),
+                                            tint = toolbarDestructive,
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }
-                                }
 
-                                if (pages.size > 1 && currentVisiblePage != null) {
                                     IconButton(
-                                        onClick = { onRemoveStackPage(currentVisiblePage) },
-                                        modifier = Modifier.testTag("widget_edit_remove_page"),
+                                        onClick = onExitEditMode,
+                                        modifier = Modifier.testTag("widget_edit_done"),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Remove,
-                                            contentDescription = stringResource(R.string.widget_stack_remove_page),
-                                            tint = VeilMutedSilver,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(toolbarAccent.copy(alpha = 0.2f)),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = stringResource(R.string.widget_edit_done),
+                                                tint = toolbarAccent,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
                                     }
-                                }
-
-                                if (hasCustomLayout) {
-                                    IconButton(
-                                        onClick = {
-                                            liveWidthFraction = 1.0f
-                                            liveOffsetXDp = 0f
-                                            liveOffsetYDp = if (isFreeform) 200f else 0f
-                                            onCommitLayout(1.0f, null, 0f, liveOffsetYDp)
-                                        },
-                                        modifier = Modifier.testTag("widget_edit_reset"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Refresh,
-                                            contentDescription = stringResource(R.string.widget_reset_layout),
-                                            tint = VeilMutedSilver,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-
-                                IconButton(
-                                    onClick = { onRemoveDisplayedPage(currentVisiblePage) },
-                                    modifier = Modifier.testTag("widget_edit_delete"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = stringResource(R.string.cd_remove_widget),
-                                        tint = VeilErrorSoft,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = onExitEditMode,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(VeilIceCyan.copy(alpha = 0.2f))
-                                        .testTag("widget_edit_done"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = stringResource(R.string.widget_edit_done),
-                                        tint = VeilIceCyan,
-                                        modifier = Modifier.size(18.dp),
-                                    )
                                 }
                             }
                         }

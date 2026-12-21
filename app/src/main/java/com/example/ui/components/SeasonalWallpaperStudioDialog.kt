@@ -57,6 +57,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -64,6 +65,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -98,6 +100,12 @@ import androidx.core.view.WindowCompat
 import com.example.R
 import com.example.model.PendingWallpaperDraft
 import com.example.model.SeasonalAtmospherePreset
+import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.effectiveContainerColor
+import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.toMenuBorderStroke
 import com.example.model.SeasonalParamDef
 import com.example.model.SeasonalSlotConfig
 import com.example.model.SeasonalWallpaperConfig
@@ -1088,27 +1096,42 @@ private fun WeatherSlotSelectorCard(
                     }
                 }
 
+                val veilTheme = LocalVeilTheme.current
+                val adaptiveContrast = LocalAdaptiveContrast.current
+                val menuVisuals = remember(veilTheme, adaptiveContrast) {
+                    resolveVeilSurfaceVisuals(
+                        theme = veilTheme,
+                        tier = VeilSurfaceTier.OVERLAY,
+                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                    )
+                }
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = Color(0xFF0F172A),
+                    shape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp),
+                    containerColor = menuVisuals.effectiveContainerColor(),
+                    border = menuVisuals.toMenuBorderStroke(),
                 ) {
-                    choices.forEach { choice ->
-                        val meta = SeasonalWeatherCatalog.metaFor(choice)
-                        val text = if (meta != null) {
-                            "${meta.badge} ${meta.label}"
-                        } else {
-                            noneLabel
+                    CompositionLocalProvider(LocalContentColor provides menuVisuals.effectiveContentColor) {
+                        val contentColor = LocalContentColor.current
+                        choices.forEach { choice ->
+                            val meta = SeasonalWeatherCatalog.metaFor(choice)
+                            val text = if (meta != null) {
+                                "${meta.badge} ${meta.label}"
+                            } else {
+                                noneLabel
+                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(text = text, color = contentColor)
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onSelect(choice)
+                                },
+                            )
                         }
-                        DropdownMenuItem(
-                            text = {
-                                Text(text = text, color = Color.White)
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onSelect(choice)
-                            },
-                        )
                     }
                 }
             }

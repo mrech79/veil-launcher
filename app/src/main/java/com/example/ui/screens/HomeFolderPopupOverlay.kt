@@ -23,7 +23,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -80,6 +79,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -87,6 +87,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -160,11 +161,13 @@ import com.example.ui.theme.UnreadFolderOrange
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.effectiveContainerColor
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveMenuAdaptiveTint
 import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.toMenuBorderStroke
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -1544,153 +1547,177 @@ private fun AppUnreadActionMenu(
 ) {
     val veilTheme = LocalVeilTheme.current
     val accentColor = LocalVeilAccent.current
-    val isNightActive = LocalAdaptiveContrast.current.isDimOrBedtime
-    val menuVisuals = remember(veilTheme, isNightActive) {
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val menuVisuals = remember(veilTheme, adaptiveContrast) {
         resolveVeilSurfaceVisuals(
             theme = veilTheme,
             tier = VeilSurfaceTier.OVERLAY,
-            isAdaptiveNightActive = isNightActive,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
         )
     }
-    val menuShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
+    val menuShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
+    val resolvedAccentTint = remember(accentColor, menuVisuals, adaptiveContrast) {
+        resolveMenuAdaptiveTint(
+            baseColor = accentColor,
+            visuals = menuVisuals,
+            adaptive = adaptiveContrast,
+        )
+    }
+    val resolvedDestructiveTint = remember(menuVisuals, adaptiveContrast) {
+        resolveMenuAdaptiveTint(
+            baseColor = VeilErrorSoft,
+            visuals = menuVisuals,
+            adaptive = adaptiveContrast,
+        )
+    }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         shape = menuShape,
-        containerColor = menuVisuals.baseColor,
-        border = BorderStroke(1.dp, menuVisuals.borderHighlightColor),
+        containerColor = menuVisuals.effectiveContainerColor(),
+        border = menuVisuals.toMenuBorderStroke(),
         modifier = Modifier.widthIn(min = 250.dp, max = 310.dp),
     ) {
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = stringResource(R.string.action_rename_app),
-                    color = VeilSilver,
-                    softWrap = true,
-                    maxLines = 2,
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = null,
-                    tint = accentColor,
-                )
-            },
-            onClick = {
-                onDismiss()
-                onRenameApp()
-            },
-        )
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = stringResource(R.string.action_change_app_icon),
-                    color = VeilSilver,
-                    softWrap = true,
-                    maxLines = 2,
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Outlined.Palette,
-                    contentDescription = null,
-                    tint = accentColor,
-                )
-            },
-            onClick = {
-                onDismiss()
-                onChangeAppIcon()
-            },
-        )
-        if (hasUnread) {
+        CompositionLocalProvider(LocalContentColor provides menuVisuals.effectiveContentColor) {
+            val contentColor = LocalContentColor.current
+            val mutedColor = contentColor.copy(alpha = 0.72f)
+            val dividerColor = contentColor.copy(alpha = 0.14f)
+
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = stringResource(R.string.action_dismiss_notification),
-                        color = VeilSilver,
+                        text = stringResource(R.string.action_rename_app),
+                        color = contentColor,
                         softWrap = true,
                         maxLines = 2,
                     )
                 },
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Outlined.NotificationsOff,
+                        imageVector = Icons.Outlined.Edit,
                         contentDescription = null,
-                        tint = accentColor,
+                        tint = resolvedAccentTint,
                     )
                 },
                 onClick = {
                     onDismiss()
-                    onDismissUnread()
+                    onRenameApp()
                 },
             )
-        }
-        if (onRemoveFromFolder != null) {
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = stringResource(R.string.folder_action_remove_app),
-                        color = VeilSilver,
+                        text = stringResource(R.string.action_change_app_icon),
+                        color = contentColor,
                         softWrap = true,
                         maxLines = 2,
                     )
                 },
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Outlined.FolderOff,
+                        imageVector = Icons.Outlined.Palette,
                         contentDescription = null,
-                        tint = VeilMutedSilver,
+                        tint = resolvedAccentTint,
                     )
                 },
                 onClick = {
                     onDismiss()
-                    onRemoveFromFolder()
+                    onChangeAppIcon()
+                },
+            )
+            if (hasUnread) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = stringResource(R.string.action_dismiss_notification),
+                            color = contentColor,
+                            softWrap = true,
+                            maxLines = 2,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.NotificationsOff,
+                            contentDescription = null,
+                            tint = resolvedAccentTint,
+                        )
+                    },
+                    onClick = {
+                        onDismiss()
+                        onDismissUnread()
+                    },
+                )
+            }
+            if (onRemoveFromFolder != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = stringResource(R.string.folder_action_remove_app),
+                            color = contentColor,
+                            softWrap = true,
+                            maxLines = 2,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderOff,
+                            contentDescription = null,
+                            tint = mutedColor,
+                        )
+                    },
+                    onClick = {
+                        onDismiss()
+                        onRemoveFromFolder()
+                    },
+                )
+            }
+            HorizontalDivider(
+                color = dividerColor,
+                modifier = Modifier.padding(horizontal = 14.dp),
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = stringResource(R.string.drawer_action_app_info),
+                        color = contentColor,
+                        softWrap = true,
+                        maxLines = 2,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = mutedColor,
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    onOpenAppInfo()
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = stringResource(R.string.drawer_action_uninstall),
+                        color = resolvedDestructiveTint,
+                        softWrap = true,
+                        maxLines = 2,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        tint = resolvedDestructiveTint,
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    onUninstallApp()
                 },
             )
         }
-        HorizontalDivider(color = VeilHairline)
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = stringResource(R.string.drawer_action_app_info),
-                    color = VeilSilver,
-                    softWrap = true,
-                    maxLines = 2,
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = null,
-                    tint = VeilMutedSilver,
-                )
-            },
-            onClick = {
-                onDismiss()
-                onOpenAppInfo()
-            },
-        )
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = stringResource(R.string.drawer_action_uninstall),
-                    color = VeilErrorSoft,
-                    softWrap = true,
-                    maxLines = 2,
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = null,
-                    tint = VeilErrorSoft,
-                )
-            },
-            onClick = {
-                onDismiss()
-                onUninstallApp()
-            },
-        )
     }
 }

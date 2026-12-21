@@ -71,6 +71,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -148,21 +149,18 @@ import com.example.ui.theme.PacificoFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.RubikFontFamily
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
-import com.example.ui.theme.VeilCardGlass
-import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilErrorSoft
-import com.example.ui.theme.VeilHairline
-import com.example.ui.theme.VeilHairlineStrong
-import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
+import com.example.ui.theme.resolveMenuAdaptiveTint
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -192,7 +190,31 @@ fun FloatingGlassActionMenuPopup(
 ) {
     if (!expanded || actions.isEmpty()) return
     val veilTheme = LocalVeilTheme.current
-    val menuShape = RoundedCornerShape(veilTheme.shape.mediumCornerDp.dp)
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val accentColor = LocalVeilAccent.current
+    val menuShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
+    val menuVisuals = remember(veilTheme, adaptiveContrast) {
+        resolveVeilSurfaceVisuals(
+            theme = veilTheme,
+            tier = VeilSurfaceTier.OVERLAY,
+            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+        )
+    }
+    val resolvedAccentTint = remember(accentColor, menuVisuals, adaptiveContrast) {
+        resolveMenuAdaptiveTint(
+            baseColor = accentColor,
+            visuals = menuVisuals,
+            adaptive = adaptiveContrast,
+        )
+    }
+    val resolvedDestructiveTint = remember(menuVisuals, adaptiveContrast) {
+        resolveMenuAdaptiveTint(
+            baseColor = VeilErrorSoft,
+            visuals = menuVisuals,
+            adaptive = adaptiveContrast,
+        )
+    }
     val density = LocalDensity.current
     val topSafeInsetPx = WindowInsets.statusBars
         .union(WindowInsets.displayCutout)
@@ -254,48 +276,58 @@ fun FloatingGlassActionMenuPopup(
                 .veilSurface(
                     tier = VeilSurfaceTier.OVERLAY,
                     shape = menuShape,
+                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                    isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
                 )
                 .testTag(menuTestTag),
         ) {
-            Column(
-                modifier = Modifier
-                    .width(IntrinsicSize.Max)
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = 6.dp),
-            ) {
-                actions.forEachIndexed { index, action ->
-                    val contentTint = if (action.isDestructive) VeilErrorSoft else VeilSilver
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable(enabled = focusable) {
-                                onDismiss()
-                                action.onClick()
-                            }
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .testTag(action.testTag),
-                    ) {
-                        Icon(
-                            imageVector = action.icon,
-                            contentDescription = null,
-                            tint = if (action.isDestructive) VeilErrorSoft else LocalVeilAccent.current,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = action.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = contentTint,
-                            softWrap = true,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                    if (index < actions.lastIndex) {
-                        HorizontalDivider(color = VeilHairline.copy(alpha = 0.6f))
+            CompositionLocalProvider(LocalContentColor provides menuVisuals.effectiveContentColor) {
+                val contentColor = LocalContentColor.current
+                val dividerColor = contentColor.copy(alpha = 0.14f)
+                Column(
+                    modifier = Modifier
+                        .width(IntrinsicSize.Max)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 6.dp),
+                ) {
+                    actions.forEachIndexed { index, action ->
+                        val labelColor = if (action.isDestructive) resolvedDestructiveTint else contentColor
+                        val iconTint = if (action.isDestructive) resolvedDestructiveTint else resolvedAccentTint
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable(enabled = focusable) {
+                                    onDismiss()
+                                    action.onClick()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag(action.testTag),
+                        ) {
+                            Icon(
+                                imageVector = action.icon,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = action.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = labelColor,
+                                softWrap = true,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        if (index < actions.lastIndex) {
+                            HorizontalDivider(
+                                color = dividerColor,
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1140,116 +1172,139 @@ fun BuiltInHeaderCard(
                 },
             )
 
+            val veilTheme = LocalVeilTheme.current
+            val toolbarVisuals = remember(veilTheme, adaptiveContrast) {
+                resolveVeilSurfaceVisuals(
+                    theme = veilTheme,
+                    tier = VeilSurfaceTier.OVERLAY,
+                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                    isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                )
+            }
+            val toolbarAccent = remember(accentColor, toolbarVisuals, adaptiveContrast) {
+                resolveMenuAdaptiveTint(
+                    baseColor = accentColor,
+                    visuals = toolbarVisuals,
+                    adaptive = adaptiveContrast,
+                )
+            }
             Popup(
                 alignment = Alignment.BottomCenter,
                 offset = IntOffset(0, with(density) { 48.dp.roundToPx() }),
                 properties = PopupProperties(focusable = false),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = VeilDarkGlassDeep,
-                    border = BorderStroke(1.dp, VeilHairlineStrong),
-                    shadowElevation = 10.dp,
-                    modifier = Modifier.testTag("builtin_header_edit_toolbar"),
+                Box(
+                    modifier = Modifier
+                        .veilSurface(
+                            tier = VeilSurfaceTier.OVERLAY,
+                            shape = CircleShape,
+                            wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                            isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                        )
+                        .testTag("builtin_header_edit_toolbar"),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
+                    CompositionLocalProvider(LocalContentColor provides toolbarVisuals.effectiveContentColor) {
+                        val toolbarContentColor = LocalContentColor.current
+                        val toolbarMutedColor = toolbarContentColor.copy(alpha = 0.72f)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    if (showAsStack) accentColor.copy(alpha = 0.18f) else Color.Transparent,
-                                )
-                                .clickable { onSetBuiltInStackable(!builtInStackable) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag("builtin_header_stack_toggle"),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Layers,
-                                contentDescription = stringResource(R.string.widget_stack_toggle),
-                                tint = if (showAsStack) accentColor else VeilSilver,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = stringResource(
-                                    R.string.widget_stack_count,
-                                    totalBuiltInPages,
-                                    WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (showAsStack) accentColor else VeilSilver,
-                            )
-                        }
-
-                        if (totalBuiltInPages < WidgetSlotConfig.MAX_HEADER_STACK_SIZE) {
-                            IconButton(
-                                onClick = onRequestAddBuiltInStackPage,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .testTag("builtin_header_add_stack"),
+                                    .heightIn(min = 48.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (showAsStack) toolbarAccent.copy(alpha = 0.18f) else Color.Transparent,
+                                    )
+                                    .clickable { onSetBuiltInStackable(!builtInStackable) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("builtin_header_stack_toggle"),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Add,
-                                    contentDescription = stringResource(R.string.widget_stack_add),
-                                    tint = accentColor,
-                                    modifier = Modifier.size(18.dp),
+                                    imageVector = Icons.Outlined.Layers,
+                                    contentDescription = stringResource(R.string.widget_stack_toggle),
+                                    tint = if (showAsStack) toolbarAccent else toolbarContentColor,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = stringResource(
+                                        R.string.widget_stack_count,
+                                        totalBuiltInPages,
+                                        WidgetSlotConfig.MAX_HEADER_STACK_SIZE,
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (showAsStack) toolbarAccent else toolbarContentColor,
                                 )
                             }
-                        }
 
-                        if (currentExtraPage != null) {
-                            IconButton(
-                                onClick = { onRemoveDisplayedBuiltInHeaderPage(currentExtraPage) },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .testTag("builtin_header_remove_stack_page"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Remove,
-                                    contentDescription = stringResource(R.string.widget_stack_remove_page),
-                                    tint = VeilMutedSilver,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                            if (totalBuiltInPages < WidgetSlotConfig.MAX_HEADER_STACK_SIZE) {
+                                IconButton(
+                                    onClick = onRequestAddBuiltInStackPage,
+                                    modifier = Modifier.testTag("builtin_header_add_stack"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = stringResource(R.string.widget_stack_add),
+                                        tint = toolbarAccent,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
-                        }
 
-                        if (hasCustomBuiltInLayout) {
-                            IconButton(
-                                onClick = {
-                                    liveTopOffsetDp = 0f
-                                    liveOffsetXDp = 0f
-                                    liveFontScale = 1.0f
-                                    liveWidthFraction = 1.0f
-                                    latestCommitBuiltIn(0f, 0f, 1.0f, 1.0f)
-                                },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Refresh,
-                                    contentDescription = stringResource(R.string.widget_reset_layout),
-                                    tint = VeilMutedSilver,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                            if (currentExtraPage != null) {
+                                IconButton(
+                                    onClick = { onRemoveDisplayedBuiltInHeaderPage(currentExtraPage) },
+                                    modifier = Modifier.testTag("builtin_header_remove_stack_page"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Remove,
+                                        contentDescription = stringResource(R.string.widget_stack_remove_page),
+                                        tint = toolbarMutedColor,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
-                        }
-                        IconButton(
-                            onClick = onExitWidgetEditMode,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(accentColor.copy(alpha = 0.2f)),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = stringResource(R.string.widget_edit_done),
-                                tint = accentColor,
-                                modifier = Modifier.size(18.dp),
-                            )
+
+                            if (hasCustomBuiltInLayout) {
+                                IconButton(
+                                    onClick = {
+                                        liveTopOffsetDp = 0f
+                                        liveOffsetXDp = 0f
+                                        liveFontScale = 1.0f
+                                        liveWidthFraction = 1.0f
+                                        latestCommitBuiltIn(0f, 0f, 1.0f, 1.0f)
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = stringResource(R.string.widget_reset_layout),
+                                        tint = toolbarMutedColor,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = onExitWidgetEditMode,
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(toolbarAccent.copy(alpha = 0.2f)),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = stringResource(R.string.widget_edit_done),
+                                        tint = toolbarAccent,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

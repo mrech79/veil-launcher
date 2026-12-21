@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -11,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -69,6 +71,78 @@ data class VeilResolvedSurfaceVisuals(
     val borderShadowColor: Color,
     val effectiveContentColor: Color,
 )
+
+/**
+ * Returns the composited container fill color matching [Modifier.veilSurface] for Material
+ * containers such as [androidx.compose.material3.DropdownMenu] that accept a single container color.
+ */
+fun VeilResolvedSurfaceVisuals.effectiveContainerColor(): Color =
+    if (scrimColor.alpha > 0.001f) scrimColor.compositeOver(baseColor) else baseColor
+
+/**
+ * Returns a dual-tone specular [BorderStroke] matching [Modifier.veilSurface] so menu edges remain
+ * crisp on both bright Ambient/Light glass and dark/smoked glass.
+ */
+fun VeilResolvedSurfaceVisuals.toMenuBorderStroke(): BorderStroke {
+    val midHighlight = borderHighlightColor.copy(
+        alpha = (borderHighlightColor.alpha * 0.35f).coerceIn(0f, 1f),
+    )
+    return BorderStroke(
+        width = spec.borderWidthDp.dp.coerceAtLeast(1.dp),
+        brush = Brush.linearGradient(
+            colors = listOf(
+                borderHighlightColor,
+                midHighlight,
+                borderShadowColor,
+            ),
+        ),
+    )
+}
+
+/**
+ * Estimates the composite luminance of this glass surface over [wallpaperLuminance].
+ */
+fun VeilResolvedSurfaceVisuals.effectiveSurfaceLuminance(wallpaperLuminance: Float): Float {
+    val bgLuma = wallpaperLuminance.coerceIn(0f, 1f)
+    val baseLuma = bgLuma + (baseColor.luminance() - bgLuma) * baseColor.alpha
+    return if (scrimColor.alpha > 0.001f) {
+        baseLuma + (scrimColor.luminance() - baseLuma) * scrimColor.alpha
+    } else {
+        baseLuma
+    }.coerceIn(0f, 1f)
+}
+
+/**
+ * Returns true when this resolved surface renders light glass requiring dark ink and deepened
+ * accent/destructive icons.
+ */
+fun VeilResolvedSurfaceVisuals.isLightGlassSurface(isAdaptiveNightActive: Boolean): Boolean =
+    !isAdaptiveNightActive && effectiveContentColor.luminance() < 0.45f
+
+/**
+ * Resolves an accent or semantic tint (such as leading menu icons or destructive labels) so it
+ * remains legible on both bright Ambient/Light glass and dark/night glass.
+ */
+fun resolveMenuAdaptiveTint(
+    baseColor: Color,
+    visuals: VeilResolvedSurfaceVisuals,
+    adaptive: AdaptiveContrastState,
+): Color {
+    val isLightSurface = visuals.isLightGlassSurface(adaptive.isOverrideActive)
+    val surfaceLuma = visuals.effectiveSurfaceLuminance(adaptive.wallpaperLuminance)
+    val effectiveBgLuma = if (isLightSurface) {
+        maxOf(surfaceLuma, adaptive.luminanceThreshold)
+    } else {
+        surfaceLuma
+    }
+    return resolveAdaptiveColor(
+        baseColor = baseColor,
+        backgroundLuminance = effectiveBgLuma,
+        adaptive = adaptive,
+        allowLightSurfaceDeepening = isLightSurface,
+        rescueDarkOnDarkSurface = !isLightSurface,
+    )
+}
 
 /**
  * Computes optical fill, glass-mode sheen, dual-tone specular border, and readable contrast scrim
