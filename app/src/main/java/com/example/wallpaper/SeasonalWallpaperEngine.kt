@@ -96,20 +96,6 @@ class SeasonalWallpaperEngine {
         val phase: Float,
     )
 
-    private data class GlassDropletSpec(
-        val phaseOffset: Float,
-        val cycleSec: Float,
-        val radiusDp: Float,
-        val slideDistanceDp: Float,
-        val trailMaxDp: Float,
-        val maxAlpha: Float,
-        val wobblePhase: Float,
-        val canDrip: Boolean,
-        val dripStartFrac: Float,
-        val hasMerger: Boolean,
-        val mergeFrac: Float,
-        val mergeAngleRad: Float,
-    )
 
     private data class BoltSegment(
         val x1: Float,
@@ -305,31 +291,6 @@ class SeasonalWallpaperEngine {
         Shader.TileMode.CLAMP,
     )
 
-    private val sheetLightningShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0xFFE8F2FF.toInt(), 0xA0ACC8F5.toInt(), 0x307FA5E0, 0x006A8EC8),
-        floatArrayOf(0f, 0.34f, 0.70f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-
-    private val dropletShadowShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0x68101C28, 0x3412202E, 0x0012202E),
-        floatArrayOf(0f, 0.58f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    private val dropletBodyShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0x4AF2F8FE, 0xA8DCE9F6.toInt(), 0x98B8CEE3.toInt(), 0x00A6BED4),
-        floatArrayOf(0f, 0.56f, 0.82f, 1f),
-        Shader.TileMode.CLAMP,
-    )
-    private val dropletCausticShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0xCCFFFFFF.toInt(), 0x5CEAF4FF, 0x00DCEBFA),
-        floatArrayOf(0f, 0.50f, 1f),
-        Shader.TileMode.CLAMP,
-    )
 
     private val sunRaySpecs: List<SunRaySpec> = listOf(
         SunRaySpec(0.86f, 0.24f, 0.088f, 0.72f, 26f, 4.4f, 5.1f, 4.8f, 0.054f, 4.8f, 0.10f, 0.24f, 0.3f),
@@ -351,23 +312,9 @@ class SeasonalWallpaperEngine {
 
     private val nativeGlassPaneRainPass = NativeGlassPaneRainPass()
     private val glassPaneRainFallback = GlassPaneRainFallback()
+    private val stormLightningEngine = StormLightningEngine()
     private var externalRainShaderActive = false
-
-    private val stormGlassDroplets: List<GlassDropletSpec> = buildGlassDroplets(
-        seed = 8619,
-        count = 40,
-        cycleMin = 5.4f,
-        cycleMax = 10.6f,
-        radiusMin = 2.3f,
-        radiusMax = 5.1f,
-        slideMin = 42f,
-        slideMax = 112f,
-        trailMax = 60f,
-        alphaMin = 0.34f,
-        alphaMax = 0.56f,
-        dripRatio = 0.52f,
-        mergeRatio = 0.58f,
-    )
+    private var stormNightAttenuation = StormNightAttenuation.FULL
 
     private var cachedSkyWidth = -1f
     private var cachedSkyHeight = -1f
@@ -603,10 +550,29 @@ class SeasonalWallpaperEngine {
 
     /**
      * Signals that an outer Compose [Modifier.glassPaneRainEffect] layer is already driving the
-     * AGSL glass-pane rain [android.graphics.RenderEffect], preventing duplicate passes.
+     * AGSL glass-pane rain / storm [android.graphics.RenderEffect] and behind-glass lightning,
+     * preventing duplicate passes.
      */
     fun configureExternalRainShaderActive(active: Boolean) {
         externalRainShaderActive = active
+    }
+
+    /**
+     * Updates Adaptive Night Contrast attenuation (<15% brightness / Bedtime Mode) so bright
+     * storm lightning flashes are heavily dimmed or suppressed at night.
+     */
+    fun configureAdaptiveNightContrast(
+        isLowBrightness: Boolean,
+        isDimOrBedtime: Boolean,
+        brightnessFraction: Float,
+        adaptiveNightContrastEnabled: Boolean = true,
+    ) {
+        stormNightAttenuation = StormLightningRules.computeNightAttenuation(
+            isLowBrightness = isLowBrightness,
+            isDimOrBedtime = isDimOrBedtime,
+            brightnessFraction = brightnessFraction,
+            adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
+        )
     }
 
     fun release() {
@@ -735,7 +701,8 @@ class SeasonalWallpaperEngine {
         val hasFogSlot = slots[0].type == SeasonalWeatherType.FOG || slots[1].type == SeasonalWeatherType.FOG
         val hasRainSlot = slots[0].type == SeasonalWeatherType.RAIN || slots[1].type == SeasonalWeatherType.RAIN
         val isStormPreset = atmospherePreset == SeasonalAtmospherePreset.THUNDERSTORM
-        val isRainState = !isStormPreset && (hasRainSlot || atmospherePreset == SeasonalAtmospherePreset.RAIN)
+        val isGlassPaneRainActive = isStormPreset || hasRainSlot || atmospherePreset == SeasonalAtmospherePreset.RAIN
+        val storminess = if (isStormPreset) 1f else 0f
         val adaptiveNightManaged = hasCustomPhoto && adaptiveNightDimmingEnabled && activeMediaBrightnessScore != null
         val adaptiveNightStrength = if (adaptiveNightManaged) {
             AdaptiveNightDimming.computeDimmingStrength(
@@ -756,6 +723,20 @@ class SeasonalWallpaperEngine {
         )
         val weatherProfile = TopLuminanceWeatherRules.evaluate(effectiveTopLuminance)
 
+        val lightningSample = if (isStormPreset && !externalRainShaderActive) {
+            stormLightningEngine.step(
+                dtSec = clampedDt,
+                topLuminance = effectiveTopLuminance,
+                nightAttenuation = stormNightAttenuation,
+                masterAlpha = 1f,
+            )
+        } else {
+            if (!isStormPreset) {
+                stormLightningEngine.clearActiveStrike()
+            }
+            StormLightningSample()
+        }
+
         val drawWallpaperScene: (Canvas) -> Unit = { target ->
             drawBackground(target, backgroundBitmap, w, h)
             if (adaptiveNightStrength > 0.002f) {
@@ -774,9 +755,14 @@ class SeasonalWallpaperEngine {
             )
             updateAndDrawLayer(target, slots[0], w, h, clampedDt, elapsedSec, weatherProfile)
             updateAndDrawLayer(target, slots[1], w, h, clampedDt, elapsedSec, weatherProfile)
+            // Render behind-glass branching lightning & ambient sky flash BEFORE the glass-pane rain pass
+            // so raindrops optically refract the branching bolt and catch directional rim highlights.
+            if (isStormPreset && !externalRainShaderActive) {
+                stormLightningEngine.drawBehindGlass(target, w, h)
+            }
         }
 
-        if (isRainState && !externalRainShaderActive) {
+        if (isGlassPaneRainActive && !externalRainShaderActive) {
             val renderedWithAgsl = nativeGlassPaneRainPass.renderIfSupported(
                 targetCanvas = canvas,
                 widthPx = widthPx,
@@ -785,10 +771,41 @@ class SeasonalWallpaperEngine {
                 intensity = 1f,
                 topLuminance = effectiveTopLuminance,
                 overallBrightness = effectiveOverallBrightness,
+                storminess = storminess,
+                lightningFlash = lightningSample.dropletFlashIntensity,
+                lightningOriginX = lightningSample.originXNorm,
+                lightningOriginY = lightningSample.originYNorm,
                 drawBackdrop = drawWallpaperScene,
             )
             if (!renderedWithAgsl) {
-                drawWallpaperScene(canvas)
+                drawBackground(canvas, backgroundBitmap, w, h)
+                if (adaptiveNightStrength > 0.002f) {
+                    adaptiveNightDimmingPass.draw(canvas, w, h, adaptiveNightStrength)
+                }
+                drawAtmosphereGradingOverlay(
+                    canvas = canvas,
+                    w = w,
+                    h = h,
+                    hasCustomPhoto = hasCustomPhoto,
+                    elapsedSec = elapsedSec,
+                    hasFogSlot = hasFogSlot,
+                    weatherProfile = weatherProfile,
+                    adaptiveNightManaged = adaptiveNightManaged,
+                    adaptiveNightStrength = adaptiveNightStrength,
+                )
+                if (isStormPreset) {
+                    glassPaneRainFallback.drawStormAmbientWash(
+                        canvas = canvas,
+                        width = w,
+                        height = h,
+                        alpha = 1f,
+                        topLuminance = effectiveTopLuminance,
+                        lightningFlash = lightningSample.dropletFlashIntensity,
+                    )
+                    stormLightningEngine.drawBehindGlass(canvas, w, h)
+                }
+                updateAndDrawLayer(canvas, slots[0], w, h, clampedDt, elapsedSec, weatherProfile)
+                updateAndDrawLayer(canvas, slots[1], w, h, clampedDt, elapsedSec, weatherProfile)
                 glassPaneRainFallback.drawOnNativeCanvas(
                     canvas = canvas,
                     width = w,
@@ -797,21 +814,14 @@ class SeasonalWallpaperEngine {
                     alpha = 1f,
                     topLuminance = effectiveTopLuminance,
                     overallBrightness = effectiveOverallBrightness,
+                    storminess = storminess,
+                    lightningFlash = lightningSample.dropletFlashIntensity,
+                    lightningOriginX = lightningSample.originXNorm,
+                    lightningOriginY = lightningSample.originYNorm,
                 )
             }
         } else {
             drawWallpaperScene(canvas)
-            // Storm retains its intense glass droplets; standard Rain is driven solely by the AGSL shader.
-            if (isStormPreset) {
-                val scaleFactor = max(0.85f, min(w, h) / 412f)
-                drawStormGlassDroplets(
-                    canvas = canvas,
-                    w = w,
-                    h = h,
-                    elapsedSec = elapsedSec,
-                    scaleFactor = scaleFactor,
-                )
-            }
         }
     }
 
@@ -1415,58 +1425,9 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalAtmospherePreset.THUNDERSTORM -> {
-                // Deep dark storm mood confined to upper sky, scaled gently by topLuminance with soft feather.
-                val fadeBottom = h * TopLuminanceWeatherRules.OVERCAST_CANOPY_FADE_END
-                val s = weatherProfile.generalSkyTintScale
-                fillPaint.shader = LinearGradient(
-                    0f,
-                    0f,
-                    0f,
-                    fadeBottom,
-                    intArrayOf(
-                        Color.argb(((if (hasCustomPhoto) 162 else 118) * s).roundToInt().coerceIn(0, 255), 8, 12, 22),
-                        Color.argb(((if (hasCustomPhoto) 94 else 58) * s).roundToInt().coerceIn(0, 255), 14, 22, 36),
-                        Color.argb(((if (hasCustomPhoto) 28 else 16) * s).roundToInt().coerceIn(0, 255), 12, 18, 30),
-                        Color.argb(0, 7, 12, 22),
-                    ),
-                    floatArrayOf(0f, 0.42f, 0.76f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawRect(0f, 0f, w, fadeBottom, fillPaint)
-                fillPaint.shader = null
-
-                // Subtle occasional sheet-lightning flash illuminating the upper storm sky.
-                val flashAlpha = sampleSubtleStormFlash(elapsedSec)
-                if (flashAlpha > 0.005f) {
-                    val flashX = w * (0.24f + 0.52f * hash01(floor(elapsedSec / 11f).toInt() * 73 + 19))
-                    val flashY = h * 0.12f
-                    val glowR = max(w, h) * 0.72f
-                    drawWithHorizonFadeMask(canvas, w, h) {
-                        drawUnitShaderEllipse(
-                            canvas = canvas,
-                            cx = flashX,
-                            cy = flashY,
-                            rx = glowR * 1.10f,
-                            ry = min(glowR * 0.46f, h * 0.36f),
-                            angleDeg = 0f,
-                            shader = sheetLightningShader,
-                            alpha = flashAlpha,
-                        )
-                    }
-                }
-
-                // Organic brooding storm cloud canopy across the upper sky with soft feather.
-                drawOrganicCloudDeck(
-                    canvas = canvas,
-                    w = w,
-                    h = h,
-                    elapsedSec = elapsedSec,
-                    formations = overcastCanopyFormations,
-                    shaders = getOrBuildOvercastShaders(weatherProfile.overcastTintBrightness * 0.65f),
-                    densityScale = max(0.65f, weatherProfile.overcastDensityScale),
-                    alphaScale = (if (hasCustomPhoto) 0.92f else 0.86f) * max(0.52f, weatherProfile.overcastOpacityScale),
-                    lightningBoost = flashAlpha * 1.4f,
-                )
+                // Storm ambient tinting, behind-glass branching lightning, and heavy glass-pane rain
+                // are owned cleanly by the parameterized AGSL glass-pane rain shader + StormLightningEngine
+                // (zero stacked legacy storm clouds or overlays).
             }
 
             SeasonalAtmospherePreset.SNOW -> {
@@ -1650,64 +1611,14 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalWeatherType.RAIN -> {
-                val isStorm = atmospherePreset == SeasonalAtmospherePreset.THUNDERSTORM
-                // Standard Rain is driven exclusively by the AGSL glass-pane rain shader (no legacy flat streaks).
-                if (!isStorm) return
-                val baseSpeed = slot.params["speed"] ?: 1.3f
-                val speedMult = baseSpeed * 1.18f
-                val rawLen = slot.params["length"] ?: 26f
-                // Dense wind-angled short streaks for storm.
-                val streakLen = rawLen * 0.50f * scaleFactor
-                val baseWindDeg = slot.params["windAngle"] ?: -22f
-                val gustDeg = sin(elapsedSec * 0.78f) * 3.8f + cos(elapsedSec * 1.4f) * 1.6f
-                val angleRad = ((baseWindDeg + gustDeg) * PI / 180.0).toFloat()
-                val sinA = sin(angleRad)
-                val cosA = cos(angleRad)
-
-                for (i in 0 until slot.particles.size) {
-                    val r = slot.particles[i]
-                    val velocity = r.vy * speedMult * scaleFactor
-                    r.x += sinA * velocity * dt
-                    r.y += cosA * velocity * dt
-
-                    if (r.y > h + streakLen * 2f) {
-                        r.y = -streakLen - Random.nextFloat() * 40f
-                        r.x = Random.nextFloat() * (w + 200f) - 100f
-                    }
-                    if (r.x > w + 100f) r.x = -100f
-                    if (r.x < -100f) r.x = w + 100f
-
-                    val len = streakLen * (0.72f + 0.50f * r.depth)
-                    val dx = sinA * len
-                    val dy = cosA * len
-                    val midX = r.x - dx * 0.5f
-                    val midY = r.y - dy * 0.5f
-                    val headAlpha = (r.alpha * 255f).roundToInt().coerceIn(0, 255)
-                    val tailAlpha = (r.alpha * 0.36f * 255f).roundToInt().coerceIn(0, 255)
-                    val widthPx = r.strokeWidth * scaleFactor
-
-                    // Tapered 2-segment raindrop streak (soft trailing tail + crisper leading head).
-                    strokePaint.color = Color.argb(tailAlpha, 196, 224, 255)
-                    strokePaint.strokeWidth = widthPx * 0.78f
-                    canvas.drawLine(r.x - dx, r.y - dy, midX, midY, strokePaint)
-
-                    strokePaint.color = Color.argb(headAlpha, 212, 232, 255)
-                    strokePaint.strokeWidth = widthPx
-                    canvas.drawLine(midX, midY, r.x, r.y, strokePaint)
-
-                    // Extra dense background rain sheet during storms.
-                    if (isStorm) {
-                        val bgX = (r.x + w * 0.37f + i * 19f) % (w + 120f) - 60f
-                        val bgY = (r.y + h * 0.43f + i * 29f) % (h + streakLen * 2f) - streakLen
-                        val bgLen = len * 0.68f
-                        strokePaint.color = Color.argb((headAlpha * 0.44f).roundToInt().coerceIn(0, 255), 184, 210, 240)
-                        strokePaint.strokeWidth = widthPx * 0.72f
-                        canvas.drawLine(bgX, bgY, bgX - sinA * bgLen, bgY - cosA * bgLen, strokePaint)
-                    }
-                }
+                // Both Rain and Storm are driven exclusively by the parameterized AGSL glass-pane rain
+                // shader (no legacy flat rain streaks).
+                return
             }
 
             SeasonalWeatherType.LIGHTNING -> {
+                // Storm preset renders organic branching lightning strictly behind the glass-pane rain layer.
+                if (atmospherePreset == SeasonalAtmospherePreset.THUNDERSTORM) return
                 val freq = slot.params["frequency"] ?: 4f
                 val brightness = slot.params["brightness"] ?: 1.0f
                 val complexity = (slot.params["complexity"] ?: 3f).roundToInt()
@@ -2335,146 +2246,6 @@ class SeasonalWallpaperEngine {
         }
     }
 
-    private fun drawStormGlassDroplets(
-        canvas: Canvas,
-        w: Float,
-        h: Float,
-        elapsedSec: Float,
-        scaleFactor: Float,
-    ) {
-        val droplets = stormGlassDroplets
-        val windSlant = 0.13f
-        val dpPx = scaleFactor * 1.15f
-
-        for (i in droplets.indices) {
-            val d = droplets[i]
-            val rawCycle = d.phaseOffset + elapsedSec / d.cycleSec
-            val cycleIdx = floor(rawCycle.toDouble()).toInt()
-            val p = rawCycle - cycleIdx
-
-            val fadeAlpha = when {
-                p < 0.14f -> smoothstep(0f, 0.14f, p)
-                p > 0.86f -> 1f - smoothstep(0.86f, 1f, p)
-                else -> 1f
-            }
-            if (fadeAlpha <= 0.01f) continue
-
-            val seed = i * 7919 + cycleIdx * 104729
-            val startX = (0.04f + 0.92f * hash01(seed)) * w
-            val startY = (0.05f + 0.84f * hash01(seed + 31)) * h
-
-            // Static beading & gradual growth on glass.
-            val growT = smoothstep(0.02f, d.dripStartFrac, p)
-            var radiusScale = 0.42f + 0.44f * growT
-            val baseRadiusPx = d.radiusDp * dpPx
-
-            // Optional micro-bead coalescence into main droplet.
-            if (d.hasMerger) {
-                val mergeStart = d.mergeFrac - 0.10f
-                val mergeEnd = d.mergeFrac + 0.04f
-                if (p < mergeEnd) {
-                    val appear = smoothstep(0.06f, 0.20f, p)
-                    val pull = smoothstep(mergeStart, mergeEnd, p)
-                    val distPx = baseRadiusPx * (2.2f * (1f - pull))
-                    val nx = startX + cos(d.mergeAngleRad) * distPx
-                    val ny = startY + sin(d.mergeAngleRad) * distPx
-                    val nr = baseRadiusPx * (0.36f + 0.22f * smoothstep(0.08f, mergeStart, p)) * (1f - 0.45f * pull)
-                    val nAlpha = d.maxAlpha * 0.82f * appear * (1f - pull * 0.75f)
-                    if (nAlpha > 0.01f && nr > 0.6f) {
-                        drawSingleGlassBead(canvas, nx, ny, nr, nr * 1.05f, nAlpha)
-                    }
-                }
-                radiusScale += 0.28f * smoothstep(d.mergeFrac - 0.03f, d.mergeFrac + 0.05f, p)
-            }
-
-            // Static cling first; occasional gravity drip with stick-slip hesitation.
-            val slideProgress = if (!d.canDrip || p <= d.dripStartFrac) {
-                0f
-            } else {
-                val rawS = ((p - d.dripStartFrac) / (0.88f - d.dripStartFrac)).coerceIn(0f, 1f)
-                val smoothAccel = rawS * rawS * 0.68f + rawS * 0.32f
-                val hesitation = sin(rawS * 5f * PI.toFloat() + d.wobblePhase) * 0.022f * rawS * (1f - rawS)
-                (smoothAccel + hesitation).coerceIn(0f, 1f)
-            }
-
-            val slideY = slideProgress * (d.slideDistanceDp * dpPx)
-            val wobbleX = sin(slideProgress * 5f * PI.toFloat() + d.wobblePhase) * baseRadiusPx * 0.42f * slideProgress
-            val slideX = slideY * windSlant + wobbleX
-            val cx = startX + slideX
-            val cy = startY + slideY
-            val rPx = baseRadiusPx * radiusScale
-            val dropAlpha = d.maxAlpha * fadeAlpha
-
-            // Faint wet trail + tiny residual micro-beads when dripping.
-            if (d.canDrip && slideY > rPx * 1.3f) {
-                val trailLen = min(slideY, d.trailMaxDp * dpPx)
-                val tailY = cy - trailLen
-                val tailX = cx - trailLen * windSlant
-                strokePaint.color = Color.argb((dropAlpha * 0.26f * 255f).roundToInt().coerceIn(0, 255), 207, 224, 240)
-                strokePaint.strokeWidth = max(1f, rPx * 0.42f)
-                canvas.drawLine(tailX, tailY, cx, cy - rPx * 0.5f, strokePaint)
-
-                for (k in 1..3) {
-                    val frac = k * 0.27f
-                    if (trailLen > rPx * (1.8f + k * 0.9f)) {
-                        val mx = cx - (trailLen * frac) * windSlant + sin(k * 2.1f + d.wobblePhase) * rPx * 0.18f
-                        val my = cy - trailLen * frac
-                        val mr = max(0.9f, rPx * (0.28f - k * 0.04f))
-                        drawSingleGlassBead(canvas, mx, my, mr, mr * 1.08f, dropAlpha * (0.50f - k * 0.10f))
-                    }
-                }
-            }
-
-            val stretchY = 1.06f + 0.36f * slideProgress
-            val stretchX = 1.00f - 0.08f * slideProgress
-            drawSingleGlassBead(canvas, cx, cy, rPx * stretchX, rPx * stretchY, dropAlpha)
-        }
-    }
-
-    private fun drawSingleGlassBead(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        rx: Float,
-        ry: Float,
-        alpha: Float,
-    ) {
-        if (alpha <= 0.01f || rx <= 0.5f || ry <= 0.5f) return
-
-        drawUnitShaderEllipse(
-            canvas = canvas,
-            cx = cx + rx * 0.08f,
-            cy = cy + ry * 0.24f,
-            rx = rx * 1.32f,
-            ry = ry * 1.28f,
-            angleDeg = 0f,
-            shader = dropletShadowShader,
-            alpha = alpha * 0.52f,
-        )
-        drawUnitShaderEllipse(
-            canvas = canvas,
-            cx = cx,
-            cy = cy,
-            rx = rx * 1.22f,
-            ry = ry * 1.22f,
-            angleDeg = 0f,
-            shader = dropletBodyShader,
-            alpha = alpha,
-        )
-        drawUnitShaderEllipse(
-            canvas = canvas,
-            cx = cx,
-            cy = cy + ry * 0.34f,
-            rx = rx * 0.68f,
-            ry = ry * 0.44f,
-            angleDeg = 0f,
-            shader = dropletCausticShader,
-            alpha = alpha * 0.72f,
-        )
-        fillPaint.shader = null
-        fillPaint.color = Color.argb((alpha * 0.78f * 255f).roundToInt().coerceIn(0, 255), 255, 255, 255)
-        canvas.drawCircle(cx - rx * 0.30f, cy - ry * 0.32f, max(0.8f, min(rx, ry) * 0.24f), fillPaint)
-    }
 
     private fun drawUnitShaderEllipse(
         canvas: Canvas,
@@ -2511,68 +2282,6 @@ class SeasonalWallpaperEngine {
         }
     }
 
-    private fun sampleSubtleStormFlash(elapsedSec: Float): Float {
-        // Deterministic ~11s storm flash windows with subtle double-flicker (first flash ~4s).
-        val period = 11.5f
-        val shifted = elapsedSec + 7.5f
-        val idx = floor((shifted / period).toDouble()).toInt()
-        val localT = shifted - idx * period
-        val strikeOffset = 0.6f + hash01(idx * 313 + 7) * 2.2f
-        val dt = localT - strikeOffset
-        if (dt < 0f || dt > 0.74f) return 0f
-        val peak = 0.19f + hash01(idx * 521 + 13) * 0.08f
-        return when {
-            dt < 0.08f -> peak * (dt / 0.08f)
-            else -> {
-                val u = ((dt - 0.08f) / 0.66f).coerceIn(0f, 1f)
-                val decay = (1f - u).pow(2.4f)
-                val flicker = if (u in 0.18f..0.42f) {
-                    0.35f * sin(((u - 0.18f) / 0.24f) * PI.toFloat()).coerceAtLeast(0f)
-                } else {
-                    0f
-                }
-                (peak * (decay + flicker)).coerceIn(0f, 0.27f)
-            }
-        }
-    }
-
-    private fun buildGlassDroplets(
-        seed: Int,
-        count: Int,
-        cycleMin: Float,
-        cycleMax: Float,
-        radiusMin: Float,
-        radiusMax: Float,
-        slideMin: Float,
-        slideMax: Float,
-        trailMax: Float,
-        alphaMin: Float,
-        alphaMax: Float,
-        dripRatio: Float,
-        mergeRatio: Float,
-    ): List<GlassDropletSpec> = buildList {
-        val rng = Random(seed)
-        repeat(count) { idx ->
-            val canDrip = rng.nextFloat() < dripRatio
-            val hasMerger = rng.nextFloat() < mergeRatio
-            add(
-                GlassDropletSpec(
-                    phaseOffset = (idx / count.toFloat()) + rng.nextFloat() * (0.6f / count),
-                    cycleSec = cycleMin + rng.nextFloat() * (cycleMax - cycleMin),
-                    radiusDp = radiusMin + rng.nextFloat() * (radiusMax - radiusMin),
-                    slideDistanceDp = if (canDrip) slideMin + rng.nextFloat() * (slideMax - slideMin) else 0f,
-                    trailMaxDp = if (canDrip) trailMax else 0f,
-                    maxAlpha = alphaMin + rng.nextFloat() * (alphaMax - alphaMin),
-                    wobblePhase = rng.nextFloat() * 6.283f,
-                    canDrip = canDrip,
-                    dripStartFrac = 0.44f + rng.nextFloat() * 0.22f,
-                    hasMerger = hasMerger,
-                    mergeFrac = 0.24f + rng.nextFloat() * 0.20f,
-                    mergeAngleRad = rng.nextFloat() * 6.283f,
-                ),
-            )
-        }
-    }
 
     private fun wrapUnit(v: Float): Float {
         val m = v % 1f

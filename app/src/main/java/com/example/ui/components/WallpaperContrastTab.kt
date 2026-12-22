@@ -84,6 +84,7 @@ import com.example.model.WallpaperSlotSpec
 import com.example.model.WallpaperSourceKind
 import com.example.model.WallpaperTarget
 import com.example.model.WeatherState
+import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalWallpaperLuminanceSampler
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilHairline
@@ -94,11 +95,14 @@ import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.wallpaper.GlassPaneRainShader
+import com.example.wallpaper.StormLightningBehindGlassCanvas
+import com.example.wallpaper.StormLightningRules
 import com.example.wallpaper.TopLuminanceWeatherRules
 import com.example.wallpaper.WallpaperSpecCanvas
 import com.example.wallpaper.glassPaneRainEffect
 import com.example.wallpaper.rememberActiveTopLuminance
 import com.example.wallpaper.rememberEffectiveWallpaperBrightness
+import com.example.wallpaper.rememberGlassPaneWeatherClock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1039,26 +1043,48 @@ private fun DynamicWeatherEffectsCard(
                                 hubState = hubState,
                                 weatherState = weatherState,
                             )
-                            val isPreviewRain = activeWeatherProfile == WeatherVisualProfile.LIGHT_RAIN
-                            val previewUsesAgslRain = isPreviewRain &&
+                            val isPreviewStorm = activeWeatherProfile == WeatherVisualProfile.HEAVY_STORM
+                            val isPreviewRainOrStorm = activeWeatherProfile == WeatherVisualProfile.LIGHT_RAIN || isPreviewStorm
+                            val previewUsesAgslRain = isPreviewRainOrStorm &&
                                 GlassPaneRainShader.isSupported() &&
                                 previewBackdropSpec.kind != WallpaperKind.SYSTEM
-                            WallpaperSpecCanvas(
-                                spec = previewBackdropSpec,
-                                isPlaying = isPreviewAnimating,
-                                maxDecodeDimensionPx = LIVE_WEATHER_THUMB_MAX_DECODE_PX,
-                                hubState = hubState,
-                                weatherState = weatherState,
-                                suppressInternalRainEffect = previewUsesAgslRain,
+                            val previewNightAttenuation = StormLightningRules.computeNightAttenuation(
+                                LocalAdaptiveContrast.current,
+                            )
+                            val previewClock = rememberGlassPaneWeatherClock(
+                                isPlaying = isPreviewAnimating && previewUsesAgslRain,
+                                stormIntensity = if (previewUsesAgslRain && isPreviewStorm) 1f else 0f,
+                                topLuminance = previewTopLuminance,
+                                nightAttenuation = previewNightAttenuation,
+                            )
+                            Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .glassPaneRainEffect(
+                                        clockState = previewClock,
                                         intensity = if (previewUsesAgslRain) 1f else 0f,
-                                        isPlaying = isPreviewAnimating,
                                         topLuminance = previewTopLuminance,
                                         overallBrightness = previewOverallBrightness,
+                                        storminess = if (isPreviewStorm) 1f else 0f,
                                     ),
-                            )
+                            ) {
+                                WallpaperSpecCanvas(
+                                    spec = previewBackdropSpec,
+                                    isPlaying = isPreviewAnimating,
+                                    maxDecodeDimensionPx = LIVE_WEATHER_THUMB_MAX_DECODE_PX,
+                                    hubState = hubState,
+                                    weatherState = weatherState,
+                                    suppressInternalRainEffect = previewUsesAgslRain,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                if (previewUsesAgslRain && isPreviewStorm) {
+                                    StormLightningBehindGlassCanvas(
+                                        clockState = previewClock,
+                                        stormIntensity = 1f,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
                             DynamicWeatherOverlay(
                                 profile = activeWeatherProfile,
                                 enabled = isPreviewAnimating,
@@ -1607,10 +1633,20 @@ private fun WallpaperSlotPreviewCard(
                     hubState = hubState,
                     weatherState = weatherState,
                 )
-                val cardIsRain = weatherOverlayProfile == WeatherVisualProfile.LIGHT_RAIN
-                val cardUsesAgslRain = cardIsRain &&
+                val cardIsStorm = weatherOverlayProfile == WeatherVisualProfile.HEAVY_STORM
+                val cardIsRainOrStorm = weatherOverlayProfile == WeatherVisualProfile.LIGHT_RAIN || cardIsStorm
+                val cardUsesAgslRain = cardIsRainOrStorm &&
                     GlassPaneRainShader.isSupported() &&
                     spec.kind != WallpaperKind.SYSTEM
+                val cardNightAttenuation = StormLightningRules.computeNightAttenuation(
+                    LocalAdaptiveContrast.current,
+                )
+                val cardClock = rememberGlassPaneWeatherClock(
+                    isPlaying = isPreviewAnimating && cardUsesAgslRain,
+                    stormIntensity = if (cardUsesAgslRain && cardIsStorm) 1f else 0f,
+                    topLuminance = cardTopLuminance,
+                    nightAttenuation = cardNightAttenuation,
+                )
 
                 if (spec.kind == WallpaperKind.SYSTEM) {
                     Column(
@@ -1632,23 +1668,35 @@ private fun WallpaperSlotPreviewCard(
                         )
                     }
                 } else {
-                    WallpaperSpecCanvas(
-                        spec = spec,
-                        isPlaying = isPreviewAnimating,
-                        maxDecodeDimensionPx = PREVIEW_CARD_MAX_DECODE_PX,
-                        isLockScreen = isLockScreen,
-                        hubState = hubState,
-                        weatherState = weatherState,
-                        suppressInternalRainEffect = cardUsesAgslRain,
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .glassPaneRainEffect(
+                                clockState = cardClock,
                                 intensity = if (cardUsesAgslRain) 1f else 0f,
-                                isPlaying = isPreviewAnimating,
                                 topLuminance = cardTopLuminance,
                                 overallBrightness = cardOverallBrightness,
+                                storminess = if (cardIsStorm) 1f else 0f,
                             ),
-                    )
+                    ) {
+                        WallpaperSpecCanvas(
+                            spec = spec,
+                            isPlaying = isPreviewAnimating,
+                            maxDecodeDimensionPx = PREVIEW_CARD_MAX_DECODE_PX,
+                            isLockScreen = isLockScreen,
+                            hubState = hubState,
+                            weatherState = weatherState,
+                            suppressInternalRainEffect = cardUsesAgslRain,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (cardUsesAgslRain && cardIsStorm) {
+                            StormLightningBehindGlassCanvas(
+                                clockState = cardClock,
+                                stormIntensity = 1f,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
                 }
 
                 if (weatherOverlayProfile != null) {

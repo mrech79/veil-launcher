@@ -35,6 +35,7 @@ import com.example.model.WallpaperKind
 import com.example.model.WallpaperShuffleResolver
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
+import com.example.ui.theme.readAdaptiveContrastState
 import com.example.wallpaper.AdaptiveNightDimming
 import com.example.wallpaper.AdaptiveNightDimmingCanvasPass
 import com.example.wallpaper.SeasonalWallpaperEngine
@@ -113,6 +114,7 @@ class VeilWallpaperService : WallpaperService() {
 
         private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         @Volatile private var lastDynamicWeatherSyncElapsedMs = 0L
+        @Volatile private var lastAdaptiveContrastPollElapsedMs = 0L
         @Volatile private var dynamicWeatherSyncInFlight = false
         @Volatile private var solarShuffleCheckInFlight = false
 
@@ -212,6 +214,7 @@ class VeilWallpaperService : WallpaperService() {
                 val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
                 screenInteractive = pm?.isInteractive != false
                 isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
+                syncEngineAdaptiveNightContrast(force = true)
                 refreshActiveSpec(forceReload = false)
                 maybeRotateSolarWindowShuffle()
                 maybeSyncDynamicWeather(minIntervalMs = PERIODIC_WEATHER_SYNC_COOLDOWN_MS)
@@ -338,6 +341,25 @@ class VeilWallpaperService : WallpaperService() {
                 sunriseMinutes = sunrise,
                 sunsetMinutes = sunset,
                 twilightOffsetMinutes = activeHubState.twilightOffsetMinutes,
+            )
+            syncEngineAdaptiveNightContrast(force = true)
+        }
+
+        private fun syncEngineAdaptiveNightContrast(force: Boolean = false) {
+            val nowElapsedMs = SystemClock.elapsedRealtime()
+            if (!force && nowElapsedMs - lastAdaptiveContrastPollElapsedMs < 5_000L) return
+            lastAdaptiveContrastPollElapsedMs = nowElapsedMs
+            val adaptive = runCatching {
+                readAdaptiveContrastState(
+                    context = this@VeilWallpaperService,
+                    config = resources.configuration,
+                )
+            }.getOrNull() ?: return
+            seasonalEngine.configureAdaptiveNightContrast(
+                isLowBrightness = adaptive.isLowBrightness,
+                isDimOrBedtime = adaptive.isDimOrBedtime,
+                brightnessFraction = adaptive.brightnessFraction,
+                adaptiveNightContrastEnabled = adaptive.adaptiveNightContrastEnabled,
             )
         }
 
@@ -578,6 +600,7 @@ class VeilWallpaperService : WallpaperService() {
                             lastFrameNanos = frameTimeNanos
                         }
                         elapsedSec += dtSec
+                        syncEngineAdaptiveNightContrast(force = false)
 
                         seasonalEngine.renderFrame(
                             canvas = canvas,

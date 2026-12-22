@@ -217,9 +217,12 @@ import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.wallpaper.AdaptiveNightDimming
 import com.example.wallpaper.AdaptiveNightDimmingOverlay
 import com.example.wallpaper.GlassPaneRainShader
+import com.example.wallpaper.StormLightningBehindGlassCanvas
+import com.example.wallpaper.StormLightningRules
 import com.example.wallpaper.WallpaperSpecCanvas
 import com.example.wallpaper.glassPaneRainEffect
 import com.example.wallpaper.rememberEffectiveWallpaperBrightness
+import com.example.wallpaper.rememberGlassPaneWeatherClock
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilHairline
@@ -1014,14 +1017,23 @@ fun HomeScreen(
             hubState = state.preferences.wallpaperHubState,
             weatherState = state.weatherState,
         )
-        val isRainWeatherSelected = state.preferences.dynamicWeatherWallpaperEnabled &&
-            weatherProfile == WeatherVisualProfile.LIGHT_RAIN
+        val isStormWeatherSelected = state.preferences.dynamicWeatherWallpaperEnabled &&
+            weatherProfile == WeatherVisualProfile.HEAVY_STORM
+        val isRainOrStormSelected = state.preferences.dynamicWeatherWallpaperEnabled &&
+            (weatherProfile == WeatherVisualProfile.LIGHT_RAIN || isStormWeatherSelected)
         val rainShaderProgress by animateFloatAsState(
-            targetValue = if (isRainWeatherSelected) 1f else 0f,
+            targetValue = if (isRainOrStormSelected) 1f else 0f,
             animationSpec = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
             label = "home_glass_pane_rain_intensity",
         )
+        val storminessProgress by animateFloatAsState(
+            targetValue = if (isStormWeatherSelected) 1f else 0f,
+            animationSpec = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            label = "home_glass_pane_storminess",
+        )
         val rainShaderIntensity = (rainShaderProgress * weatherOverlayAlpha).coerceIn(0f, 1f)
+        val stormShaderIntensity = (rainShaderIntensity * storminessProgress).coerceIn(0f, 1f)
+        val stormNightAttenuation = StormLightningRules.computeNightAttenuation(adaptiveContrast)
         val homeSpecKind = state.preferences.homeWallpaperSpec.kind
         val canRefractComposeBackdrop = GlassPaneRainShader.isSupported() &&
             homeSpecKind != WallpaperKind.SYSTEM &&
@@ -1042,24 +1054,46 @@ fun HomeScreen(
                 canRefractComposeBackdrop ||
                     (state.isVeilLiveWallpaperActive && homeSpecKind == WallpaperKind.SEASONAL_VIDEO)
                 )
+        val backdropWeatherClock = rememberGlassPaneWeatherClock(
+            isPlaying = renderComposeWallpaperBackdrop &&
+                GlassPaneRainShader.isSupported() &&
+                rainShaderIntensity > 0.001f &&
+                homeWallpaperIsPlaying &&
+                state.preferences.dynamicWeatherWallpaperEnabled,
+            stormIntensity = stormShaderIntensity,
+            topLuminance = activeTopLuminance,
+            nightAttenuation = stormNightAttenuation,
+        )
 
         if (renderComposeWallpaperBackdrop) {
-            WallpaperSpecCanvas(
-                spec = state.preferences.homeWallpaperSpec,
-                isPlaying = homeWallpaperIsPlaying,
-                hubState = state.preferences.wallpaperHubState,
-                weatherState = state.weatherState,
-                suppressInternalRainEffect = rainShaderIntensity > 0.001f && GlassPaneRainShader.isSupported(),
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(homeBlurModifier)
                     .glassPaneRainEffect(
+                        clockState = backdropWeatherClock,
                         intensity = rainShaderIntensity,
-                        isPlaying = homeWallpaperIsPlaying && state.preferences.dynamicWeatherWallpaperEnabled,
                         topLuminance = activeTopLuminance,
                         overallBrightness = effectiveOverallBrightness,
+                        storminess = storminessProgress,
                     ),
-            )
+            ) {
+                WallpaperSpecCanvas(
+                    spec = state.preferences.homeWallpaperSpec,
+                    isPlaying = homeWallpaperIsPlaying,
+                    hubState = state.preferences.wallpaperHubState,
+                    weatherState = state.weatherState,
+                    suppressInternalRainEffect = rainShaderIntensity > 0.001f && GlassPaneRainShader.isSupported(),
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (stormShaderIntensity > 0.001f && GlassPaneRainShader.isSupported()) {
+                    StormLightningBehindGlassCanvas(
+                        clockState = backdropWeatherClock,
+                        stormIntensity = stormShaderIntensity,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
         } else if (state.isVeilLiveWallpaperActive &&
             homeSpecKind == WallpaperKind.VIDEO
         ) {

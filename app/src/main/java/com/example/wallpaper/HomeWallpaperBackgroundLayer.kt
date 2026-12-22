@@ -46,6 +46,7 @@ import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
+import com.example.ui.theme.LocalAdaptiveContrast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -420,13 +421,14 @@ fun SeasonalLiveCanvas(
     var lastFrameDtSec by remember { mutableFloatStateOf(0f) }
     var lastAppliedTickNanos by remember { mutableLongStateOf(0L) }
 
-    val isRainEffect = config.atmospherePreset != SeasonalAtmospherePreset.THUNDERSTORM &&
-        (
-            config.atmospherePreset == SeasonalAtmospherePreset.RAIN ||
-                config.slot1.type == SeasonalWeatherType.RAIN ||
-                config.slot2.type == SeasonalWeatherType.RAIN
-            )
+    val isStormEffect = config.atmospherePreset == SeasonalAtmospherePreset.THUNDERSTORM
+    val isRainEffect = isStormEffect ||
+        config.atmospherePreset == SeasonalAtmospherePreset.RAIN ||
+        config.slot1.type == SeasonalWeatherType.RAIN ||
+        config.slot2.type == SeasonalWeatherType.RAIN
     val useComposeAgslRain = isRainEffect && !suppressInternalRainEffect && GlassPaneRainShader.isSupported()
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val stormNightAttenuation = StormLightningRules.computeNightAttenuation(adaptiveContrast)
     val nightStrength = if (brightnessScore != null && brightnessScore >= AdaptiveNightDimming.BRIGHTNESS_THRESHOLD) {
         AdaptiveNightDimming.computeDimmingStrength(
             brightnessScore = brightnessScore,
@@ -443,6 +445,13 @@ fun SeasonalLiveCanvas(
     val effectiveOverallBrightness = TopLuminanceWeatherRules.applyAdaptiveNightDimming(
         rawTopLuminance = brightnessScore ?: bgTopLuminance ?: 0.14f,
         adaptiveNightStrength = nightStrength,
+    )
+
+    val weatherClock = rememberGlassPaneWeatherClock(
+        isPlaying = isPlaying && useComposeAgslRain,
+        stormIntensity = if (useComposeAgslRain && isStormEffect) 1f else 0f,
+        topLuminance = effectiveTopLuminance,
+        nightAttenuation = stormNightAttenuation,
     )
 
     LaunchedEffect(lifecycleOwner, isPlaying) {
@@ -467,40 +476,56 @@ fun SeasonalLiveCanvas(
         }
     }
 
-    Canvas(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .glassPaneRainEffect(
+                clockState = weatherClock,
                 intensity = if (useComposeAgslRain) 1f else 0f,
-                isPlaying = isPlaying,
                 topLuminance = effectiveTopLuminance,
                 overallBrightness = effectiveOverallBrightness,
+                storminess = if (isStormEffect) 1f else 0f,
             ),
     ) {
-        val w = size.width.toInt().coerceAtLeast(1)
-        val h = size.height.toInt().coerceAtLeast(1)
-        engine.configureAdaptiveNightDimming(
-            enabled = brightnessScore != null,
-            brightnessScore = brightnessScore,
-            sunriseMinutes = sunriseMinutes,
-            sunsetMinutes = sunsetMinutes,
-            twilightOffsetMinutes = twilightOffsetMinutes,
-        )
-        engine.configureTopLuminance(bgTopLuminance)
-        engine.configureExternalRainShaderActive(suppressInternalRainEffect || useComposeAgslRain)
-        engine.configure(config, w, h, isLockScreen = isLockScreen)
-        val dt = if (frameTickNanos != 0L && frameTickNanos != lastAppliedTickNanos) {
-            lastAppliedTickNanos = frameTickNanos
-            lastFrameDtSec
-        } else {
-            0f
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width.toInt().coerceAtLeast(1)
+            val h = size.height.toInt().coerceAtLeast(1)
+            engine.configureAdaptiveNightDimming(
+                enabled = brightnessScore != null,
+                brightnessScore = brightnessScore,
+                sunriseMinutes = sunriseMinutes,
+                sunsetMinutes = sunsetMinutes,
+                twilightOffsetMinutes = twilightOffsetMinutes,
+            )
+            engine.configureAdaptiveNightContrast(
+                isLowBrightness = adaptiveContrast.isLowBrightness,
+                isDimOrBedtime = adaptiveContrast.isDimOrBedtime,
+                brightnessFraction = adaptiveContrast.brightnessFraction,
+                adaptiveNightContrastEnabled = adaptiveContrast.adaptiveNightContrastEnabled,
+            )
+            engine.configureTopLuminance(bgTopLuminance)
+            engine.configureExternalRainShaderActive(suppressInternalRainEffect || useComposeAgslRain)
+            engine.configure(config, w, h, isLockScreen = isLockScreen)
+            val dt = if (frameTickNanos != 0L && frameTickNanos != lastAppliedTickNanos) {
+                lastAppliedTickNanos = frameTickNanos
+                lastFrameDtSec
+            } else {
+                0f
+            }
+            drawIntoCanvas { canvas ->
+                engine.renderFrame(
+                    canvas = canvas.nativeCanvas,
+                    backgroundBitmap = bgBitmap,
+                    dtSec = dt,
+                    elapsedSec = elapsedSec,
+                )
+            }
         }
-        drawIntoCanvas { canvas ->
-            engine.renderFrame(
-                canvas = canvas.nativeCanvas,
-                backgroundBitmap = bgBitmap,
-                dtSec = dt,
-                elapsedSec = elapsedSec,
+        if (useComposeAgslRain && isStormEffect) {
+            StormLightningBehindGlassCanvas(
+                clockState = weatherClock,
+                stormIntensity = 1f,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
