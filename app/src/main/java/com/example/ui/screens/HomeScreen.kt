@@ -234,6 +234,11 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+private sealed interface ActiveDragTarget {
+    data object None : ActiveDragTarget
+    data class Widget(val widgetKey: String) : ActiveDragTarget
+}
+
 @Composable
 fun HomeScreen(
     state: LauncherUiState,
@@ -447,6 +452,22 @@ fun HomeScreen(
     }
     var draggingFolderIdForFan by remember { mutableStateOf<String?>(null) }
     var isFolderDropHoveringButton by remember { mutableStateOf(false) }
+    var activeDragTarget by remember { mutableStateOf<ActiveDragTarget>(ActiveDragTarget.None) }
+    val isDraggingWidget = activeDragTarget is ActiveDragTarget.Widget
+    val latestIsDraggingWidget by rememberUpdatedState(isDraggingWidget)
+    val onWidgetDragStart: (String) -> Unit = remember {
+        { widgetKey ->
+            activeDragTarget = ActiveDragTarget.Widget(widgetKey)
+        }
+    }
+    val onWidgetDragEnd: (String) -> Unit = remember {
+        { widgetKey ->
+            val current = activeDragTarget
+            if (current is ActiveDragTarget.Widget && current.widgetKey == widgetKey) {
+                activeDragTarget = ActiveDragTarget.None
+            }
+        }
+    }
 
     val latestDualButtonBounds by rememberUpdatedState(dualButtonBoundsInRoot)
     val latestBedtimeSpotifyBounds by rememberUpdatedState(bedtimeSpotifyBoundsInRoot)
@@ -693,6 +714,7 @@ fun HomeScreen(
                 .onGloballyPositioned { coords -> homeRootCoords = coords }
             .pointerInput(
                 state.editingWidgetKey,
+                isDraggingWidget,
                 state.reorderingFolderId,
                 hasExpandedFolder,
                 state.isEdgePanelOpen,
@@ -709,7 +731,8 @@ fun HomeScreen(
                 sideExclusionPx,
                 bottomExclusionPx,
             ) {
-                if (state.reorderingFolderId != null ||
+                if (isDraggingWidget ||
+                    state.reorderingFolderId != null ||
                     hasExpandedFolder ||
                     state.isEdgePanelOpen ||
                     state.expandedContactBubbleId != null
@@ -803,6 +826,7 @@ fun HomeScreen(
                 quickFlickMinPx,
                 bottomNavGuardPx,
                 state.editingWidgetKey,
+                isDraggingWidget,
                 state.shadeStage,
                 state.isDrawerOpen,
                 state.isSettingsOpen,
@@ -815,6 +839,7 @@ fun HomeScreen(
                 isButtonMoveMode,
             ) {
                 if (state.editingWidgetKey != null ||
+                    isDraggingWidget ||
                     state.shadeStage > 0 ||
                     state.isDrawerOpen ||
                     state.isSettingsOpen ||
@@ -829,7 +854,7 @@ fun HomeScreen(
                     return@pointerInput
                 }
                 val touchSlop = viewConfiguration.touchSlop
-                val longPressGuardMs = (viewConfiguration.longPressTimeoutMillis - 20L).coerceAtLeast(220L)
+                val longPressGuardMs = minOf((viewConfiguration.longPressTimeoutMillis - 20L).coerceAtLeast(220L), 260L)
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val rootPos = latestHomeCoords?.localToRoot(down.position) ?: down.position
@@ -875,9 +900,10 @@ fun HomeScreen(
 
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (latestIsDraggingWidget) break
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
-                            if (gestureDecidedVertical && !triggered) {
+                            if (gestureDecidedVertical && !triggered && !latestIsDraggingWidget) {
                                 val elapsedMs = (change.uptimeMillis - firstMoveTimeMs).coerceAtLeast(1L)
                                 val velocityY = (totalDy / elapsedMs) * 1000f
                                 if (totalDy > quickFlickMinPx && velocityY > 450f) {
@@ -917,7 +943,7 @@ fun HomeScreen(
 
                         event.changes.forEach { if (it.pressed) it.consume() }
 
-                        if (!triggered) {
+                        if (!triggered && !latestIsDraggingWidget) {
                             if (totalDy > swipeDownThresholdPx) {
                                 triggered = true
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1047,7 +1073,8 @@ fun HomeScreen(
                         when {
                             mode == WeatherWidgetBackgroundMode.TRANSPARENT -> true
                             mode != null -> false
-                            pageId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> true
+                            pageId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST ||
+                                pageId == BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER -> true
                             pageId == BuiltInWidgetId.WEATHER || pageId == BuiltInWidgetId.BATTERY_DATE -> true
                             pageId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
                                 pageId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
@@ -1070,7 +1097,8 @@ fun HomeScreen(
                         when {
                             mode == WeatherWidgetBackgroundMode.TRANSPARENT -> true
                             mode != null -> false
-                            pageId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> true
+                            pageId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST ||
+                                pageId == BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER -> true
                             pageId == BuiltInWidgetId.WEATHER || pageId == BuiltInWidgetId.BATTERY_DATE -> true
                             pageId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
                                 pageId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
@@ -1493,6 +1521,8 @@ fun HomeScreen(
                     widgetHost = widgetHost,
                     onSnapDragPosition = snapDragPosition,
                     onItemDragFinished = onItemDragFinished,
+                    onWidgetDragStart = onWidgetDragStart,
+                    onWidgetDragEnd = onWidgetDragEnd,
                     onReportRestingBounds = onReportRestingBounds,
                     onEnterWidgetEditMode = onEnterWidgetEditMode,
                     onExitWidgetEditMode = onExitWidgetEditMode,
@@ -1549,6 +1579,8 @@ fun HomeScreen(
                         canvasMinYDp = canvasMinYDp,
                         onSnapDragPosition = snapDragPosition,
                         onItemDragFinished = onItemDragFinished,
+                        onWidgetDragStart = onWidgetDragStart,
+                        onWidgetDragEnd = onWidgetDragEnd,
                         onReportRestingBounds = onReportRestingBounds,
                         onEnterEditMode = { onEnterWidgetEditMode(slotKey) },
                         onExitEditMode = onExitWidgetEditMode,

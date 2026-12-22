@@ -70,6 +70,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -404,6 +405,8 @@ fun BuiltInHeaderCard(
         itemHeightDp: Float,
     ) -> Offset,
     onItemDragFinished: () -> Unit,
+    onWidgetDragStart: (String) -> Unit = {},
+    onWidgetDragEnd: (String) -> Unit = {},
     onReportRestingBounds: (itemId: String, boundsDp: Rect) -> Unit,
     onEnterWidgetEditMode: (String) -> Unit,
     onExitWidgetEditMode: () -> Unit,
@@ -511,6 +514,14 @@ fun BuiltInHeaderCard(
     val latestCommitBuiltIn by rememberUpdatedState(onCommitBuiltInHeaderTransform)
     val latestSnapDrag by rememberUpdatedState(onSnapDragPosition)
     val latestDragFinished by rememberUpdatedState(onItemDragFinished)
+    val latestOnWidgetDragStart by rememberUpdatedState(onWidgetDragStart)
+    val latestOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
+
+    DisposableEffect(BUILTIN_HEADER_WIDGET_KEY) {
+        onDispose {
+            latestOnWidgetDragEnd(BUILTIN_HEADER_WIDGET_KEY)
+        }
+    }
     val builtInScaleAnim by animateFloatAsState(
         targetValue = if (isBuiltInEditing || isBuiltInDragging) 1.015f else 1f,
         animationSpec = spring(),
@@ -641,55 +652,72 @@ fun BuiltInHeaderCard(
                         val dragStartY = liveTopOffsetDp
                         val dragStartRootPos = anchorRootPos
 
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change == null) {
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    event.changes.forEach { it.consume() }
+                                    if (hasStartedDrag) {
+                                        hasStartedDrag = false
+                                        isBuiltInDragging = false
+                                        latestDragFinished()
+                                        latestOnWidgetDragEnd(BUILTIN_HEADER_WIDGET_KEY)
+                                    }
+                                    break
+                                }
                                 event.changes.forEach { it.consume() }
-                                break
-                            }
-                            event.changes.forEach { it.consume() }
-                            if (!change.pressed) {
-                                if (hasStartedDrag) {
-                                    isBuiltInDragging = false
-                                    latestDragFinished()
-                                    latestCommitBuiltIn(
-                                        liveTopOffsetDp,
-                                        liveOffsetXDp,
-                                        liveFontScale,
-                                        liveWidthFraction,
-                                    )
-                                } else {
-                                    holdMenuFocusable = true
+                                if (!change.pressed) {
+                                    if (hasStartedDrag) {
+                                        hasStartedDrag = false
+                                        isBuiltInDragging = false
+                                        latestDragFinished()
+                                        latestOnWidgetDragEnd(BUILTIN_HEADER_WIDGET_KEY)
+                                        latestCommitBuiltIn(
+                                            liveTopOffsetDp,
+                                            liveOffsetXDp,
+                                            liveFontScale,
+                                            liveWidthFraction,
+                                        )
+                                    } else {
+                                        holdMenuFocusable = true
+                                    }
+                                    break
                                 }
-                                break
-                            }
 
-                            val currentRootPos = toRoot(change.position)
-                            if (!hasStartedDrag) {
-                                if ((currentRootPos - anchorRootPos).getDistance() > dragBreakSlop) {
-                                    hasStartedDrag = true
-                                    showHoldMenu = false
-                                    holdMenuFocusable = false
-                                    isBuiltInDragging = true
+                                val currentRootPos = toRoot(change.position)
+                                if (!hasStartedDrag) {
+                                    if ((currentRootPos - anchorRootPos).getDistance() > dragBreakSlop) {
+                                        hasStartedDrag = true
+                                        showHoldMenu = false
+                                        holdMenuFocusable = false
+                                        isBuiltInDragging = true
+                                        latestOnWidgetDragStart(BUILTIN_HEADER_WIDGET_KEY)
+                                    }
+                                }
+                                if (hasStartedDrag) {
+                                    val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
+                                    val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+                                    val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
+                                        .coerceIn(0f, maxX)
+                                    val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
+                                        .coerceIn(canvasMinYDp, maxY)
+                                    val snapped = latestSnapDrag(
+                                        BUILTIN_HEADER_WIDGET_KEY,
+                                        rawXdp,
+                                        rawYdp,
+                                        measuredWidthDp,
+                                        measuredHeightDp,
+                                    )
+                                    liveOffsetXDp = snapped.x.coerceIn(0f, maxX)
+                                    liveTopOffsetDp = snapped.y.coerceIn(canvasMinYDp, maxY)
                                 }
                             }
+                        } finally {
                             if (hasStartedDrag) {
-                                val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
-                                val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
-                                val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
-                                    .coerceIn(0f, maxX)
-                                val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
-                                    .coerceIn(canvasMinYDp, maxY)
-                                val snapped = latestSnapDrag(
-                                    BUILTIN_HEADER_WIDGET_KEY,
-                                    rawXdp,
-                                    rawYdp,
-                                    measuredWidthDp,
-                                    measuredHeightDp,
-                                )
-                                liveOffsetXDp = snapped.x.coerceIn(0f, maxX)
-                                liveTopOffsetDp = snapped.y.coerceIn(canvasMinYDp, maxY)
+                                isBuiltInDragging = false
+                                latestDragFinished()
+                                latestOnWidgetDragEnd(BUILTIN_HEADER_WIDGET_KEY)
                             }
                         }
                     }
@@ -1053,6 +1081,7 @@ fun BuiltInHeaderCard(
                         detectDragGestures(
                             onDragStart = { startOffset ->
                                 isBuiltInDragging = true
+                                latestOnWidgetDragStart(BUILTIN_HEADER_WIDGET_KEY)
                                 dragStartX = liveOffsetXDp
                                 dragStartY = liveTopOffsetDp
                                 dragStartRootPos = toRoot(startOffset)
@@ -1060,10 +1089,12 @@ fun BuiltInHeaderCard(
                             onDragCancel = {
                                 isBuiltInDragging = false
                                 latestDragFinished()
+                                latestOnWidgetDragEnd(BUILTIN_HEADER_WIDGET_KEY)
                             },
                             onDragEnd = {
                                 isBuiltInDragging = false
                                 latestDragFinished()
+                                latestOnWidgetDragEnd(BUILTIN_HEADER_WIDGET_KEY)
                                 latestCommitBuiltIn(
                                     liveTopOffsetDp,
                                     liveOffsetXDp,

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -90,6 +91,7 @@ fun CurrentAndThreeDayWeatherWidget(
     onRequestWeatherPermission: () -> Unit = {},
     onOpenWeatherApp: () -> Unit,
     interactive: Boolean = true,
+    assignedHeightDp: Dp? = null,
     modifier: Modifier = Modifier,
 ) {
     val locale = Locale.getDefault()
@@ -222,6 +224,7 @@ fun CurrentAndThreeDayWeatherWidget(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (assignedHeightDp != null) Modifier.height(assignedHeightDp) else Modifier)
             .onGloballyPositioned { coords ->
                 widgetBoundsInRoot = coords.boundsInRoot()
             }
@@ -257,9 +260,12 @@ fun CurrentAndThreeDayWeatherWidget(
         val forecastHighLowSp = (if (isTight) 11f else 13f) * safeScale
         val precipSp = (if (isTight) 10.5f else 12f) * safeScale
 
-        // Use fillMaxHeight() when resized (bounded height), or IntrinsicSize.Min so the 3-day
-        // column always stretches to align cleanly with the left column at natural height.
-        val rowHeightModifier = if (constraints.hasBoundedHeight) {
+        // Bound the shared Row to the widget's exact assigned height when explicitly resized,
+        // or to IntrinsicSize.Min so loose parent bounds (e.g. full-screen Box) never stretch
+        // the 3-day forecast column away from the current weather block.
+        val hasExactAssignedHeight = assignedHeightDp != null ||
+            (constraints.hasBoundedHeight && constraints.minHeight == constraints.maxHeight && constraints.maxHeight > 0)
+        val rowHeightModifier = if (hasExactAssignedHeight) {
             Modifier.fillMaxHeight()
         } else {
             Modifier.height(IntrinsicSize.Min)
@@ -279,7 +285,6 @@ fun CurrentAndThreeDayWeatherWidget(
                 horizontalAlignment = Alignment.Start,
                 modifier = Modifier
                     .weight(0.45f)
-                    .fillMaxHeight()
                     .testTag("current_three_day_left_column"),
             ) {
                 Row(
@@ -358,7 +363,7 @@ fun CurrentAndThreeDayWeatherWidget(
 
             Spacer(modifier = Modifier.width(columnGap))
 
-            // Right column: 3-Day Vertical Forecast stretched evenly from top to bottom
+            // Right column: 3-Day Vertical Forecast spaced evenly inside the bounded Row
             Column(
                 verticalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier

@@ -58,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -198,6 +199,8 @@ fun WidgetSlotView(
     canvasMinYDp: Float = 0f,
     onSnapDragPosition: ((String, Float, Float, Float, Float) -> Offset)? = null,
     onItemDragFinished: (() -> Unit)? = null,
+    onWidgetDragStart: (String) -> Unit = {},
+    onWidgetDragEnd: (String) -> Unit = {},
     onReportRestingBounds: ((String, Rect) -> Unit)? = null,
     onEnterEditMode: () -> Unit = {},
     onExitEditMode: () -> Unit = {},
@@ -283,7 +286,15 @@ fun WidgetSlotView(
     val latestOnCommit by rememberUpdatedState(onCommitLayout)
     val latestOnSnapDrag by rememberUpdatedState(onSnapDragPosition)
     val latestOnDragFinished by rememberUpdatedState(onItemDragFinished)
+    val latestOnWidgetDragStart by rememberUpdatedState(onWidgetDragStart)
+    val latestOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
     val latestHasMultiPageStack by rememberUpdatedState(showAsStack && pages.size > 1)
+
+    DisposableEffect(widgetKey) {
+        onDispose {
+            latestOnWidgetDragEnd(widgetKey)
+        }
+    }
 
     val editScale by animateFloatAsState(
         targetValue = if (isEditing || isActivelyDragging) 1.015f else 1f,
@@ -414,73 +425,92 @@ fun WidgetSlotView(
                             val dragStartY = liveOffsetYDp
                             val dragStartRootPos = anchorRootPos
 
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change == null) {
-                                    event.changes.forEach { it.consume() }
-                                    break
-                                }
-                                event.changes.forEach { it.consume() }
-                                if (!change.pressed) {
-                                    if (hasStartedDrag) {
-                                        val dropCenter = currentRootBounds.center
-                                        latestOnDragCenterChanged(null)
-                                        latestOnDragFinished?.invoke()
-                                        val merged = latestOnDragDroppedAtCenter(dropCenter)
-                                        isActivelyDragging = false
-                                        if (!merged) {
-                                            val committedHeight = if (liveHeightDp != slot.effectiveHeightDp()) {
-                                                liveHeightDp
-                                            } else {
-                                                slot.customHeightDp
-                                            }
-                                            latestOnCommit(
-                                                liveWidthFraction,
-                                                committedHeight,
-                                                liveOffsetXDp,
-                                                liveOffsetYDp,
-                                            )
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change == null) {
+                                        event.changes.forEach { it.consume() }
+                                        if (hasStartedDrag) {
+                                            hasStartedDrag = false
+                                            isActivelyDragging = false
+                                            latestOnDragCenterChanged(null)
+                                            latestOnDragFinished?.invoke()
+                                            latestOnWidgetDragEnd(widgetKey)
                                         }
-                                    } else {
-                                        holdMenuFocusable = true
+                                        break
                                     }
-                                    break
-                                }
+                                    event.changes.forEach { it.consume() }
+                                    if (!change.pressed) {
+                                        if (hasStartedDrag) {
+                                            hasStartedDrag = false
+                                            val dropCenter = currentRootBounds.center
+                                            latestOnDragCenterChanged(null)
+                                            latestOnDragFinished?.invoke()
+                                            latestOnWidgetDragEnd(widgetKey)
+                                            val merged = latestOnDragDroppedAtCenter(dropCenter)
+                                            isActivelyDragging = false
+                                            if (!merged) {
+                                                val committedHeight = if (liveHeightDp != slot.effectiveHeightDp()) {
+                                                    liveHeightDp
+                                                } else {
+                                                    slot.customHeightDp
+                                                }
+                                                latestOnCommit(
+                                                    liveWidthFraction,
+                                                    committedHeight,
+                                                    liveOffsetXDp,
+                                                    liveOffsetYDp,
+                                                )
+                                            }
+                                        } else {
+                                            holdMenuFocusable = true
+                                        }
+                                        break
+                                    }
 
-                                val currentRootPos = toRoot(change.position)
-                                if (!hasStartedDrag) {
-                                    if ((currentRootPos - anchorRootPos).getDistance() > dragBreakSlop) {
-                                        hasStartedDrag = true
-                                        showHoldMenu = false
-                                        holdMenuFocusable = false
-                                        isActivelyDragging = true
+                                    val currentRootPos = toRoot(change.position)
+                                    if (!hasStartedDrag) {
+                                        if ((currentRootPos - anchorRootPos).getDistance() > dragBreakSlop) {
+                                            hasStartedDrag = true
+                                            showHoldMenu = false
+                                            holdMenuFocusable = false
+                                            isActivelyDragging = true
+                                            latestOnWidgetDragStart(widgetKey)
+                                        }
+                                    }
+                                    if (hasStartedDrag) {
+                                        val maxX = if (canvasMaxWidthDp != null) (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f) else 200f
+                                        val minX = if (canvasMaxWidthDp != null) 0f else -160f
+                                        val minY = if (canvasMaxHeightDp != null) canvasMinYDp else -120f
+                                        val maxY = if (canvasMaxHeightDp != null) (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(minY) else 240f
+                                        val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
+                                            .coerceIn(minX, maxX)
+                                        val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
+                                            .coerceIn(minY, maxY)
+                                        val snapped = latestOnSnapDrag?.invoke(
+                                            widgetKey,
+                                            rawXdp,
+                                            rawYdp,
+                                            measuredWidthDp,
+                                            measuredHeightDp,
+                                        )
+                                        if (snapped != null) {
+                                            liveOffsetXDp = snapped.x.coerceIn(minX, maxX)
+                                            liveOffsetYDp = snapped.y.coerceIn(minY, maxY)
+                                        } else {
+                                            liveOffsetXDp = rawXdp
+                                            liveOffsetYDp = rawYdp
+                                        }
+                                        latestOnDragCenterChanged(currentRootBounds.center)
                                     }
                                 }
+                            } finally {
                                 if (hasStartedDrag) {
-                                    val maxX = if (canvasMaxWidthDp != null) (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f) else 200f
-                                    val minX = if (canvasMaxWidthDp != null) 0f else -160f
-                                    val minY = if (canvasMaxHeightDp != null) canvasMinYDp else -120f
-                                    val maxY = if (canvasMaxHeightDp != null) (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(minY) else 240f
-                                    val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
-                                        .coerceIn(minX, maxX)
-                                    val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
-                                        .coerceIn(minY, maxY)
-                                    val snapped = latestOnSnapDrag?.invoke(
-                                        widgetKey,
-                                        rawXdp,
-                                        rawYdp,
-                                        measuredWidthDp,
-                                        measuredHeightDp,
-                                    )
-                                    if (snapped != null) {
-                                        liveOffsetXDp = snapped.x.coerceIn(minX, maxX)
-                                        liveOffsetYDp = snapped.y.coerceIn(minY, maxY)
-                                    } else {
-                                        liveOffsetXDp = rawXdp
-                                        liveOffsetYDp = rawYdp
-                                    }
-                                    latestOnDragCenterChanged(currentRootBounds.center)
+                                    isActivelyDragging = false
+                                    latestOnDragCenterChanged(null)
+                                    latestOnDragFinished?.invoke()
+                                    latestOnWidgetDragEnd(widgetKey)
                                 }
                             }
                         }
@@ -749,6 +779,7 @@ fun WidgetSlotView(
                                 detectDragGestures(
                                     onDragStart = { startOffset ->
                                         isActivelyDragging = true
+                                        latestOnWidgetDragStart(widgetKey)
                                         dragStartX = liveOffsetXDp
                                         dragStartY = liveOffsetYDp
                                         dragStartRootPos = toRoot(startOffset)
@@ -757,11 +788,13 @@ fun WidgetSlotView(
                                         isActivelyDragging = false
                                         latestOnDragCenterChanged(null)
                                         latestOnDragFinished?.invoke()
+                                        latestOnWidgetDragEnd(widgetKey)
                                     },
                                     onDragEnd = {
                                         val dropCenter = currentRootBounds.center
                                         latestOnDragCenterChanged(null)
                                         latestOnDragFinished?.invoke()
+                                        latestOnWidgetDragEnd(widgetKey)
                                         val merged = latestOnDragDroppedAtCenter(dropCenter)
                                         isActivelyDragging = false
                                         if (!merged) {
@@ -1542,9 +1575,8 @@ private fun BuiltInMinimalWidgetCard(
                         compact = compact,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (explicitHeightDp != null && !compact) Modifier.fillMaxHeight() else Modifier),
+                        assignedHeightDp = explicitHeightDp?.takeIf { !compact }?.dp,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
