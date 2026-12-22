@@ -88,6 +88,7 @@ import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.resolveAdaptiveAccentFontWeight
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
@@ -110,11 +111,16 @@ private fun WeatherPrecipUvRow(
     itemSpacing: Dp,
     horizontalArrangement: Arrangement.Horizontal,
     dropShadowEnabled: Boolean = false,
-    iconShadowColor: Color = Color.Black.copy(alpha = 0.62f),
+    iconShadowColor: Color = Color.Black.copy(alpha = 0.68f),
+    precipTextShadow: Shadow? = textStyle.shadow,
     modifier: Modifier = Modifier,
 ) {
     val precipText = precipPercent?.let { "$it%" } ?: "--%"
     val uvText = uvIndex?.let { "UV ${it.roundToInt()}" } ?: "UV --"
+    val precipAccentStyle = textStyle.copy(
+        fontWeight = resolveAdaptiveAccentFontWeight(textStyle.fontWeight),
+        shadow = precipTextShadow ?: textStyle.shadow,
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = horizontalArrangement,
@@ -127,12 +133,13 @@ private fun WeatherPrecipUvRow(
             iconSize = iconSize,
             dropShadowEnabled = dropShadowEnabled,
             shadowColor = iconShadowColor,
+            blurRadius = 6.dp,
         )
         Spacer(modifier = Modifier.width(if (iconSize < 9.dp) 1.5.dp else 2.5.dp))
         Text(
             text = precipText,
-            style = textStyle,
-            color = textColor,
+            style = precipAccentStyle,
+            color = precipIconTint,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -805,6 +812,7 @@ Box(
                                             horizontalArrangement = Arrangement.End,
                                             dropShadowEnabled = true,
                                             iconShadowColor = tokens.accentDropShadowColor,
+                                            precipTextShadow = tokens.accentTextShadow,
                                         )
                                     }
                                 }
@@ -1056,7 +1064,7 @@ fun FlipFourDayForecastWidget(
                     text = precipText,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(precipAccent, FontWeight.SemiBold),
+                        fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold),
                         fontSize = precipSp.sp,
                         lineHeight = (precipSp * 1.22f).sp,
                         shadow = precipTextShadow,
@@ -1461,6 +1469,7 @@ Box(
                                                 horizontalArrangement = Arrangement.Start,
                                                 dropShadowEnabled = true,
                                                 iconShadowColor = tokens.accentDropShadowColor,
+                                                precipTextShadow = tokens.accentTextShadow,
                                                 modifier = Modifier.weight(1f, fill = false),
                                             )
                                             if (showBattery) {

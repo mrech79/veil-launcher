@@ -126,6 +126,7 @@ import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveMenuAdaptiveTint
+import com.example.ui.theme.resolveAdaptiveAccentFontWeight
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveSurfacePalette
@@ -1593,8 +1594,10 @@ private fun BuiltInMinimalWidgetCard(
                         permissionTint = widgetTokens.precipAccentColor,
                         textShadow = textShadow,
                         secondaryTextShadow = if (compact) null else widgetTokens.secondaryTextShadow,
+                        accentTextShadow = widgetTokens.accentTextShadow,
                         dropShadowEnabled = widgetTokens.isTransparentBacked,
                         iconDropShadowColor = widgetTokens.iconDropShadowColor,
+                        accentDropShadowColor = widgetTokens.accentDropShadowColor,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
                     )
@@ -1686,8 +1689,10 @@ private fun BuiltInMinimalWidgetCard(
                                 permissionTint = widgetTokens.precipAccentColor,
                                 textShadow = textShadow,
                                 secondaryTextShadow = if (compact) null else widgetTokens.secondaryTextShadow,
+                                accentTextShadow = widgetTokens.accentTextShadow,
                                 dropShadowEnabled = widgetTokens.isTransparentBacked,
                                 iconDropShadowColor = widgetTokens.iconDropShadowColor,
+                                accentDropShadowColor = widgetTokens.accentDropShadowColor,
                                 onRequestWeatherPermission = onRequestWeatherPermission,
                                 onOpenWeatherApp = onOpenWeatherApp,
                             )
@@ -1768,8 +1773,10 @@ private fun WeatherInlineSummaryRow(
     permissionTint: Color = foregroundColor,
     textShadow: Shadow?,
     secondaryTextShadow: Shadow? = textShadow,
+    accentTextShadow: Shadow? = textShadow,
     dropShadowEnabled: Boolean = false,
     iconDropShadowColor: Color = Color.Black.copy(alpha = 0.62f),
+    accentDropShadowColor: Color = iconDropShadowColor,
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
 ) {
@@ -1850,23 +1857,19 @@ private fun WeatherInlineSummaryRow(
                     contentDescription = stringResource(R.string.cd_weather_icon),
                     tint = permissionTint,
                     iconSize = (14f * scale).dp,
-                    dropShadowEnabled = dropShadowEnabled,
-                    shadowColor = iconDropShadowColor,
+                    dropShadowEnabled = true,
+                    shadowColor = accentDropShadowColor,
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
                     text = stringResource(R.string.weather_tap_enable),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = if (textShadow != null) {
-                            resolveSmartDesktopFontWeight(permissionTint, FontWeight.Medium)
-                        } else {
-                            FontWeight.Medium
-                        },
+                        fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold),
                         fontSize = (11.5f * scale).sp,
                         lineHeight = (15f * scale).sp,
                         letterSpacing = 0.2.sp,
-                        shadow = textShadow,
+                        shadow = accentTextShadow,
                     ),
                     color = permissionTint,
                 )

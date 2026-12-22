@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -70,6 +71,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
@@ -77,6 +79,7 @@ import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.HomeFolderUi
 import com.example.model.RadialFanDefaults
+import com.example.model.VeilOrbSpecialActions
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilTheme
@@ -94,6 +97,7 @@ import kotlin.math.roundToInt
 @Composable
 fun ActionButtonSettingsContent(
     primaryButtonApp: AppItem?,
+    doubleTapButtonApp: AppItem? = null,
     secondaryButtonApp: AppItem?,
     swipeLeftButtonApp: AppItem?,
     swipeDownButtonApp: AppItem?,
@@ -106,7 +110,6 @@ fun ActionButtonSettingsContent(
     actionButtonHapticEnabled: Boolean = true,
     radialLevel2ScrollSoundEnabled: Boolean = true,
     radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
-    radialFanClearSystemShade: Boolean = false,
     homeFolders: List<HomeFolderUi>,
     folderPackIcons: Map<String, ImageBitmap>,
     fanFoldersTitle: String,
@@ -114,6 +117,7 @@ fun ActionButtonSettingsContent(
     wallpaperLuminance: Float,
     isAdaptiveNightActive: Boolean,
     onPickPrimaryButton: () -> Unit,
+    onPickDoubleTapButton: () -> Unit = {},
     onPickSecondaryButton: () -> Unit,
     onPickSwipeLeftButton: () -> Unit,
     onPickSwipeDownButton: () -> Unit,
@@ -123,7 +127,6 @@ fun ActionButtonSettingsContent(
     onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
     onSetRadialLevel2ScrollSoundEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
-    onSetRadialFanClearSystemShade: (Boolean) -> Unit = {},
     onCreateFanFolder: () -> Unit,
     onEditFanFolder: (AppFolder) -> Unit,
     onMoveFolderToDesktop: (String) -> Unit,
@@ -140,7 +143,7 @@ fun ActionButtonSettingsContent(
         modifier = Modifier.padding(bottom = 10.dp),
     )
 
-    // Interactive 5-node cross-pad layout
+    // Interactive Veil Orb cross-pad layout (UP, LEFT, 1-TAP / 2-TAP, RIGHT, DOWN)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -165,7 +168,7 @@ fun ActionButtonSettingsContent(
             )
         }
 
-        // Middle Row: Swipe Left | Center Tap | Swipe Right
+        // Middle Row: Swipe Left | Center 1-Tap & 2-Tap | Swipe Right
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -184,18 +187,37 @@ fun ActionButtonSettingsContent(
                     .testTag("setting_swipe_left_button_app"),
             )
 
-            CrossPadActionNode(
-                directionLabel = stringResource(R.string.settings_cross_pad_tap),
-                app = primaryButtonApp,
-                packBitmap = primaryButtonApp?.let { appPackIcons[it.componentKey] },
-                useMonochromeIcons = useMonochromeIcons,
-                accentColor = accentColor,
-                isCenter = true,
-                onClick = onPickPrimaryButton,
-                modifier = Modifier
-                    .weight(1.06f)
-                    .testTag("setting_primary_button_app"),
-            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1.12f),
+            ) {
+                CrossPadActionNode(
+                    directionLabel = stringResource(R.string.settings_cross_pad_tap),
+                    app = primaryButtonApp,
+                    packBitmap = primaryButtonApp?.let { appPackIcons[it.componentKey] },
+                    useMonochromeIcons = useMonochromeIcons,
+                    accentColor = accentColor,
+                    isCenter = true,
+                    minHeight = 64.dp,
+                    onClick = onPickPrimaryButton,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("setting_primary_button_app"),
+                )
+                CrossPadActionNode(
+                    directionLabel = stringResource(R.string.settings_cross_pad_double_tap),
+                    app = doubleTapButtonApp,
+                    packBitmap = doubleTapButtonApp?.let { appPackIcons[it.componentKey] },
+                    useMonochromeIcons = useMonochromeIcons,
+                    accentColor = accentColor,
+                    isCenter = true,
+                    minHeight = 64.dp,
+                    onClick = onPickDoubleTapButton,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("setting_double_tap_button_app"),
+                )
+            }
 
             CrossPadActionNode(
                 directionLabel = stringResource(R.string.settings_cross_pad_right),
@@ -484,47 +506,6 @@ fun ActionButtonSettingsContent(
                     color = cardMutedColor,
                 )
             }
-        }
-    }
-
-    Spacer(modifier = Modifier.height(8.dp))
-
-    VeilCard(
-        tier = VeilSurfaceTier.SUBTLE,
-        wallpaperLuminance = wallpaperLuminance,
-        isAdaptiveNightActive = isAdaptiveNightActive,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("setting_radial_clear_system_shade_card"),
-    ) {
-        val cardContentColor = LocalContentColor.current
-        val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_radial_clear_system_shade_title),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = cardContentColor,
-                )
-                Text(
-                    text = stringResource(R.string.settings_radial_clear_system_shade_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cardMutedColor,
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            VeilSwitch(
-                checked = radialFanClearSystemShade,
-                onCheckedChange = onSetRadialFanClearSystemShade,
-                wallpaperLuminance = wallpaperLuminance,
-                isAdaptiveNightActive = isAdaptiveNightActive,
-                modifier = Modifier.testTag("setting_radial_clear_system_shade_switch"),
-            )
         }
     }
 
@@ -1070,6 +1051,7 @@ private fun CrossPadActionNode(
     isCenter: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    minHeight: Dp = 74.dp,
 ) {
     val veilTheme = LocalVeilTheme.current
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -1087,7 +1069,7 @@ private fun CrossPadActionNode(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = modifier
-            .heightIn(min = 74.dp)
+            .heightIn(min = minHeight)
             .veilSurface(
                 tier = if (isCenter || isAssigned) VeilSurfaceTier.ELEVATED else VeilSurfaceTier.SUBTLE,
                 shape = nodeShape,
@@ -1113,7 +1095,7 @@ private fun CrossPadActionNode(
                 },
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = if (minHeight < 70.dp) 7.dp else 10.dp),
     ) {
         Text(
             text = directionLabel.uppercase(),
@@ -1121,15 +1103,24 @@ private fun CrossPadActionNode(
             color = if (isAssigned || isCenter) accentColor else mutedColor,
             maxLines = 1,
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(if (minHeight < 70.dp) 4.dp else 6.dp))
         if (app != null) {
-            MonochromeAppIcon(
-                app = app,
-                size = 24.dp,
-                packBitmap = packBitmap,
-                monochrome = useMonochromeIcons,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
+            if (VeilOrbSpecialActions.isQuickSearchKey(app.componentKey)) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(if (minHeight < 70.dp) 20.dp else 24.dp),
+                )
+            } else {
+                MonochromeAppIcon(
+                    app = app,
+                    size = if (minHeight < 70.dp) 22.dp else 24.dp,
+                    packBitmap = packBitmap,
+                    monochrome = useMonochromeIcons,
+                )
+            }
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.labelSmall,

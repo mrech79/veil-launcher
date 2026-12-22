@@ -29,6 +29,30 @@ data class AppItem(
     fun badgeKey(): String = "$packageName|$userSerialNumber"
 }
 
+/**
+ * Built-in Veil Orb shortcut actions that can be assigned to any directional or tap slot
+ * alongside regular installed applications.
+ */
+object VeilOrbSpecialActions {
+    const val QUICK_SEARCH_KEY = "veil_action://quick_search"
+    const val QUICK_SEARCH_PACKAGE = "com.example.veil.action.quick_search"
+    const val QUICK_SEARCH_CLASS = "QuickSearchAction"
+
+    fun isQuickSearchKey(key: String?): Boolean = key == QUICK_SEARCH_KEY
+
+    fun quickSearchAppItem(label: String): AppItem = AppItem(
+        componentKey = QUICK_SEARCH_KEY,
+        packageName = QUICK_SEARCH_PACKAGE,
+        className = QUICK_SEARCH_CLASS,
+        label = label,
+        originalLabel = label,
+        userHandle = android.os.Process.myUserHandle(),
+        userSerialNumber = 0L,
+        isWorkProfile = false,
+        iconBitmap = null,
+    )
+}
+
 @Immutable
 @JsonClass(generateAdapter = true)
 data class UnreadPreview(
@@ -956,6 +980,7 @@ data class LauncherPreferences(
     val showSystemBars: Boolean = false,
     val headerFontScale: Float = 1.0f,
     val primaryButtonAppKey: String? = null,
+    val doubleTapButtonAppKey: String? = null,
     val secondaryButtonAppKey: String? = null,
     val buttonSwipeLeftAppKey: String? = null,
     val buttonSwipeDownAppKey: String? = null,
@@ -966,7 +991,7 @@ data class LauncherPreferences(
     val actionButtonHapticEnabled: Boolean = true,
     val radialLevel2ScrollSoundEnabled: Boolean = true,
     val radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
-    val radialFanClearSystemShade: Boolean = false,
+    val radialFanClearSystemShade: Boolean = true,
     val actionButtonDynamicColor: Boolean = false,
     val actionButtonColorArgb: Long? = null,
     val actionButtonIconColorArgb: Long? = null,
@@ -1078,6 +1103,7 @@ data class LauncherBackupSnapshot(
     val showSystemBars: Boolean = false,
     val headerFontScale: Float = 1.0f,
     val primaryButtonAppKey: String? = null,
+    val doubleTapButtonAppKey: String? = null,
     val secondaryButtonAppKey: String? = null,
     val buttonSwipeLeftAppKey: String? = null,
     val buttonSwipeDownAppKey: String? = null,
@@ -1088,7 +1114,7 @@ data class LauncherBackupSnapshot(
     val actionButtonHapticEnabled: Boolean = true,
     val radialLevel2ScrollSoundEnabled: Boolean = true,
     val radialTierSlideDistanceDp: Float = RadialFanDefaults.DEFAULT_TIER_SLIDE_DISTANCE_DP,
-    val radialFanClearSystemShade: Boolean = false,
+    val radialFanClearSystemShade: Boolean = true,
     val actionButtonDynamicColor: Boolean = false,
     val actionButtonColorArgb: Long? = null,
     val actionButtonIconColorArgb: Long? = null,
@@ -1297,6 +1323,7 @@ data class LauncherUiState(
     val isNotificationAccessPromptDismissed: Boolean = false,
     val isDefaultHomeApp: Boolean = false,
     val primaryButtonApp: AppItem? = null,
+    val doubleTapButtonApp: AppItem? = null,
     val secondaryButtonApp: AppItem? = null,
     val swipeLeftButtonApp: AppItem? = null,
     val swipeDownButtonApp: AppItem? = null,
@@ -1307,6 +1334,7 @@ data class LauncherUiState(
     val folderPackIcons: Map<String, ImageBitmap> = emptyMap(),
     val adaptiveContrastStatus: AdaptiveNightContrastStatus = AdaptiveNightContrastStatus(),
     val isDrawerOpen: Boolean = false,
+    val isQuickSearchOpen: Boolean = false,
     val drawerSearchQuery: String = "",
     val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,
     val isSettingsOpen: Boolean = false,

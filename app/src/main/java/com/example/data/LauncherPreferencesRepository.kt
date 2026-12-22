@@ -138,6 +138,7 @@ class LauncherPreferencesRepository(
         val SHOW_SYSTEM_BARS = booleanPreferencesKey("show_system_bars")
         val HEADER_FONT_SCALE = floatPreferencesKey("header_font_scale")
         val PRIMARY_BUTTON_KEY = stringPreferencesKey("primary_button_key")
+        val DOUBLE_TAP_BUTTON_KEY = stringPreferencesKey("double_tap_button_key")
         val SECONDARY_BUTTON_KEY = stringPreferencesKey("secondary_button_key")
         val BUTTON_SWIPE_LEFT_KEY = stringPreferencesKey("button_swipe_left_key")
         val BUTTON_SWIPE_DOWN_KEY = stringPreferencesKey("button_swipe_down_key")
@@ -356,6 +357,7 @@ class LauncherPreferencesRepository(
             headerFontScale = (prefs[Keys.HEADER_FONT_SCALE] ?: ClockWidgetDefaults.DEFAULT_FONT_SCALE)
                 .coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE),
             primaryButtonAppKey = prefs[Keys.PRIMARY_BUTTON_KEY]?.takeIf { it.isNotBlank() },
+            doubleTapButtonAppKey = prefs[Keys.DOUBLE_TAP_BUTTON_KEY]?.takeIf { it.isNotBlank() },
             secondaryButtonAppKey = prefs[Keys.SECONDARY_BUTTON_KEY]?.takeIf { it.isNotBlank() },
             buttonSwipeLeftAppKey = prefs[Keys.BUTTON_SWIPE_LEFT_KEY]?.takeIf { it.isNotBlank() },
             buttonSwipeDownAppKey = prefs[Keys.BUTTON_SWIPE_DOWN_KEY]?.takeIf { it.isNotBlank() },
@@ -371,7 +373,7 @@ class LauncherPreferencesRepository(
                 RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
                 RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
             ),
-            radialFanClearSystemShade = prefs[Keys.RADIAL_FAN_CLEAR_SYSTEM_SHADE] ?: false,
+            radialFanClearSystemShade = true,
             actionButtonDynamicColor = prefs[Keys.ACTION_BUTTON_DYNAMIC_COLOR] ?: false,
             actionButtonColorArgb = prefs[Keys.ACTION_BUTTON_COLOR_ARGB],
             actionButtonIconColorArgb = prefs[Keys.ACTION_BUTTON_ICON_COLOR_ARGB],
@@ -682,6 +684,7 @@ class LauncherPreferencesRepository(
             showSystemBars = current.showSystemBars,
             headerFontScale = current.headerFontScale,
             primaryButtonAppKey = current.primaryButtonAppKey,
+            doubleTapButtonAppKey = current.doubleTapButtonAppKey,
             secondaryButtonAppKey = current.secondaryButtonAppKey,
             buttonSwipeLeftAppKey = current.buttonSwipeLeftAppKey,
             buttonSwipeDownAppKey = current.buttonSwipeDownAppKey,
@@ -692,7 +695,7 @@ class LauncherPreferencesRepository(
             actionButtonHapticEnabled = current.actionButtonHapticEnabled,
             radialLevel2ScrollSoundEnabled = current.radialLevel2ScrollSoundEnabled,
             radialTierSlideDistanceDp = current.radialTierSlideDistanceDp,
-            radialFanClearSystemShade = current.radialFanClearSystemShade,
+            radialFanClearSystemShade = true,
             actionButtonDynamicColor = current.actionButtonDynamicColor,
             actionButtonColorArgb = current.actionButtonColorArgb,
             actionButtonIconColorArgb = current.actionButtonIconColorArgb,
@@ -830,6 +833,8 @@ class LauncherPreferencesRepository(
             )
             if (parsed.primaryButtonAppKey.isNullOrBlank()) prefs.remove(Keys.PRIMARY_BUTTON_KEY)
             else prefs[Keys.PRIMARY_BUTTON_KEY] = parsed.primaryButtonAppKey
+            if (parsed.doubleTapButtonAppKey.isNullOrBlank()) prefs.remove(Keys.DOUBLE_TAP_BUTTON_KEY)
+            else prefs[Keys.DOUBLE_TAP_BUTTON_KEY] = parsed.doubleTapButtonAppKey
             if (parsed.secondaryButtonAppKey.isNullOrBlank()) prefs.remove(Keys.SECONDARY_BUTTON_KEY)
             else prefs[Keys.SECONDARY_BUTTON_KEY] = parsed.secondaryButtonAppKey
             if (parsed.buttonSwipeLeftAppKey.isNullOrBlank()) prefs.remove(Keys.BUTTON_SWIPE_LEFT_KEY)
@@ -847,7 +852,7 @@ class LauncherPreferencesRepository(
                 RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
                 RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
             )
-            prefs[Keys.RADIAL_FAN_CLEAR_SYSTEM_SHADE] = parsed.radialFanClearSystemShade
+            prefs[Keys.RADIAL_FAN_CLEAR_SYSTEM_SHADE] = true
             prefs[Keys.ACTION_BUTTON_DYNAMIC_COLOR] = parsed.actionButtonDynamicColor
             if (parsed.actionButtonColorArgb == null) prefs.remove(Keys.ACTION_BUTTON_COLOR_ARGB)
             else prefs[Keys.ACTION_BUTTON_COLOR_ARGB] = parsed.actionButtonColorArgb
@@ -1947,6 +1952,13 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit {
             if (key.isNullOrBlank()) it.remove(Keys.PRIMARY_BUTTON_KEY)
             else it[Keys.PRIMARY_BUTTON_KEY] = key
+        }
+    }
+
+    suspend fun setDoubleTapButtonApp(key: String?) {
+        context.launcherDataStore.edit {
+            if (key.isNullOrBlank()) it.remove(Keys.DOUBLE_TAP_BUTTON_KEY)
+            else it[Keys.DOUBLE_TAP_BUTTON_KEY] = key
         }
     }
 

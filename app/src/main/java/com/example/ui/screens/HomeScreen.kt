@@ -250,6 +250,7 @@ fun HomeScreen(
     onOpenAddFolderAtPosition: (Float, Float) -> Unit,
     onOpenWallpaperAndStyle: () -> Unit,
     onTapDualButton: () -> Unit,
+    onDoubleTapDualButton: () -> Unit = {},
     onSwipeUpButton: () -> Unit,
     onSwipeLeftButton: () -> Unit,
     onSwipeDownButton: () -> Unit,
@@ -694,6 +695,7 @@ fun HomeScreen(
                 state.isEdgePanelOpen,
                 state.expandedContactBubbleId,
                 state.isDrawerOpen,
+                state.isQuickSearchOpen,
                 state.isSettingsOpen,
                 state.isClockSettingsOpen,
                 state.isWallpaperStyleOpen,
@@ -757,6 +759,7 @@ fun HomeScreen(
                             val blockedByOverlay = emptySpaceMenuExpanded ||
                                 state.editingWidgetKey != null ||
                                 state.isDrawerOpen ||
+                                state.isQuickSearchOpen ||
                                 state.isSettingsOpen ||
                                 state.isClockSettingsOpen ||
                                 state.isWallpaperStyleOpen ||
@@ -2056,7 +2059,7 @@ fun HomeScreen(
                 },
             )
 
-            // Bedtime-only Spotify quick-play icon (anchored to bottom corner, yielding when 5-way sits bottom-left)
+            // Bedtime-only Spotify quick-play icon (anchored to bottom corner, yielding when Veil Orb sits bottom-left)
             BoxWithConstraints(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -2169,7 +2172,7 @@ fun HomeScreen(
                 }
             }
 
-            // 5-action circular floating button unlocked for full-screen 2D positioning within safe bounds
+            // Veil Orb circular floating control unlocked for full-screen 2D positioning within safe bounds
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -2233,6 +2236,7 @@ fun HomeScreen(
 
                 DualActionButton(
                     primaryApp = state.primaryButtonApp,
+                    doubleTapApp = state.doubleTapButtonApp,
                     swipeUpApp = state.secondaryButtonApp,
                     swipeLeftApp = state.swipeLeftButtonApp,
                     swipeDownApp = state.swipeDownButtonApp,
@@ -2246,6 +2250,7 @@ fun HomeScreen(
                     sharedHapticController = radialHapticController,
                     rimNotificationDots = rimNotificationDots,
                     onTapLaunch = onTapDualButton,
+                    onDoubleTapLaunch = onDoubleTapDualButton,
                     onSwipeUpLaunch = onSwipeUpButton,
                     onSwipeLeftLaunch = onSwipeLeftButton,
                     onSwipeDownLaunch = onSwipeDownButton,

@@ -65,6 +65,7 @@ import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.resolveAdaptiveAccentFontWeight
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
@@ -443,7 +444,7 @@ private fun CompactWeatherBottomBar(
                     text = stringResource(R.string.weather_tap_enable),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.adaptiveAccentColor, FontWeight.Medium),
+                        fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold),
                         fontSize = fontSizeSp.sp,
                         shadow = tokens.accentTextShadow,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),

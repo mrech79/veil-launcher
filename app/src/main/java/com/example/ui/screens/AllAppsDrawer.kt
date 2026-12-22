@@ -1404,7 +1404,7 @@ private fun DrawerAppContextMenu(
 }
 
 @Composable
-private fun DrawerInstantAnswerCard(
+internal fun DrawerInstantAnswerCard(
     result: DrawerInstantResult,
     isCopied: Boolean,
     borderColor: Color,
@@ -1522,7 +1522,7 @@ private fun DrawerInstantAnswerCard(
 }
 
 @Composable
-private fun DrawerSearchSectionHeader(
+internal fun DrawerSearchSectionHeader(
     title: String,
     icon: ImageVector,
     mutedInkColor: Color,
@@ -1571,7 +1571,7 @@ private fun DrawerSearchSectionHeader(
 }
 
 @Composable
-private fun DrawerSystemSettingsSection(
+internal fun DrawerSystemSettingsSection(
     settings: List<SystemSettingSearchItem>,
     borderColor: Color,
     primaryInkColor: Color,
@@ -1673,7 +1673,7 @@ private fun DrawerSystemSettingsSection(
 }
 
 @Composable
-private fun DrawerContactsSection(
+internal fun DrawerContactsSection(
     contacts: List<DeviceContact>,
     showHeader: Boolean = true,
     borderColor: Color,
@@ -1933,7 +1933,7 @@ internal fun launchPlaceNavigationIntent(context: Context, fullText: String): Bo
 }
 
 @Composable
-private fun DrawerPlacesSection(
+internal fun DrawerPlacesSection(
     predictions: List<com.example.model.PlacePredictionItem>,
     showHeader: Boolean = true,
     borderColor: Color,

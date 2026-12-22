@@ -46,6 +46,7 @@ import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.VEIL_ACCENT_SHADOW_BLUR_DP
 import com.example.ui.theme.VeilLuminousSkyBlue
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.rememberAdaptiveAccentAppearance
@@ -77,12 +78,13 @@ data class VeilWidgetAdaptiveTokens(
     val primaryTextShadow: Shadow?,
     val secondaryTextShadow: Shadow?,
     val mutedTextShadow: Shadow?,
-    val accentTextShadow: Shadow?,
+    val accentTextShadow: Shadow,
     val iconDropShadowColor: Color,
     val accentDropShadowColor: Color,
     val weatherArtworkShadowColor: Color,
     val dividerShadowColor: Color,
     val dropShadowBlurDp: Dp,
+    val accentDropShadowBlurDp: Dp = VEIL_ACCENT_SHADOW_BLUR_DP.dp,
 )
 
 /**
@@ -271,6 +273,7 @@ fun rememberVeilWidgetAdaptiveTokens(
         weatherArtworkShadowColor = weatherArtworkShadowColor,
         dividerShadowColor = dividerShadowColor,
         dropShadowBlurDp = dropShadowBlurDp,
+        accentDropShadowBlurDp = VEIL_ACCENT_SHADOW_BLUR_DP.dp,
     )
 }
 

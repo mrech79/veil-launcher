@@ -177,6 +177,7 @@ import com.example.model.IconPackInfo
 import com.example.model.LauncherUiState
 import com.example.model.NotificationPreviewPrivacy
 import com.example.model.UnifiedVeilColorScale
+import com.example.model.VeilOrbSpecialActions
 import java.text.NumberFormat
 import java.util.Locale
 import com.example.ui.components.ActionButtonSettingsContent
@@ -210,6 +211,7 @@ import kotlin.math.roundToInt
 
 private sealed interface SettingsSubDialog {
     data object PickPrimaryButton : SettingsSubDialog
+    data object PickDoubleTapButton : SettingsSubDialog
     data object PickSecondaryButton : SettingsSubDialog
     data object PickSwipeLeftButton : SettingsSubDialog
     data object PickSwipeDownButton : SettingsSubDialog
@@ -274,6 +276,7 @@ fun SettingsBottomSheet(
     onSetPlacesUseLocationBias: (Boolean) -> Unit = {},
     onRequestPlacesLocationPermission: () -> Unit = {},
     onSetPrimaryButtonApp: (String?) -> Unit,
+    onSetDoubleTapButtonApp: (String?) -> Unit = {},
     onSetSecondaryButtonApp: (String?) -> Unit,
     onSetButtonSwipeLeftApp: (String?) -> Unit,
     onSetButtonSwipeDownApp: (String?) -> Unit,
@@ -287,7 +290,6 @@ fun SettingsBottomSheet(
     onSetActionButtonHapticEnabled: (Boolean) -> Unit = {},
     onSetRadialLevel2ScrollSoundEnabled: (Boolean) -> Unit = {},
     onSetRadialTierSlideDistanceDp: (Float) -> Unit = {},
-    onSetRadialFanClearSystemShade: (Boolean) -> Unit = {},
     onSetEdgePanelEnabled: (Boolean) -> Unit = {},
     onSetEdgePanelHandleWidthDp: (Float) -> Unit = {},
     onSetEdgePanelHandleHeightFraction: (Float) -> Unit = {},
@@ -447,7 +449,8 @@ fun SettingsBottomSheet(
         "folders",
         "icons",
         "radial",
-        "5-way",
+        "veil orb",
+        "orb",
         "clean",
         "minimal",
     )
@@ -487,7 +490,8 @@ fun SettingsBottomSheet(
         "all apps",
         "edge bar",
         "edge panel",
-        "5-way",
+        "veil orb",
+        "orb",
     )
     val homeDoubleTapMatch = homeFoldersHeaderMatch || matchesFilter(
         trimmedQuery,
@@ -604,7 +608,7 @@ fun SettingsBottomSheet(
         iconSizeMatch ||
         bedtimeSpotifyToggleMatch
 
-    // Group 3 labels: 5-Way Action Button
+    // Group 3 labels: Veil Orb
     val actionGroupTitle = stringResource(R.string.settings_group_action_button)
     val fanFoldersTitle = stringResource(R.string.settings_fan_folders_title)
     val actionButtonHapticTitle = stringResource(R.string.settings_action_button_haptic_title)
@@ -617,11 +621,15 @@ fun SettingsBottomSheet(
         actionButtonHapticTitle,
         radialLevel2ScrollSoundTitle,
         radialTierSlideDistanceTitle,
+        "veil orb",
+        "orb",
         "action",
-        "button",
-        "5-way",
         "swipe",
         "tap",
+        "1-tap",
+        "2-tap",
+        "double tap",
+        "quick search",
         "shortcut",
         "gesture",
         "up",
@@ -812,6 +820,7 @@ fun SettingsBottomSheet(
 
     val assignedActionsCount = listOf(
         state.preferences.primaryButtonAppKey,
+        state.preferences.doubleTapButtonAppKey,
         state.preferences.secondaryButtonAppKey,
         state.preferences.buttonSwipeLeftAppKey,
         state.preferences.buttonSwipeDownAppKey,
@@ -1409,7 +1418,7 @@ fun SettingsBottomSheet(
                     }
                 }
 
-                // 4) 5-Way Action Button (Interactive 5-node cross-pad + Fan folders)
+                // 4) Veil Orb Settings (Interactive cross-pad with 1-Tap/2-Tap + Fan folders)
                 if (showGroupActionButton) {
                     val isExpanded = isSearching || SettingsGroupId.ACTION_BUTTON in expandedGroups
                     Box(
@@ -1428,6 +1437,7 @@ fun SettingsBottomSheet(
                         ) {
                             ActionButtonSettingsContent(
                                 primaryButtonApp = state.primaryButtonApp,
+                                doubleTapButtonApp = state.doubleTapButtonApp,
                                 secondaryButtonApp = state.secondaryButtonApp,
                                 swipeLeftButtonApp = state.swipeLeftButtonApp,
                                 swipeDownButtonApp = state.swipeDownButtonApp,
@@ -1440,7 +1450,6 @@ fun SettingsBottomSheet(
                                 actionButtonHapticEnabled = state.preferences.actionButtonHapticEnabled,
                                 radialLevel2ScrollSoundEnabled = state.preferences.radialLevel2ScrollSoundEnabled,
                                 radialTierSlideDistanceDp = state.preferences.radialTierSlideDistanceDp,
-                                radialFanClearSystemShade = state.preferences.radialFanClearSystemShade,
                                 homeFolders = state.homeFolders,
                                 folderPackIcons = state.folderPackIcons,
                                 fanFoldersTitle = fanFoldersTitle,
@@ -1448,6 +1457,7 @@ fun SettingsBottomSheet(
                                 wallpaperLuminance = wallpaperLuma,
                                 isAdaptiveNightActive = isNightActive,
                                 onPickPrimaryButton = { subDialog = SettingsSubDialog.PickPrimaryButton },
+                                onPickDoubleTapButton = { subDialog = SettingsSubDialog.PickDoubleTapButton },
                                 onPickSecondaryButton = { subDialog = SettingsSubDialog.PickSecondaryButton },
                                 onPickSwipeLeftButton = { subDialog = SettingsSubDialog.PickSwipeLeftButton },
                                 onPickSwipeDownButton = { subDialog = SettingsSubDialog.PickSwipeDownButton },
@@ -1457,7 +1467,6 @@ fun SettingsBottomSheet(
                                 onSetActionButtonHapticEnabled = onSetActionButtonHapticEnabled,
                                 onSetRadialLevel2ScrollSoundEnabled = onSetRadialLevel2ScrollSoundEnabled,
                                 onSetRadialTierSlideDistanceDp = onSetRadialTierSlideDistanceDp,
-                                onSetRadialFanClearSystemShade = onSetRadialFanClearSystemShade,
                                 onCreateFanFolder = onCreateFanFolder,
                                 onEditFanFolder = onEditFanFolder,
                                 onMoveFolderToDesktop = onMoveFolderToDesktop,
@@ -2438,9 +2447,25 @@ fun SettingsBottomSheet(
                 selectedKey = state.preferences.primaryButtonAppKey,
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
                 appPackIcons = state.appPackIcons,
+                includeQuickSearchAction = true,
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
                     onSetPrimaryButtonApp(key)
+                    subDialog = null
+                },
+            )
+        }
+        SettingsSubDialog.PickDoubleTapButton -> {
+            SingleAppPickerDialog(
+                title = stringResource(R.string.picker_double_tap_app_title),
+                allApps = allApps,
+                selectedKey = state.preferences.doubleTapButtonAppKey,
+                useMonochromeIcons = state.preferences.useMonochromeIcons,
+                appPackIcons = state.appPackIcons,
+                includeQuickSearchAction = true,
+                onDismiss = { subDialog = null },
+                onSelect = { key ->
+                    onSetDoubleTapButtonApp(key)
                     subDialog = null
                 },
             )
@@ -2452,6 +2477,7 @@ fun SettingsBottomSheet(
                 selectedKey = state.preferences.secondaryButtonAppKey,
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
                 appPackIcons = state.appPackIcons,
+                includeQuickSearchAction = true,
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
                     onSetSecondaryButtonApp(key)
@@ -2466,6 +2492,7 @@ fun SettingsBottomSheet(
                 selectedKey = state.preferences.buttonSwipeLeftAppKey,
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
                 appPackIcons = state.appPackIcons,
+                includeQuickSearchAction = true,
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
                     onSetButtonSwipeLeftApp(key)
@@ -2480,6 +2507,7 @@ fun SettingsBottomSheet(
                 selectedKey = state.preferences.buttonSwipeDownAppKey,
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
                 appPackIcons = state.appPackIcons,
+                includeQuickSearchAction = true,
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
                     onSetButtonSwipeDownApp(key)
@@ -2494,6 +2522,7 @@ fun SettingsBottomSheet(
                 selectedKey = state.preferences.buttonSwipeRightAppKey,
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
                 appPackIcons = state.appPackIcons,
+                includeQuickSearchAction = true,
                 onDismiss = { subDialog = null },
                 onSelect = { key ->
                     onSetButtonSwipeRightApp(key)
@@ -4002,12 +4031,27 @@ fun SingleAppPickerDialog(
     selectedKey: String?,
     useMonochromeIcons: Boolean = true,
     appPackIcons: Map<String, ImageBitmap> = emptyMap(),
+    includeQuickSearchAction: Boolean = false,
     onDismiss: () -> Unit,
     onSelect: (String?) -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     var search by remember { mutableStateOf("") }
+    val quickSearchTitle = stringResource(R.string.orb_action_quick_search)
+    val quickSearchSubtitle = stringResource(R.string.orb_action_quick_search_subtitle)
+    val showQuickSearchOption = remember(includeQuickSearchAction, search, quickSearchTitle, quickSearchSubtitle) {
+        if (!includeQuickSearchAction) {
+            false
+        } else {
+            val q = search.trim().lowercase()
+            q.isEmpty() ||
+                quickSearchTitle.lowercase().contains(q) ||
+                quickSearchSubtitle.lowercase().contains(q) ||
+                "all apps".contains(q) ||
+                "search".contains(q)
+        }
+    }
     val filtered = remember(allApps, search) {
         val q = search.trim().lowercase()
         if (q.isEmpty()) allApps else allApps.filter { it.label.lowercase().contains(q) }
@@ -4042,6 +4086,80 @@ fun SingleAppPickerDialog(
                         .heightIn(max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    if (showQuickSearchOption) {
+                        item(key = VeilOrbSpecialActions.QUICK_SEARCH_KEY) {
+                            val isQuickSearchSelected =
+                                VeilOrbSpecialActions.isQuickSearchKey(selectedKey)
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (isQuickSearchSelected) {
+                                                accentColor.copy(alpha = 0.16f)
+                                            } else {
+                                                accentColor.copy(alpha = 0.07f)
+                                            },
+                                        )
+                                        .clickable { onSelect(VeilOrbSpecialActions.QUICK_SEARCH_KEY) }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .testTag("picker_action_quick_search"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(accentColor.copy(alpha = 0.16f)),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = quickSearchTitle,
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = if (isQuickSearchSelected) accentColor else contentColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = quickSearchSubtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = mutedColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (isQuickSearchSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                if (filtered.isNotEmpty()) {
+                                    HorizontalDivider(
+                                        color = contentColor.copy(alpha = 0.12f),
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     items(filtered, key = { it.componentKey }) { app ->
                         val isSelected = app.componentKey == selectedKey
                         Row(

@@ -71,6 +71,7 @@ import com.example.model.SeasonalAtmospherePreset
 import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.StackedWidgetPage
+import com.example.model.VeilOrbSpecialActions
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
@@ -141,6 +142,7 @@ private data class BatterySnapshot(
 private data class InteractionState(
     val expandedFolderIds: Set<String> = emptySet(),
     val isDrawerOpen: Boolean = false,
+    val isQuickSearchOpen: Boolean = false,
     val drawerSearchQuery: String = "",
     val drawerProfileFilter: DrawerProfileFilter = DrawerProfileFilter.ALL,
     val isSettingsOpen: Boolean = false,
@@ -802,11 +804,12 @@ class LauncherViewModel(
         } else {
             emptyList()
         }
-        val primaryApp = prefs.primaryButtonAppKey?.let { appByKey[it] }
-        val secondaryApp = prefs.secondaryButtonAppKey?.let { appByKey[it] }
-        val swipeLeftApp = prefs.buttonSwipeLeftAppKey?.let { appByKey[it] }
-        val swipeDownApp = prefs.buttonSwipeDownAppKey?.let { appByKey[it] }
-        val swipeRightApp = prefs.buttonSwipeRightAppKey?.let { appByKey[it] }
+        val primaryApp = resolveOrbActionItem(prefs.primaryButtonAppKey, appByKey)
+        val doubleTapApp = resolveOrbActionItem(prefs.doubleTapButtonAppKey, appByKey)
+        val secondaryApp = resolveOrbActionItem(prefs.secondaryButtonAppKey, appByKey)
+        val swipeLeftApp = resolveOrbActionItem(prefs.buttonSwipeLeftAppKey, appByKey)
+        val swipeDownApp = resolveOrbActionItem(prefs.buttonSwipeDownAppKey, appByKey)
+        val swipeRightApp = resolveOrbActionItem(prefs.buttonSwipeRightAppKey, appByKey)
         val activeMediaPkg = musicPlayback.activePackageName?.takeIf { it.isNotBlank() }
         val activeMediaApp = if (activeMediaPkg != null) {
             labeledApps.firstOrNull { it.packageName == activeMediaPkg && !it.isWorkProfile }
@@ -875,6 +878,7 @@ class LauncherViewModel(
             isNotificationAccessPromptDismissed = ui.isNotificationAccessPromptDismissed,
             isDefaultHomeApp = badgeObserver.isDefaultLauncher(),
             primaryButtonApp = primaryApp,
+            doubleTapButtonApp = doubleTapApp,
             secondaryButtonApp = secondaryApp,
             swipeLeftButtonApp = swipeLeftApp,
             swipeDownButtonApp = swipeDownApp,
@@ -885,6 +889,7 @@ class LauncherViewModel(
             folderPackIcons = folderPackIcons,
             adaptiveContrastStatus = adaptiveStatus,
             isDrawerOpen = ui.isDrawerOpen,
+            isQuickSearchOpen = ui.isQuickSearchOpen,
             drawerSearchQuery = ui.drawerSearchQuery,
             drawerProfileFilter = ui.drawerProfileFilter,
             isSettingsOpen = ui.isSettingsOpen,
@@ -1063,7 +1068,7 @@ class LauncherViewModel(
         refreshHealthMetrics()
         viewModelScope.launch {
             combine(
-                interactionStateFlow.map { it.isDrawerOpen to it.drawerSearchQuery }.distinctUntilChanged(),
+                interactionStateFlow.map { (it.isDrawerOpen || it.isQuickSearchOpen) to it.drawerSearchQuery }.distinctUntilChanged(),
                 prefsRepository.preferencesFlow.map { it.googlePlacesApiKey to it.placesUseLocationBias }.distinctUntilChanged(),
                 hasLocationPermissionFlow,
             ) { (isOpen, query), (apiKey, useLocationBias), hasLocationPerm ->
@@ -1372,7 +1377,11 @@ class LauncherViewModel(
         } else {
             placePredictionsFlow.value = emptyList()
             interactionStateFlow.update {
-                it.copy(isDrawerOpen = false, drawerSearchQuery = "")
+                it.copy(
+                    isDrawerOpen = false,
+                    isQuickSearchOpen = false,
+                    drawerSearchQuery = "",
+                )
             }
         }
     }
@@ -1492,20 +1501,39 @@ class LauncherViewModel(
         }
     }
 
+    private fun resolveOrbActionItem(
+        key: String?,
+        appByKey: Map<String, AppItem>,
+    ): AppItem? {
+        if (key.isNullOrBlank()) return null
+        if (VeilOrbSpecialActions.isQuickSearchKey(key)) {
+            return VeilOrbSpecialActions.quickSearchAppItem(
+                label = appContext.getString(R.string.orb_action_quick_search),
+            )
+        }
+        return appByKey[key]
+    }
+
     private fun launchButtonAppOrOpenSettings(app: AppItem?) {
-        if (app != null) {
-            launchApp(app)
-        } else {
+        if (app == null) {
             interactionStateFlow.update {
                 it.copy(
                     isSettingsOpen = true,
+                    settingsTargetGroupId = com.example.ui.screens.SettingsGroupId.ACTION_BUTTON,
+                    isQuickSearchOpen = false,
                     statusMessage = appContext.getString(R.string.dual_button_unassigned_hint),
                 )
             }
+        } else if (VeilOrbSpecialActions.isQuickSearchKey(app.componentKey)) {
+            openQuickSearchOverlay()
+        } else {
+            launchApp(app)
         }
     }
 
     fun launchPrimaryOrOpenSettings() = launchButtonAppOrOpenSettings(uiState.value.primaryButtonApp)
+
+    fun launchDoubleTapOrOpenSettings() = launchButtonAppOrOpenSettings(uiState.value.doubleTapButtonApp)
 
     fun launchSecondaryOrOpenSettings() = launchButtonAppOrOpenSettings(uiState.value.secondaryButtonApp)
 
@@ -1652,6 +1680,7 @@ class LauncherViewModel(
         interactionStateFlow.update {
             it.copy(
                 isDrawerOpen = true,
+                isQuickSearchOpen = false,
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
                 editingWidgetSettingsTarget = null,
@@ -1673,11 +1702,41 @@ class LauncherViewModel(
         }
     }
 
+    fun openQuickSearchOverlay() {
+        placePredictionsFlow.value = emptyList()
+        interactionStateFlow.update {
+            it.copy(
+                isQuickSearchOpen = true,
+                isDrawerOpen = false,
+                drawerSearchQuery = "",
+                isSettingsOpen = false,
+                isClockSettingsOpen = false,
+                editingWidgetSettingsTarget = null,
+                editingClockWidgetSlotId = null,
+                isWallpaperStyleOpen = false,
+                isSeasonalStudioOpen = false,
+                isEdgePanelOpen = false,
+                expandedFolderIds = emptySet(),
+                editingWidgetKey = null,
+                reorderingFolderId = null,
+                shadeStage = 0,
+            )
+        }
+    }
+
+    fun closeQuickSearchOverlay() {
+        placePredictionsFlow.value = emptyList()
+        interactionStateFlow.update {
+            it.copy(isQuickSearchOpen = false, drawerSearchQuery = "")
+        }
+    }
+
     fun openEdgePanel() {
         interactionStateFlow.update {
             it.copy(
                 isEdgePanelOpen = true,
                 isDrawerOpen = false,
+                isQuickSearchOpen = false,
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
                 editingWidgetSettingsTarget = null,
@@ -1701,6 +1760,7 @@ class LauncherViewModel(
         interactionStateFlow.update {
             it.copy(
                 isDrawerOpen = false,
+                isQuickSearchOpen = false,
                 drawerSearchQuery = "",
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
@@ -1769,6 +1829,7 @@ class LauncherViewModel(
                 isWallpaperStyleOpen = false,
                 isSeasonalStudioOpen = false,
                 isDrawerOpen = false,
+                isQuickSearchOpen = false,
                 isEdgePanelOpen = false,
                 editingWidgetKey = null,
                 reorderingFolderId = null,
@@ -4032,23 +4093,13 @@ class LauncherViewModel(
     }
 
     /**
-     * Clears active notifications from the 5-way radial fan hub.
-     * Respects [LauncherPreferences.radialFanClearSystemShade] so the Android system
-     * pull-down shade is untouched unless explicitly configured.
+     * Clears active notifications from the Veil Orb radial fan hub with default two-way
+     * synchronization so alerts are also removed from Android's system pull-down shade.
      */
     fun clearRadialFanNotifications() {
-        val clearSystemShade = uiState.value.preferences.radialFanClearSystemShade
         val snapshotEntries = VeilNotificationListener.snapshotFlow.value.notifications
         val visibleItems = uiState.value.radialFanNotificationsByFolderId.values.flatten()
-        val allKeys = (snapshotEntries.map { it.sbnKey } + visibleItems.map { it.sbnKey }).distinct()
-        if (clearSystemShade) {
-            VeilNotificationListener.dismissAll()
-        } else if (allKeys.isNotEmpty()) {
-            VeilNotificationListener.dismissKeysInVeilHub(
-                sbnKeys = allKeys,
-                clearSystemShade = false,
-            )
-        }
+        VeilNotificationListener.dismissAll()
         interactionStateFlow.update { current ->
             val nextDismissed = current.dismissedRadialFanNotificationTimestamps.toMutableMap()
             snapshotEntries.forEach { entry ->
@@ -4098,7 +4149,6 @@ class LauncherViewModel(
             launchApp(item.app)
         }
 
-        val clearSystemShade = uiState.value.preferences.radialFanClearSystemShade
         val matchingSnapshotEntries = VeilNotificationListener.snapshotFlow.value.notifications
             .filter { entry ->
                 entry.sbnKey == item.sbnKey ||
@@ -4124,7 +4174,7 @@ class LauncherViewModel(
             userSerial = item.app.userSerialNumber,
             groupKey = item.groupKey,
             fallbackSbnKey = item.sbnKey,
-            clearSystemShade = clearSystemShade,
+            clearSystemShade = true,
         )
 
         val maxObservedTs = maxOf(
@@ -4230,6 +4280,10 @@ class LauncherViewModel(
 
     fun setPrimaryButtonApp(componentKey: String?) {
         viewModelScope.launch { prefsRepository.setPrimaryButtonApp(componentKey) }
+    }
+
+    fun setDoubleTapButtonApp(componentKey: String?) {
+        viewModelScope.launch { prefsRepository.setDoubleTapButtonApp(componentKey) }
     }
 
     fun setSecondaryButtonApp(componentKey: String?) {

@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -24,7 +25,8 @@ import com.example.model.SurfaceStyleId
 import kotlin.math.roundToInt
 
 // Minimalist translucent obsidian & frosted silver palette designed to float over any live wallpaper
-val VeilLuminousSkyBlue = Color(0xFF4FC3F7)
+val VeilLuminousSkyBlue = Color(0xFF24DBFF)
+val VeilElectricCyan = Color(0xFF00E5FF)
 val VeilIceCyan = Color(0xFF9CE7FF)
 val VeilSilver = Color(0xFFF3F6FA)
 val VeilMutedSilver = Color(0xFFB8C2CE)
@@ -159,6 +161,33 @@ val LocalMasterAccentColor = compositionLocalOf<Color?> { null }
 val veilAccent: Color
     @Composable get() = LocalVeilAccent.current
 
+// Global locked drop-shadow parameters for luminous electric sky-blue/cyan accent text
+const val VEIL_ACCENT_SHADOW_ALPHA_MIN = 0.66f
+const val VEIL_ACCENT_SHADOW_ALPHA_STRONG = 0.70f
+const val VEIL_ACCENT_SHADOW_BLUR_DP = 7.0f
+const val VEIL_ACCENT_SHADOW_OFFSET_Y_DP = 1.5f
+
+fun resolveAdaptiveAccentFontWeight(
+    baseWeight: FontWeight? = FontWeight.SemiBold,
+): FontWeight {
+    val resolved = baseWeight ?: FontWeight.SemiBold
+    return if (resolved.weight < FontWeight.SemiBold.weight) {
+        FontWeight.SemiBold
+    } else {
+        resolved
+    }
+}
+
+fun TextStyle.withVeilAccentLegibility(
+    accentColor: Color,
+    accentShadow: Shadow,
+    minFontWeight: FontWeight = FontWeight.SemiBold,
+): TextStyle = copy(
+    color = accentColor,
+    fontWeight = resolveAdaptiveAccentFontWeight(fontWeight ?: minFontWeight),
+    shadow = accentShadow,
+)
+
 @Immutable
 data class AdaptiveAccentAppearance(
     val color: Color,
@@ -167,7 +196,7 @@ data class AdaptiveAccentAppearance(
     val backgroundLuminance: Float,
     val isNightOverrideActive: Boolean,
 ) {
-    fun toTextShadow(density: Density, isTransparent: Boolean = true): Shadow? =
+    fun toTextShadow(density: Density, isTransparent: Boolean = true): Shadow =
         resolveAdaptiveAccentTextShadow(
             accentColor = color,
             backgroundLuminance = backgroundLuminance,
@@ -178,15 +207,13 @@ data class AdaptiveAccentAppearance(
 }
 
 /**
- * Resolves the global adaptive accent color from [baseColor] (defaulting to luminous sky blue
- * [VeilLuminousSkyBlue]) for the sampled [backgroundLuminance] and [AdaptiveContrastState]:
- * - Low-brightness / Bedtime / Night override: lifts lightness into a crisp luminous range so
- *   accents glow legibly on dimmed OLED panels without washing out.
- * - Dark / low-contrast backgrounds (luma <= 0.42): smoothly tunes luminance upward.
- * - Warm / bright / sunset / cloud backgrounds (0.42 < luma <= 0.72): preserves vivid sky blue
- *   chroma paired with a subtle dark drop shadow via [resolveAdaptiveAccentDropShadowColor].
- * - Very bright daylight backgrounds (luma > 0.72): deepens lightness moderately while keeping
- *   saturated sky-blue clarity and dark contrast backing.
+ * Resolves the global adaptive accent color from [baseColor] (defaulting to high-contrast luminous
+ * electric sky-blue / cyan [VeilLuminousSkyBlue]) for the sampled [backgroundLuminance] and
+ * [AdaptiveContrastState]:
+ * - Preserves vivid luminous electric sky-blue / cyan chroma (#4FC3F7 to #00E5FF) across dark,
+ *   warm sunset, peach, cloud-filled, and bright daylight backgrounds.
+ * - Always paired with the globally locked dark drop shadow ([resolveAdaptiveAccentTextShadow] /
+ *   [resolveAdaptiveAccentDropShadowColor]) and SemiBold+ typography ([resolveAdaptiveAccentFontWeight]).
  */
 fun resolveAdaptiveAccentColor(
     baseColor: Color = VeilLuminousSkyBlue,
@@ -207,8 +234,8 @@ fun resolveAdaptiveAccentColor(
                 adjusted[1] = adjusted[1].coerceAtMost(0.10f)
                 adjusted[2] = adjusted[2].coerceIn(0.76f, 0.88f)
             } else {
-                adjusted[1] = adjusted[1].coerceIn(0.68f, 0.94f)
-                adjusted[2] = maxOf(adjusted[2], 0.70f).coerceIn(0.68f, 0.80f)
+                adjusted[1] = adjusted[1].coerceIn(0.84f, 1.00f)
+                adjusted[2] = maxOf(adjusted[2], 0.64f).coerceIn(0.62f, 0.76f)
             }
         }
         bgLuma <= 0.42f -> {
@@ -217,8 +244,8 @@ fun resolveAdaptiveAccentColor(
                 adjusted[1] = adjusted[1].coerceAtMost(0.10f)
                 adjusted[2] = maxOf(adjusted[2], 0.74f + 0.08f * darkBoost).coerceIn(0.72f, 0.86f)
             } else {
-                adjusted[1] = adjusted[1].coerceIn(0.66f, 0.94f)
-                adjusted[2] = maxOf(adjusted[2], 0.64f + 0.08f * darkBoost).coerceIn(0.64f, 0.78f)
+                adjusted[1] = adjusted[1].coerceIn(0.84f, 1.00f)
+                adjusted[2] = maxOf(adjusted[2], 0.58f + 0.08f * darkBoost).coerceIn(0.58f, 0.72f)
             }
         }
         bgLuma <= ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD -> {
@@ -226,8 +253,9 @@ fun resolveAdaptiveAccentColor(
                 adjusted[1] = adjusted[1].coerceAtMost(0.10f)
                 adjusted[2] = adjusted[2].coerceIn(0.68f, 0.82f)
             } else {
-                adjusted[1] = adjusted[1].coerceIn(0.76f, 0.96f)
-                adjusted[2] = adjusted[2].coerceIn(0.58f, 0.68f)
+                // Warm orange, peach, and cloud-filled sunsets: keep electric sky-blue/cyan luminous
+                adjusted[1] = adjusted[1].coerceIn(0.88f, 1.00f)
+                adjusted[2] = adjusted[2].coerceIn(0.55f, 0.66f)
             }
         }
         else -> {
@@ -237,15 +265,15 @@ fun resolveAdaptiveAccentColor(
                 adjusted[1] = adjusted[1].coerceAtMost(0.10f)
                 adjusted[2] = (0.34f - 0.10f * brightFactor).coerceIn(0.22f, 0.36f)
             } else {
-                adjusted[1] = adjusted[1].coerceIn(0.84f, 0.96f)
-                adjusted[2] = (0.56f - 0.12f * brightFactor).coerceIn(0.44f, 0.56f)
+                adjusted[1] = adjusted[1].coerceIn(0.90f, 1.00f)
+                adjusted[2] = (0.58f - 0.08f * brightFactor).coerceIn(0.50f, 0.60f)
             }
         }
     }
 
     var resultArgb = ColorUtils.HSLToColor(adjusted)
-    if ((adaptive.isOverrideActive || bgLuma <= 0.42f) && ColorUtils.calculateLuminance(resultArgb) < 0.42) {
-        adjusted[2] = (adjusted[2] + 0.06f).coerceAtMost(0.82f)
+    if ((adaptive.isOverrideActive || bgLuma <= 0.42f) && ColorUtils.calculateLuminance(resultArgb) < 0.44) {
+        adjusted[2] = (adjusted[2] + 0.06f).coerceAtMost(0.78f)
         resultArgb = ColorUtils.HSLToColor(adjusted)
     }
     return Color(resultArgb).copy(alpha = baseColor.alpha)
@@ -291,8 +319,9 @@ fun resolveAdaptiveWarningColor(
 }
 
 /**
- * Subtle dark drop-shadow color paired with luminous accent text, active page indicators, and
- * vertical battery outlines/fills so they stay crisp over bright or warm wallpapers (sunsets, clouds).
+ * Locked deep-black drop-shadow color (66%–70% opacity) paired with luminous electric sky-blue
+ * accent text, active page indicators, and vertical battery outlines/fills so glyph boundaries
+ * stay crisp even over warm orange, peach, and cloud-filled sunset backgrounds.
  */
 fun resolveAdaptiveAccentDropShadowColor(
     backgroundLuminance: Float = 0.25f,
@@ -300,34 +329,33 @@ fun resolveAdaptiveAccentDropShadowColor(
 ): Color {
     val bgLuma = backgroundLuminance.coerceIn(0f, 1f)
     val alpha = when {
-        isNightOverrideActive -> 0.76f
-        bgLuma >= 0.42f -> 0.66f
-        else -> 0.56f
+        isNightOverrideActive -> VEIL_ACCENT_SHADOW_ALPHA_STRONG
+        bgLuma >= 0.42f -> VEIL_ACCENT_SHADOW_ALPHA_STRONG
+        else -> VEIL_ACCENT_SHADOW_ALPHA_MIN
     }
     return Color.Black.copy(alpha = alpha)
 }
 
+/**
+ * Globally locked prominent, tight dark drop shadow behind all blue accent text:
+ * deep black at 66%–70% opacity, 7dp blur/radius (within 6dp–8dp), and 1.5dp downward offset.
+ */
 fun resolveAdaptiveAccentTextShadow(
     accentColor: Color,
     backgroundLuminance: Float = 0.25f,
     isNightOverrideActive: Boolean = false,
     density: Density,
     isTransparent: Boolean = true,
-): Shadow? {
+): Shadow {
     val bgLuma = backgroundLuminance.coerceIn(0f, 1f)
-    val needsShadow = isTransparent ||
-        isNightOverrideActive ||
-        bgLuma >= 0.40f ||
-        accentColor.luminance() > 0.30f
-    if (!needsShadow) return null
     val shadowColor = resolveAdaptiveAccentDropShadowColor(
         backgroundLuminance = bgLuma,
         isNightOverrideActive = isNightOverrideActive,
     )
     return Shadow(
         color = shadowColor,
-        offset = Offset(0f, with(density) { 1.25.dp.toPx() }),
-        blurRadius = with(density) { 4.5.dp.toPx() },
+        offset = Offset(0f, with(density) { VEIL_ACCENT_SHADOW_OFFSET_Y_DP.dp.toPx() }),
+        blurRadius = with(density) { VEIL_ACCENT_SHADOW_BLUR_DP.dp.toPx() },
     )
 }
 
@@ -387,7 +415,7 @@ fun rememberAdaptiveAccentAppearance(
     return AdaptiveAccentAppearance(
         color = animatedColor,
         dropShadowColor = animatedShadowColor,
-        dropShadowBlurDp = 4.5f,
+        dropShadowBlurDp = VEIL_ACCENT_SHADOW_BLUR_DP,
         backgroundLuminance = effectiveLuminance,
         isNightOverrideActive = effectiveAdaptive.isOverrideActive,
     )
@@ -402,7 +430,7 @@ fun resolveUnifiedSurfaceOpacity(
 
 /**
  * Unified dark frosted obsidian backdrop & hairline border used consistently across
- * Pop-up Folders, All Apps Drawer, 5-Way Action Button, Edge Panel card, and Edge Bar.
+ * Pop-up Folders, All Apps Drawer, Veil Orb, Edge Panel card, and Edge Bar.
  */
 fun resolveUnifiedObsidianSurfacePalette(
     opacity: Float,
@@ -902,15 +930,15 @@ internal fun computeVeilAccentFromWallpaperColors(colors: WallpaperColors?): Col
     val primaryArgb = runCatching { colors.primaryColor.toArgb() }.getOrNull()
         ?: return VeilLuminousSkyBlue
     val wallpaperColor = Color(primaryArgb).copy(alpha = 1f)
-    // Blend 28% extracted wallpaper primary tint with 72% luminous sky blue for high-contrast clarity
-    val blended = lerp(VeilLuminousSkyBlue, wallpaperColor, 0.28f)
+    // Blend 20% extracted wallpaper primary tint with 80% luminous electric sky-blue/cyan for high-contrast clarity
+    val blended = lerp(VeilLuminousSkyBlue, wallpaperColor, 0.20f)
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(blended.toArgb(), hsl)
-    hsl[1] = hsl[1].coerceIn(0.64f, 0.94f)
-    hsl[2] = hsl[2].coerceIn(0.60f, 0.76f)
+    hsl[1] = hsl[1].coerceIn(0.82f, 1.00f)
+    hsl[2] = hsl[2].coerceIn(0.56f, 0.72f)
     var adjustedArgb = ColorUtils.HSLToColor(hsl)
-    if (ColorUtils.calculateLuminance(adjustedArgb) < 0.42) {
-        hsl[2] = hsl[2].coerceAtLeast(0.68f)
+    if (ColorUtils.calculateLuminance(adjustedArgb) < 0.44) {
+        hsl[2] = hsl[2].coerceAtLeast(0.64f)
         adjustedArgb = ColorUtils.HSLToColor(hsl)
     }
     return Color(adjustedArgb).copy(alpha = 1f)

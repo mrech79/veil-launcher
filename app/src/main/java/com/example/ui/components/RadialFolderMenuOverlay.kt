@@ -561,7 +561,7 @@ data class RadialRimNotificationDot(
 )
 
 /**
- * Mirrors each folder's orange notification dot onto the outer rim of the central 5-way circle,
+ * Mirrors each folder's orange notification dot onto the outer rim of the central Veil Orb circle,
  * aligned along the exact angle/vector pointing toward that folder's actual screen-edge-adjusted
  * slot position on the expanded fan arc.
  */
@@ -1920,7 +1920,7 @@ fun stepRadialFanGesture(
 
 /**
  * Computes screen-edge-clamped bounds for the frosted-glass notification stack directly above
- * the expanded fan arc so it never clips off-screen even when the 5-way button sits at the
+ * the expanded fan arc so it never clips off-screen even when the Veil Orb sits at the
  * extreme left, right, top, or bottom edge.
  */
 fun computeRadialNotificationStackBounds(
@@ -2238,7 +2238,7 @@ fun RadialFolderMenuOverlay(
                     center = origin,
                 )
 
-                // 2) Subtle optical glass refraction ring framing the 5-way convex dome
+                // 2) Subtle optical glass refraction ring framing the Veil Orb convex dome
                 val innerOrbRadius = 104.dp.toPx()
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -2371,7 +2371,7 @@ fun RadialFolderMenuOverlay(
                 }
             }
 
-            // 4) Arc item icons (index 0 = Button Settings at far-left; remaining = homeFolders)
+            // 4) Arc item icons (index 0 = Veil Orb Settings at far-left; remaining = homeFolders)
             val slotBoxDp = (if (useFilledColorIcons) 54f else 50f) * clampedIconScale
             val slotBoxSize = slotBoxDp.coerceAtLeast(48f).dp
             val iconBoxPx = with(density) { slotBoxSize.roundToPx() }
@@ -3522,7 +3522,7 @@ private fun RadialNotificationStackRow(
 }
 
 /**
- * Optical translucent orange glass bubble matching the 5-way rim bead refractive aesthetic.
+ * Optical translucent orange glass bubble matching the Veil Orb rim bead refractive aesthetic.
  */
 private fun DrawScope.drawOpticalOrangeGlassBubble(
     center: Offset,

@@ -32,7 +32,7 @@ data class ChargeHapticSample(
 )
 
 /**
- * Hardware abstraction for 5-Way Action Button haptic and scroll sound impulses.
+ * Hardware abstraction for Veil Orb haptic and scroll sound impulses.
  */
 interface ActionButtonHapticPerformer {
     val supportsAmplitudeControl: Boolean
@@ -54,7 +54,7 @@ interface ActionButtonHapticPerformer {
 
 /**
  * Pure, deterministic state machine that translates continuous drag/scroll movement on the
- * 5-Way Action Button bubble into smoothly ramping charging-up intensity and cadence,
+ * Veil Orb bubble into smoothly ramping charging-up intensity and cadence,
  * throttling emissions so rapid touch events never stutter the UI thread.
  */
 class ActionButtonChargeTracker {
@@ -603,7 +603,7 @@ class AndroidActionButtonHapticPerformer(
 }
 
 /**
- * Coordinates crisp 5-Way Action Button haptic profiles and synchronized Level 2+ scroll sounds.
+ * Coordinates crisp Veil Orb haptic profiles and synchronized Level 2+ scroll sounds.
  * Offloads Binder IPC to a single conflated background worker so rapid gestures never stutter the
  * UI thread, while prioritizing activation and release impulses over stale drag pulses.
  */

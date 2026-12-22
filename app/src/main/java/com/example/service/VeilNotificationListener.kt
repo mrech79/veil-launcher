@@ -223,11 +223,11 @@ class VeilNotificationListener : NotificationListenerService() {
 
         /**
          * Clears specific notification keys from the Veil hub immediately.
-         * Only cancels them from Android's system pull-down shade when [clearSystemShade] is true.
+         * Defaults to two-way clearing so alerts are also cancelled from Android's system shade.
          */
         fun dismissKeysInVeilHub(
             sbnKeys: Collection<String>,
-            clearSystemShade: Boolean = false,
+            clearSystemShade: Boolean = true,
         ): List<String> {
             val normalizedKeys = sbnKeys
                 .map { it.trim() }
@@ -254,14 +254,14 @@ class VeilNotificationListener : NotificationListenerService() {
         /**
          * Clears alerts belonging ONLY to [packageName] (and matching [groupKey] within that
          * package, or [fallbackSbnKey]) from the Veil hub without touching unrelated apps.
-         * Only cancels from the Android system pull-down shade when [clearSystemShade] is true.
+         * Defaults to two-way clearing so alerts are also cancelled from Android's system shade.
          */
         fun clearPackageAlertsInVeilHub(
             packageName: String,
             userSerial: Long? = null,
             groupKey: String? = null,
             fallbackSbnKey: String? = null,
-            clearSystemShade: Boolean = false,
+            clearSystemShade: Boolean = true,
         ): List<String> {
             if (clearSystemShade) {
                 return cancelAllNotificationsForPackage(

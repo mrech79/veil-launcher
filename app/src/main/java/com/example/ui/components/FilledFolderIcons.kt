@@ -319,7 +319,7 @@ object FilledFolderIcons {
         }
     }
 
-    // Settings Gear (metallic/yellow-gray for Button Settings slot)
+    // Settings Gear (metallic/yellow-gray for Veil Orb Settings slot)
     val SettingsGear: ImageVector by lazy {
         buildFilledIcon("FilledSettingsGear") {
             fillPath(0xFF94A3B8) {

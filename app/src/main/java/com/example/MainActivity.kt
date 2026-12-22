@@ -948,6 +948,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenWallpaperAndStyle = viewModel::openWallpaperStyle,
                             onTapDualButton = viewModel::launchPrimaryOrOpenSettings,
+                            onDoubleTapDualButton = viewModel::launchDoubleTapOrOpenSettings,
                             onSwipeUpButton = viewModel::launchSecondaryOrOpenSettings,
                             onSwipeLeftButton = viewModel::launchButtonSwipeLeftOrOpenSettings,
                             onSwipeDownButton = viewModel::launchButtonSwipeDownOrOpenSettings,
@@ -1224,6 +1225,43 @@ class MainActivity : ComponentActivity() {
                             onClose = viewModel::goToHomeScreen,
                         )
 
+                        com.example.ui.screens.QuickSearchOverlay(
+                            isOpen = state.isQuickSearchOpen,
+                            appsLoadState = state.appsLoadState,
+                            searchQuery = state.drawerSearchQuery,
+                            showNotificationDots = state.preferences.showNotificationDots,
+                            unreadAppKeys = state.unreadBadgeKeys,
+                            useMonochromeIcons = state.preferences.useMonochromeIcons,
+                            appPackIcons = state.appPackIcons,
+                            appIconColorArgb = state.preferences.appIconColorArgb,
+                            labelFontColorArgb = state.preferences.labelFontColorArgb,
+                            hasContactsPermission = state.hasContactsPermission,
+                            deviceContacts = state.deviceContacts,
+                            placePredictions = state.placePredictions,
+                            onSearchQueryChange = viewModel::updateDrawerSearchQuery,
+                            onVoiceSearchClick = {
+                                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(
+                                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                    )
+                                    putExtra(
+                                        RecognizerIntent.EXTRA_PROMPT,
+                                        getString(R.string.drawer_voice_search_prompt),
+                                    )
+                                }
+                                runCatching {
+                                    drawerSpeechRecognizerLauncher.launch(speechIntent)
+                                }.onFailure {
+                                    viewModel.showStatusMessage(
+                                        getString(R.string.drawer_voice_search_unavailable),
+                                    )
+                                }
+                            },
+                            onLaunchApp = viewModel::launchApp,
+                            onClose = viewModel::closeQuickSearchOverlay,
+                        )
+
                         SettingsBottomSheet(
                             state = state,
                             onDismiss = viewModel::goToHomeScreen,
@@ -1279,6 +1317,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             onSetPrimaryButtonApp = viewModel::setPrimaryButtonApp,
+                            onSetDoubleTapButtonApp = viewModel::setDoubleTapButtonApp,
                             onSetSecondaryButtonApp = viewModel::setSecondaryButtonApp,
                             onSetButtonSwipeLeftApp = viewModel::setButtonSwipeLeftApp,
                             onSetButtonSwipeDownApp = viewModel::setButtonSwipeDownApp,
@@ -1294,7 +1333,6 @@ class MainActivity : ComponentActivity() {
                             onSetActionButtonHapticEnabled = viewModel::setActionButtonHapticEnabled,
                             onSetRadialLevel2ScrollSoundEnabled = viewModel::setRadialLevel2ScrollSoundEnabled,
                             onSetRadialTierSlideDistanceDp = viewModel::setRadialTierSlideDistanceDp,
-                            onSetRadialFanClearSystemShade = viewModel::setRadialFanClearSystemShade,
                             onSetEdgePanelEnabled = { enabled ->
                                 viewModel.setEdgePanelEnabled(enabled)
                                 if (enabled) {

@@ -7,7 +7,7 @@
     <string name="cd_precip_probability">Precipitation probability</string>
     <string name="cd_folder_icon">Folder</string>
     <string name="cd_folder_expand">Expand folder</string>
-    <string name="cd_dual_action_button">Quick launch button</string>
+    <string name="cd_dual_action_button">Veil Orb</string>
     <string name="cd_search_clear">Clear search</string>
     <string name="cd_close_drawer">Close app drawer</string>
     <string name="cd_settings_icon">Launcher settings</string>
@@ -53,11 +53,15 @@
     <string name="music_paused">Media paused</string>
     <string name="cd_music_play_pause">Play or pause</string>
 
-    <string name="picker_tap_app_title">Assign Tap Action</string>
+    <string name="picker_tap_app_title">Assign 1-Tap Action</string>
+    <string name="picker_double_tap_app_title">Assign 2-Tap Action</string>
     <string name="picker_swipe_app_title">Assign Swipe Up Action</string>
     <string name="picker_swipe_left_app_title">Assign Swipe Left Action</string>
     <string name="picker_swipe_down_app_title">Assign Swipe Down Action</string>
     <string name="picker_swipe_right_app_title">Assign Swipe Right Action</string>
+    <string name="orb_action_quick_search">Quick Search</string>
+    <string name="orb_action_quick_search_subtitle">All Apps Search</string>
+    <string name="cd_close_quick_search">Dismiss Quick Search</string>
     <string name="picker_folder_title_create">New Folder</string>
     <string name="picker_folder_title_edit">Edit Folder</string>
     <string name="picker_folder_name_label">Folder name</string>
@@ -114,7 +118,7 @@
 
     <string name="error_launch_app">Unable to launch %1$s</string>
     <string name="error_open_weather_app">No weather app found on device</string>
-    <string name="dual_button_unassigned_hint">Swipe or tap action not set — opening settings</string>
+    <string name="dual_button_unassigned_hint">Veil Orb action not set — opening Veil Orb Settings</string>
 
     <string name="widget_stack_toggle">Stackable</string>
     <string name="widget_stack_add">Add to stack</string>
@@ -226,7 +230,7 @@
     <string name="picker_app_pack_icon_title">Icon for %1$s</string>
     <string name="picker_app_pack_icon_reset">Use default</string>
     <string name="folder_action_clear_alerts">Mark all notifications read</string>
-    <string name="cd_move_action_button">Drag to move button anywhere on screen</string>
+    <string name="cd_move_action_button">Drag to move Veil Orb anywhere on screen</string>
     <string name="shade_active_alerts_title">Folder Alerts</string>
     <string name="shade_clear_all_alerts">Clear all</string>
     <string name="cd_dismiss_alert">Dismiss alert</string>
@@ -247,11 +251,11 @@
 
     <string name="settings_group_home_folders">Home Layout &amp; Folders</string>
     <string name="settings_group_icons_theme">Icons &amp; Theme</string>
-    <string name="settings_group_action_button">5-Way Action Button</string>
+    <string name="settings_group_action_button">Veil Orb Settings</string>
     <string name="settings_group_notifications_system">Notifications, System &amp; Backup</string>
 
     <string name="settings_summary_home_folders">%1$d folders · %2$d widgets</string>
-    <string name="settings_summary_action_button">%1$d/5 actions assigned</string>
+    <string name="settings_summary_action_button">%1$d/6 actions assigned</string>
 
     <string name="settings_dynamic_weather_effects_title">Dynamic Weather &amp; Time Effects</string>
     <string name="settings_dynamic_weather_effects_desc">Apply procedural weather and time-of-day effects over your active wallpaper</string>
@@ -265,12 +269,13 @@
     <string name="settings_auto_open_drawer_keyboard">Auto-open drawer keyboard</string>
     <string name="settings_auto_open_drawer_keyboard_desc">Focus search and show the keyboard when opening All Apps</string>
 
-    <string name="settings_cross_pad_tap">Tap</string>
+    <string name="settings_cross_pad_tap">1-Tap</string>
+    <string name="settings_cross_pad_double_tap">2-Tap</string>
     <string name="settings_cross_pad_up">Up</string>
     <string name="settings_cross_pad_down">Down</string>
     <string name="settings_cross_pad_left">Left</string>
     <string name="settings_cross_pad_right">Right</string>
-    <string name="settings_cross_pad_hint">Tap any node to assign or clear its app shortcut</string>
+    <string name="settings_cross_pad_hint">Tap any Veil Orb slot to assign or clear its shortcut</string>
 
     <string name="settings_edge_panel_title">Right Edge Shortcut Panel</string>
     <string name="settings_edge_panel_desc">Swipe left from a subtle right-edge handle to launch pinned apps</string>
@@ -604,27 +609,27 @@
     <string name="cd_work_profile_toggle_resume">Resume work profile</string>
     <string name="work_profile_default_launcher_required">Set Veil as default launcher to toggle Work apps</string>
     <string name="radial_menu_swipe_release_hint">Swipe &amp; Release to Open</string>
-    <string name="radial_menu_button_settings_title">Button Settings</string>
+    <string name="radial_menu_button_settings_title">Veil Orb Settings</string>
     <string name="radial_menu_clear_all">Clear All</string>
     <string name="radial_menu_clear_all_release_hint">Release to Clear Fan</string>
     <string name="radial_menu_stack_slide_hint">Slide ↑ to Scroll</string>
     <string name="radial_menu_stack_release_hint">Release to Open</string>
-    <string name="cd_radial_clear_all">Clear all notifications from the 5-way fan</string>
-    <string name="radial_button_menu_move">Move Button</string>
-    <string name="radial_button_menu_settings">Button Settings</string>
+    <string name="cd_radial_clear_all">Clear all notifications from the Veil Orb fan</string>
+    <string name="radial_button_menu_move">Move Veil Orb</string>
+    <string name="radial_button_menu_settings">Veil Orb Settings</string>
     <string name="radial_move_mode_hint">Drag anywhere on screen</string>
     <string name="radial_move_mode_done">Done</string>
     <string name="settings_hide_desktop_folders">Hide desktop folder icons</string>
-    <string name="settings_hide_desktop_folders_desc">Keep home clean and use 5-way radial arc to open folders</string>
-    <string name="radial_drop_to_absorb_hint">Drop to add to 5-way fan</string>
+    <string name="settings_hide_desktop_folders_desc">Keep home clean and use the Veil Orb radial arc to open folders</string>
+    <string name="radial_drop_to_absorb_hint">Drop to add to Veil Orb fan</string>
     <string name="folder_action_move_to_desktop">Move to Desktop</string>
-    <string name="folder_action_move_to_fan">Move to 5-Way Fan</string>
-    <string name="settings_action_button_position_title">Button Position on Home</string>
-    <string name="settings_action_button_position_desc">Drag the 5-way button anywhere within safe screen bounds</string>
+    <string name="folder_action_move_to_fan">Move to Veil Orb Fan</string>
+    <string name="settings_action_button_position_title">Orb Position on Home</string>
+    <string name="settings_action_button_position_desc">Drag the Veil Orb anywhere within safe screen bounds</string>
     <string name="settings_action_button_move_btn">Move</string>
     <string name="settings_action_button_reset_pos_btn">Reset</string>
     <string name="settings_action_button_haptic_title">Haptic Feedback</string>
-    <string name="settings_action_button_haptic_desc">Crisp tactile feedback for 5-way activation, vertical scrolling, and Level 2+ ticks</string>
+    <string name="settings_action_button_haptic_desc">Crisp tactile feedback for Veil Orb Activation, vertical scrolling, and Level 2+ ticks</string>
     <string name="settings_radial_level2_scroll_sound_title">Level 2+ Scroll Sounds</string>
     <string name="settings_radial_level2_scroll_sound_desc">Play a subtle click when scrolling left or right across Level 2+ icons</string>
     <string name="settings_radial_tier_slide_distance_title">Tier Slide Distance</string>
@@ -633,14 +638,14 @@
     <string name="settings_radial_tier_slide_distance_shorter">Shorter</string>
     <string name="settings_radial_tier_slide_distance_longer">Longer</string>
     <string name="settings_radial_tier_slide_distance_reset">Reset</string>
-    <string name="settings_fan_folders_title">5-Way Fan Folders</string>
-    <string name="settings_fan_folders_desc">Folders fanned radially when you press and hold the 5-way button</string>
+    <string name="settings_fan_folders_title">Veil Orb Fan Folders</string>
+    <string name="settings_fan_folders_desc">Folders fanned radially when you press and hold the Veil Orb</string>
     <string name="settings_fan_folders_new">New Folder</string>
-    <string name="settings_fan_folders_empty">No folders in the 5-way fan yet. Tap New Folder or drag a desktop folder onto the 5-way button.</string>
+    <string name="settings_fan_folders_empty">No folders in the Veil Orb fan yet. Tap New Folder or drag a desktop folder onto the Veil Orb.</string>
     <string name="settings_fan_folders_app_count_one">%1$d app</string>
     <string name="settings_fan_folders_app_count_many">%1$d apps</string>
     <string name="settings_fan_folder_move_to_desktop">Move to Desktop</string>
-    <string name="settings_fan_folder_remove_cd">Remove %1$s from 5-way fan and place on desktop</string>
+    <string name="settings_fan_folder_remove_cd">Remove %1$s from Veil Orb fan and place on desktop</string>
     <string name="settings_fan_folder_edit_cd">Edit %1$s</string>
 
     <string name="settings_group_back_tap">Back Tap Gesture</string>
@@ -825,8 +830,6 @@
     <string name="radial_notif_clear_app_cd">Clear alerts for %1$s</string>
     <string name="radial_notif_dismiss_label">Dismiss</string>
     <string name="radial_notif_bubble_cd">Folder notifications</string>
-    <string name="settings_radial_clear_system_shade_title">Also clear system shade</string>
-    <string name="settings_radial_clear_system_shade_desc">When off, opening or clearing fan alerts clears only the Veil hub and keeps system pull-down notifications</string>
     <string name="radial_menu_release_to_cancel">Release to Cancel</string>
     <string name="radial_menu_slide_up_shortcuts">Slide ↑ for Shortcuts</string>
     <string name="radial_menu_level2_scrub_hint">Slide ←→ · ↓ Back</string>

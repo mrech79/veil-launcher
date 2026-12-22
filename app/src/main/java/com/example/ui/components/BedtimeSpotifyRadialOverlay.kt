@@ -113,7 +113,7 @@ fun resolveBedtimeSpotifyRadialTarget(
 }
 
 /**
- * Radial fan overlay matching Veil's 5-way action button fan design:
+ * Radial fan overlay matching Veil's Veil Orb fan design:
  * - Spotlight cone, dashed radial guideline, and shimmering halo ring
  * - Up to 4 saved Spotify playlists + a Settings slot
  * - Supports both drag-and-release AND tap-to-select when held & opened
@@ -233,7 +233,7 @@ fun BedtimeSpotifyRadialOverlay(
                     },
                 ),
         ) {
-            // 1) Frosted radial scrim + spotlight beam matching Veil's 5-way fan design
+            // 1) Frosted radial scrim + spotlight beam matching Veil's Veil Orb fan design
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val origin = layout.originPx
                 val shimmerAngle = shimmerAngleState.value

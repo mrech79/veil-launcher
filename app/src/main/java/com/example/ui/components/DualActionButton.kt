@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -67,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppItem
 import com.example.model.FolderPopupDefaults
+import com.example.model.VeilOrbSpecialActions
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
@@ -159,6 +162,7 @@ fun resolveGlassDomeOpticalPalette(
 @Composable
 fun DualActionButton(
     primaryApp: AppItem?,
+    doubleTapApp: AppItem? = null,
     swipeUpApp: AppItem?,
     swipeLeftApp: AppItem?,
     swipeDownApp: AppItem?,
@@ -172,6 +176,7 @@ fun DualActionButton(
     sharedHapticController: ActionButtonHapticController? = null,
     rimNotificationDots: List<RadialRimNotificationDot> = emptyList(),
     onTapLaunch: () -> Unit,
+    onDoubleTapLaunch: () -> Unit = {},
     onSwipeUpLaunch: () -> Unit,
     onSwipeLeftLaunch: () -> Unit,
     onSwipeDownLaunch: () -> Unit,
@@ -291,6 +296,8 @@ fun DualActionButton(
     val idleRimColor = domePalette.rimHighlightColor.copy(alpha = if (domePalette.isBrightBackdrop) 0.55f else 0.34f)
 
     val latestTap by rememberUpdatedState(onTapLaunch)
+    val latestDoubleTap by rememberUpdatedState(onDoubleTapLaunch)
+    val latestHasDoubleTapAction by rememberUpdatedState(doubleTapApp != null)
     val latestSwipeUp by rememberUpdatedState(onSwipeUpLaunch)
     val latestSwipeLeft by rememberUpdatedState(onSwipeLeftLaunch)
     val latestSwipeDown by rememberUpdatedState(onSwipeDownLaunch)
@@ -473,9 +480,12 @@ fun DualActionButton(
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // Exclusively claim Veil Orb touches so single/double taps never leak to Home.
+                    down.consume()
                     var totalDrag = Offset.Zero
                     var movedPastSlop = false
                     var releasedEarly = false
+                    var firstUpTimeMs = down.uptimeMillis
                     val touchSlop = viewConfiguration.touchSlop
                     val radialHoldTimeoutMs = 260L
 
@@ -486,6 +496,7 @@ fun DualActionButton(
                             if (!change.pressed) {
                                 change.consume()
                                 releasedEarly = true
+                                firstUpTimeMs = change.uptimeMillis
                                 break
                             }
                             val delta = change.positionChange()
@@ -502,11 +513,75 @@ fun DualActionButton(
                     }
 
                     if (releasedEarly) {
-                        hapticController.triggerReleaseSnap(
-                            enabled = latestHapticEnabled,
-                            forceCharged = false,
-                        )
-                        latestTap()
+                        if (!latestHasDoubleTapAction) {
+                            // 2-Tap is unassigned -> fire 1-Tap immediately with zero wait delay.
+                            hapticController.triggerReleaseSnap(
+                                enabled = latestHapticEnabled,
+                                forceCharged = false,
+                            )
+                            latestTap()
+                            return@awaitEachGesture
+                        }
+
+                        // 2-Tap is assigned -> match standard Home double-tap timing, scoped to the Orb.
+                        val doubleTapMinMs = viewConfiguration.doubleTapMinTimeMillis
+                        val doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis
+                        val secondDown: PointerInputChange? = withTimeoutOrNull(doubleTapTimeoutMs) {
+                            var candidateDown: PointerInputChange? = null
+                            while (candidateDown == null) {
+                                val nextDown = awaitFirstDown(requireUnconsumed = false)
+                                nextDown.consume()
+                                if (nextDown.uptimeMillis - firstUpTimeMs >= doubleTapMinMs) {
+                                    candidateDown = nextDown
+                                } else {
+                                    // Consume accidental bounce faster than doubleTapMinTimeMillis.
+                                    while (true) {
+                                        val bounceEvent = awaitPointerEvent()
+                                        val bounceChange = bounceEvent.changes.firstOrNull { it.id == nextDown.id } ?: break
+                                        bounceChange.consume()
+                                        if (!bounceChange.pressed) break
+                                    }
+                                }
+                            }
+                            candidateDown
+                        }
+
+                        if (secondDown == null) {
+                            hapticController.triggerReleaseSnap(
+                                enabled = latestHapticEnabled,
+                                forceCharged = false,
+                            )
+                            latestTap()
+                            return@awaitEachGesture
+                        }
+
+                        var secondDrag = Offset.Zero
+                        var secondMovedPastSlop = false
+                        var secondReleasedCleanly = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == secondDown.id } ?: break
+                            change.consume()
+                            if (!change.pressed) {
+                                secondReleasedCleanly = !secondMovedPastSlop &&
+                                    (change.uptimeMillis - secondDown.uptimeMillis) <= doubleTapTimeoutMs
+                                break
+                            }
+                            val delta = change.positionChange()
+                            if (delta != Offset.Zero) {
+                                secondDrag += delta
+                                if (hypot(secondDrag.x, secondDrag.y) > touchSlop) {
+                                    secondMovedPastSlop = true
+                                }
+                            }
+                        }
+                        if (secondReleasedCleanly) {
+                            hapticController.triggerReleaseSnap(
+                                enabled = latestHapticEnabled,
+                                forceCharged = false,
+                            )
+                            latestDoubleTap()
+                        }
                         return@awaitEachGesture
                     }
 
@@ -911,19 +986,32 @@ fun DualActionButton(
                             ActionButtonDirection.NONE -> primaryApp
                         }
                         if (slotApp != null) {
-                            MonochromeAppIcon(
-                                app = slotApp,
-                                size = 30.dp,
-                                tint = if (adaptiveContrast.isOverrideActive) {
-                                    Color.White
-                                } else {
-                                    activeDirectionColor
-                                },
-                                showGlassBackdrop = false,
-                                packBitmap = appPackIcons[slotApp.componentKey],
-                                monochrome = useMonochromeIcons,
-                                tintBitmap = useMonochromeIcons || masterAccent != null,
-                            )
+                            if (VeilOrbSpecialActions.isQuickSearchKey(slotApp.componentKey)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = slotApp.label,
+                                    tint = if (adaptiveContrast.isOverrideActive) {
+                                        Color.White
+                                    } else {
+                                        activeDirectionColor
+                                    },
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            } else {
+                                MonochromeAppIcon(
+                                    app = slotApp,
+                                    size = 30.dp,
+                                    tint = if (adaptiveContrast.isOverrideActive) {
+                                        Color.White
+                                    } else {
+                                        activeDirectionColor
+                                    },
+                                    showGlassBackdrop = false,
+                                    packBitmap = appPackIcons[slotApp.componentKey],
+                                    monochrome = useMonochromeIcons,
+                                    tintBitmap = useMonochromeIcons || masterAccent != null,
+                                )
+                            }
                         } else {
                             val directionIcon = when (state.direction) {
                                 ActionButtonDirection.UP -> Icons.Rounded.KeyboardArrowUp
