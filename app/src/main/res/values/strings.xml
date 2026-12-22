@@ -18,8 +18,6 @@
     <string name="weather_unavailable">Weather offline</string>
     <string name="weather_now">Now</string>
 
-    <string name="empty_home_title">Your space is clear</string>
-    <string name="empty_home_hint">Long-press anywhere to add widgets &amp; folders, or swipe up for all apps.</string>
     <string name="empty_folder_hint">Empty folder — long-press home to add apps</string>
 
     <string name="drawer_search_placeholder">Search apps &amp; settings…</string>
