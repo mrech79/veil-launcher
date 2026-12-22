@@ -838,6 +838,7 @@ internal fun PinnedOpenFolderOverlay(
                             isCharging = state.isCharging,
                             weatherState = state.weatherState,
                             useFahrenheit = state.preferences.useFahrenheit,
+                            showWeatherCityName = state.preferences.showWeatherCityName,
                             fontScale = state.preferences.headerFontScale,
                             clockPrimaryFontScale = state.preferences.clockPrimaryFontScale,
                             clockSecondaryFontScale = state.preferences.clockSecondaryFontScale,

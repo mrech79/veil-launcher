@@ -74,6 +74,7 @@ import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
@@ -241,6 +242,7 @@ fun VeilWidgetSettingsSheet(
         textAlignment: String?,
         fontScale: Float?,
     ) -> Unit,
+    onSetShowWeatherCityName: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
@@ -305,6 +307,7 @@ fun VeilWidgetSettingsSheet(
             state.isCharging,
             state.weatherState,
             state.preferences.useFahrenheit,
+            state.preferences.showWeatherCityName,
         ) {
             VeilWidgetPreviewData(
                 timeText = state.timeText,
@@ -318,6 +321,7 @@ fun VeilWidgetSettingsSheet(
                 isCharging = state.isCharging,
                 weatherState = state.weatherState,
                 useFahrenheit = state.preferences.useFahrenheit,
+                showWeatherCityName = state.preferences.showWeatherCityName,
             )
         }
         val previewWeather = remember(state.weatherState) {
@@ -641,6 +645,43 @@ fun VeilWidgetSettingsSheet(
                                     onUpdateStyle(activeTarget, null, null, null, null, fontId, null, null)
                                 },
                             )
+
+                            HorizontalDivider(
+                                color = hairlineColor,
+                                modifier = Modifier.padding(vertical = 14.dp),
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onSetShowWeatherCityName(!state.preferences.showWeatherCityName)
+                                    }
+                                    .padding(vertical = 6.dp)
+                                    .testTag("widget_show_city_name_toggle"),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.widget_show_city_name_label),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = contentColor,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.widget_show_city_name_desc),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = mutedColor,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                VeilSwitch(
+                                    checked = state.preferences.showWeatherCityName,
+                                    onCheckedChange = onSetShowWeatherCityName,
+                                    wallpaperLuminance = wallpaperLuminance,
+                                    isAdaptiveNightActive = isNightActive,
+                                )
+                            }
                         }
 
                         HorizontalDivider(color = hairlineColor)

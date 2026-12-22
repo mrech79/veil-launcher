@@ -297,6 +297,7 @@ private fun CompactDotDivider(
 private fun CompactWeatherBottomBar(
     weatherState: WeatherState,
     useFahrenheit: Boolean,
+    showCityName: Boolean = false,
     secondaryFont: FontFamily,
     fontSizeSp: Float,
     iconSize: Dp,
@@ -365,7 +366,7 @@ private fun CompactWeatherBottomBar(
                     ) {
                         append(" ${weatherState.summary}")
                     }
-                    if (city != null) {
+                    if (showCityName && city != null) {
                         withStyle(
                             SpanStyle(
                                 fontWeight = FontWeight.Medium,
@@ -501,6 +502,7 @@ fun CompactWeatherHeroWidget(
     scale: Float,
     glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
+    showCityName: Boolean = false,
     compact: Boolean = false,
     forceDarkPreviewCard: Boolean = false,
     onRequestWeatherPermission: () -> Unit,
@@ -573,6 +575,7 @@ fun CompactWeatherHeroWidget(
         val conditionLocationAnnotated = remember(
             conditionLabel,
             cityLabel,
+            showCityName,
             tokens.primaryColor,
             tokens.secondaryColor,
             tokens.mutedColor,
@@ -590,7 +593,7 @@ fun CompactWeatherHeroWidget(
                 ) {
                     append(conditionLabel)
                 }
-                if (cityLabel != null) {
+                if (showCityName && cityLabel != null) {
                     withStyle(
                         SpanStyle(
                             fontWeight = FontWeight.Medium,
@@ -788,6 +791,7 @@ fun CompactDayHeroWidget(
     scale: Float,
     glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
+    showCityName: Boolean = false,
     compact: Boolean = false,
     forceDarkPreviewCard: Boolean = false,
     onClockClick: () -> Unit,
@@ -927,6 +931,7 @@ fun CompactDayHeroWidget(
             CompactWeatherBottomBar(
                 weatherState = weatherState,
                 useFahrenheit = useFahrenheit,
+                showCityName = showCityName,
                 secondaryFont = secondaryFont,
                 fontSizeSp = weatherBarSp,
                 iconSize = weatherIconSize,
@@ -961,6 +966,7 @@ fun CompactTimeHeroWidget(
     scale: Float,
     glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
+    showCityName: Boolean = false,
     compact: Boolean = false,
     forceDarkPreviewCard: Boolean = false,
     onClockClick: () -> Unit,
@@ -1073,6 +1079,7 @@ fun CompactTimeHeroWidget(
             CompactWeatherBottomBar(
                 weatherState = weatherState,
                 useFahrenheit = useFahrenheit,
+                showCityName = showCityName,
                 secondaryFont = secondaryFont,
                 fontSizeSp = weatherBarSp,
                 iconSize = weatherIconSize,

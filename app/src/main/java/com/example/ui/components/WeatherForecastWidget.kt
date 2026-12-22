@@ -82,6 +82,7 @@ fun WeatherAndFourDayForecastWidget(
     scale: Float,
     glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
+    showCityName: Boolean = false,
     compact: Boolean = false,
     forceDarkPreviewCard: Boolean = false,
     onRequestWeatherPermission: () -> Unit,
@@ -396,35 +397,37 @@ fun WeatherAndFourDayForecastWidget(
                         modifier = Modifier.testTag("weather_four_day_condition"),
                     )
 
-                    Spacer(modifier = Modifier.height(((if (isTight) 3f else 5f) * safeScale.coerceAtLeast(0.85f)).dp))
+                    if (showCityName) {
+                        Spacer(modifier = Modifier.height(((if (isTight) 3f else 5f) * safeScale.coerceAtLeast(0.85f)).dp))
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.testTag("weather_four_day_location_row"),
-                    ) {
-                        VeilAdaptiveIcon(
-                            imageVector = Icons.Rounded.LocationOn,
-                            contentDescription = null,
-                            tint = secondaryInk,
-                            iconSize = ((if (isTight) 11.5f else 13.5f) * safeScale).dp,
-                            dropShadowEnabled = tokens.isTransparentBacked,
-                            shadowColor = tokens.iconDropShadowColor,
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = cityLabel,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.Medium),
-                                fontSize = cityFontSp.sp,
-                                lineHeight = (cityFontSp * 1.24f).sp,
-                                shadow = secondaryShadow,
-                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                            ),
-                            color = secondaryInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.testTag("weather_four_day_location_row"),
+                        ) {
+                            VeilAdaptiveIcon(
+                                imageVector = Icons.Rounded.LocationOn,
+                                contentDescription = null,
+                                tint = secondaryInk,
+                                iconSize = ((if (isTight) 11.5f else 13.5f) * safeScale).dp,
+                                dropShadowEnabled = tokens.isTransparentBacked,
+                                shadowColor = tokens.iconDropShadowColor,
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = cityLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = secondaryFont,
+                                    fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.Medium),
+                                    fontSize = cityFontSp.sp,
+                                    lineHeight = (cityFontSp * 1.24f).sp,
+                                    shadow = secondaryShadow,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                                color = secondaryInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(if (isTight) 6.dp else 9.dp))

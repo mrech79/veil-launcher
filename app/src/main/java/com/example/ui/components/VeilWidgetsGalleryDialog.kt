@@ -118,6 +118,7 @@ data class VeilWidgetPreviewData(
     val isCharging: Boolean = false,
     val weatherState: WeatherState = WeatherState.Unavailable,
     val useFahrenheit: Boolean = true,
+    val showWeatherCityName: Boolean = false,
 )
 
 private data class VeilGalleryWidgetItem(
@@ -683,6 +684,7 @@ internal fun VeilWidgetLivePreviewContent(
                     scale = effectiveScale.coerceIn(0.55f, 1.25f),
                     glassOpacity = glassOpacity,
                     backgroundMode = backgroundMode,
+                    showCityName = previewData.showWeatherCityName,
                     compact = false,
                     forceDarkPreviewCard = true,
                     onRequestWeatherPermission = {},
@@ -707,6 +709,7 @@ internal fun VeilWidgetLivePreviewContent(
                     scale = effectiveScale.coerceIn(0.55f, 1.25f),
                     glassOpacity = glassOpacity,
                     backgroundMode = backgroundMode,
+                    showCityName = previewData.showWeatherCityName,
                     compact = false,
                     forceDarkPreviewCard = true,
                     onClockClick = {},
@@ -732,6 +735,7 @@ internal fun VeilWidgetLivePreviewContent(
                     scale = effectiveScale.coerceIn(0.55f, 1.25f),
                     glassOpacity = glassOpacity,
                     backgroundMode = backgroundMode,
+                    showCityName = previewData.showWeatherCityName,
                     compact = false,
                     forceDarkPreviewCard = true,
                     onClockClick = {},
@@ -752,6 +756,7 @@ internal fun VeilWidgetLivePreviewContent(
                     scale = effectiveScale.coerceIn(0.55f, 1.25f),
                     glassOpacity = glassOpacity,
                     backgroundMode = backgroundMode,
+                    showCityName = previewData.showWeatherCityName,
                     compact = false,
                     forceDarkPreviewCard = true,
                     onRequestWeatherPermission = {},

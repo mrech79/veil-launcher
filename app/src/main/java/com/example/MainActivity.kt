@@ -1546,6 +1546,7 @@ class MainActivity : ComponentActivity() {
             state.isCharging,
             state.weatherState,
             state.preferences.useFahrenheit,
+            state.preferences.showWeatherCityName,
         ) {
             VeilWidgetPreviewData(
                 timeText = state.timeText,
@@ -1559,6 +1560,7 @@ class MainActivity : ComponentActivity() {
                 isCharging = state.isCharging,
                 weatherState = state.weatherState,
                 useFahrenheit = state.preferences.useFahrenheit,
+                showWeatherCityName = state.preferences.showWeatherCityName,
             )
         }
 
@@ -1781,6 +1783,7 @@ class MainActivity : ComponentActivity() {
             target = state.editingWidgetSettingsTarget,
             state = state,
             onUpdateStyle = viewModel::updateEditingWidgetStyle,
+            onSetShowWeatherCityName = viewModel::setShowWeatherCityName,
             onDismiss = viewModel::closeWidgetSettings,
         )
 

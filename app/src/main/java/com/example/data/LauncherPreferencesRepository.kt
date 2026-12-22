@@ -165,6 +165,7 @@ class LauncherPreferencesRepository(
         val CLOCK_GLASS_OPACITY = floatPreferencesKey("clock_glass_opacity")
         val BUILTIN_HEADER_BACKGROUND_MODE = stringPreferencesKey("builtin_header_background_mode")
         val WEATHER_FOUR_DAY_BACKGROUND_MODE = stringPreferencesKey("weather_four_day_background_mode")
+        val SHOW_WEATHER_CITY_NAME = booleanPreferencesKey("show_weather_city_name")
         val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
         val DYNAMIC_WALLPAPER_ACCENT = booleanPreferencesKey("dynamic_wallpaper_accent")
@@ -396,6 +397,7 @@ class LauncherPreferencesRepository(
             weatherFourDayBackgroundMode = prefs[Keys.WEATHER_FOUR_DAY_BACKGROUND_MODE]
                 ?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
                 ?: WeatherWidgetBackgroundMode.GLASS,
+            showWeatherCityName = prefs[Keys.SHOW_WEATHER_CITY_NAME] ?: false,
             useFahrenheit = true,
             showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
             notificationPreviewPrivacy = privacyMode,
@@ -718,6 +720,7 @@ class LauncherPreferencesRepository(
             clockGlassOpacity = current.clockGlassOpacity,
             builtInHeaderBackgroundMode = current.builtInHeaderBackgroundMode,
             weatherFourDayBackgroundMode = current.weatherFourDayBackgroundMode,
+            showWeatherCityName = current.showWeatherCityName,
             useFahrenheit = current.useFahrenheit,
             showNotificationDots = current.showNotificationDots,
             notificationPreviewPrivacy = current.notificationPreviewPrivacy,
@@ -895,6 +898,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.WEATHER_FOUR_DAY_BACKGROUND_MODE] = parsed.weatherFourDayBackgroundMode
                 .takeIf { it in WeatherWidgetBackgroundMode.allModes }
                 ?: WeatherWidgetBackgroundMode.GLASS
+            prefs[Keys.SHOW_WEATHER_CITY_NAME] = parsed.showWeatherCityName
             prefs[Keys.SHOW_NOTIFICATION_DOTS] = parsed.showNotificationDots
             prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY] = parsed.notificationPreviewPrivacy
                 .takeIf { it in NotificationPreviewPrivacy.allModes }
@@ -1150,6 +1154,12 @@ class LauncherPreferencesRepository(
             ?: WeatherWidgetBackgroundMode.GLASS
         context.launcherDataStore.edit {
             it[Keys.WEATHER_FOUR_DAY_BACKGROUND_MODE] = safe
+        }
+    }
+
+    suspend fun setShowWeatherCityName(show: Boolean) {
+        context.launcherDataStore.edit {
+            it[Keys.SHOW_WEATHER_CITY_NAME] = show
         }
     }
 

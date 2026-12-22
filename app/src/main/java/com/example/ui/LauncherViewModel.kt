@@ -3474,6 +3474,10 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setWeatherFourDayBackgroundMode(mode) }
     }
 
+    fun setShowWeatherCityName(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowWeatherCityName(show) }
+    }
+
     fun updateEditingWidgetStyle(
         target: WidgetSettingsTarget,
         clockStyleId: String? = null,
