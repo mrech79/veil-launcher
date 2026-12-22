@@ -31,10 +31,19 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.wallpaper.AdaptiveCloudShaderSet
+import com.example.wallpaper.GlassPaneRainFallback
 import com.example.wallpaper.OrganicCloudSpec
 import com.example.wallpaper.TopLuminanceWeatherProfile
 import com.example.wallpaper.TopLuminanceWeatherRules
@@ -191,7 +200,10 @@ fun DynamicWeatherOverlay(
     isPreviewOverride: Boolean = false,
     isLockScreen: Boolean = false,
     topLuminance: Float = TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE,
+    overallWallpaperBrightness: Float = topLuminance,
+    rainShaderAppliedOnBackdrop: Boolean = false,
 ) {
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val elapsedSecState = remember { mutableDoubleStateOf(0.0) }
     val resources = remember { WeatherOverlayResources() }
@@ -200,6 +212,38 @@ fun DynamicWeatherOverlay(
     var activeProfile by remember { mutableStateOf(profile) }
     var previousProfile by remember { mutableStateOf<WeatherVisualProfile?>(null) }
     val transitionProgress = remember { Animatable(1f) }
+
+    var isScreenInteractive by remember(context) {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        mutableStateOf(pm?.isInteractive != false)
+    }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> isScreenInteractive = false
+                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> isScreenInteractive = true
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
 
     LaunchedEffect(profile) {
         if (profile != activeProfile) {
@@ -214,8 +258,14 @@ fun DynamicWeatherOverlay(
         }
     }
 
-    LaunchedEffect(lifecycleOwner, enabled) {
-        if (!enabled) return@LaunchedEffect
+    // When the AGSL RuntimeShader on the wallpaper background layer owns the Rain effect
+    // (and no crossfade is in progress), pause this overlay's frame ticker to save battery.
+    val overlayNeedsAnimation = enabled &&
+        isScreenInteractive &&
+        !(activeProfile == WeatherVisualProfile.LIGHT_RAIN && previousProfile == null && rainShaderAppliedOnBackdrop)
+
+    LaunchedEffect(lifecycleOwner, overlayNeedsAnimation) {
+        if (!overlayNeedsAnimation) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var lastNanos = 0L
             while (true) {
@@ -255,10 +305,43 @@ fun DynamicWeatherOverlay(
         val progress = transitionProgress.value.coerceIn(0f, 1f)
         val outgoing = previousProfile
         if (outgoing != null && progress < 0.999f) {
-            drawProfile(outgoing, t, masterAlpha * (1f - progress), timeWeights, isPreviewOverride, isLockScreen, weatherProfile, resources)
-            drawProfile(activeProfile, t, masterAlpha * progress, timeWeights, isPreviewOverride, isLockScreen, weatherProfile, resources)
+            drawProfile(
+                profile = outgoing,
+                t = t,
+                masterAlpha = masterAlpha * (1f - progress),
+                timeWeights = timeWeights,
+                isPreviewOverride = isPreviewOverride,
+                isLockScreen = isLockScreen,
+                weatherProfile = weatherProfile,
+                overallWallpaperBrightness = overallWallpaperBrightness,
+                rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
+                resources = resources,
+            )
+            drawProfile(
+                profile = activeProfile,
+                t = t,
+                masterAlpha = masterAlpha * progress,
+                timeWeights = timeWeights,
+                isPreviewOverride = isPreviewOverride,
+                isLockScreen = isLockScreen,
+                weatherProfile = weatherProfile,
+                overallWallpaperBrightness = overallWallpaperBrightness,
+                rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
+                resources = resources,
+            )
         } else {
-            drawProfile(activeProfile, t, masterAlpha, timeWeights, isPreviewOverride, isLockScreen, weatherProfile, resources)
+            drawProfile(
+                profile = activeProfile,
+                t = t,
+                masterAlpha = masterAlpha,
+                timeWeights = timeWeights,
+                isPreviewOverride = isPreviewOverride,
+                isLockScreen = isLockScreen,
+                weatherProfile = weatherProfile,
+                overallWallpaperBrightness = overallWallpaperBrightness,
+                rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
+                resources = resources,
+            )
         }
     }
 }
@@ -271,6 +354,8 @@ private fun DrawScope.drawProfile(
     isPreviewOverride: Boolean,
     isLockScreen: Boolean,
     weatherProfile: TopLuminanceWeatherProfile,
+    overallWallpaperBrightness: Float,
+    rainShaderAppliedOnBackdrop: Boolean,
     resources: WeatherOverlayResources,
 ) {
     if (masterAlpha <= 0.001f) return
@@ -303,7 +388,14 @@ private fun DrawScope.drawProfile(
         WeatherVisualProfile.OVERCAST -> drawOvercast(t, masterAlpha, timeWeights, isPreviewOverride, isLockScreen, weatherProfile, resources)
         WeatherVisualProfile.PRE_STORM_OVERCAST -> drawPreStormOvercast(t, masterAlpha, timeWeights, isPreviewOverride, isLockScreen, weatherProfile, resources)
         WeatherVisualProfile.FOG -> drawFog(t, masterAlpha, weatherProfile, resources)
-        WeatherVisualProfile.LIGHT_RAIN -> drawLightRain(t, masterAlpha, resources)
+        WeatherVisualProfile.LIGHT_RAIN -> drawLightRain(
+            t = t,
+            masterAlpha = masterAlpha,
+            topLuminance = weatherProfile.topLuminance,
+            overallWallpaperBrightness = overallWallpaperBrightness,
+            rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
+            res = resources,
+        )
         WeatherVisualProfile.HEAVY_STORM -> drawHeavyStorm(t, masterAlpha, weatherProfile, resources)
         WeatherVisualProfile.DUSK_DAWN -> {
             val rawTwilight = if (isPreviewOverride) {
@@ -800,52 +892,25 @@ private fun DrawScope.drawFog(
 private fun DrawScope.drawLightRain(
     t: Double,
     masterAlpha: Float,
+    topLuminance: Float,
+    overallWallpaperBrightness: Float,
+    rainShaderAppliedOnBackdrop: Boolean,
     res: WeatherOverlayResources,
 ) {
-    val w = size.width
-    val h = size.height
+    // When the Android 13+ AGSL RuntimeShader RenderEffect is active on the wallpaper background
+    // layer, do not stack any legacy rain streaks or overlay droplets on top.
+    if (rainShaderAppliedOnBackdrop) return
 
+    // Lightweight glass-pane droplet fallback for API < 33 or pure system wallpaper mode.
     drawIntoCanvas { canvas ->
-        // Subtle cool damp upper tint.
-        drawFullVerticalGradient(
-            nativeCanvas = canvas.nativeCanvas,
-            width = w,
-            height = h,
-            shader = res.lightRainWashShader,
-            paint = res.shaderPaint,
-            matrix = res.matrix,
+        res.glassPaneRainFallback.drawOnNativeCanvas(
+            canvas = canvas.nativeCanvas,
+            width = size.width,
+            height = size.height,
+            elapsedSec = t.toFloat(),
             alpha = masterAlpha,
-        )
-    }
-
-    // Natural, steady rainfall: shorter raindrop streaks falling at a calm, realistic pace.
-    drawRainStreaks(
-        t = t,
-        streaks = res.lightRainBgStreaks,
-        slopeXPerY = 0.135f,
-        baseColor = COLOR_LIGHT_RAIN,
-        masterAlpha = masterAlpha,
-    )
-    drawRainStreaks(
-        t = t,
-        streaks = res.lightRainStreaks,
-        slopeXPerY = 0.155f,
-        baseColor = COLOR_LIGHT_RAIN,
-        masterAlpha = masterAlpha,
-    )
-
-    // Realistic glass water droplets: small static beads that grow/merge and occasionally drip downward.
-    drawIntoCanvas { canvas ->
-        drawScreenDroplets(
-            nativeCanvas = canvas.nativeCanvas,
-            width = w,
-            height = h,
-            t = t,
-            droplets = res.lightDroplets,
-            windSlant = 0.045f,
-            drawTrails = true,
-            res = res,
-            masterAlpha = masterAlpha,
+            topLuminance = topLuminance,
+            overallBrightness = overallWallpaperBrightness,
         )
     }
 }
@@ -2409,13 +2474,8 @@ private class WeatherOverlayResources {
         makeFogShader(0xFFCED7E0.toInt()),
     )
 
-    // LIGHT_RAIN wash & realistic glass droplet shaders (fades to 0% by horizon)
-    val lightRainWashShader = LinearGradient(
-        0f, 0f, 0f, 1f,
-        intArrayOf(0x22475A6E, 0x10485A6C, 0x00404E5C, 0x00404E5C),
-        floatArrayOf(0f, 0.30f, 0.52f, 1f),
-        Shader.TileMode.CLAMP,
-    )
+    // Fallback glass-pane rain renderer (API < 33 or pure system wallpaper) & storm droplet shaders.
+    val glassPaneRainFallback = GlassPaneRainFallback()
 
     val dropletShadowShader = RadialGradient(
         0f, 0f, 1f,
@@ -2728,50 +2788,6 @@ private class WeatherOverlayResources {
         }
     }
 
-    // Natural, steady regular rainfall: noticeably shorter streaks and slower, calmer fall speed.
-    val lightRainBgStreaks: List<RainStreakSpec> = buildRainStreaks(
-        seed = 3299,
-        count = 36,
-        speedMin = 0.26f,
-        speedMax = 0.38f,
-        lenMin = 5.5f,
-        lenMax = 10.0f,
-        strokeMin = 0.80f,
-        strokeMax = 1.10f,
-        alphaMin = 0.14f,
-        alphaMax = 0.24f,
-    )
-
-    val lightRainStreaks: List<RainStreakSpec> = buildRainStreaks(
-        seed = 3301,
-        count = 44,
-        speedMin = 0.36f,
-        speedMax = 0.52f,
-        lenMin = 7.5f,
-        lenMax = 14.0f,
-        strokeMin = 1.0f,
-        strokeMax = 1.45f,
-        alphaMin = 0.24f,
-        alphaMax = 0.38f,
-    )
-
-    // Beading static/growing/merging droplets + occasional gentle drips for regular rain.
-    val lightDroplets: List<ScreenDropletSpec> = buildDroplets(
-        seed = 3309,
-        count = 26,
-        cycleMin = 9.0,
-        cycleMax = 16.5,
-        radiusMin = 2.2f,
-        radiusMax = 4.6f,
-        slideMin = 26f,
-        slideMax = 68f,
-        trailMax = 38f,
-        alphaMin = 0.30f,
-        alphaMax = 0.48f,
-        dripRatio = 0.34f,
-        mergeRatio = 0.48f,
-    )
-
     val nightStars: List<NightStarSpec> = buildList {
         val rng = Random(7717)
         repeat(56) {
@@ -2919,6 +2935,5 @@ private const val COLOR_MOON_MOTE_CORE = 0xFFDCE8FF.toInt()
 private const val COLOR_DROPLET_TRAIL = 0xFFCFE0F0.toInt()
 private const val COLOR_DROPLET_SPECULAR = 0xFFFFFFFF.toInt()
 
-private val COLOR_LIGHT_RAIN = Color(0xFFDCE9F7)
 private val COLOR_STORM_RAIN_BG = Color(0xFFC2D4E6)
 private val COLOR_STORM_RAIN_FG = Color(0xFFDDEAF8)

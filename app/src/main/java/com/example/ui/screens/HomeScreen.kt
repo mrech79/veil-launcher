@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -167,6 +168,7 @@ import com.example.ui.components.BuiltInHeaderCard
 import com.example.ui.components.DualActionButton
 import com.example.model.DynamicPreviewWeatherMode
 import com.example.ui.components.DynamicWeatherOverlay
+import com.example.ui.components.WeatherVisualProfile
 import com.example.ui.components.resolveWeatherVisualProfile
 import com.example.ui.components.EdgePanelOverlay
 import com.example.ui.components.EdgePanelTriggerHandle
@@ -214,7 +216,10 @@ import com.example.ui.theme.UnreadFolderOrange
 import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.wallpaper.AdaptiveNightDimming
 import com.example.wallpaper.AdaptiveNightDimmingOverlay
+import com.example.wallpaper.GlassPaneRainShader
 import com.example.wallpaper.WallpaperSpecCanvas
+import com.example.wallpaper.glassPaneRainEffect
+import com.example.wallpaper.rememberEffectiveWallpaperBrightness
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilHairline
@@ -981,20 +986,82 @@ fun HomeScreen(
         } else {
             Modifier
         }
-        if (state.preferences.homeWallpaperSpec.kind != WallpaperKind.SYSTEM &&
-            !state.isVeilLiveWallpaperActive
-        ) {
+        val weatherOverlayAlpha by animateFloatAsState(
+            targetValue = if (state.preferences.dynamicWeatherWallpaperEnabled) 1f else 0f,
+            animationSpec = tween(durationMillis = 500),
+            label = "dynamic_weather_overlay_alpha",
+        )
+        val loadedWeather = state.weatherState as? WeatherState.Loaded
+        val previewMode = state.preferences.wallpaperHubState.previewWeatherMode
+        val weatherProfile = resolveWeatherVisualProfile(
+            previewOverrideMode = previewMode,
+            wmoCode = loadedWeather?.weatherCode,
+            precipitationProbability = loadedWeather?.dailyForecasts?.firstOrNull()?.precipitationProbabilityPercent,
+            isDay = loadedWeather?.isDay,
+            sunriseTimeIso = loadedWeather?.sunriseTimeIso,
+            sunsetTimeIso = loadedWeather?.sunsetTimeIso,
+        )
+        val activeTopLuminance = rememberActiveTopLuminance(
+            spec = state.preferences.homeWallpaperSpec,
+            fallbackTopLuminance = wallpaperSampler?.topSkyLuminance
+                ?: TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE,
+            hubState = state.preferences.wallpaperHubState,
+            weatherState = state.weatherState,
+        )
+        val effectiveOverallBrightness = rememberEffectiveWallpaperBrightness(
+            spec = state.preferences.homeWallpaperSpec,
+            fallbackBrightness = adaptiveContrast.wallpaperLuminance,
+            hubState = state.preferences.wallpaperHubState,
+            weatherState = state.weatherState,
+        )
+        val isRainWeatherSelected = state.preferences.dynamicWeatherWallpaperEnabled &&
+            weatherProfile == WeatherVisualProfile.LIGHT_RAIN
+        val rainShaderProgress by animateFloatAsState(
+            targetValue = if (isRainWeatherSelected) 1f else 0f,
+            animationSpec = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            label = "home_glass_pane_rain_intensity",
+        )
+        val rainShaderIntensity = (rainShaderProgress * weatherOverlayAlpha).coerceIn(0f, 1f)
+        val homeSpecKind = state.preferences.homeWallpaperSpec.kind
+        val canRefractComposeBackdrop = GlassPaneRainShader.isSupported() &&
+            homeSpecKind != WallpaperKind.SYSTEM &&
+            (
+                !state.isVeilLiveWallpaperActive ||
+                    homeSpecKind == WallpaperKind.PHOTO ||
+                    homeSpecKind == WallpaperKind.DARK_GRADIENT
+                )
+        val renderComposeWallpaperBackdrop = (homeSpecKind != WallpaperKind.SYSTEM && !state.isVeilLiveWallpaperActive) ||
+            (
+                state.isVeilLiveWallpaperActive &&
+                    (homeSpecKind == WallpaperKind.PHOTO || homeSpecKind == WallpaperKind.DARK_GRADIENT) &&
+                    rainShaderIntensity > 0.001f &&
+                    GlassPaneRainShader.isSupported()
+                )
+        val rainShaderAppliedOnBackdrop = GlassPaneRainShader.isSupported() &&
+            (
+                canRefractComposeBackdrop ||
+                    (state.isVeilLiveWallpaperActive && homeSpecKind == WallpaperKind.SEASONAL_VIDEO)
+                )
+
+        if (renderComposeWallpaperBackdrop) {
             WallpaperSpecCanvas(
                 spec = state.preferences.homeWallpaperSpec,
                 isPlaying = homeWallpaperIsPlaying,
                 hubState = state.preferences.wallpaperHubState,
                 weatherState = state.weatherState,
+                suppressInternalRainEffect = rainShaderIntensity > 0.001f && GlassPaneRainShader.isSupported(),
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(homeBlurModifier),
+                    .then(homeBlurModifier)
+                    .glassPaneRainEffect(
+                        intensity = rainShaderIntensity,
+                        isPlaying = homeWallpaperIsPlaying && state.preferences.dynamicWeatherWallpaperEnabled,
+                        topLuminance = activeTopLuminance,
+                        overallBrightness = effectiveOverallBrightness,
+                    ),
             )
         } else if (state.isVeilLiveWallpaperActive &&
-            state.preferences.homeWallpaperSpec.kind == WallpaperKind.VIDEO
+            homeSpecKind == WallpaperKind.VIDEO
         ) {
             // VeilWallpaperService plays live videos directly via MediaPlayer onto the WallpaperService Surface,
             // so apply the proportional Adaptive Night Tint & Dimming Pass directly over the Home backdrop layer.
@@ -1017,53 +1084,22 @@ fun HomeScreen(
                     .then(homeBlurModifier),
             )
         }
-        val weatherOverlayAlpha by animateFloatAsState(
-            targetValue = if (state.preferences.dynamicWeatherWallpaperEnabled) 1f else 0f,
-            animationSpec = tween(durationMillis = 500),
-            label = "dynamic_weather_overlay_alpha",
-        )
         if (weatherOverlayAlpha > 0.001f) {
-            val loadedWeather = state.weatherState as? WeatherState.Loaded
-            val previewMode = state.preferences.wallpaperHubState.previewWeatherMode
-            val weatherProfile = resolveWeatherVisualProfile(
-                previewOverrideMode = previewMode,
-                wmoCode = loadedWeather?.weatherCode,
-                precipitationProbability = loadedWeather?.dailyForecasts?.firstOrNull()?.precipitationProbabilityPercent,
-                isDay = loadedWeather?.isDay,
-                sunriseTimeIso = loadedWeather?.sunriseTimeIso,
-                sunsetTimeIso = loadedWeather?.sunsetTimeIso,
-            )
-            val activeTopLuminance = rememberActiveTopLuminance(
-                spec = state.preferences.homeWallpaperSpec,
-                fallbackTopLuminance = wallpaperSampler?.topSkyLuminance
-                    ?: TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE,
-                hubState = state.preferences.wallpaperHubState,
-                weatherState = state.weatherState,
-            )
             DynamicWeatherOverlay(
                 profile = weatherProfile,
                 enabled = state.preferences.dynamicWeatherWallpaperEnabled &&
-                    !state.isDrawerOpen &&
-                    !state.isWallpaperStyleOpen &&
-                    !state.isSeasonalStudioOpen,
+                    homeWallpaperIsPlaying,
                 alpha = weatherOverlayAlpha,
                 isDay = loadedWeather?.isDay,
                 sunriseTimeIso = loadedWeather?.sunriseTimeIso,
                 sunsetTimeIso = loadedWeather?.sunsetTimeIso,
                 isPreviewOverride = previewMode != DynamicPreviewWeatherMode.AUTO,
                 topLuminance = activeTopLuminance,
+                overallWallpaperBrightness = effectiveOverallBrightness,
+                rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radialBgBlurDp > 0.5f) {
-                            Modifier.blur(
-                                radius = radialBgBlurDp.dp,
-                                edgeTreatment = BlurredEdgeTreatment.Unbounded,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
+                    .then(homeBlurModifier),
             )
         }
         val activeBlurDp = folderBgBlurDp.value

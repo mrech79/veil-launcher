@@ -93,9 +93,12 @@ import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
+import com.example.wallpaper.GlassPaneRainShader
 import com.example.wallpaper.TopLuminanceWeatherRules
 import com.example.wallpaper.WallpaperSpecCanvas
+import com.example.wallpaper.glassPaneRainEffect
 import com.example.wallpaper.rememberActiveTopLuminance
+import com.example.wallpaper.rememberEffectiveWallpaperBrightness
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1030,13 +1033,31 @@ private fun DynamicWeatherEffectsCard(
                                 hubState = hubState,
                                 weatherState = weatherState,
                             )
+                            val previewOverallBrightness = rememberEffectiveWallpaperBrightness(
+                                spec = previewBackdropSpec,
+                                fallbackBrightness = wallpaperLuminance,
+                                hubState = hubState,
+                                weatherState = weatherState,
+                            )
+                            val isPreviewRain = activeWeatherProfile == WeatherVisualProfile.LIGHT_RAIN
+                            val previewUsesAgslRain = isPreviewRain &&
+                                GlassPaneRainShader.isSupported() &&
+                                previewBackdropSpec.kind != WallpaperKind.SYSTEM
                             WallpaperSpecCanvas(
                                 spec = previewBackdropSpec,
                                 isPlaying = isPreviewAnimating,
                                 maxDecodeDimensionPx = LIVE_WEATHER_THUMB_MAX_DECODE_PX,
                                 hubState = hubState,
                                 weatherState = weatherState,
-                                modifier = Modifier.fillMaxSize(),
+                                suppressInternalRainEffect = previewUsesAgslRain,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .glassPaneRainEffect(
+                                        intensity = if (previewUsesAgslRain) 1f else 0f,
+                                        isPlaying = isPreviewAnimating,
+                                        topLuminance = previewTopLuminance,
+                                        overallBrightness = previewOverallBrightness,
+                                    ),
                             )
                             DynamicWeatherOverlay(
                                 profile = activeWeatherProfile,
@@ -1047,6 +1068,8 @@ private fun DynamicWeatherEffectsCard(
                                 sunsetTimeIso = weatherTimeMeta.sunsetTimeIso,
                                 isPreviewOverride = isPreviewOverride,
                                 topLuminance = previewTopLuminance,
+                                overallWallpaperBrightness = previewOverallBrightness,
+                                rainShaderAppliedOnBackdrop = previewUsesAgslRain,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -1570,6 +1593,25 @@ private fun WallpaperSlotPreviewCard(
                     .background(Color(0xFF0A0F1B))
                     .border(1.dp, VeilHairline, PreviewFrameShape),
             ) {
+                val cardFallbackTopLuma = LocalWallpaperLuminanceSampler.current?.topSkyLuminance
+                    ?: TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
+                val cardTopLuminance = rememberActiveTopLuminance(
+                    spec = spec,
+                    fallbackTopLuminance = cardFallbackTopLuma,
+                    hubState = hubState,
+                    weatherState = weatherState,
+                )
+                val cardOverallBrightness = rememberEffectiveWallpaperBrightness(
+                    spec = spec,
+                    fallbackBrightness = cardFallbackTopLuma,
+                    hubState = hubState,
+                    weatherState = weatherState,
+                )
+                val cardIsRain = weatherOverlayProfile == WeatherVisualProfile.LIGHT_RAIN
+                val cardUsesAgslRain = cardIsRain &&
+                    GlassPaneRainShader.isSupported() &&
+                    spec.kind != WallpaperKind.SYSTEM
+
                 if (spec.kind == WallpaperKind.SYSTEM) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1597,19 +1639,19 @@ private fun WallpaperSlotPreviewCard(
                         isLockScreen = isLockScreen,
                         hubState = hubState,
                         weatherState = weatherState,
-                        modifier = Modifier.fillMaxSize(),
+                        suppressInternalRainEffect = cardUsesAgslRain,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .glassPaneRainEffect(
+                                intensity = if (cardUsesAgslRain) 1f else 0f,
+                                isPlaying = isPreviewAnimating,
+                                topLuminance = cardTopLuminance,
+                                overallBrightness = cardOverallBrightness,
+                            ),
                     )
                 }
 
                 if (weatherOverlayProfile != null) {
-                    val cardFallbackTopLuma = LocalWallpaperLuminanceSampler.current?.topSkyLuminance
-                        ?: TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
-                    val cardTopLuminance = rememberActiveTopLuminance(
-                        spec = spec,
-                        fallbackTopLuminance = cardFallbackTopLuma,
-                        hubState = hubState,
-                        weatherState = weatherState,
-                    )
                     DynamicWeatherOverlay(
                         profile = weatherOverlayProfile,
                         enabled = isPreviewAnimating,
@@ -1620,6 +1662,8 @@ private fun WallpaperSlotPreviewCard(
                         isPreviewOverride = weatherOverlayIsPreviewOverride,
                         isLockScreen = isLockScreen,
                         topLuminance = cardTopLuminance,
+                        overallWallpaperBrightness = cardOverallBrightness,
+                        rainShaderAppliedOnBackdrop = cardUsesAgslRain,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

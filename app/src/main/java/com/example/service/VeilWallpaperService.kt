@@ -15,6 +15,7 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
@@ -70,6 +71,7 @@ class VeilWallpaperService : WallpaperService() {
         private var surfaceWidth = 1080
         private var surfaceHeight = 2340
         @Volatile private var visible = false
+        @Volatile private var screenInteractive = true
         @Volatile private var isLockScreenShowing = false
         private var lockReceiverRegistered = false
         private var configReceiverRegistered = false
@@ -116,9 +118,9 @@ class VeilWallpaperService : WallpaperService() {
 
         private val frameCallback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
-                if (!liveSeasonalRunning || !visible) return
+                if (!liveSeasonalRunning || !visible || !screenInteractive) return
                 drawLiveSeasonalFrame(frameTimeNanos)
-                if (liveSeasonalRunning && visible) {
+                if (liveSeasonalRunning && visible && screenInteractive) {
                     Choreographer.getInstance().postFrameCallback(this)
                 }
             }
@@ -137,16 +139,20 @@ class VeilWallpaperService : WallpaperService() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_OFF -> {
+                        screenInteractive = false
+                        stopLiveSeasonalLoop()
                         isLockScreenShowing = true
                         refreshActiveSpec(forceReload = true)
                     }
                     Intent.ACTION_USER_PRESENT -> {
+                        screenInteractive = true
                         isLockScreenShowing = false
                         refreshActiveSpec(forceReload = true)
                         maybeRotateSolarWindowShuffle()
                         maybeSyncDynamicWeather(minIntervalMs = UNLOCK_WEATHER_SYNC_COOLDOWN_MS)
                     }
                     Intent.ACTION_SCREEN_ON -> {
+                        screenInteractive = true
                         isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
                         refreshActiveSpec(forceReload = true)
                         maybeRotateSolarWindowShuffle()
@@ -157,6 +163,8 @@ class VeilWallpaperService : WallpaperService() {
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            screenInteractive = pm?.isInteractive != false
             isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
             val thread = HandlerThread("VeilWallpaperRenderThread", Process.THREAD_PRIORITY_DISPLAY).apply {
                 start()
@@ -201,6 +209,8 @@ class VeilWallpaperService : WallpaperService() {
             super.onVisibilityChanged(visible)
             this.visible = visible
             if (visible) {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                screenInteractive = pm?.isInteractive != false
                 isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
                 refreshActiveSpec(forceReload = false)
                 maybeRotateSolarWindowShuffle()
@@ -522,10 +532,10 @@ class VeilWallpaperService : WallpaperService() {
         }
 
         private fun startLiveSeasonalLoop() {
-            if (liveSeasonalRunning) return
+            if (liveSeasonalRunning || !screenInteractive) return
             liveSeasonalRunning = true
             renderHandler?.post {
-                if (!liveSeasonalRunning || !visible) return@post
+                if (!liveSeasonalRunning || !visible || !screenInteractive) return@post
                 synchronized(renderLock) {
                     lastFrameNanos = 0L
                 }

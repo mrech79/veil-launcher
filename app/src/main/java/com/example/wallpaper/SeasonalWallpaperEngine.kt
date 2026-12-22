@@ -349,21 +349,9 @@ class SeasonalWallpaperEngine {
     private val duskWispFormations: List<OrganicCloudSpec> =
         TopLuminanceWeatherRules.buildOrganicDuskWisps(seed = 9829)
 
-    private val rainGlassDroplets: List<GlassDropletSpec> = buildGlassDroplets(
-        seed = 8309,
-        count = 24,
-        cycleMin = 9.0f,
-        cycleMax = 16.0f,
-        radiusMin = 2.2f,
-        radiusMax = 4.6f,
-        slideMin = 26f,
-        slideMax = 68f,
-        trailMax = 38f,
-        alphaMin = 0.30f,
-        alphaMax = 0.48f,
-        dripRatio = 0.34f,
-        mergeRatio = 0.48f,
-    )
+    private val nativeGlassPaneRainPass = NativeGlassPaneRainPass()
+    private val glassPaneRainFallback = GlassPaneRainFallback()
+    private var externalRainShaderActive = false
 
     private val stormGlassDroplets: List<GlassDropletSpec> = buildGlassDroplets(
         seed = 8619,
@@ -613,6 +601,14 @@ class SeasonalWallpaperEngine {
         }
     }
 
+    /**
+     * Signals that an outer Compose [Modifier.glassPaneRainEffect] layer is already driving the
+     * AGSL glass-pane rain [android.graphics.RenderEffect], preventing duplicate passes.
+     */
+    fun configureExternalRainShaderActive(active: Boolean) {
+        externalRainShaderActive = active
+    }
+
     fun release() {
         fogSpriteCache.values.forEach { bmp ->
             if (!bmp.isRecycled) bmp.recycle()
@@ -626,6 +622,7 @@ class SeasonalWallpaperEngine {
         cachedCloudTintBucket = -1
         cachedOvercastTintBucket = -1
         adaptiveNightDimmingPass.release()
+        nativeGlassPaneRainPass.release()
     }
 
     internal fun fogSpriteCacheSize(): Int = fogSpriteCache.size
@@ -737,7 +734,8 @@ class SeasonalWallpaperEngine {
             backgroundBitmap.width > 0 && backgroundBitmap.height > 0
         val hasFogSlot = slots[0].type == SeasonalWeatherType.FOG || slots[1].type == SeasonalWeatherType.FOG
         val hasRainSlot = slots[0].type == SeasonalWeatherType.RAIN || slots[1].type == SeasonalWeatherType.RAIN
-        drawBackground(canvas, backgroundBitmap, w, h)
+        val isStormPreset = atmospherePreset == SeasonalAtmospherePreset.THUNDERSTORM
+        val isRainState = !isStormPreset && (hasRainSlot || atmospherePreset == SeasonalAtmospherePreset.RAIN)
         val adaptiveNightManaged = hasCustomPhoto && adaptiveNightDimmingEnabled && activeMediaBrightnessScore != null
         val adaptiveNightStrength = if (adaptiveNightManaged) {
             AdaptiveNightDimming.computeDimmingStrength(
@@ -748,41 +746,72 @@ class SeasonalWallpaperEngine {
         } else {
             0f
         }
-        if (adaptiveNightStrength > 0.002f) {
-            adaptiveNightDimmingPass.draw(canvas, w, h, adaptiveNightStrength)
-        }
         val effectiveTopLuminance = resolveEffectiveTopLuminance(
             backgroundBitmap = backgroundBitmap,
             adaptiveNightStrength = adaptiveNightStrength,
         )
-        val weatherProfile = TopLuminanceWeatherRules.evaluate(effectiveTopLuminance)
-        drawAtmosphereGradingOverlay(
-            canvas = canvas,
-            w = w,
-            h = h,
-            hasCustomPhoto = hasCustomPhoto,
-            elapsedSec = elapsedSec,
-            hasFogSlot = hasFogSlot,
-            weatherProfile = weatherProfile,
-            adaptiveNightManaged = adaptiveNightManaged,
+        val effectiveOverallBrightness = TopLuminanceWeatherRules.applyAdaptiveNightDimming(
+            rawTopLuminance = activeMediaBrightnessScore ?: effectiveTopLuminance,
             adaptiveNightStrength = adaptiveNightStrength,
         )
-        updateAndDrawLayer(canvas, slots[0], w, h, clampedDt, elapsedSec, weatherProfile)
-        updateAndDrawLayer(canvas, slots[1], w, h, clampedDt, elapsedSec, weatherProfile)
+        val weatherProfile = TopLuminanceWeatherRules.evaluate(effectiveTopLuminance)
 
-        // Realistic beading, growing/merging, and occasionally dripping glass water droplets for Rain & Storm.
-        val isStormPreset = atmospherePreset == SeasonalAtmospherePreset.THUNDERSTORM
-        val isRainPreset = atmospherePreset == SeasonalAtmospherePreset.RAIN
-        if (hasRainSlot || isRainPreset || isStormPreset) {
-            val scaleFactor = max(0.85f, min(w, h) / 412f)
-            drawGlassDroplets(
-                canvas = canvas,
+        val drawWallpaperScene: (Canvas) -> Unit = { target ->
+            drawBackground(target, backgroundBitmap, w, h)
+            if (adaptiveNightStrength > 0.002f) {
+                adaptiveNightDimmingPass.draw(target, w, h, adaptiveNightStrength)
+            }
+            drawAtmosphereGradingOverlay(
+                canvas = target,
                 w = w,
                 h = h,
+                hasCustomPhoto = hasCustomPhoto,
                 elapsedSec = elapsedSec,
-                isStorm = isStormPreset,
-                scaleFactor = scaleFactor,
+                hasFogSlot = hasFogSlot,
+                weatherProfile = weatherProfile,
+                adaptiveNightManaged = adaptiveNightManaged,
+                adaptiveNightStrength = adaptiveNightStrength,
             )
+            updateAndDrawLayer(target, slots[0], w, h, clampedDt, elapsedSec, weatherProfile)
+            updateAndDrawLayer(target, slots[1], w, h, clampedDt, elapsedSec, weatherProfile)
+        }
+
+        if (isRainState && !externalRainShaderActive) {
+            val renderedWithAgsl = nativeGlassPaneRainPass.renderIfSupported(
+                targetCanvas = canvas,
+                widthPx = widthPx,
+                heightPx = heightPx,
+                elapsedSec = elapsedSec,
+                intensity = 1f,
+                topLuminance = effectiveTopLuminance,
+                overallBrightness = effectiveOverallBrightness,
+                drawBackdrop = drawWallpaperScene,
+            )
+            if (!renderedWithAgsl) {
+                drawWallpaperScene(canvas)
+                glassPaneRainFallback.drawOnNativeCanvas(
+                    canvas = canvas,
+                    width = w,
+                    height = h,
+                    elapsedSec = elapsedSec,
+                    alpha = 1f,
+                    topLuminance = effectiveTopLuminance,
+                    overallBrightness = effectiveOverallBrightness,
+                )
+            }
+        } else {
+            drawWallpaperScene(canvas)
+            // Storm retains its intense glass droplets; standard Rain is driven solely by the AGSL shader.
+            if (isStormPreset) {
+                val scaleFactor = max(0.85f, min(w, h) / 412f)
+                drawStormGlassDroplets(
+                    canvas = canvas,
+                    w = w,
+                    h = h,
+                    elapsedSec = elapsedSec,
+                    scaleFactor = scaleFactor,
+                )
+            }
         }
     }
 
@@ -1622,13 +1651,15 @@ class SeasonalWallpaperEngine {
 
             SeasonalWeatherType.RAIN -> {
                 val isStorm = atmospherePreset == SeasonalAtmospherePreset.THUNDERSTORM
+                // Standard Rain is driven exclusively by the AGSL glass-pane rain shader (no legacy flat streaks).
+                if (!isStorm) return
                 val baseSpeed = slot.params["speed"] ?: 1.3f
-                val speedMult = if (isStorm) baseSpeed * 1.18f else baseSpeed * 0.72f
+                val speedMult = baseSpeed * 1.18f
                 val rawLen = slot.params["length"] ?: 26f
-                // Significantly shorter natural streaks for regular rain; dense wind-angled short streaks for storm.
-                val streakLen = rawLen * (if (isStorm) 0.50f else 0.42f) * scaleFactor
-                val baseWindDeg = slot.params["windAngle"] ?: if (isStorm) -22f else -8f
-                val gustDeg = if (isStorm) sin(elapsedSec * 0.78f) * 3.8f + cos(elapsedSec * 1.4f) * 1.6f else sin(elapsedSec * 0.45f) * 1.0f
+                // Dense wind-angled short streaks for storm.
+                val streakLen = rawLen * 0.50f * scaleFactor
+                val baseWindDeg = slot.params["windAngle"] ?: -22f
+                val gustDeg = sin(elapsedSec * 0.78f) * 3.8f + cos(elapsedSec * 1.4f) * 1.6f
                 val angleRad = ((baseWindDeg + gustDeg) * PI / 180.0).toFloat()
                 val sinA = sin(angleRad)
                 val cosA = cos(angleRad)
@@ -2304,16 +2335,15 @@ class SeasonalWallpaperEngine {
         }
     }
 
-    private fun drawGlassDroplets(
+    private fun drawStormGlassDroplets(
         canvas: Canvas,
         w: Float,
         h: Float,
         elapsedSec: Float,
-        isStorm: Boolean,
         scaleFactor: Float,
     ) {
-        val droplets = if (isStorm) stormGlassDroplets else rainGlassDroplets
-        val windSlant = if (isStorm) 0.13f else 0.045f
+        val droplets = stormGlassDroplets
+        val windSlant = 0.13f
         val dpPx = scaleFactor * 1.15f
 
         for (i in droplets.indices) {

@@ -33,8 +33,13 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.model.SeasonalAtmospherePreset
 import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
+import com.example.model.SeasonalWeatherType
 import com.example.model.TwilightScheduleResolver
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
@@ -61,6 +66,7 @@ fun WallpaperSpecCanvas(
     hubState: WallpaperHubState? = null,
     weatherState: WeatherState = WeatherState.Loading,
     enableAdaptiveNightDimming: Boolean = true,
+    suppressInternalRainEffect: Boolean = false,
 ) {
     val context = LocalContext.current
     val contentScale = if (spec.fitMode == WallpaperFitMode.CONTAIN) {
@@ -133,6 +139,7 @@ fun WallpaperSpecCanvas(
                     sunriseMinutes = sunriseMinutes,
                     sunsetMinutes = sunsetMinutes,
                     twilightOffsetMinutes = twilightOffsetMinutes,
+                    suppressInternalRainEffect = suppressInternalRainEffect,
                     modifier = modifier.fillMaxSize(),
                 )
             } else {
@@ -173,6 +180,7 @@ fun WallpaperSpecCanvas(
                         sunriseMinutes = sunriseMinutes,
                         sunsetMinutes = sunsetMinutes,
                         twilightOffsetMinutes = twilightOffsetMinutes,
+                        suppressInternalRainEffect = suppressInternalRainEffect,
                         modifier = modifier.fillMaxSize(),
                     )
                 }
@@ -333,6 +341,45 @@ fun rememberActiveTopLuminance(
     return TopLuminanceWeatherRules.applyAdaptiveNightDimming(rawTopLuminance, nightStrength)
 }
 
+/**
+ * Resolves overall wallpaper brightness (`0.0f..1.0f`) for lighting-adaptive effects such as the
+ * AGSL glass-pane rain shader, incorporating active Adaptive Night Dimming when available.
+ */
+@Composable
+fun rememberEffectiveWallpaperBrightness(
+    spec: WallpaperSlotSpec,
+    fallbackBrightness: Float,
+    hubState: WallpaperHubState? = null,
+    weatherState: WeatherState = WeatherState.Loading,
+): Float {
+    val activeBrightnessScore = if (hubState != null) {
+        AdaptiveNightDimming.resolveActiveBrightnessScore(spec, hubState)
+    } else {
+        null
+    }
+    val baseBrightness = when (spec.kind) {
+        WallpaperKind.DARK_GRADIENT -> 0.08f
+        else -> (activeBrightnessScore ?: fallbackBrightness)
+            .takeIf { it.isFinite() }
+            ?.coerceIn(0f, 1f)
+            ?: TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
+    }
+    if (activeBrightnessScore == null || activeBrightnessScore < AdaptiveNightDimming.BRIGHTNESS_THRESHOLD) {
+        return baseBrightness
+    }
+    val (sunriseMinutes, sunsetMinutes) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+        weatherState = weatherState,
+        cachedSunriseMinutes = hubState?.cachedSunriseMinutes,
+        cachedSunsetMinutes = hubState?.cachedSunsetMinutes,
+    )
+    val nightStrength = AdaptiveNightDimming.computeDimmingStrength(
+        brightnessScore = activeBrightnessScore,
+        sunriseMinutes = sunriseMinutes,
+        sunsetMinutes = sunsetMinutes,
+    )
+    return TopLuminanceWeatherRules.applyAdaptiveNightDimming(baseBrightness, nightStrength)
+}
+
 @Composable
 fun SeasonalLiveCanvas(
     config: SeasonalWallpaperConfig,
@@ -343,9 +390,11 @@ fun SeasonalLiveCanvas(
     sunriseMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES,
     sunsetMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES,
     twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
+    suppressInternalRainEffect: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var bgBitmap by remember(config.backgroundPhotoPath, maxDecodeDimensionPx) { mutableStateOf<Bitmap?>(null) }
     var bgTopLuminance by remember(config.backgroundPhotoPath, maxDecodeDimensionPx) { mutableStateOf<Float?>(null) }
     LaunchedEffect(config.backgroundPhotoPath, maxDecodeDimensionPx) {
@@ -371,25 +420,63 @@ fun SeasonalLiveCanvas(
     var lastFrameDtSec by remember { mutableFloatStateOf(0f) }
     var lastAppliedTickNanos by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(isPlaying) {
+    val isRainEffect = config.atmospherePreset != SeasonalAtmospherePreset.THUNDERSTORM &&
+        (
+            config.atmospherePreset == SeasonalAtmospherePreset.RAIN ||
+                config.slot1.type == SeasonalWeatherType.RAIN ||
+                config.slot2.type == SeasonalWeatherType.RAIN
+            )
+    val useComposeAgslRain = isRainEffect && !suppressInternalRainEffect && GlassPaneRainShader.isSupported()
+    val nightStrength = if (brightnessScore != null && brightnessScore >= AdaptiveNightDimming.BRIGHTNESS_THRESHOLD) {
+        AdaptiveNightDimming.computeDimmingStrength(
+            brightnessScore = brightnessScore,
+            sunriseMinutes = sunriseMinutes,
+            sunsetMinutes = sunsetMinutes,
+        )
+    } else {
+        0f
+    }
+    val effectiveTopLuminance = TopLuminanceWeatherRules.applyAdaptiveNightDimming(
+        rawTopLuminance = bgTopLuminance ?: 0.14f,
+        adaptiveNightStrength = nightStrength,
+    )
+    val effectiveOverallBrightness = TopLuminanceWeatherRules.applyAdaptiveNightDimming(
+        rawTopLuminance = brightnessScore ?: bgTopLuminance ?: 0.14f,
+        adaptiveNightStrength = nightStrength,
+    )
+
+    LaunchedEffect(lifecycleOwner, isPlaying) {
         lastFrameNanos = 0L
         lastFrameDtSec = 0f
-        while (isPlaying) {
-            withFrameNanos { nanos ->
-                val dt = if (lastFrameNanos == 0L) {
-                    0f
-                } else {
-                    ((nanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        if (!isPlaying) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            lastFrameNanos = 0L
+            while (true) {
+                withFrameNanos { nanos ->
+                    val dt = if (lastFrameNanos == 0L) {
+                        0f
+                    } else {
+                        ((nanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    }
+                    lastFrameNanos = nanos
+                    lastFrameDtSec = dt
+                    elapsedSec += dt
+                    frameTickNanos = nanos
                 }
-                lastFrameNanos = nanos
-                lastFrameDtSec = dt
-                elapsedSec += dt
-                frameTickNanos = nanos
             }
         }
     }
 
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .glassPaneRainEffect(
+                intensity = if (useComposeAgslRain) 1f else 0f,
+                isPlaying = isPlaying,
+                topLuminance = effectiveTopLuminance,
+                overallBrightness = effectiveOverallBrightness,
+            ),
+    ) {
         val w = size.width.toInt().coerceAtLeast(1)
         val h = size.height.toInt().coerceAtLeast(1)
         engine.configureAdaptiveNightDimming(
@@ -400,6 +487,7 @@ fun SeasonalLiveCanvas(
             twilightOffsetMinutes = twilightOffsetMinutes,
         )
         engine.configureTopLuminance(bgTopLuminance)
+        engine.configureExternalRainShaderActive(suppressInternalRainEffect || useComposeAgslRain)
         engine.configure(config, w, h, isLockScreen = isLockScreen)
         val dt = if (frameTickNanos != 0L && frameTickNanos != lastAppliedTickNanos) {
             lastAppliedTickNanos = frameTickNanos
