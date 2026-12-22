@@ -149,7 +149,27 @@ data class WidgetSlotConfig(
         const val TYPE_APPWIDGET = "appwidget"
         const val MAX_HEADER_STACK_SIZE = 4
         const val MAX_FOLDER_STACK_SIZE = 3
+        const val DEFAULT_MIN_WIDTH_FRACTION = 0.45f
+        const val COMPACT_WEATHER_FOCUS_MIN_WIDTH_FRACTION = 0.36f
+        const val COMPACT_WEATHER_FOCUS_DEFAULT_WIDTH_FRACTION = 0.50f
     }
+
+    fun isCompactWeatherFocusOff(): Boolean {
+        val pages = resolvedPages()
+        return pages.isNotEmpty() && pages.all { page ->
+            page.type == TYPE_BUILTIN &&
+                page.builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO &&
+                WeatherFocusForecastMode.normalize(
+                    page.weatherFocusForecastMode ?: weatherFocusForecastMode,
+                ) == WeatherFocusForecastMode.OFF
+        }
+    }
+
+    fun minWidthFraction(): Float =
+        if (isCompactWeatherFocusOff()) COMPACT_WEATHER_FOCUS_MIN_WIDTH_FRACTION else DEFAULT_MIN_WIDTH_FRACTION
+
+    fun defaultWidthFraction(): Float =
+        if (isCompactWeatherFocusOff()) COMPACT_WEATHER_FOCUS_DEFAULT_WIDTH_FRACTION else 1.0f
 
     fun toRootPage(): StackedWidgetPage = StackedWidgetPage(
         id = id,

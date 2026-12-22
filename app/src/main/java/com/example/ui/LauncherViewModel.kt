@@ -3726,6 +3726,11 @@ class LauncherViewModel(
                 null
             }
             val isAnalogClock = builtInId == BuiltInWidgetId.ANALOG_CLOCK
+            val defaultWidthFraction = if (builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO) {
+                WidgetSlotConfig.COMPACT_WEATHER_FOCUS_DEFAULT_WIDTH_FRACTION
+            } else {
+                1.0f
+            }
             prefsRepository.addHeaderWidget(
                 WidgetSlotConfig(
                     id = "w_${UUID.randomUUID()}",
@@ -3737,6 +3742,7 @@ class LauncherViewModel(
                     analogClockStyle = if (isAnalogClock) com.example.model.AnalogClockStyleId.MINIMAL_DOTS else null,
                     analogClockColorMode = if (isAnalogClock) com.example.model.AnalogClockColorMode.AUTO else null,
                     analogClockShowSecondHand = if (isAnalogClock) false else null,
+                    widthFraction = defaultWidthFraction,
                     offsetXdp = offsetXdp,
                     offsetYdp = defaultY,
                 ),

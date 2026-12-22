@@ -1464,7 +1464,7 @@ class LauncherPreferencesRepository(
             }
         }
         val head = updatedPages.first()
-        return migratedSlot.copy(
+        val updatedSlot = migratedSlot.copy(
             builtInId = head.builtInId,
             clockStyleId = head.clockStyleId,
             backgroundMode = head.backgroundMode,
@@ -1488,6 +1488,19 @@ class LauncherPreferencesRepository(
             },
             stackedItems = if (migratedSlot.stackedItems.isNotEmpty()) updatedPages else emptyList(),
         )
+        val adjustedWidthFraction = when {
+            weatherFocusForecastMode == null -> updatedSlot.widthFraction.coerceIn(updatedSlot.minWidthFraction(), 1.0f)
+            updatedSlot.isCompactWeatherFocusOff() -> {
+                if (updatedSlot.widthFraction >= 0.99f) {
+                    WidgetSlotConfig.COMPACT_WEATHER_FOCUS_DEFAULT_WIDTH_FRACTION
+                } else {
+                    updatedSlot.widthFraction.coerceIn(updatedSlot.minWidthFraction(), 1.0f)
+                }
+            }
+            updatedSlot.widthFraction <= 0.55f -> 1.0f
+            else -> updatedSlot.widthFraction.coerceIn(updatedSlot.minWidthFraction(), 1.0f)
+        }
+        return updatedSlot.copy(widthFraction = adjustedWidthFraction)
     }
 
     suspend fun updateHeaderWidgetStyle(
@@ -1761,7 +1774,7 @@ class LauncherPreferencesRepository(
             }.orEmpty().map { slot ->
                 if (slot.id == widgetId) {
                     slot.copy(
-                        widthFraction = widthFraction.coerceIn(0.45f, 1.0f),
+                        widthFraction = widthFraction.coerceIn(slot.minWidthFraction(), 1.0f),
                         customHeightDp = customHeightDp?.coerceIn(64, 380),
                         offsetXdp = offsetXdp.coerceIn(-400f, 520f),
                         offsetYdp = offsetYdp.coerceIn(-200f, 1100f),
@@ -2131,7 +2144,7 @@ class LauncherPreferencesRepository(
                 if (folder.id == folderId && w != null) {
                     folder.copy(
                         topWidget = w.copy(
-                            widthFraction = widthFraction.coerceIn(0.45f, 1.0f),
+                            widthFraction = widthFraction.coerceIn(w.minWidthFraction(), 1.0f),
                             customHeightDp = customHeightDp?.coerceIn(64, 340),
                             offsetXdp = offsetXdp.coerceIn(-80f, 120f),
                             offsetYdp = offsetYdp.coerceIn(-40f, 80f),

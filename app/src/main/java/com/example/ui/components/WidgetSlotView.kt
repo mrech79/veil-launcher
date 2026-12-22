@@ -250,7 +250,12 @@ fun WidgetSlotView(
     val accentColor = LocalVeilAccent.current
     val isFreeform = canvasMaxWidthDp != null && canvasMaxHeightDp != null
 
-    var liveWidthFraction by remember(slot.id) { mutableFloatStateOf(slot.widthFraction) }
+    val minWidthFraction = slot.minWidthFraction()
+    val defaultWidthFraction = slot.defaultWidthFraction()
+
+    var liveWidthFraction by remember(slot.id) {
+        mutableFloatStateOf(slot.widthFraction.coerceIn(minWidthFraction, 1.0f))
+    }
     var liveHeightDp by remember(slot.id) { mutableIntStateOf(slot.effectiveHeightDp()) }
     var liveOffsetXDp by remember(slot.id) { mutableFloatStateOf(slot.offsetXdp) }
     var liveOffsetYDp by remember(slot.id) { mutableFloatStateOf(slot.offsetYdp) }
@@ -262,9 +267,9 @@ fun WidgetSlotView(
     var holdMenuFocusable by remember(slot.id) { mutableStateOf(false) }
     var suppressChildClicks by remember(slot.id) { mutableStateOf(false) }
 
-    LaunchedEffect(slot.widthFraction, slot.customHeightDp, slot.minHeightDp, slot.offsetXdp, slot.offsetYdp, isActivelyDragging) {
+    LaunchedEffect(slot.widthFraction, minWidthFraction, slot.customHeightDp, slot.minHeightDp, slot.offsetXdp, slot.offsetYdp, isActivelyDragging) {
         if (!isActivelyDragging) {
-            liveWidthFraction = slot.widthFraction.coerceIn(0.45f, 1.0f)
+            liveWidthFraction = slot.widthFraction.coerceIn(minWidthFraction, 1.0f)
             liveHeightDp = slot.effectiveHeightDp()
             liveOffsetXDp = slot.offsetXdp
             liveOffsetYDp = slot.offsetYdp
@@ -314,7 +319,7 @@ fun WidgetSlotView(
     val currentPageIndex = pagerState.currentPage.coerceIn(0, pages.lastIndex.coerceAtLeast(0))
     val currentVisiblePage = pages.getOrNull(currentPageIndex)
     val hasCustomLayout = slot.customHeightDp != null ||
-        slot.widthFraction < 0.99f ||
+        kotlin.math.abs(slot.widthFraction - defaultWidthFraction) > 0.01f ||
         kotlin.math.abs(slot.offsetXdp) > 1f ||
         kotlin.math.abs(slot.offsetYdp) > 1f
 
@@ -325,7 +330,7 @@ fun WidgetSlotView(
 
     @Composable
     fun RenderSlotInner(containerMaxWidthDp: Float) {
-        val targetWidth = (containerMaxWidthDp * liveWidthFraction.coerceIn(0.45f, 1.0f)).coerceAtLeast(110f).dp
+        val targetWidth = (containerMaxWidthDp * liveWidthFraction.coerceIn(minWidthFraction, 1.0f)).coerceAtLeast(110f).dp
         val clampedX = liveOffsetXDp.coerceIn(effectiveMinX, effectiveMaxX)
         val clampedY = liveOffsetYDp.coerceIn(effectiveMinY, effectiveMaxY)
 
@@ -894,7 +899,7 @@ fun WidgetSlotView(
                         onDragDelta = { delta ->
                             val deltaDp = delta.x / density.density
                             val maxWidthDp = containerMaxWidthDp.coerceAtLeast(120f)
-                            liveWidthFraction = (liveWidthFraction + deltaDp / maxWidthDp).coerceIn(0.45f, 1.0f)
+                            liveWidthFraction = (liveWidthFraction + deltaDp / maxWidthDp).coerceIn(minWidthFraction, 1.0f)
                         },
                         onDragFinished = {
                             latestOnCommit(liveWidthFraction, liveHeightDp, liveOffsetXDp, liveOffsetYDp)
@@ -910,7 +915,7 @@ fun WidgetSlotView(
                             val deltaDp = delta.x / density.density
                             val maxWidthDp = containerMaxWidthDp.coerceAtLeast(120f)
                             val oldFraction = liveWidthFraction
-                            val nextFraction = (oldFraction - deltaDp / maxWidthDp).coerceIn(0.45f, 1.0f)
+                            val nextFraction = (oldFraction - deltaDp / maxWidthDp).coerceIn(minWidthFraction, 1.0f)
                             val actualDeltaDp = (oldFraction - nextFraction) * maxWidthDp
                             liveWidthFraction = nextFraction
                             liveOffsetXDp = (liveOffsetXDp + actualDeltaDp).coerceIn(effectiveMinX, effectiveMaxX)
@@ -1023,10 +1028,10 @@ fun WidgetSlotView(
                                     if (hasCustomLayout) {
                                         IconButton(
                                             onClick = {
-                                                liveWidthFraction = 1.0f
+                                                liveWidthFraction = defaultWidthFraction
                                                 liveOffsetXDp = 0f
                                                 liveOffsetYDp = if (isFreeform) 200f else 0f
-                                                onCommitLayout(1.0f, null, 0f, liveOffsetYDp)
+                                                onCommitLayout(defaultWidthFraction, null, 0f, liveOffsetYDp)
                                             },
                                             modifier = Modifier.testTag("widget_edit_reset"),
                                         ) {

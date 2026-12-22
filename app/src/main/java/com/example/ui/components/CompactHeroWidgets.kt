@@ -114,6 +114,8 @@ private fun CompactHeroWidgetSurface(
     baselineWidthDp: Float = 352f,
     baselineHeightDp: Float = 132f,
     tightWidthThresholdDp: Dp = 230.dp,
+    minGeometryScale: Float = 0.62f,
+    maxGeometryScale: Float = 1.48f,
     modifier: Modifier = Modifier,
     content: @Composable (
         tokens: VeilWidgetAdaptiveTokens,
@@ -252,6 +254,8 @@ private fun CompactHeroWidgetSurface(
                 baselineWidthDp = baselineWidthDp,
                 baselineHeightDp = baselineHeightDp,
                 userFontScale = scale,
+                minGeometryScale = minGeometryScale,
+                maxGeometryScale = maxGeometryScale,
             )
         }
         content(tokens, isTight, responsiveScale, hasExactAssignedHeight, maxWidth)
@@ -576,18 +580,25 @@ fun CompactWeatherHeroWidget(
         else -> stringResource(R.string.widget_builtin_weather_focus)
     }
 
+    val isCompactOffMode = resolvedForecastMode == WeatherFocusForecastMode.OFF
     val uvExtraHeight = if (showUvPrecip) 18f else 0f
     val baselineWidthDp = when (resolvedForecastMode) {
         WeatherFocusForecastMode.THREE_DAY -> 352f
         WeatherFocusForecastMode.FOUR_DAY -> 352f
-        else -> 310f
+        else -> 168f
     }
     val baselineHeightDp = when (resolvedForecastMode) {
         WeatherFocusForecastMode.THREE_DAY -> (if (showFooter) 158f else 126f) + uvExtraHeight
         WeatherFocusForecastMode.FOUR_DAY -> (if (showFooter) 244f else 210f) + uvExtraHeight
-        else -> (if (showFooter) 132f else 98f) + uvExtraHeight
+        else -> (if (showFooter) 142f else 108f) + uvExtraHeight
     }
-    val tightThresholdDp = if (resolvedForecastMode == WeatherFocusForecastMode.THREE_DAY) 300.dp else 230.dp
+    val tightThresholdDp = when (resolvedForecastMode) {
+        WeatherFocusForecastMode.THREE_DAY -> 300.dp
+        WeatherFocusForecastMode.FOUR_DAY -> 230.dp
+        else -> 136.dp
+    }
+    val minGeometryScale = if (isCompactOffMode) 0.80f else 0.62f
+    val maxGeometryScale = if (isCompactOffMode) 1.16f else 1.48f
 
     CompactHeroWidgetSurface(
         scale = scale,
@@ -608,28 +619,36 @@ fun CompactWeatherHeroWidget(
         baselineWidthDp = baselineWidthDp,
         baselineHeightDp = baselineHeightDp,
         tightWidthThresholdDp = tightThresholdDp,
+        minGeometryScale = minGeometryScale,
+        maxGeometryScale = maxGeometryScale,
         modifier = modifier,
     ) { tokens, isTight, safeScale, hasExactAssignedHeight, _ ->
         val globalWeight = LocalGlobalFontWeight.current
         val padScale = safeScale.coerceIn(0.66f, 1.32f)
         val outerHPad = when (resolvedForecastMode) {
             WeatherFocusForecastMode.THREE_DAY -> if (isTight) (10f * padScale).dp else (14f * padScale).dp
-            else -> if (isTight) (12f * padScale).dp else (18f * padScale).dp
+            WeatherFocusForecastMode.FOUR_DAY -> if (isTight) (12f * padScale).dp else (18f * padScale).dp
+            else -> if (isTight) (8f * padScale).dp else (11f * padScale).dp
         }
         val outerVPad = when (resolvedForecastMode) {
             WeatherFocusForecastMode.THREE_DAY -> if (isTight) (6f * padScale).dp else (9f * padScale).dp
             WeatherFocusForecastMode.FOUR_DAY -> if (isTight) (10f * padScale).dp else (15f * padScale).dp
-            else -> if (isTight) (9f * padScale).dp else (13f * padScale).dp
+            else -> if (isTight) (8f * padScale).dp else (11f * padScale).dp
         }
-        val heroTempSp = (if (isTight) 34f else 52f) * safeScale
-        val conditionSp = (if (isTight) 11f else 14f) * safeScale
-        val highLowSp = (if (isTight) 10f else 12.5f) * safeScale
-        val uvPrecipSp = (if (isTight) 9.5f else 11.5f) * safeScale
-        val statusSp = (if (isTight) 9.5f else 12f) * safeScale
-        val heroIconSize = if (isTight) {
-            (52f * safeScale.coerceIn(0.70f, 1.25f)).dp
+        val heroTempSp = (if (isTight) 40f else 46f) * safeScale
+        val conditionSp = (if (isTight) 12.5f else 14.5f) * safeScale
+        val highLowSp = (if (isTight) 11.5f else 13f) * safeScale
+        val uvPrecipSp = (if (isTight) 11f else 12f) * safeScale
+        val statusSp = if (isCompactOffMode) {
+            (if (isTight) 9.5f else 10.5f) * safeScale
         } else {
-            (78f * safeScale).dp.coerceIn(52.dp, 124.dp)
+            (if (isTight) 9.5f else 12f) * safeScale
+        }
+        val tempIconGap = (9f * padScale).dp.coerceIn(8.dp, 10.dp)
+        val heroIconSize = if (isTight) {
+            (40f * safeScale.coerceIn(0.75f, 1.20f)).dp.coerceIn(34.dp, 54.dp)
+        } else {
+            (46f * safeScale).dp.coerceIn(40.dp, 62.dp)
         }
 
         val conditionLocationAnnotated = remember(
@@ -736,17 +755,14 @@ fun CompactWeatherHeroWidget(
                 }
 
                 else -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("weather_focus_hero_row"),
+                    Column(
+                        horizontalAlignment = Alignment.Start,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = ((if (isTight) 8f else 12f) * padScale).dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(tempIconGap),
+                            modifier = Modifier.testTag("weather_focus_hero_row"),
                         ) {
                             Text(
                                 text = currentTempStr,
@@ -754,8 +770,8 @@ fun CompactWeatherHeroWidget(
                                     fontFamily = primaryFont,
                                     fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.Bold, globalWeight),
                                     fontSize = heroTempSp.sp,
-                                    lineHeight = (heroTempSp * 1.08f).sp,
-                                    letterSpacing = (-1.5).sp,
+                                    lineHeight = (heroTempSp * 1.06f).sp,
+                                    letterSpacing = (-1.4).sp,
                                     shadow = tokens.primaryTextShadow,
                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                                 ),
@@ -765,63 +781,64 @@ fun CompactWeatherHeroWidget(
                                 modifier = Modifier.testTag("weather_focus_temp"),
                             )
 
-                            Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4f) * padScale).dp))
-
-                            Text(
-                                text = conditionLocationAnnotated,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontFamily = secondaryFont,
-                                    fontSize = conditionSp.sp,
-                                    lineHeight = (conditionSp * 1.24f).sp,
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("weather_focus_condition_location"),
-                            )
-
-                            Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4.5f) * padScale).dp))
-
-                            Text(
-                                text = stringResource(R.string.weather_high_low_arrows, highStr, lowStr),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = secondaryFont,
-                                    fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.SemiBold, globalWeight),
-                                    fontSize = highLowSp.sp,
-                                    lineHeight = (highLowSp * 1.24f).sp,
-                                    shadow = tokens.secondaryTextShadow,
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                ),
-                                color = tokens.secondaryColor,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.testTag("weather_focus_high_low"),
-                            )
-
-                            if (showUvPrecip) {
-                                Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4f) * padScale).dp))
-                                WeatherFocusUvPrecipRow(
-                                    weatherState = weatherState,
-                                    secondaryFont = secondaryFont,
-                                    fontSizeSp = uvPrecipSp,
-                                    tokens = tokens,
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(heroIconSize),
+                            ) {
+                                VeilShadowedWeatherArtwork(
+                                    weatherCode = loaded?.weatherCode ?: 2,
+                                    isDay = loaded?.isDay ?: !tokens.isNightOverrideActive,
+                                    dropShadowEnabled = tokens.isTransparentBacked,
+                                    shadowColor = tokens.weatherArtworkShadowColor,
+                                    blurRadius = tokens.dropShadowBlurDp,
+                                    modifier = Modifier
+                                        .size(heroIconSize)
+                                        .testTag("weather_focus_hero_icon"),
                                 )
                             }
                         }
 
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.size(heroIconSize),
-                        ) {
-                            VeilShadowedWeatherArtwork(
-                                weatherCode = loaded?.weatherCode ?: 2,
-                                isDay = loaded?.isDay ?: !tokens.isNightOverrideActive,
-                                dropShadowEnabled = tokens.isTransparentBacked,
-                                shadowColor = tokens.weatherArtworkShadowColor,
-                                blurRadius = tokens.dropShadowBlurDp,
-                                modifier = Modifier
-                                    .size(heroIconSize)
-                                    .testTag("weather_focus_hero_icon"),
+                        Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 3.5f) * padScale).dp))
+
+                        Text(
+                            text = conditionLocationAnnotated,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = secondaryFont,
+                                fontSize = conditionSp.sp,
+                                lineHeight = (conditionSp * 1.22f).sp,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("weather_focus_condition_location"),
+                        )
+
+                        Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 3.5f) * padScale).dp))
+
+                        Text(
+                            text = stringResource(R.string.weather_high_low_arrows, highStr, lowStr),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = secondaryFont,
+                                fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.SemiBold, globalWeight),
+                                fontSize = highLowSp.sp,
+                                lineHeight = (highLowSp * 1.22f).sp,
+                                shadow = tokens.secondaryTextShadow,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            ),
+                            color = tokens.secondaryColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("weather_focus_high_low"),
+                        )
+
+                        if (showUvPrecip) {
+                            Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 3.5f) * padScale).dp))
+                            WeatherFocusUvPrecipRow(
+                                weatherState = weatherState,
+                                secondaryFont = secondaryFont,
+                                fontSizeSp = uvPrecipSp,
+                                tokens = tokens,
                             )
                         }
                     }
