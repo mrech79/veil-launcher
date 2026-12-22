@@ -776,42 +776,86 @@ object BackTapAction {
 enum class BackTapTolerance(
     val key: String,
     val peakFloorFactor: Float,
-    val timingMarginFraction: Float,
-    val pulseWidthMarginFactor: Float,
-    val quietGapMarginFactor: Float,
-    val jerkFloorFactor: Float,
+    val minPeakFloorClampMps2: Float,
+    val minIntervalFactor: Float,
+    val minIntervalFloorMs: Float,
+    val maxIntervalFactor: Float,
+    val maxIntervalBonusMs: Float,
+    val maxIntervalCapMs: Float,
+    val defaultMinIntervalMs: Long,
+    val defaultMaxIntervalMs: Long,
+    val maxPulseWidthMs: Long,
+    val minQuietValleyMs: Long,
+    val minJerkMps3: Float,
     val gyroCeilingRadPerSec: Float,
-    val zDominanceRatio: Float,
+    val motionEnergyCeilingMps2: Float,
+    val motionDutyCeiling: Float,
+    val motionLockoutMs: Long,
+    val refractoryCooldownMs: Long,
+    val minZRatio: Float,
 ) {
     STRICT(
         key = "strict",
-        peakFloorFactor = 0.88f,
-        timingMarginFraction = 0.15f,
-        pulseWidthMarginFactor = 1.25f,
-        quietGapMarginFactor = 0.85f,
-        jerkFloorFactor = 0.85f,
+        peakFloorFactor = 0.65f,
+        minPeakFloorClampMps2 = 1.15f,
+        minIntervalFactor = 0.58f,
+        minIntervalFloorMs = 105f,
+        maxIntervalFactor = 1.55f,
+        maxIntervalBonusMs = 150f,
+        maxIntervalCapMs = 650f,
+        defaultMinIntervalMs = 105L,
+        defaultMaxIntervalMs = 480L,
+        maxPulseWidthMs = 165L,
+        minQuietValleyMs = 15L,
+        minJerkMps3 = 35f,
         gyroCeilingRadPerSec = 2.2f,
-        zDominanceRatio = 1.15f,
+        motionEnergyCeilingMps2 = 1.15f,
+        motionDutyCeiling = 0.55f,
+        motionLockoutMs = 700L,
+        refractoryCooldownMs = 1000L,
+        minZRatio = 0.30f,
     ),
     BALANCED(
         key = "balanced",
-        peakFloorFactor = 0.78f,
-        timingMarginFraction = 0.25f,
-        pulseWidthMarginFactor = 1.45f,
-        quietGapMarginFactor = 0.70f,
-        jerkFloorFactor = 0.72f,
-        gyroCeilingRadPerSec = 2.9f,
-        zDominanceRatio = 1.05f,
+        peakFloorFactor = 0.55f,
+        minPeakFloorClampMps2 = 0.95f,
+        minIntervalFactor = 0.50f,
+        minIntervalFloorMs = 95f,
+        maxIntervalFactor = 1.75f,
+        maxIntervalBonusMs = 210f,
+        maxIntervalCapMs = 750f,
+        defaultMinIntervalMs = 95L,
+        defaultMaxIntervalMs = 560L,
+        maxPulseWidthMs = 195L,
+        minQuietValleyMs = 10L,
+        minJerkMps3 = 25f,
+        gyroCeilingRadPerSec = 3.2f,
+        motionEnergyCeilingMps2 = 1.65f,
+        motionDutyCeiling = 0.65f,
+        motionLockoutMs = 450L,
+        refractoryCooldownMs = 750L,
+        minZRatio = 0.20f,
     ),
     RELAXED(
         key = "relaxed",
-        peakFloorFactor = 0.68f,
-        timingMarginFraction = 0.35f,
-        pulseWidthMarginFactor = 1.70f,
-        quietGapMarginFactor = 0.55f,
-        jerkFloorFactor = 0.58f,
-        gyroCeilingRadPerSec = 3.5f,
-        zDominanceRatio = 0.92f,
+        peakFloorFactor = 0.45f,
+        minPeakFloorClampMps2 = 0.80f,
+        minIntervalFactor = 0.45f,
+        minIntervalFloorMs = 90f,
+        maxIntervalFactor = 2.00f,
+        maxIntervalBonusMs = 260f,
+        maxIntervalCapMs = 850f,
+        defaultMinIntervalMs = 90L,
+        defaultMaxIntervalMs = 650L,
+        maxPulseWidthMs = 230L,
+        minQuietValleyMs = 5L,
+        minJerkMps3 = 15f,
+        gyroCeilingRadPerSec = 4.5f,
+        motionEnergyCeilingMps2 = 2.40f,
+        motionDutyCeiling = 0.78f,
+        motionLockoutMs = 250L,
+        refractoryCooldownMs = 500L,
+        minZRatio = 0.10f,
     );
 
     companion object {
@@ -838,13 +882,13 @@ data class BackTapCalibrationProfile(
     fun isValidFor(expectedTapCount: Int): Boolean {
         return tapCount == expectedTapCount &&
             tapPeaksMps2.size == expectedTapCount &&
-            tapPeaksMps2.all { it.isFinite() && it > 0.5f && it <= 60f } &&
-            avgPeakMps2.isFinite() && avgPeakMps2 > 0.5f &&
-            minPeakMps2.isFinite() && minPeakMps2 > 0.5f &&
-            avgIntervalMs.isFinite() && avgIntervalMs in 80f..700f &&
-            avgPulseWidthMs.isFinite() && avgPulseWidthMs in 8f..200f &&
-            avgQuietGapMs.isFinite() && avgQuietGapMs in 5f..600f &&
-            avgJerkMps3.isFinite() && avgJerkMps3 > 10f
+            tapPeaksMps2.all { it.isFinite() && it > 0.25f && it <= 100f } &&
+            avgPeakMps2.isFinite() && avgPeakMps2 > 0.25f &&
+            minPeakMps2.isFinite() && minPeakMps2 > 0.25f &&
+            avgIntervalMs.isFinite() && avgIntervalMs in 60f..1000f &&
+            avgPulseWidthMs.isFinite() && avgPulseWidthMs in 4f..350f &&
+            avgQuietGapMs.isFinite() && avgQuietGapMs in 0f..900f &&
+            avgJerkMps3.isFinite() && avgJerkMps3 >= 0f
     }
 }
 

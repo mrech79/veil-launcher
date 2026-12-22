@@ -4372,7 +4372,12 @@ class LauncherViewModel(
     }
 
     fun setBackTapEnabled(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setBackTapEnabled(enabled) }
+        viewModelScope.launch {
+            prefsRepository.setBackTapEnabled(enabled)
+            if (enabled) {
+                com.example.service.VeilNotificationListener.ensureBoundAndSynced(appContext)
+            }
+        }
     }
 
     fun setBackTapTolerance(toleranceKey: String) {

@@ -161,6 +161,7 @@ class VeilNotificationListener : NotificationListenerService() {
 
         fun setBackTapCalibrationActive(active: Boolean) {
             isBackTapCalibrationActive = active
+            activeInstance?.postSyncBackTapDetectorState()
         }
 
         fun setLauncherActivityForeground(foreground: Boolean) {
@@ -209,6 +210,7 @@ class VeilNotificationListener : NotificationListenerService() {
             val instance = activeInstance
             if (instance != null) {
                 instance.syncFromActiveNotifications(preserveIfUnavailable = true)
+                instance.postEnsureBackTapMonitoringStarted()
                 return true
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -1359,6 +1361,8 @@ class VeilNotificationListener : NotificationListenerService() {
     private var isScreenInteractive: Boolean = true
     @Volatile
     private var backTapSettings: BackTapSettingsSnapshot = BackTapSettingsSnapshot()
+    private var lastDoubleTapTelemetry: BackTapEvalTelemetry? = null
+    private var lastTripleTapTelemetry: BackTapEvalTelemetry? = null
 
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
@@ -1377,7 +1381,8 @@ class VeilNotificationListener : NotificationListenerService() {
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_ON -> {
+                Intent.ACTION_SCREEN_ON,
+                Intent.ACTION_USER_PRESENT -> {
                     isScreenInteractive = true
                     syncBackTapDetectorState()
                 }
@@ -1421,28 +1426,69 @@ class VeilNotificationListener : NotificationListenerService() {
         super.onDestroy()
     }
 
+    private fun postSyncBackTapDetectorState() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            syncBackTapDetectorState()
+        } else {
+            mainHandler.post { syncBackTapDetectorState() }
+        }
+    }
+
+    private fun postEnsureBackTapMonitoringStarted() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            ensureBackTapMonitoringStarted()
+        } else {
+            mainHandler.post { ensureBackTapMonitoringStarted() }
+        }
+    }
+
+    private fun ensureBackTapMonitoringStarted() {
+        if (backTapDetector == null || backTapPrefsJob?.isActive != true) {
+            startBackTapMonitoring()
+        } else {
+            syncBackTapDetectorState()
+        }
+    }
+
     private fun startBackTapMonitoring() {
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         isScreenInteractive = powerManager?.isInteractive ?: true
 
         ensureTorchCallbackRegistered()
 
-        if (backTapDetector == null) {
-            backTapDetector = BackTapDetector(
-                context = applicationContext,
-                initialDoubleProfile = backTapSettings.doubleProfile,
-                initialTripleProfile = backTapSettings.tripleProfile,
-                initialTolerance = backTapSettings.tolerance,
-                initialWaitForTripleTap = backTapSettings.tripleAction != BackTapAction.NONE,
-                onDoubleTap = ::handleBackDoubleTapDetected,
-                onTripleTap = ::handleBackTripleTapDetected,
+        // Reuse live detector if already actively wired with a live DataStore collector
+        val existingDetector = backTapDetector
+        if (existingDetector != null && backTapPrefsJob?.isActive == true) {
+            existingDetector.updateConfiguration(
+                doubleProfile = backTapSettings.doubleProfile,
+                tripleProfile = backTapSettings.tripleProfile,
+                tolerance = backTapSettings.tolerance,
+                waitForTripleTap = backTapSettings.tripleAction != BackTapAction.NONE,
             )
+            syncBackTapDetectorState()
+            return
         }
+
+        // Cleanly tear down any stale detector instance before creating a fresh one
+        existingDetector?.stop()
+        backTapDetector = BackTapDetector(
+            context = applicationContext,
+            initialDoubleProfile = backTapSettings.doubleProfile,
+            initialTripleProfile = backTapSettings.tripleProfile,
+            initialTolerance = backTapSettings.tolerance,
+            initialWaitForTripleTap = backTapSettings.tripleAction != BackTapAction.NONE,
+            enableDebugLogging = ENABLE_BACK_TAP_DEBUG,
+            onDoubleTapTelemetry = { telemetry -> lastDoubleTapTelemetry = telemetry },
+            onTripleTapTelemetry = { telemetry -> lastTripleTapTelemetry = telemetry },
+            onDoubleTap = ::handleBackDoubleTapDetected,
+            onTripleTap = ::handleBackTripleTapDetected,
+        )
 
         if (!isScreenReceiverRegistered) {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
             }
             runCatching {
                 ContextCompat.registerReceiver(
@@ -1479,10 +1525,12 @@ class VeilNotificationListener : NotificationListenerService() {
                 .distinctUntilChanged()
                 .collect { snapshot ->
                     backTapSettings = snapshot
-                    backTapDetector?.doubleTapProfile = snapshot.doubleProfile
-                    backTapDetector?.tripleTapProfile = snapshot.tripleProfile
-                    backTapDetector?.tolerance = snapshot.tolerance
-                    backTapDetector?.waitForTripleTap = snapshot.tripleAction != BackTapAction.NONE
+                    backTapDetector?.updateConfiguration(
+                        doubleProfile = snapshot.doubleProfile,
+                        tripleProfile = snapshot.tripleProfile,
+                        tolerance = snapshot.tolerance,
+                        waitForTripleTap = snapshot.tripleAction != BackTapAction.NONE,
+                    )
                     syncBackTapDetectorState()
                 }
         }
@@ -1498,6 +1546,8 @@ class VeilNotificationListener : NotificationListenerService() {
 
         backTapDetector?.stop()
         backTapDetector = null
+        lastDoubleTapTelemetry = null
+        lastTripleTapTelemetry = null
 
         if (isTorchCallbackRegistered) {
             runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
@@ -1512,7 +1562,20 @@ class VeilNotificationListener : NotificationListenerService() {
 
     private fun syncBackTapDetectorState() {
         val detector = backTapDetector ?: return
-        if (backTapSettings.enabled && isScreenInteractive) {
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (powerManager != null) {
+            isScreenInteractive = powerManager.isInteractive
+        }
+        val shouldRun = backTapSettings.enabled && isScreenInteractive && !isBackTapCalibrationActive
+        if (shouldRun) {
+            if (!detector.isRunning) {
+                detector.updateConfiguration(
+                    doubleProfile = backTapSettings.doubleProfile,
+                    tripleProfile = backTapSettings.tripleProfile,
+                    tolerance = backTapSettings.tolerance,
+                    waitForTripleTap = backTapSettings.tripleAction != BackTapAction.NONE,
+                )
+            }
             detector.start()
         } else {
             detector.stop()
@@ -1520,6 +1583,8 @@ class VeilNotificationListener : NotificationListenerService() {
     }
 
     private fun handleBackDoubleTapDetected() {
+        val telemetry = lastDoubleTapTelemetry
+        lastDoubleTapTelemetry = null
         if (isBackTapCalibrationActive) return
         val snapshot = backTapSettings
         if (!snapshot.enabled) return
@@ -1527,10 +1592,15 @@ class VeilNotificationListener : NotificationListenerService() {
             action = snapshot.doubleAction,
             appPackage = snapshot.doubleAppPackage,
             hapticEnabled = snapshot.hapticEnabled,
+            gesture = BackTapDebugGesture.DOUBLE,
+            telemetry = telemetry,
+            snapshot = snapshot,
         )
     }
 
     private fun handleBackTripleTapDetected() {
+        val telemetry = lastTripleTapTelemetry
+        lastTripleTapTelemetry = null
         if (isBackTapCalibrationActive) return
         val snapshot = backTapSettings
         if (!snapshot.enabled) return
@@ -1538,6 +1608,9 @@ class VeilNotificationListener : NotificationListenerService() {
             action = snapshot.tripleAction,
             appPackage = snapshot.tripleAppPackage,
             hapticEnabled = snapshot.hapticEnabled,
+            gesture = BackTapDebugGesture.TRIPLE,
+            telemetry = telemetry,
+            snapshot = snapshot,
         )
     }
 
@@ -1545,8 +1618,28 @@ class VeilNotificationListener : NotificationListenerService() {
         action: String,
         appPackage: String?,
         hapticEnabled: Boolean,
+        gesture: BackTapDebugGesture,
+        telemetry: BackTapEvalTelemetry?,
+        snapshot: BackTapSettingsSnapshot,
     ) {
-        if (action == BackTapAction.NONE) return
+        if (action == BackTapAction.NONE) {
+            recordLiveActionVerdict(
+                gesture = gesture,
+                telemetry = telemetry,
+                snapshot = snapshot,
+                verdict = BackTapDebugVerdict.FAIL,
+                reason = "Action is NONE",
+            )
+            return
+        }
+
+        recordLiveActionVerdict(
+            gesture = gesture,
+            telemetry = telemetry,
+            snapshot = snapshot,
+            verdict = BackTapDebugVerdict.PASS,
+            reason = "FIRED",
+        )
 
         if (hapticEnabled) {
             BackTapHaptics.triggerActionPulse(applicationContext)
@@ -1567,6 +1660,31 @@ class VeilNotificationListener : NotificationListenerService() {
                 }
             }
         }
+    }
+
+    private fun recordLiveActionVerdict(
+        gesture: BackTapDebugGesture,
+        telemetry: BackTapEvalTelemetry?,
+        snapshot: BackTapSettingsSnapshot,
+        verdict: BackTapDebugVerdict,
+        reason: String,
+    ) {
+        if (!ENABLE_BACK_TAP_DEBUG) return
+        val resolvedFloor = telemetry?.minPeakFloorMps2 ?: BackTapSignalProcessor.resolveSpec(
+            profile = if (gesture == BackTapDebugGesture.TRIPLE) snapshot.tripleProfile else snapshot.doubleProfile,
+            tolerance = snapshot.tolerance,
+            expectedTapCount = if (gesture == BackTapDebugGesture.TRIPLE) 3 else 2,
+        ).minPeakMps2
+        BackTapDebugLog.record(
+            peakMagMps2 = telemetry?.peakMagMps2 ?: 0f,
+            minPeakFloorMps2 = resolvedFloor,
+            intervalMs = telemetry?.intervalMs,
+            peakGyroRadPerSec = telemetry?.peakGyroRadPerSec ?: 0f,
+            tolerance = telemetry?.tolerance ?: snapshot.tolerance,
+            gesture = gesture,
+            verdict = verdict,
+            reason = reason,
+        )
     }
 
     private fun ensureTorchCallbackRegistered(): CameraManager? {
@@ -1732,6 +1850,9 @@ class VeilNotificationListener : NotificationListenerService() {
         super.onNotificationPosted(sbn)
         if (activeInstance == null) {
             activeInstance = this
+        }
+        if (backTapDetector == null || backTapPrefsJob?.isActive != true) {
+            postEnsureBackTapMonitoringStarted()
         }
         if (sbn != null) {
             val key = sbn.key

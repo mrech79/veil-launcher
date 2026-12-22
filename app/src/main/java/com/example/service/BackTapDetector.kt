@@ -16,10 +16,32 @@ import com.example.model.BackTapCalibrationProfile
 import com.example.model.BackTapDefaults
 import com.example.model.BackTapTolerance
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+
+/**
+ * Compact snapshot of a live tap evaluation passed from [BackTapSignalProcessor] to callers
+ * and (when debug logging is enabled) to [BackTapDebugLog].
+ */
+data class BackTapEvalTelemetry(
+    val peakMagMps2: Float,
+    val minPeakFloorMps2: Float,
+    val intervalMs: Long?,
+    val peakGyroRadPerSec: Float,
+    val tolerance: BackTapTolerance,
+    val gesture: BackTapDebugGesture,
+)
+
+/**
+ * Pure diagnostic record emitted by [BackTapSignalProcessor] when a candidate tap attempt
+ * fails one of the runtime guards or rhythm checks.
+ */
+data class BackTapDebugRecord(
+    val telemetry: BackTapEvalTelemetry,
+    val verdict: BackTapDebugVerdict,
+    val reason: String,
+)
 
 /**
  * Pure, timestamp-driven signal processor for back-of-phone double-tap and triple-tap detection.
@@ -28,17 +50,18 @@ import kotlin.math.sqrt
  * raw accelerometer samples via an internal high-pass gravity estimator) and gyroscope
  * `(timestampNs, gx, gy, gz)` streams without Android [SensorEvent] coupling.
  *
- * Reads dynamically from the user's calibrated [BackTapCalibrationProfile]s (falling back to safe
- * defaults when uncalibrated) combined with the shared [BackTapTolerance] multiplier at detection
- * time, while enforcing four false-positive rejection guards:
- * 1. **Gyroscope Rotation Guard:** Rejects impulses when peak 3D angular velocity over the
- *    trailing 120 ms window exceeds the tolerance-scaled ceiling.
- * 2. **Z-Axis Dominance:** Requires perpendicular back-of-phone impact
- *    (`|ΔZ| >= ratio * hypot(ΔX, ΔY)`), rejecting side bumps and lateral jostling.
- * 3. **Sharp Jerk & Narrow Pulse Width:** Requires steep sample-to-sample Z-axis jerk (`|ΔZ/Δt|`)
- *    and decay back near baseline within a narrow tap pulse window.
- * 4. **Quiet Valley & Rhythm Window:** Requires acceleration to settle into a quiet gap between
- *    consecutive taps within the calibrated (or default) inter-tap timing window.
+ * Measures 3D linear-acceleration magnitude `sqrt(ΔX² + ΔY² + ΔZ²)` to match the exact signal
+ * recorded by [BackTapCalibrationRecorder], applying:
+ * - A one-sided minimum peak floor (derived from the calibrated profile with a safe lower margin;
+ *   tapping harder is never penalized).
+ * - Asymmetric widened inter-tap timing bounds that tolerate natural grip and cadence drift.
+ * - False-positive guards scaled by [BackTapTolerance] (`Strict` / `Balanced` / `Relaxed`):
+ *   1. **Gyroscope Rotation Ceiling:** Blocks impulses during wrist flips/twists.
+ *   2. **Walking / Sustained Motion Lockout:** Inspects pre-tap ambient linear-acceleration
+ *      activity (excluding tap impulses) to suppress walking/shaking without self-blocking taps.
+ *   3. **Refractory Spacing:** Post-fire cooldown scaled by tolerance.
+ *   4. **Gentle Z-Ratio & Pulse Sanity:** Rejects pure side-edge bumps and very broad pushes
+ *      without choking crisp back taps.
  */
 class BackTapSignalProcessor(
     initialDoubleProfile: BackTapCalibrationProfile? = null,
@@ -68,27 +91,36 @@ class BackTapSignalProcessor(
     data class SampleResult(
         val event: TapEvent,
         val cancelPendingDoubleTap: Boolean = false,
+        val telemetry: BackTapEvalTelemetry? = null,
+        val debugRejection: BackTapDebugRecord? = null,
     )
 
     companion object {
         const val GYRO_WINDOW_NS = 120_000_000L
+        private const val GYRO_FUTURE_SLACK_NS = 25_000_000L
 
-        const val MIN_PULSE_WIDTH_NS = 10_000_000L
         const val PULSE_DECAY_SETTLE_NS = 15_000_000L
         const val TRIPLE_TAP_CONFIRM_GRACE_MS = 80L
         const val COOLDOWN_MS = 800L
 
-        private const val COOLDOWN_NS = COOLDOWN_MS * 1_000_000L
         private const val GYRO_BUFFER_CAPACITY = 64
+        private const val MOTION_BUCKET_COUNT = 24
+        private const val MOTION_BUCKET_DURATION_NS = 25_000_000L
+        private const val MOTION_LOOKBACK_START_NS = 560_000_000L
+        private const val MOTION_LOOKBACK_END_NS = 45_000_000L
+        private const val MOTION_MIN_AMBIENT_BUCKETS = 8
+        private const val MOTION_ACTIVE_BUCKET_FLOOR_MPS2 = 0.70f
+
         private const val BASELINE_EMA_TAU_SEC = 0.25f
         private const val GRAVITY_LPF_TAU_SEC = 0.18f
         private const val MAX_SAMPLE_GAP_NS = 250_000_000L
         private const val MAX_PREV_QUIET_BACKTRACK_NS = 25_000_000L
         private const val BROAD_BASELINE_RESUME_NS = 150_000_000L
+        private const val DEBUG_SOFT_ATTEMPT_MIN_MPS2 = 0.65f
 
         /**
-         * Resolves effective runtime thresholds by applying [tolerance] dynamically on top of
-         * a calibrated [profile], or falling back to safe built-in defaults if uncalibrated.
+         * Resolves effective runtime thresholds using asymmetric bounds on top of [profile],
+         * or safe built-in defaults when uncalibrated.
          */
         fun resolveSpec(
             profile: BackTapCalibrationProfile?,
@@ -98,61 +130,36 @@ class BackTapSignalProcessor(
             val validProfile = profile?.takeIf { it.isValidFor(expectedTapCount) }
             if (validProfile != null) {
                 val minPeak = (validProfile.minPeakMps2 * tolerance.peakFloorFactor)
-                    .coerceIn(1.05f, 16.0f)
-                val minJerk = (validProfile.avgJerkMps3 * tolerance.jerkFloorFactor)
-                    .coerceIn(30f, 320f)
-                val maxPulseWidthMs = (validProfile.avgPulseWidthMs * tolerance.pulseWidthMarginFactor)
-                    .coerceIn(90f, 185f)
-                val minQuietValleyMs = (validProfile.avgQuietGapMs * tolerance.quietGapMarginFactor)
-                    .coerceIn(10f, 55f)
-                val margin = tolerance.timingMarginFraction
-                val minIntervalMs = (validProfile.avgIntervalMs * (1f - margin))
-                    .coerceIn(85f, 520f)
-                val maxIntervalMs = (validProfile.avgIntervalMs * (1f + margin))
-                    .coerceIn(minIntervalMs + 60f, 700f)
+                    .coerceIn(tolerance.minPeakFloorClampMps2, 12.0f)
+
+                val avgInterval = validProfile.avgIntervalMs
+                val minIntervalMs = (avgInterval * tolerance.minIntervalFactor)
+                    .coerceIn(tolerance.minIntervalFloorMs, 240f)
+                val maxIntervalMs = max(
+                    avgInterval * tolerance.maxIntervalFactor,
+                    avgInterval + tolerance.maxIntervalBonusMs,
+                ).coerceIn(minIntervalMs + 180f, tolerance.maxIntervalCapMs)
 
                 return EffectiveGestureSpec(
                     minPeakMps2 = minPeak,
-                    minJerkMps3 = minJerk,
-                    maxPulseWidthNs = (maxPulseWidthMs * 1_000_000f).toLong(),
-                    minQuietValleyNs = (minQuietValleyMs * 1_000_000f).toLong(),
+                    minJerkMps3 = tolerance.minJerkMps3,
+                    maxPulseWidthNs = tolerance.maxPulseWidthMs * 1_000_000L,
+                    minQuietValleyNs = tolerance.minQuietValleyMs * 1_000_000L,
                     minIntervalNs = (minIntervalMs * 1_000_000f).toLong(),
                     maxIntervalNs = (maxIntervalMs * 1_000_000f).toLong(),
                 )
             }
 
-            // Safe built-in fallback when no custom calibration is registered
             val defaultPeak = (BackTapDefaults.DEFAULT_PEAK_BASELINE_MPS2 * tolerance.peakFloorFactor)
-                .coerceIn(1.8f, 6.0f)
-            val defaultJerk = (BackTapDefaults.DEFAULT_JERK_MPS3 * tolerance.jerkFloorFactor)
-                .coerceIn(45f, 180f)
-            val defaultPulseWidthMs = when (tolerance) {
-                BackTapTolerance.STRICT -> 115L
-                BackTapTolerance.BALANCED -> 130L
-                BackTapTolerance.RELAXED -> 150L
-            }
-            val defaultQuietValleyMs = when (tolerance) {
-                BackTapTolerance.STRICT -> 20L
-                BackTapTolerance.BALANCED -> 15L
-                BackTapTolerance.RELAXED -> 12L
-            }
-            val defaultMinIntervalMs = when (tolerance) {
-                BackTapTolerance.STRICT -> 145L
-                BackTapTolerance.BALANCED -> 130L
-                BackTapTolerance.RELAXED -> 110L
-            }
-            val defaultMaxIntervalMs = when (tolerance) {
-                BackTapTolerance.STRICT -> 420L
-                BackTapTolerance.BALANCED -> 500L
-                BackTapTolerance.RELAXED -> 580L
-            }
+                .coerceIn(tolerance.minPeakFloorClampMps2, 6.0f)
+
             return EffectiveGestureSpec(
                 minPeakMps2 = defaultPeak,
-                minJerkMps3 = defaultJerk,
-                maxPulseWidthNs = defaultPulseWidthMs * 1_000_000L,
-                minQuietValleyNs = defaultQuietValleyMs * 1_000_000L,
-                minIntervalNs = defaultMinIntervalMs * 1_000_000L,
-                maxIntervalNs = defaultMaxIntervalMs * 1_000_000L,
+                minJerkMps3 = tolerance.minJerkMps3,
+                maxPulseWidthNs = tolerance.maxPulseWidthMs * 1_000_000L,
+                minQuietValleyNs = tolerance.minQuietValleyMs * 1_000_000L,
+                minIntervalNs = tolerance.defaultMinIntervalMs * 1_000_000L,
+                maxIntervalNs = tolerance.defaultMaxIntervalMs * 1_000_000L,
             )
         }
     }
@@ -184,6 +191,17 @@ class BackTapSignalProcessor(
     private var gyroWriteIndex: Int = 0
     private var gyroCount: Int = 0
 
+    // Rolling ambient motion buckets (25 ms buckets over ~600 ms, excluding tap pulses)
+    private val motionBucketEndNs = LongArray(MOTION_BUCKET_COUNT)
+    private val motionBucketMaxMag = FloatArray(MOTION_BUCKET_COUNT)
+    private val motionBucketHasTap = BooleanArray(MOTION_BUCKET_COUNT)
+    private var motionBucketWriteIndex: Int = 0
+    private var motionBucketCount: Int = 0
+    private var curBucketStartNs: Long = -1L
+    private var curBucketMaxMag: Float = 0f
+    private var curBucketHasTap: Boolean = false
+    private var motionLockoutUntilNs: Long = -1L
+
     // Raw accelerometer fallback gravity estimator
     private var hasGravityEstimate: Boolean = false
     private var gravityX: Float = 0f
@@ -198,14 +216,15 @@ class BackTapSignalProcessor(
     private var baseY: Float = 0f
     private var baseZ: Float = 0f
     private var prevDz: Float = 0f
+    private var prevMag: Float = 0f
 
     // Candidate pulse state
     private var pulseActive: Boolean = false
     private var pulseRejectedBroad: Boolean = false
     private var pulseBaseStartNs: Long = -1L
     private var pulsePeakNs: Long = -1L
+    private var pulsePeakMag: Float = 0f
     private var pulsePeakAbsZ: Float = 0f
-    private var pulsePeakLateral: Float = 0f
     private var pulseMaxJerk: Float = 0f
     private var pulseMaxGyro: Float = 0f
     private var pulseDecayStartNs: Long = -1L
@@ -219,17 +238,20 @@ class BackTapSignalProcessor(
 
     // Multi-tap rhythm state (primitive fields to avoid per-sample allocations)
     private var firstTapPeakNs: Long = -1L
-    private var firstTapPeakZ: Float = 0f
+    private var firstTapPeakMag: Float = 0f
     private var firstTapJerk: Float = 0f
     private var firstTapPulseWidthNs: Long = 0L
+    private var firstTapGyro: Float = 0f
 
     private var secondTapPeakNs: Long = -1L
-    private var secondTapPeakZ: Float = 0f
+    private var secondTapPeakMag: Float = 0f
     private var secondTapJerk: Float = 0f
     private var secondTapPulseWidthNs: Long = 0L
+    private var secondTapGyro: Float = 0f
     private var secondTapIntervalFromFirstNs: Long = 0L
     private var secondTapQuietGapNs: Long = 0L
     private var pendingDoubleTapQualified: Boolean = false
+    private var pendingDoubleTapTelemetry: BackTapEvalTelemetry? = null
 
     private var cooldownUntilNs: Long = -1L
 
@@ -238,9 +260,20 @@ class BackTapSignalProcessor(
         return tripleSpec.maxIntervalMs
     }
 
+    fun resetSequenceOnly() {
+        clearSequenceState()
+    }
+
     fun reset() {
         gyroWriteIndex = 0
         gyroCount = 0
+
+        motionBucketWriteIndex = 0
+        motionBucketCount = 0
+        curBucketStartNs = -1L
+        curBucketMaxMag = 0f
+        curBucketHasTap = false
+        motionLockoutUntilNs = -1L
 
         hasGravityEstimate = false
         gravityX = 0f
@@ -254,6 +287,7 @@ class BackTapSignalProcessor(
         baseY = 0f
         baseZ = 0f
         prevDz = 0f
+        prevMag = 0f
 
         resetPulseState()
         clearSequenceState()
@@ -261,7 +295,7 @@ class BackTapSignalProcessor(
     }
 
     fun onGyroscopeSample(timestampNs: Long, gx: Float, gy: Float, gz: Float) {
-        if (gx.isNaN() || gx.isInfinite() || gy.isNaN() || gy.isInfinite() || gz.isNaN() || gz.isInfinite()) {
+        if (!gx.isFinite() || !gy.isFinite() || !gz.isFinite()) {
             return
         }
         val omega = sqrt(gx * gx + gy * gy + gz * gz)
@@ -283,7 +317,7 @@ class BackTapSignalProcessor(
         ay: Float,
         az: Float,
     ): SampleResult {
-        if (ax.isNaN() || ax.isInfinite() || ay.isNaN() || ay.isInfinite() || az.isNaN() || az.isInfinite()) {
+        if (!ax.isFinite() || !ay.isFinite() || !az.isFinite()) {
             return SampleResult(event = TapEvent.NONE)
         }
         if (!hasGravityEstimate) {
@@ -321,7 +355,7 @@ class BackTapSignalProcessor(
         ay: Float,
         az: Float,
     ): SampleResult {
-        if (ax.isNaN() || ax.isInfinite() || ay.isNaN() || ay.isInfinite() || az.isNaN() || az.isInfinite()) {
+        if (!ax.isFinite() || !ay.isFinite() || !az.isFinite()) {
             return SampleResult(event = TapEvent.NONE)
         }
 
@@ -332,6 +366,7 @@ class BackTapSignalProcessor(
             baseY = ay
             baseZ = az
             prevDz = 0f
+            prevMag = 0f
             lastQuietSampleNs = timestampNs
             quietRunStartNs = timestampNs
             return SampleResult(event = TapEvent.NONE)
@@ -357,14 +392,12 @@ class BackTapSignalProcessor(
             baseY = ay
             baseZ = az
             prevDz = 0f
+            prevMag = 0f
             resetPulseState()
             lastQuietSampleNs = timestampNs
             quietRunStartNs = timestampNs
-            val expiredEvent = checkPendingDoubleTapExpiry(timestampNs, tripleSpec)
-            return SampleResult(
-                event = expiredEvent,
-                cancelPendingDoubleTap = expiredEvent == TapEvent.DOUBLE_TAP,
-            )
+            val expired = checkPendingDoubleTapExpiry(timestampNs, tripleSpec, activeTolerance)
+            return expired
         }
 
         val candidatePeakFloor = if (tripleSpec != null) {
@@ -378,29 +411,30 @@ class BackTapSignalProcessor(
             doubleSpec.maxPulseWidthNs
         }
         val gyroCeiling = activeTolerance.gyroCeilingRadPerSec
-        val zDominanceRatio = activeTolerance.zDominanceRatio
-        val onsetThreshold = (candidatePeakFloor * 0.25f).coerceIn(0.40f, 1.15f)
+        val minZRatio = activeTolerance.minZRatio
+        val onsetThreshold = (candidatePeakFloor * 0.28f).coerceIn(0.38f, 0.95f)
 
         val dx = ax - baseX
         val dy = ay - baseY
         val dz = az - baseZ
         val absDz = abs(dz)
-        val lateral = hypot(dx, dy)
+        val mag = sqrt(dx * dx + dy * dy + dz * dz)
 
         val dtSec = dtNs / 1_000_000_000f
-        val instantJerk = if (dtSec <= 0.05f) abs(dz - prevDz) / dtSec else 0f
+        val instantJerk = if (dtSec <= 0.05f) {
+            max(abs(dz - prevDz) / dtSec, abs(mag - prevMag) / dtSec)
+        } else {
+            0f
+        }
         prevDz = dz
+        prevMag = mag
 
         val currentPeakGyro = if (gyroscopeEnabled) peakGyroInWindow(timestampNs) else 0f
-        val isGyroGated = gyroscopeEnabled && currentPeakGyro > gyroCeiling
 
-        // High rotation clears a lone pending 1st tap so lifting/walking never pairs with a prior tap,
-        // without discarding an already earned double-tap awaiting a possible 3rd tap.
-        if (isGyroGated && secondTapPeakNs < 0L) {
-            firstTapPeakNs = -1L
-        }
+        // Record ambient motion bucket (tagging tap-active buckets so taps never self-lockout)
+        recordMotionBucket(timestampNs = timestampNs, mag = mag, isTapActive = pulseActive)
 
-        val isQuietSample = absDz <= onsetThreshold
+        val isQuietSample = mag <= onsetThreshold
         if (isQuietSample) {
             if (quietRunStartNs < 0L) {
                 quietRunStartNs = timestampNs
@@ -431,15 +465,17 @@ class BackTapSignalProcessor(
             baseZ = alpha * baseZ + (1f - alpha) * az
         }
 
-        var confirmedTapPeakZ = 0f
+        var confirmedTapPeakMag = 0f
         var confirmedTapPeakNs = -1L
         var confirmedTapDecayNs = -1L
         var confirmedTapJerk = 0f
         var confirmedTapPulseWidthNs = 0L
         var confirmedPrecedingQuietNs = 0L
+        var confirmedTapGyro = 0f
+        var pulseDebugRejection: BackTapDebugRecord? = null
 
         if (!pulseActive) {
-            if (absDz > onsetThreshold) {
+            if (mag > onsetThreshold) {
                 pulseActive = true
                 pulseRejectedBroad = false
                 pulseBaseStartNs = if (lastQuietSampleNs >= 0L &&
@@ -450,24 +486,41 @@ class BackTapSignalProcessor(
                     timestampNs
                 }
                 pulsePeakNs = timestampNs
+                pulsePeakMag = mag
                 pulsePeakAbsZ = absDz
-                pulsePeakLateral = lateral
                 pulseMaxJerk = instantJerk
                 pulseMaxGyro = currentPeakGyro
                 pulseDecayStartNs = -1L
                 pulsePrecedingQuietNs = maxQuietRunSinceLastTapNs
             }
         } else {
-            val decayThreshold = max(onsetThreshold, pulsePeakAbsZ * 0.25f).coerceAtMost(1.5f)
+            val decayThreshold = max(onsetThreshold, pulsePeakMag * 0.25f).coerceAtMost(1.5f)
             if (pulseRejectedBroad) {
                 pulseMaxGyro = max(pulseMaxGyro, currentPeakGyro)
+                if (mag > pulsePeakMag) {
+                    pulsePeakMag = mag
+                }
                 if (absDz > pulsePeakAbsZ) {
                     pulsePeakAbsZ = absDz
                 }
-                if (absDz <= decayThreshold) {
+                if (mag <= decayThreshold) {
                     if (pulseDecayStartNs < 0L) {
                         pulseDecayStartNs = timestampNs
                     } else if ((timestampNs - pulseDecayStartNs) >= PULSE_DECAY_SETTLE_NS) {
+                        if (pulsePeakMag >= candidatePeakFloor * 0.75f) {
+                            pulseDebugRejection = BackTapDebugRecord(
+                                telemetry = BackTapEvalTelemetry(
+                                    peakMagMps2 = pulsePeakMag,
+                                    minPeakFloorMps2 = doubleSpec.minPeakMps2,
+                                    intervalMs = pendingIntervalMsForDebug(pulsePeakNs),
+                                    peakGyroRadPerSec = pulseMaxGyro,
+                                    tolerance = activeTolerance,
+                                    gesture = targetGestureForDebug(),
+                                ),
+                                verdict = BackTapDebugVerdict.FAIL,
+                                reason = "Broad motion",
+                            )
+                        }
                         resetPulseState()
                     }
                 } else {
@@ -476,14 +529,14 @@ class BackTapSignalProcessor(
             } else {
                 pulseMaxGyro = max(pulseMaxGyro, currentPeakGyro)
                 pulseMaxJerk = max(pulseMaxJerk, instantJerk)
-                if (absDz > decayThreshold) {
+                if (mag > decayThreshold) {
                     pulseDecayStartNs = -1L
-                    if (absDz > pulsePeakAbsZ) {
-                        pulsePeakAbsZ = absDz
+                    if (mag > pulsePeakMag) {
+                        pulsePeakMag = mag
                         pulsePeakNs = timestampNs
                     }
-                    if (lateral > pulsePeakLateral) {
-                        pulsePeakLateral = lateral
+                    if (absDz > pulsePeakAbsZ) {
+                        pulsePeakAbsZ = absDz
                     }
                     if ((timestampNs - pulseBaseStartNs) > maxAllowedPulseWidthNs) {
                         pulseRejectedBroad = true
@@ -495,29 +548,64 @@ class BackTapSignalProcessor(
                             pulseRejectedBroad = true
                         }
                     } else if ((timestampNs - pulseDecayStartNs) >= PULSE_DECAY_SETTLE_NS) {
-                        val pulseWidthNs = pulseDecayStartNs - pulseBaseStartNs
+                        val pulseWidthNs = (pulseDecayStartNs - pulseBaseStartNs).coerceAtLeast(0L)
+                        val isWalkingMotion = evaluateMotionLockout(
+                            nowNs = timestampNs,
+                            pulseStartNs = pulseBaseStartNs,
+                            tolerance = activeTolerance,
+                        )
+                        val passesMotion = !isWalkingMotion
                         val passesGyro = !gyroscopeEnabled || pulseMaxGyro <= gyroCeiling
-                        val passesZDominance = pulsePeakAbsZ >= zDominanceRatio * pulsePeakLateral
+                        val zRatio = if (pulsePeakMag > 0.001f) pulsePeakAbsZ / pulsePeakMag else 0f
+                        val passesZRatio = zRatio >= minZRatio
+                        val passesPeak = pulsePeakMag >= candidatePeakFloor
                         val matchesDoubleSpike = spikeMatchesSpec(
-                            peakZ = pulsePeakAbsZ,
+                            peakMag = pulsePeakMag,
                             jerk = pulseMaxJerk,
                             pulseWidthNs = pulseWidthNs,
                             spec = doubleSpec,
                         )
                         val matchesTripleSpike = tripleSpec != null && spikeMatchesSpec(
-                            peakZ = pulsePeakAbsZ,
+                            peakMag = pulsePeakMag,
                             jerk = pulseMaxJerk,
                             pulseWidthNs = pulseWidthNs,
                             spec = tripleSpec,
                         )
 
-                        if (passesGyro && passesZDominance && (matchesDoubleSpike || matchesTripleSpike)) {
-                            confirmedTapPeakZ = pulsePeakAbsZ
+                        if (passesMotion && passesGyro && passesZRatio && (matchesDoubleSpike || matchesTripleSpike)) {
+                            confirmedTapPeakMag = pulsePeakMag
                             confirmedTapPeakNs = pulsePeakNs
                             confirmedTapDecayNs = pulseDecayStartNs
                             confirmedTapJerk = pulseMaxJerk
                             confirmedTapPulseWidthNs = pulseWidthNs
                             confirmedPrecedingQuietNs = pulsePrecedingQuietNs
+                            confirmedTapGyro = pulseMaxGyro
+                        } else if (pulsePeakMag >= DEBUG_SOFT_ATTEMPT_MIN_MPS2) {
+                            val activeFloor = if (secondTapPeakNs >= 0L && tripleSpec != null) {
+                                tripleSpec.minPeakMps2
+                            } else {
+                                doubleSpec.minPeakMps2
+                            }
+                            val rejectReason = when {
+                                !passesGyro -> "Blocked by gyro"
+                                !passesMotion -> "Blocked by motion"
+                                !passesPeak -> "Too soft"
+                                !passesZRatio -> "Side bump"
+                                pulseWidthNs > maxAllowedPulseWidthNs -> "Broad motion"
+                                else -> "Soft rise"
+                            }
+                            pulseDebugRejection = BackTapDebugRecord(
+                                telemetry = BackTapEvalTelemetry(
+                                    peakMagMps2 = pulsePeakMag,
+                                    minPeakFloorMps2 = activeFloor,
+                                    intervalMs = pendingIntervalMsForDebug(pulsePeakNs),
+                                    peakGyroRadPerSec = pulseMaxGyro,
+                                    tolerance = activeTolerance,
+                                    gesture = targetGestureForDebug(),
+                                ),
+                                verdict = BackTapDebugVerdict.FAIL,
+                                reason = rejectReason,
+                            )
                         }
                         resetPulseState()
                     }
@@ -527,16 +615,11 @@ class BackTapSignalProcessor(
 
         // Handle pending double-tap expiry while waiting for a possible 3rd tap
         if (confirmedTapPeakNs < 0L) {
-            val expiredEvent = if (!pulseActive) {
-                checkPendingDoubleTapExpiry(timestampNs, tripleSpec)
-            } else {
-                TapEvent.NONE
-            }
-            if (expiredEvent == TapEvent.DOUBLE_TAP) {
-                return SampleResult(
-                    event = TapEvent.DOUBLE_TAP,
-                    cancelPendingDoubleTap = true,
-                )
+            if (!pulseActive) {
+                val expired = checkPendingDoubleTapExpiry(timestampNs, tripleSpec, activeTolerance)
+                if (expired.event == TapEvent.DOUBLE_TAP) {
+                    return expired
+                }
             }
             val maxFirstWaitNs = if (tripleSpec != null) {
                 max(doubleSpec.maxIntervalNs, tripleSpec.maxIntervalNs)
@@ -550,19 +633,24 @@ class BackTapSignalProcessor(
             ) {
                 firstTapPeakNs = -1L
             }
-            return SampleResult(event = TapEvent.NONE)
+            return SampleResult(
+                event = TapEvent.NONE,
+                debugRejection = pulseDebugRejection,
+            )
         }
 
         return processConfirmedTap(
             confirmTimestampNs = timestampNs,
             tapPeakNs = confirmedTapPeakNs,
             tapDecayNs = confirmedTapDecayNs,
-            tapPeakZ = confirmedTapPeakZ,
+            tapPeakMag = confirmedTapPeakMag,
             tapJerk = confirmedTapJerk,
             tapPulseWidthNs = confirmedTapPulseWidthNs,
+            tapGyro = confirmedTapGyro,
             precedingQuietNs = confirmedPrecedingQuietNs,
             doubleSpec = doubleSpec,
             tripleSpec = tripleSpec,
+            activeTolerance = activeTolerance,
         )
     }
 
@@ -570,55 +658,92 @@ class BackTapSignalProcessor(
      * Expires a pending double-tap when the platform fallback timer fires without further samples.
      * Returns true if a qualified pending double-tap was active and should now fire.
      */
-    fun forceExpirePendingDoubleTap(): Boolean {
-        if (secondTapPeakNs < 0L) return false
+    fun forceExpirePendingDoubleTap(): Boolean =
+        forceExpirePendingDoubleTapWithTelemetry() != null
+
+    /**
+     * Expires a pending double-tap and returns its telemetry snapshot if qualified to fire.
+     */
+    fun forceExpirePendingDoubleTapWithTelemetry(): BackTapEvalTelemetry? {
+        if (secondTapPeakNs < 0L) return null
         val shouldFireDouble = pendingDoubleTapQualified
-        val tripleSpec = resolveSpec(tripleTapProfile, tolerance, expectedTapCount = 3)
+        val savedTelemetry = pendingDoubleTapTelemetry
+        val activeTolerance = tolerance
+        val tripleSpec = resolveSpec(tripleTapProfile, activeTolerance, expectedTapCount = 3)
         val expiredEndNs = max(prevAccelTimestampNs, secondTapPeakNs + tripleSpec.maxIntervalNs)
         clearSequenceState()
         if (shouldFireDouble) {
-            cooldownUntilNs = expiredEndNs + COOLDOWN_NS
+            cooldownUntilNs = expiredEndNs + activeTolerance.refractoryCooldownMs * 1_000_000L
+            return savedTelemetry ?: BackTapEvalTelemetry(
+                peakMagMps2 = 0f,
+                minPeakFloorMps2 = resolveSpec(doubleTapProfile, activeTolerance, 2).minPeakMps2,
+                intervalMs = null,
+                peakGyroRadPerSec = 0f,
+                tolerance = activeTolerance,
+                gesture = BackTapDebugGesture.DOUBLE,
+            )
         }
-        return shouldFireDouble
+        return null
     }
 
     private fun spikeMatchesSpec(
-        peakZ: Float,
+        peakMag: Float,
         jerk: Float,
         pulseWidthNs: Long,
         spec: EffectiveGestureSpec,
     ): Boolean {
-        return peakZ >= spec.minPeakMps2 &&
+        return peakMag >= spec.minPeakMps2 &&
             jerk >= spec.minJerkMps3 &&
-            pulseWidthNs in MIN_PULSE_WIDTH_NS..spec.maxPulseWidthNs
+            pulseWidthNs <= spec.maxPulseWidthNs
     }
 
     private fun processConfirmedTap(
         confirmTimestampNs: Long,
         tapPeakNs: Long,
         tapDecayNs: Long,
-        tapPeakZ: Float,
+        tapPeakMag: Float,
         tapJerk: Float,
         tapPulseWidthNs: Long,
+        tapGyro: Float,
         precedingQuietNs: Long,
         doubleSpec: EffectiveGestureSpec,
         tripleSpec: EffectiveGestureSpec?,
+        activeTolerance: BackTapTolerance,
     ): SampleResult {
+        val refractoryNs = activeTolerance.refractoryCooldownMs * 1_000_000L
+
         // First check if an existing pending double-tap expired before this tap's peak
         if (secondTapPeakNs >= 0L && tripleSpec != null &&
             (tapPeakNs - secondTapPeakNs) > tripleSpec.maxIntervalNs
         ) {
             val shouldFireDouble = pendingDoubleTapQualified
+            val savedTelemetry = pendingDoubleTapTelemetry
             val expiredEndNs = secondTapPeakNs + tripleSpec.maxIntervalNs
             clearSequenceState()
             if (shouldFireDouble) {
-                cooldownUntilNs = expiredEndNs + COOLDOWN_NS
-                return SampleResult(event = TapEvent.DOUBLE_TAP, cancelPendingDoubleTap = true)
+                cooldownUntilNs = expiredEndNs + refractoryNs
+                return SampleResult(
+                    event = TapEvent.DOUBLE_TAP,
+                    cancelPendingDoubleTap = true,
+                    telemetry = savedTelemetry,
+                )
             }
         }
 
         if (cooldownUntilNs >= 0L && confirmTimestampNs < cooldownUntilNs) {
-            return SampleResult(event = TapEvent.NONE)
+            val debugRec = BackTapDebugRecord(
+                telemetry = BackTapEvalTelemetry(
+                    peakMagMps2 = tapPeakMag,
+                    minPeakFloorMps2 = doubleSpec.minPeakMps2,
+                    intervalMs = null,
+                    peakGyroRadPerSec = tapGyro,
+                    tolerance = activeTolerance,
+                    gesture = BackTapDebugGesture.DOUBLE,
+                ),
+                verdict = BackTapDebugVerdict.FAIL,
+                reason = "Cooldown",
+            )
+            return SampleResult(event = TapEvent.NONE, debugRejection = debugRec)
         }
 
         val initialQuietAfterTapNs = if (quietRunStartNs >= 0L) {
@@ -630,24 +755,80 @@ class BackTapSignalProcessor(
         // Case 1: Already have 2 taps and waiting for a 3rd tap
         if (secondTapPeakNs >= 0L && tripleSpec != null) {
             val deltaFromSecondNs = tapPeakNs - secondTapPeakNs
+            val deltaFromSecondMs = deltaFromSecondNs / 1_000_000L
+            val trioGyro = max(max(firstTapGyro, secondTapGyro), tapGyro)
+            val trioMinPeak = min(min(firstTapPeakMag, secondTapPeakMag), tapPeakMag)
+
             if (deltaFromSecondNs < tripleSpec.minIntervalNs) {
                 // Bounce floor: ignore without cancelling pending double-tap
-                return SampleResult(event = TapEvent.NONE)
+                return SampleResult(
+                    event = TapEvent.NONE,
+                    debugRejection = BackTapDebugRecord(
+                        telemetry = BackTapEvalTelemetry(
+                            peakMagMps2 = tapPeakMag,
+                            minPeakFloorMps2 = tripleSpec.minPeakMps2,
+                            intervalMs = deltaFromSecondMs,
+                            peakGyroRadPerSec = trioGyro,
+                            tolerance = activeTolerance,
+                            gesture = BackTapDebugGesture.TRIPLE,
+                        ),
+                        verdict = BackTapDebugVerdict.FAIL,
+                        reason = "Rhythm mismatch",
+                    ),
+                )
             }
-            val tap1MatchesTriple = spikeMatchesSpec(firstTapPeakZ, firstTapJerk, firstTapPulseWidthNs, tripleSpec)
-            val tap2MatchesTriple = spikeMatchesSpec(secondTapPeakZ, secondTapJerk, secondTapPulseWidthNs, tripleSpec)
-            val tap3MatchesTriple = spikeMatchesSpec(tapPeakZ, tapJerk, tapPulseWidthNs, tripleSpec)
+
+            val tap1MatchesTriple = spikeMatchesSpec(firstTapPeakMag, firstTapJerk, firstTapPulseWidthNs, tripleSpec)
+            val tap2MatchesTriple = spikeMatchesSpec(secondTapPeakMag, secondTapJerk, secondTapPulseWidthNs, tripleSpec)
+            val tap3MatchesTriple = spikeMatchesSpec(tapPeakMag, tapJerk, tapPulseWidthNs, tripleSpec)
             val interval12Valid = secondTapIntervalFromFirstNs in tripleSpec.minIntervalNs..tripleSpec.maxIntervalNs &&
                 secondTapQuietGapNs >= tripleSpec.minQuietValleyNs
             val interval23Valid = deltaFromSecondNs in tripleSpec.minIntervalNs..tripleSpec.maxIntervalNs &&
                 precedingQuietNs >= tripleSpec.minQuietValleyNs
 
             if (tap1MatchesTriple && tap2MatchesTriple && tap3MatchesTriple && interval12Valid && interval23Valid) {
+                val avgGapMs = ((secondTapIntervalFromFirstNs + deltaFromSecondNs) / 2L) / 1_000_000L
+                val telemetry = BackTapEvalTelemetry(
+                    peakMagMps2 = trioMinPeak,
+                    minPeakFloorMps2 = tripleSpec.minPeakMps2,
+                    intervalMs = avgGapMs,
+                    peakGyroRadPerSec = trioGyro,
+                    tolerance = activeTolerance,
+                    gesture = BackTapDebugGesture.TRIPLE,
+                )
                 clearSequenceState()
-                cooldownUntilNs = confirmTimestampNs + COOLDOWN_NS
-                return SampleResult(event = TapEvent.TRIPLE_TAP, cancelPendingDoubleTap = true)
+                cooldownUntilNs = confirmTimestampNs + refractoryNs
+                return SampleResult(
+                    event = TapEvent.TRIPLE_TAP,
+                    cancelPendingDoubleTap = true,
+                    telemetry = telemetry,
+                )
             }
-            return SampleResult(event = TapEvent.NONE)
+
+            val failReason = when {
+                !tap1MatchesTriple || !tap2MatchesTriple || !tap3MatchesTriple -> "Too soft"
+                else -> "Rhythm mismatch"
+            }
+            return SampleResult(
+                event = TapEvent.NONE,
+                debugRejection = BackTapDebugRecord(
+                    telemetry = BackTapEvalTelemetry(
+                        peakMagMps2 = trioMinPeak,
+                        minPeakFloorMps2 = tripleSpec.minPeakMps2,
+                        intervalMs = deltaFromSecondMs,
+                        peakGyroRadPerSec = trioGyro,
+                        tolerance = activeTolerance,
+                        gesture = BackTapDebugGesture.TRIPLE,
+                    ),
+                    verdict = BackTapDebugVerdict.FAIL,
+                    reason = failReason,
+                ),
+            )
+        }
+
+        // Safety cleanup: if triple tap was disabled while a pending 2nd tap existed, clear stale 2nd tap
+        if (secondTapPeakNs >= 0L && tripleSpec == null) {
+            clearSequenceState()
         }
 
         // Case 2: No active first tap yet
@@ -655,9 +836,10 @@ class BackTapSignalProcessor(
             recordFirstTap(
                 tapPeakNs = tapPeakNs,
                 tapDecayNs = tapDecayNs,
-                tapPeakZ = tapPeakZ,
+                tapPeakMag = tapPeakMag,
                 tapJerk = tapJerk,
                 tapPulseWidthNs = tapPulseWidthNs,
+                tapGyro = tapGyro,
                 initialQuietAfterTapNs = initialQuietAfterTapNs,
             )
             return SampleResult(event = TapEvent.NONE)
@@ -665,6 +847,10 @@ class BackTapSignalProcessor(
 
         // Case 3: Have 1st tap, evaluating 2nd tap
         val deltaFromFirstNs = tapPeakNs - firstTapPeakNs
+        val deltaFromFirstMs = deltaFromFirstNs / 1_000_000L
+        val pairGyro = max(firstTapGyro, tapGyro)
+        val pairMinPeak = min(firstTapPeakMag, tapPeakMag)
+
         val minAllowedIntervalNs = if (tripleSpec != null) {
             min(doubleSpec.minIntervalNs, tripleSpec.minIntervalNs)
         } else {
@@ -678,62 +864,122 @@ class BackTapSignalProcessor(
 
         if (deltaFromFirstNs < minAllowedIntervalNs) {
             // Mechanical bounce floor: ignore without advancing firstTap
-            return SampleResult(event = TapEvent.NONE)
+            return SampleResult(
+                event = TapEvent.NONE,
+                debugRejection = BackTapDebugRecord(
+                    telemetry = BackTapEvalTelemetry(
+                        peakMagMps2 = pairMinPeak,
+                        minPeakFloorMps2 = doubleSpec.minPeakMps2,
+                        intervalMs = deltaFromFirstMs,
+                        peakGyroRadPerSec = pairGyro,
+                        tolerance = activeTolerance,
+                        gesture = BackTapDebugGesture.DOUBLE,
+                    ),
+                    verdict = BackTapDebugVerdict.FAIL,
+                    reason = "Rhythm mismatch",
+                ),
+            )
         }
 
         if (deltaFromFirstNs > maxAllowedIntervalNs) {
             // Previous tap expired; promote this tap to the new first tap
+            val debugRec = if (deltaFromFirstMs <= 1_500L) {
+                BackTapDebugRecord(
+                    telemetry = BackTapEvalTelemetry(
+                        peakMagMps2 = pairMinPeak,
+                        minPeakFloorMps2 = doubleSpec.minPeakMps2,
+                        intervalMs = deltaFromFirstMs,
+                        peakGyroRadPerSec = pairGyro,
+                        tolerance = activeTolerance,
+                        gesture = BackTapDebugGesture.DOUBLE,
+                    ),
+                    verdict = BackTapDebugVerdict.FAIL,
+                    reason = "Rhythm mismatch",
+                )
+            } else {
+                null
+            }
             recordFirstTap(
                 tapPeakNs = tapPeakNs,
                 tapDecayNs = tapDecayNs,
-                tapPeakZ = tapPeakZ,
+                tapPeakMag = tapPeakMag,
                 tapJerk = tapJerk,
                 tapPulseWidthNs = tapPulseWidthNs,
+                tapGyro = tapGyro,
                 initialQuietAfterTapNs = initialQuietAfterTapNs,
             )
-            return SampleResult(event = TapEvent.NONE)
+            return SampleResult(event = TapEvent.NONE, debugRejection = debugRec)
         }
 
-        val matchesDouble = spikeMatchesSpec(firstTapPeakZ, firstTapJerk, firstTapPulseWidthNs, doubleSpec) &&
-            spikeMatchesSpec(tapPeakZ, tapJerk, tapPulseWidthNs, doubleSpec) &&
-            deltaFromFirstNs in doubleSpec.minIntervalNs..doubleSpec.maxIntervalNs &&
-            precedingQuietNs >= doubleSpec.minQuietValleyNs
+        val tap1MatchesDouble = spikeMatchesSpec(firstTapPeakMag, firstTapJerk, firstTapPulseWidthNs, doubleSpec)
+        val tap2MatchesDouble = spikeMatchesSpec(tapPeakMag, tapJerk, tapPulseWidthNs, doubleSpec)
+        val intervalMatchesDouble = deltaFromFirstNs in doubleSpec.minIntervalNs..doubleSpec.maxIntervalNs
+        val quietMatchesDouble = precedingQuietNs >= doubleSpec.minQuietValleyNs
+        val matchesDouble = tap1MatchesDouble && tap2MatchesDouble && intervalMatchesDouble && quietMatchesDouble
 
         val matchesTriplePrefix = tripleSpec != null &&
-            spikeMatchesSpec(firstTapPeakZ, firstTapJerk, firstTapPulseWidthNs, tripleSpec) &&
-            spikeMatchesSpec(tapPeakZ, tapJerk, tapPulseWidthNs, tripleSpec) &&
+            spikeMatchesSpec(firstTapPeakMag, firstTapJerk, firstTapPulseWidthNs, tripleSpec) &&
+            spikeMatchesSpec(tapPeakMag, tapJerk, tapPulseWidthNs, tripleSpec) &&
             deltaFromFirstNs in tripleSpec.minIntervalNs..tripleSpec.maxIntervalNs &&
             precedingQuietNs >= tripleSpec.minQuietValleyNs
+
+        val pairTelemetry = BackTapEvalTelemetry(
+            peakMagMps2 = pairMinPeak,
+            minPeakFloorMps2 = doubleSpec.minPeakMps2,
+            intervalMs = deltaFromFirstMs,
+            peakGyroRadPerSec = pairGyro,
+            tolerance = activeTolerance,
+            gesture = BackTapDebugGesture.DOUBLE,
+        )
 
         return when {
             matchesDouble && tripleSpec == null -> {
                 clearSequenceState()
-                cooldownUntilNs = confirmTimestampNs + COOLDOWN_NS
-                SampleResult(event = TapEvent.DOUBLE_TAP)
+                cooldownUntilNs = confirmTimestampNs + refractoryNs
+                SampleResult(
+                    event = TapEvent.DOUBLE_TAP,
+                    telemetry = pairTelemetry,
+                )
             }
             tripleSpec != null && (matchesDouble || matchesTriplePrefix) -> {
                 secondTapPeakNs = tapPeakNs
-                secondTapPeakZ = tapPeakZ
+                secondTapPeakMag = tapPeakMag
                 secondTapJerk = tapJerk
                 secondTapPulseWidthNs = tapPulseWidthNs
+                secondTapGyro = tapGyro
                 secondTapIntervalFromFirstNs = deltaFromFirstNs
                 secondTapQuietGapNs = precedingQuietNs
                 pendingDoubleTapQualified = matchesDouble
+                pendingDoubleTapTelemetry = pairTelemetry
                 lastTapDecayNs = tapDecayNs
                 maxQuietRunSinceLastTapNs = initialQuietAfterTapNs
-                SampleResult(event = TapEvent.PENDING_DOUBLE_TAP)
+                SampleResult(
+                    event = TapEvent.PENDING_DOUBLE_TAP,
+                    telemetry = pairTelemetry,
+                )
             }
             else -> {
-                // Did not satisfy quiet valley or paired profile criteria: promote to fresh first tap
+                val failReason = when {
+                    !tap1MatchesDouble || !tap2MatchesDouble -> "Too soft"
+                    else -> "Rhythm mismatch"
+                }
                 recordFirstTap(
                     tapPeakNs = tapPeakNs,
                     tapDecayNs = tapDecayNs,
-                    tapPeakZ = tapPeakZ,
+                    tapPeakMag = tapPeakMag,
                     tapJerk = tapJerk,
                     tapPulseWidthNs = tapPulseWidthNs,
+                    tapGyro = tapGyro,
                     initialQuietAfterTapNs = initialQuietAfterTapNs,
                 )
-                SampleResult(event = TapEvent.NONE)
+                SampleResult(
+                    event = TapEvent.NONE,
+                    debugRejection = BackTapDebugRecord(
+                        telemetry = pairTelemetry,
+                        verdict = BackTapDebugVerdict.FAIL,
+                        reason = failReason,
+                    ),
+                )
             }
         }
     }
@@ -741,17 +987,20 @@ class BackTapSignalProcessor(
     private fun recordFirstTap(
         tapPeakNs: Long,
         tapDecayNs: Long,
-        tapPeakZ: Float,
+        tapPeakMag: Float,
         tapJerk: Float,
         tapPulseWidthNs: Long,
+        tapGyro: Float,
         initialQuietAfterTapNs: Long,
     ) {
         firstTapPeakNs = tapPeakNs
-        firstTapPeakZ = tapPeakZ
+        firstTapPeakMag = tapPeakMag
         firstTapJerk = tapJerk
         firstTapPulseWidthNs = tapPulseWidthNs
+        firstTapGyro = tapGyro
         secondTapPeakNs = -1L
         pendingDoubleTapQualified = false
+        pendingDoubleTapTelemetry = null
         lastTapDecayNs = tapDecayNs
         maxQuietRunSinceLastTapNs = initialQuietAfterTapNs
     }
@@ -759,29 +1008,113 @@ class BackTapSignalProcessor(
     private fun checkPendingDoubleTapExpiry(
         timestampNs: Long,
         tripleSpec: EffectiveGestureSpec?,
-    ): TapEvent {
-        if (secondTapPeakNs < 0L) return TapEvent.NONE
+        activeTolerance: BackTapTolerance,
+    ): SampleResult {
+        if (secondTapPeakNs < 0L) return SampleResult(event = TapEvent.NONE)
         val waitWindowNs = tripleSpec?.maxIntervalNs
-            ?: resolveSpec(tripleTapProfile, tolerance, expectedTapCount = 3).maxIntervalNs
+            ?: resolveSpec(tripleTapProfile, activeTolerance, expectedTapCount = 3).maxIntervalNs
         if ((timestampNs - secondTapPeakNs) > waitWindowNs) {
             val shouldFireDouble = pendingDoubleTapQualified
+            val savedTelemetry = pendingDoubleTapTelemetry
             val expiredEndNs = secondTapPeakNs + waitWindowNs
             clearSequenceState()
             if (shouldFireDouble) {
-                cooldownUntilNs = expiredEndNs + COOLDOWN_NS
-                return TapEvent.DOUBLE_TAP
+                cooldownUntilNs = expiredEndNs + activeTolerance.refractoryCooldownMs * 1_000_000L
+                return SampleResult(
+                    event = TapEvent.DOUBLE_TAP,
+                    cancelPendingDoubleTap = true,
+                    telemetry = savedTelemetry,
+                )
             }
         }
-        return TapEvent.NONE
+        return SampleResult(event = TapEvent.NONE)
     }
+
+    private fun recordMotionBucket(timestampNs: Long, mag: Float, isTapActive: Boolean) {
+        if (curBucketStartNs < 0L) {
+            curBucketStartNs = timestampNs
+            curBucketMaxMag = mag
+            curBucketHasTap = isTapActive
+            return
+        }
+        if ((timestampNs - curBucketStartNs) >= MOTION_BUCKET_DURATION_NS) {
+            motionBucketEndNs[motionBucketWriteIndex] = timestampNs
+            motionBucketMaxMag[motionBucketWriteIndex] = curBucketMaxMag
+            motionBucketHasTap[motionBucketWriteIndex] = curBucketHasTap
+            motionBucketWriteIndex = (motionBucketWriteIndex + 1) % MOTION_BUCKET_COUNT
+            if (motionBucketCount < MOTION_BUCKET_COUNT) {
+                motionBucketCount += 1
+            }
+            curBucketStartNs = timestampNs
+            curBucketMaxMag = mag
+            curBucketHasTap = isTapActive
+        } else {
+            if (mag > curBucketMaxMag) curBucketMaxMag = mag
+            if (isTapActive) curBucketHasTap = true
+        }
+    }
+
+    /**
+     * Checks whether sustained ambient walking/shaking motion preceded [pulseStartNs],
+     * explicitly ignoring tap-active buckets so real taps never self-lockout.
+     */
+    private fun evaluateMotionLockout(
+        nowNs: Long,
+        pulseStartNs: Long,
+        tolerance: BackTapTolerance,
+    ): Boolean {
+        if (motionLockoutUntilNs > 0L && nowNs < motionLockoutUntilNs) {
+            return true
+        }
+        val windowStart = pulseStartNs - MOTION_LOOKBACK_START_NS
+        val windowEnd = pulseStartNs - MOTION_LOOKBACK_END_NS
+        var bucketSum = 0f
+        var ambientCount = 0
+        var activeCount = 0
+        for (i in 0 until motionBucketCount) {
+            val endTs = motionBucketEndNs[i]
+            if (endTs in windowStart..windowEnd && !motionBucketHasTap[i]) {
+                val bucketMag = motionBucketMaxMag[i]
+                bucketSum += bucketMag
+                ambientCount += 1
+                if (bucketMag >= MOTION_ACTIVE_BUCKET_FLOOR_MPS2) {
+                    activeCount += 1
+                }
+            }
+        }
+        if (ambientCount < MOTION_MIN_AMBIENT_BUCKETS) return false
+        val avgAmbient = bucketSum / ambientCount.toFloat()
+        val activeDuty = activeCount.toFloat() / ambientCount.toFloat()
+        if (avgAmbient > tolerance.motionEnergyCeilingMps2 && activeDuty >= tolerance.motionDutyCeiling) {
+            motionLockoutUntilNs = nowNs + tolerance.motionLockoutMs * 1_000_000L
+            return true
+        }
+        return false
+    }
+
+    private fun pendingIntervalMsForDebug(nowPeakNs: Long): Long? {
+        return when {
+            secondTapPeakNs >= 0L -> ((nowPeakNs - secondTapPeakNs) / 1_000_000L).takeIf { it in 0L..2_000L }
+            firstTapPeakNs >= 0L -> ((nowPeakNs - firstTapPeakNs) / 1_000_000L).takeIf { it in 0L..2_000L }
+            else -> null
+        }
+    }
+
+    private fun targetGestureForDebug(): BackTapDebugGesture =
+        if (secondTapPeakNs >= 0L && waitForTripleTap) {
+            BackTapDebugGesture.TRIPLE
+        } else {
+            BackTapDebugGesture.DOUBLE
+        }
 
     private fun peakGyroInWindow(nowNs: Long): Float {
         if (gyroCount == 0) return 0f
         var peak = 0f
         val minTimestampNs = nowNs - GYRO_WINDOW_NS
+        val maxTimestampNs = nowNs + GYRO_FUTURE_SLACK_NS
         for (i in 0 until gyroCount) {
             val ts = gyroTimestampsNs[i]
-            if (ts in minTimestampNs..nowNs) {
+            if (ts in minTimestampNs..maxTimestampNs) {
                 val mag = gyroMagnitudes[i]
                 if (mag > peak) {
                     peak = mag
@@ -796,8 +1129,8 @@ class BackTapSignalProcessor(
         pulseRejectedBroad = false
         pulseBaseStartNs = -1L
         pulsePeakNs = -1L
+        pulsePeakMag = 0f
         pulsePeakAbsZ = 0f
-        pulsePeakLateral = 0f
         pulseMaxJerk = 0f
         pulseMaxGyro = 0f
         pulseDecayStartNs = -1L
@@ -806,16 +1139,19 @@ class BackTapSignalProcessor(
 
     private fun clearSequenceState() {
         firstTapPeakNs = -1L
-        firstTapPeakZ = 0f
+        firstTapPeakMag = 0f
         firstTapJerk = 0f
         firstTapPulseWidthNs = 0L
+        firstTapGyro = 0f
         secondTapPeakNs = -1L
-        secondTapPeakZ = 0f
+        secondTapPeakMag = 0f
         secondTapJerk = 0f
         secondTapPulseWidthNs = 0L
+        secondTapGyro = 0f
         secondTapIntervalFromFirstNs = 0L
         secondTapQuietGapNs = 0L
         pendingDoubleTapQualified = false
+        pendingDoubleTapTelemetry = null
         lastTapDecayNs = -1L
         maxQuietRunSinceLastTapNs = 0L
     }
@@ -832,6 +1168,9 @@ class BackTapDetector(
     initialTripleProfile: BackTapCalibrationProfile? = null,
     initialTolerance: BackTapTolerance = BackTapTolerance.BALANCED,
     initialWaitForTripleTap: Boolean = false,
+    private val enableDebugLogging: Boolean = false,
+    private val onDoubleTapTelemetry: ((BackTapEvalTelemetry) -> Unit)? = null,
+    private val onTripleTapTelemetry: ((BackTapEvalTelemetry) -> Unit)? = null,
     private val onDoubleTap: () -> Unit,
     private val onTripleTap: () -> Unit = {},
 ) : SensorEventListener {
@@ -847,16 +1186,10 @@ class BackTapDetector(
         sensorManager?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
 
     private val rawAccelerometerSensor: Sensor? =
-        if (linearAccelerationSensor == null) {
-            sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        } else {
-            null
-        }
+        sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
-    private val activeAccelerationSensor: Sensor? =
-        linearAccelerationSensor ?: rawAccelerometerSensor
-
-    private val usesRawAccelerometerFallback: Boolean =
+    @Volatile
+    private var usesRawAccelerometerFallback: Boolean =
         linearAccelerationSensor == null && rawAccelerometerSensor != null
 
     private val gyroscopeSensor: Sensor? =
@@ -872,32 +1205,53 @@ class BackTapDetector(
         initialGyroscopeEnabled = gyroscopeSensor != null,
     )
 
+    private val stateLock = Any()
+
     @Volatile
     var doubleTapProfile: BackTapCalibrationProfile? = initialDoubleProfile
         set(value) {
-            field = value
-            signalProcessor.doubleTapProfile = value
+            synchronized(stateLock) {
+                field = value
+                signalProcessor.doubleTapProfile = value
+            }
         }
 
     @Volatile
     var tripleTapProfile: BackTapCalibrationProfile? = initialTripleProfile
         set(value) {
-            field = value
-            signalProcessor.tripleTapProfile = value
+            synchronized(stateLock) {
+                field = value
+                signalProcessor.tripleTapProfile = value
+            }
         }
 
     @Volatile
     var tolerance: BackTapTolerance = initialTolerance
         set(value) {
-            field = value
-            signalProcessor.tolerance = value
+            synchronized(stateLock) {
+                field = value
+                signalProcessor.tolerance = value
+            }
         }
 
     @Volatile
     var waitForTripleTap: Boolean = initialWaitForTripleTap
         set(value) {
-            field = value
-            signalProcessor.waitForTripleTap = value
+            val pendingToCancel: Runnable?
+            synchronized(stateLock) {
+                val changed = field != value
+                field = value
+                signalProcessor.waitForTripleTap = value
+                if (changed && !value) {
+                    signalProcessor.resetSequenceOnly()
+                    pendingDoubleTapToken += 1L
+                    pendingToCancel = pendingDoubleTapRunnable
+                    pendingDoubleTapRunnable = null
+                } else {
+                    pendingToCancel = null
+                }
+            }
+            pendingToCancel?.let { mainHandler.removeCallbacks(it) }
         }
 
     @Volatile
@@ -905,23 +1259,58 @@ class BackTapDetector(
         private set
 
     val isSensorAvailable: Boolean
-        get() = activeAccelerationSensor != null
+        get() = linearAccelerationSensor != null || rawAccelerometerSensor != null
 
-    private val stateLock = Any()
     private var sensorThread: HandlerThread? = null
     private var sensorHandler: Handler? = null
     private var pendingDoubleTapToken: Long = 0L
     private var pendingDoubleTapRunnable: Runnable? = null
 
     /**
+     * Atomically pushes updated settings into the live processor without tearing down sensors,
+     * clearing any stale pending triple-tap wait when triple-tap is turned off.
+     */
+    fun updateConfiguration(
+        doubleProfile: BackTapCalibrationProfile?,
+        tripleProfile: BackTapCalibrationProfile?,
+        tolerance: BackTapTolerance,
+        waitForTripleTap: Boolean,
+    ) {
+        val pendingToCancel: Runnable?
+        synchronized(stateLock) {
+            val profileChanged = this.doubleTapProfile != doubleProfile ||
+                this.tripleTapProfile != tripleProfile
+            val waitTurnedOff = this.waitForTripleTap && !waitForTripleTap
+            this.doubleTapProfile = doubleProfile
+            this.tripleTapProfile = tripleProfile
+            this.tolerance = tolerance
+            this.waitForTripleTap = waitForTripleTap
+            signalProcessor.doubleTapProfile = doubleProfile
+            signalProcessor.tripleTapProfile = tripleProfile
+            signalProcessor.tolerance = tolerance
+            signalProcessor.waitForTripleTap = waitForTripleTap
+            if (profileChanged || waitTurnedOff) {
+                signalProcessor.resetSequenceOnly()
+                pendingDoubleTapToken += 1L
+                pendingToCancel = pendingDoubleTapRunnable
+                pendingDoubleTapRunnable = null
+            } else {
+                pendingToCancel = null
+            }
+        }
+        pendingToCancel?.let { mainHandler.removeCallbacks(it) }
+    }
+
+    /**
      * Registers high-rate (~200 Hz / 5000 us) acceleration and gyroscope listeners on a
      * dedicated background [HandlerThread].
-     * Gracefully skips gyro gating only if the device has no gyroscope.
+     * Gracefully falls back to raw accelerometer if linear acceleration is unavailable or fails
+     * registration, and skips gyro gating only if the device has no gyroscope.
      * Idempotent: calling when already started returns true without re-registering.
      */
     fun start(): Boolean {
         val manager = sensorManager ?: return false
-        val accelSensor = activeAccelerationSensor ?: return false
+        if (linearAccelerationSensor == null && rawAccelerometerSensor == null) return false
         val pendingToCancel: Runnable?
         var threadToQuitOnFailure: HandlerThread? = null
         val registered: Boolean
@@ -930,18 +1319,34 @@ class BackTapDetector(
             pendingToCancel = resetStateLocked()
             val thread = HandlerThread("BackTapSensorThread").apply { start() }
             val handler = Handler(thread.looper)
-            val accelRegistered = runCatching {
-                manager.registerListener(this, accelSensor, SENSOR_SAMPLING_PERIOD_US, handler)
-            }.getOrDefault(false)
-            if (!accelRegistered) {
+
+            val linearRegistered = linearAccelerationSensor?.let { sensor ->
+                runCatching {
+                    manager.registerListener(this, sensor, SENSOR_SAMPLING_PERIOD_US, handler)
+                }.getOrDefault(false)
+            } ?: false
+
+            val rawRegistered = if (!linearRegistered) {
+                rawAccelerometerSensor?.let { sensor ->
+                    runCatching {
+                        manager.registerListener(this, sensor, SENSOR_SAMPLING_PERIOD_US, handler)
+                    }.getOrDefault(false)
+                } ?: false
+            } else {
+                false
+            }
+
+            if (!linearRegistered && !rawRegistered) {
                 threadToQuitOnFailure = thread
                 sensorThread = null
                 sensorHandler = null
+                usesRawAccelerometerFallback = false
                 isRunning = false
                 registered = false
             } else {
                 sensorThread = thread
                 sensorHandler = handler
+                usesRawAccelerometerFallback = !linearRegistered && rawRegistered
                 val gyroRegistered = gyroscopeSensor?.let { gyro ->
                     runCatching {
                         manager.registerListener(this, gyro, SENSOR_SAMPLING_PERIOD_US, handler)
@@ -985,7 +1390,7 @@ class BackTapDetector(
         val x = event.values[0]
         val y = event.values[1]
         val z = event.values[2]
-        if (x.isNaN() || x.isInfinite() || y.isNaN() || y.isInfinite() || z.isNaN() || z.isInfinite()) {
+        if (!x.isFinite() || !y.isFinite() || !z.isFinite()) {
             return
         }
         when (event.sensor?.type) {
@@ -1000,13 +1405,15 @@ class BackTapDetector(
                 }
             }
             Sensor.TYPE_LINEAR_ACCELERATION -> {
-                handleAccelerationSample(
-                    timestampNs = event.timestamp,
-                    ax = x,
-                    ay = y,
-                    az = z,
-                    isRawAccelerometer = false,
-                )
+                if (!usesRawAccelerometerFallback) {
+                    handleAccelerationSample(
+                        timestampNs = event.timestamp,
+                        ax = x,
+                        ay = y,
+                        az = z,
+                        isRawAccelerometer = false,
+                    )
+                }
             }
             Sensor.TYPE_ACCELEROMETER -> {
                 if (usesRawAccelerometerFallback) {
@@ -1065,17 +1472,47 @@ class BackTapDetector(
 
         runnableToCancel?.let { mainHandler.removeCallbacks(it) }
 
+        if (enableDebugLogging && ENABLE_BACK_TAP_DEBUG) {
+            result.debugRejection?.let { rec ->
+                BackTapDebugLog.record(
+                    peakMagMps2 = rec.telemetry.peakMagMps2,
+                    minPeakFloorMps2 = rec.telemetry.minPeakFloorMps2,
+                    intervalMs = rec.telemetry.intervalMs,
+                    peakGyroRadPerSec = rec.telemetry.peakGyroRadPerSec,
+                    tolerance = rec.telemetry.tolerance,
+                    gesture = rec.telemetry.gesture,
+                    verdict = rec.verdict,
+                    reason = rec.reason,
+                )
+            }
+            if (result.event == BackTapSignalProcessor.TapEvent.PENDING_DOUBLE_TAP) {
+                result.telemetry?.let { t ->
+                    BackTapDebugLog.record(
+                        peakMagMps2 = t.peakMagMps2,
+                        minPeakFloorMps2 = t.minPeakFloorMps2,
+                        intervalMs = t.intervalMs,
+                        peakGyroRadPerSec = t.peakGyroRadPerSec,
+                        tolerance = t.tolerance,
+                        gesture = BackTapDebugGesture.DOUBLE,
+                        verdict = BackTapDebugVerdict.WAIT,
+                        reason = "Waiting for 3rd tap",
+                    )
+                }
+            }
+        }
+
         if (scheduleDoubleTapWait) {
             val runnable = Runnable {
-                var shouldFire = false
+                var expiredTelemetry: BackTapEvalTelemetry? = null
                 synchronized(stateLock) {
                     if (pendingDoubleTapToken == scheduledToken) {
                         pendingDoubleTapRunnable = null
                         pendingDoubleTapToken += 1L
-                        shouldFire = signalProcessor.forceExpirePendingDoubleTap()
+                        expiredTelemetry = signalProcessor.forceExpirePendingDoubleTapWithTelemetry()
                     }
                 }
-                if (shouldFire) {
+                expiredTelemetry?.let { telemetry ->
+                    onDoubleTapTelemetry?.invoke(telemetry)
                     onDoubleTap()
                 }
             }
@@ -1094,8 +1531,14 @@ class BackTapDetector(
         }
 
         when (result.event) {
-            BackTapSignalProcessor.TapEvent.TRIPLE_TAP -> dispatchOnMain(onTripleTap)
-            BackTapSignalProcessor.TapEvent.DOUBLE_TAP -> dispatchOnMain(onDoubleTap)
+            BackTapSignalProcessor.TapEvent.TRIPLE_TAP -> dispatchOnMain {
+                result.telemetry?.let { onTripleTapTelemetry?.invoke(it) }
+                onTripleTap()
+            }
+            BackTapSignalProcessor.TapEvent.DOUBLE_TAP -> dispatchOnMain {
+                result.telemetry?.let { onDoubleTapTelemetry?.invoke(it) }
+                onDoubleTap()
+            }
             else -> Unit
         }
     }

@@ -344,6 +344,9 @@ fun BackTapSettingsContent(
         onSelectTolerance = onSetTolerance,
     )
 
+    // 7.5) Easily removable 6-event live diagnostic readout (gated by ENABLE_BACK_TAP_DEBUG)
+    BackTapDebugSection()
+
     Spacer(modifier = Modifier.height(12.dp))
 
     // 8) Helper note reminding user to disable Android's native Quick Tap
