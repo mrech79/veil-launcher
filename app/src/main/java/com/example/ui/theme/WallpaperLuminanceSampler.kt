@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
 import com.example.data.WallpaperConfigStore
 import com.example.model.WallpaperKind
+import com.example.wallpaper.TopLuminanceWeatherRules
 import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,9 +55,18 @@ class WallpaperLuminanceSampler {
     var revision by mutableIntStateOf(0)
         private set
 
+    /**
+     * Cached top-40% wallpaper luminance (`0.0f..1.0f`) computed separately from full-photo
+     * and UI top-center luminance whenever the active wallpaper refreshes.
+     */
+    var topSkyLuminance by mutableFloatStateOf(DEFAULT_DARK_LUMINANCE)
+        private set
+
     constructor(context: Context) {
         this.context = context.applicationContext
-        this.fallbackLuminance = readWallpaperColorsLuminance(this.context)
+        val fallback = readWallpaperColorsLuminance(this.context)
+        this.fallbackLuminance = fallback
+        this.topSkyLuminance = fallback
     }
 
     /**
@@ -68,6 +79,7 @@ class WallpaperLuminanceSampler {
         this.context = null
         this.sampledBitmap = testBitmap
         this.fallbackLuminance = fallbackLuminance.coerceIn(0f, 1f)
+        this.topSkyLuminance = sampleTop40Luminance()
     }
 
     val hasSampledBitmap: Boolean
@@ -87,8 +99,24 @@ class WallpaperLuminanceSampler {
         }
         sampledBitmap = result.first
         fallbackLuminance = result.second
+        topSkyLuminance = sampleTop40Luminance()
         revision++
         return sampleTopCenterLuminance()
+    }
+
+    /**
+     * Computes average relative luminance (`0f..1f`) strictly from the top 40% of the active
+     * wallpaper bitmap, falling back to [fallbackLuminance] when no bitmap is available.
+     */
+    fun sampleTop40Luminance(): Float {
+        val bitmap = sampledBitmap
+        if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+            return fallbackLuminance
+        }
+        val topBottom = (bitmap.height * TopLuminanceWeatherRules.TOP_LUMINANCE_REGION_FRACTION)
+            .roundToInt()
+            .coerceIn(1, bitmap.height)
+        return averageLuminanceInRect(bitmap, 0, 0, bitmap.width, topBottom)
     }
 
     /**
@@ -318,6 +346,10 @@ class WallpaperLuminanceSampler {
                         return frameBmp to sampleFullBitmapLuminance(frameBmp)
                     }
                 }
+            }
+
+            WallpaperKind.DARK_GRADIENT -> {
+                return null to 0.06f
             }
 
             else -> Unit

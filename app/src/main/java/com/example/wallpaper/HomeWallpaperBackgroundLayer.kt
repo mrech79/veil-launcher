@@ -254,6 +254,85 @@ fun AdaptiveNightDimmingOverlay(
     )
 }
 
+/**
+ * Computes and remembers a cached top-40% luminance (`0.0f..1.0f`) for the active [WallpaperSlotSpec]
+ * off the main thread whenever the active wallpaper changes, keeping it separate from full-photo
+ * brightness scoring. Automatically reflects active Adaptive Night Dimming when [hubState] is supplied.
+ */
+@Composable
+fun rememberActiveTopLuminance(
+    spec: WallpaperSlotSpec,
+    fallbackTopLuminance: Float = TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE,
+    hubState: WallpaperHubState? = null,
+    weatherState: WeatherState = WeatherState.Loading,
+): Float {
+    val bgPhotoPath = spec.seasonalConfig?.backgroundPhotoPath
+    val atmospherePreset = spec.seasonalConfig?.atmospherePreset
+    var rawTopLuminance by remember(spec.kind, spec.mediaPath, bgPhotoPath, atmospherePreset, spec.updatedAtMs) {
+        mutableFloatStateOf(
+            when (spec.kind) {
+                WallpaperKind.DARK_GRADIENT -> 0.06f
+                WallpaperKind.SYSTEM -> fallbackTopLuminance.coerceIn(0f, 1f)
+                else -> fallbackTopLuminance.coerceIn(0f, 1f)
+            },
+        )
+    }
+
+    LaunchedEffect(spec.kind, spec.mediaPath, bgPhotoPath, atmospherePreset, spec.updatedAtMs, fallbackTopLuminance) {
+        val computed = when (spec.kind) {
+            WallpaperKind.DARK_GRADIENT -> 0.06f
+            WallpaperKind.SYSTEM -> fallbackTopLuminance.coerceIn(0f, 1f)
+            WallpaperKind.PHOTO -> {
+                val path = spec.mediaPath
+                if (path != null) {
+                    withContext(Dispatchers.IO) { WallpaperBrightnessScorer.scorePhotoTopLuminance(path) }
+                } else {
+                    fallbackTopLuminance.coerceIn(0f, 1f)
+                }
+            }
+            WallpaperKind.VIDEO -> {
+                val path = spec.mediaPath
+                if (path != null) {
+                    withContext(Dispatchers.IO) { WallpaperBrightnessScorer.scoreVideoTopLuminance(path) }
+                } else {
+                    fallbackTopLuminance.coerceIn(0f, 1f)
+                }
+            }
+            WallpaperKind.SEASONAL_VIDEO -> {
+                when {
+                    bgPhotoPath != null ->
+                        withContext(Dispatchers.IO) { WallpaperBrightnessScorer.scorePhotoTopLuminance(bgPhotoPath) }
+                    spec.mediaPath != null ->
+                        withContext(Dispatchers.IO) { WallpaperBrightnessScorer.scoreVideoTopLuminance(spec.mediaPath) }
+                    else -> 0.10f
+                }
+            }
+            else -> fallbackTopLuminance.coerceIn(0f, 1f)
+        }
+        rawTopLuminance = computed
+    }
+
+    val activeBrightnessScore = if (hubState != null) {
+        AdaptiveNightDimming.resolveActiveBrightnessScore(spec, hubState)
+    } else {
+        null
+    }
+    if (activeBrightnessScore == null || activeBrightnessScore < AdaptiveNightDimming.BRIGHTNESS_THRESHOLD) {
+        return rawTopLuminance
+    }
+    val (sunriseMinutes, sunsetMinutes) = SeasonalDynamicWeatherMapper.resolveSunMinutes(
+        weatherState = weatherState,
+        cachedSunriseMinutes = hubState?.cachedSunriseMinutes,
+        cachedSunsetMinutes = hubState?.cachedSunsetMinutes,
+    )
+    val nightStrength = AdaptiveNightDimming.computeDimmingStrength(
+        brightnessScore = activeBrightnessScore,
+        sunriseMinutes = sunriseMinutes,
+        sunsetMinutes = sunsetMinutes,
+    )
+    return TopLuminanceWeatherRules.applyAdaptiveNightDimming(rawTopLuminance, nightStrength)
+}
+
 @Composable
 fun SeasonalLiveCanvas(
     config: SeasonalWallpaperConfig,
@@ -268,13 +347,18 @@ fun SeasonalLiveCanvas(
 ) {
     val context = LocalContext.current
     var bgBitmap by remember(config.backgroundPhotoPath, maxDecodeDimensionPx) { mutableStateOf<Bitmap?>(null) }
+    var bgTopLuminance by remember(config.backgroundPhotoPath, maxDecodeDimensionPx) { mutableStateOf<Float?>(null) }
     LaunchedEffect(config.backgroundPhotoPath, maxDecodeDimensionPx) {
-        bgBitmap = withContext(Dispatchers.IO) {
-            val path = config.backgroundPhotoPath ?: return@withContext null
+        val (decoded, topLuma) = withContext(Dispatchers.IO) {
+            val path = config.backgroundPhotoPath ?: return@withContext null to null
             val maxDim = (maxDecodeDimensionPx ?: context.resources.displayMetrics.heightPixels)
                 .coerceIn(128, 2200)
-            WallpaperMediaManager.decodeScaledBitmapFromFile(path, maxDim)
+            val bmp = WallpaperMediaManager.decodeScaledBitmapFromFile(path, maxDim)
+            val luma = bmp?.let { WallpaperBrightnessScorer.computeTopRegionLuminance(it) }
+            bmp to luma
         }
+        bgBitmap = decoded
+        bgTopLuminance = topLuma
     }
 
     val engine = remember { SeasonalWallpaperEngine() }
@@ -315,6 +399,7 @@ fun SeasonalLiveCanvas(
             sunsetMinutes = sunsetMinutes,
             twilightOffsetMinutes = twilightOffsetMinutes,
         )
+        engine.configureTopLuminance(bgTopLuminance)
         engine.configure(config, w, h, isLockScreen = isLockScreen)
         val dt = if (frameTickNanos != 0L && frameTickNanos != lastAppliedTickNanos) {
             lastAppliedTickNanos = frameTickNanos

@@ -84,6 +84,7 @@ import com.example.model.WallpaperSlotSpec
 import com.example.model.WallpaperSourceKind
 import com.example.model.WallpaperTarget
 import com.example.model.WeatherState
+import com.example.ui.theme.LocalWallpaperLuminanceSampler
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
@@ -92,7 +93,9 @@ import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
+import com.example.wallpaper.TopLuminanceWeatherRules
 import com.example.wallpaper.WallpaperSpecCanvas
+import com.example.wallpaper.rememberActiveTopLuminance
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1019,6 +1022,14 @@ private fun DynamicWeatherEffectsCard(
                                 .border(1.dp, accentColor.copy(alpha = 0.55f), LiveWeatherThumbShape)
                                 .testTag("wallpaper_dynamic_live_preview"),
                         ) {
+                            val previewFallbackTopLuma = LocalWallpaperLuminanceSampler.current?.topSkyLuminance
+                                ?: TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
+                            val previewTopLuminance = rememberActiveTopLuminance(
+                                spec = previewBackdropSpec,
+                                fallbackTopLuminance = previewFallbackTopLuma,
+                                hubState = hubState,
+                                weatherState = weatherState,
+                            )
                             WallpaperSpecCanvas(
                                 spec = previewBackdropSpec,
                                 isPlaying = isPreviewAnimating,
@@ -1035,6 +1046,7 @@ private fun DynamicWeatherEffectsCard(
                                 sunriseTimeIso = weatherTimeMeta.sunriseTimeIso,
                                 sunsetTimeIso = weatherTimeMeta.sunsetTimeIso,
                                 isPreviewOverride = isPreviewOverride,
+                                topLuminance = previewTopLuminance,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -1590,6 +1602,14 @@ private fun WallpaperSlotPreviewCard(
                 }
 
                 if (weatherOverlayProfile != null) {
+                    val cardFallbackTopLuma = LocalWallpaperLuminanceSampler.current?.topSkyLuminance
+                        ?: TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
+                    val cardTopLuminance = rememberActiveTopLuminance(
+                        spec = spec,
+                        fallbackTopLuminance = cardFallbackTopLuma,
+                        hubState = hubState,
+                        weatherState = weatherState,
+                    )
                     DynamicWeatherOverlay(
                         profile = weatherOverlayProfile,
                         enabled = isPreviewAnimating,
@@ -1599,6 +1619,7 @@ private fun WallpaperSlotPreviewCard(
                         sunsetTimeIso = weatherTimeMeta.sunsetTimeIso,
                         isPreviewOverride = weatherOverlayIsPreviewOverride,
                         isLockScreen = isLockScreen,
+                        topLuminance = cardTopLuminance,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

@@ -80,6 +80,7 @@ class VeilWallpaperService : WallpaperService() {
         private var mediaPlayer: MediaPlayer? = null
         private var staticBitmap: Bitmap? = null
         private var seasonalBgBitmap: Bitmap? = null
+        private var seasonalBgTopLuminance: Float? = null
         private val staticNightDimmingPass = AdaptiveNightDimmingCanvasPass()
         private var lastStaticNightDimmingStrength: Float = -1f
         private val staticDimmingRefreshRunnable = object : Runnable {
@@ -178,6 +179,7 @@ class VeilWallpaperService : WallpaperService() {
                 surfaceHeight = height.coerceAtLeast(1)
                 activeSpec.seasonalConfig?.let {
                     configureEngineAdaptiveNightDimming(activeSpec)
+                    seasonalEngine.configureTopLuminance(seasonalBgTopLuminance)
                     seasonalEngine.configure(
                         config = it,
                         width = surfaceWidth,
@@ -420,6 +422,7 @@ class VeilWallpaperService : WallpaperService() {
             if (sameSeasonalStream) {
                 synchronized(renderLock) {
                     configureEngineAdaptiveNightDimming(spec)
+                    seasonalEngine.configureTopLuminance(seasonalBgTopLuminance)
                     seasonalEngine.configure(
                         config = seasonal,
                         width = surfaceWidth,
@@ -442,7 +445,11 @@ class VeilWallpaperService : WallpaperService() {
                 seasonalBgBitmap = seasonal.backgroundPhotoPath?.let { path ->
                     WallpaperMediaManager.decodeScaledBitmapFromFile(path, max(surfaceWidth, surfaceHeight))
                 }
+                seasonalBgTopLuminance = seasonalBgBitmap?.let {
+                    WallpaperBrightnessScorer.computeTopRegionLuminance(it)
+                }
                 configureEngineAdaptiveNightDimming(spec)
+                seasonalEngine.configureTopLuminance(seasonalBgTopLuminance)
                 seasonalEngine.resetSimulation(
                     config = seasonal,
                     width = surfaceWidth,
@@ -484,7 +491,11 @@ class VeilWallpaperService : WallpaperService() {
                             seasonalBgBitmap = fallbackSeasonal.backgroundPhotoPath?.let { p ->
                                 WallpaperMediaManager.decodeScaledBitmapFromFile(p, max(surfaceWidth, surfaceHeight))
                             }
+                            seasonalBgTopLuminance = seasonalBgBitmap?.let {
+                                WallpaperBrightnessScorer.computeTopRegionLuminance(it)
+                            }
                             configureEngineAdaptiveNightDimming(activeSpec)
+                            seasonalEngine.configureTopLuminance(seasonalBgTopLuminance)
                             seasonalEngine.resetSimulation(
                                 config = fallbackSeasonal,
                                 width = surfaceWidth,
@@ -643,6 +654,7 @@ class VeilWallpaperService : WallpaperService() {
             staticBitmap = null
             seasonalBgBitmap?.let { if (!it.isRecycled) it.recycle() }
             seasonalBgBitmap = null
+            seasonalBgTopLuminance = null
         }
 
         private fun WallpaperSlotSpec.isRealTimeSeasonal(): Boolean =

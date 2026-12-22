@@ -743,8 +743,10 @@ object WallpaperMediaManager {
         val bgBitmap = config.backgroundPhotoPath?.let { path ->
             decodeScaledBitmapFromFile(path, max(encodeW, encodeH) * 2)
         }
+        val bgTopLuminance = bgBitmap?.let { WallpaperBrightnessScorer.computeTopRegionLuminance(it) }
 
         val engine = SeasonalWallpaperEngine().apply {
+            configureTopLuminance(bgTopLuminance)
             configure(config, encodeW, encodeH)
         }
 

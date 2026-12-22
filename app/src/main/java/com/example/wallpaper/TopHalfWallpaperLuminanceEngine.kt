@@ -1,0 +1,485 @@
+package com.example.wallpaper
+
+import android.graphics.Color
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+/**
+ * Dynamic atmospheric weather scaling profile derived from the top-40% luminance
+ * (`topLuminance` in `0.0f..1.0f`) of the active wallpaper.
+ *
+ * Bright sky wallpapers receive fuller atmospheric density, opacity, and lighter cloud tints;
+ * dark wallpapers automatically scale down overlay density/opacity and shift tints darker so
+ * scenes remain crisp and unwashed.
+ */
+data class TopLuminanceWeatherProfile(
+    val topLuminance: Float,
+    /** Smoothly normalized sky brightness factor (`0f` very dark .. `1f` bright sky). */
+    val skyBrightnessFactor: Float,
+    /** Scales active fraction of organic cloud wisps/puffs (`0.40f..1.00f`). */
+    val cloudDensityScale: Float,
+    /** Scales overall cloud wisp/puff opacity (`0.28f..1.00f`). */
+    val cloudOpacityScale: Float,
+    /** Scales upper-sky slate tint wash behind Clouds (`0.22f..1.00f`). */
+    val cloudWashOpacityScale: Float,
+    /** `0f` = deep muted night-slate cloud tint, `1f` = airy daylight cumulus tint. */
+    val cloudTintBrightness: Float,
+    /** Scales active fraction of Overcast cloud billows (`0.40f..1.00f`). */
+    val overcastDensityScale: Float,
+    /** Scales Overcast canopy wash and cloud opacity (`0.28f..1.00f`). */
+    val overcastOpacityScale: Float,
+    /** `0f` = deeper muted charcoal-slate, `1f` = fuller brooding slate tint. */
+    val overcastTintBrightness: Float,
+    /** Preserves Fog's misty look with only a very slight reduction on dark skies (`0.84f..1.00f`). */
+    val fogOpacityScale: Float,
+    /** Gently softens Fog mist brightness on very dark skies (`0.88f..1.00f`). */
+    val fogTintBrightness: Float,
+    /** Restrains Dusk wash/glow on dark wallpapers while staying rich on bright skies (`0.56f..1.00f`). */
+    val duskOpacityScale: Float,
+    /** Gentle top-luminance scaling for other upper-sky atmosphere tints (`0.52f..1.00f`). */
+    val generalSkyTintScale: Float,
+)
+
+/**
+ * Single soft feathered lobe inside an organic cloud wisp or cumulus puff.
+ */
+data class OrganicCloudLobe(
+    val dxNorm: Float,
+    val dyNorm: Float,
+    val rxScale: Float,
+    val ryScale: Float,
+    val alphaScale: Float,
+    val isHighlight: Boolean = false,
+    val angleOffsetDeg: Float = 0f,
+)
+
+/**
+ * Varied-scale organic drifting cloud wisp/puff definition replacing horizontal row stripes.
+ */
+data class OrganicCloudSpec(
+    val phaseX: Double,
+    val speedX: Double,
+    val yNorm: Float,
+    val widthNorm: Float,
+    val heightNorm: Float,
+    val alpha: Float,
+    val angleDeg: Float,
+    val layerIndex: Int,
+    val isWisp: Boolean,
+    /** Normalized rank (`0f..0.86f`) used for smooth top-luminance density culling. */
+    val densityRank: Float,
+    val bobPeriodSec: Double,
+    val bobPhase: Double,
+    val lobes: List<OrganicCloudLobe>,
+)
+
+/**
+ * Centralized top-half wallpaper luminance rules engine and organic cloud/shader builders shared
+ * by [SeasonalWallpaperEngine] and [com.example.ui.components.DynamicWeatherOverlay].
+ */
+object TopLuminanceWeatherRules {
+
+    const val TOP_LUMINANCE_REGION_FRACTION = 0.40f
+    const val DEFAULT_TOP_LUMINANCE = 0.35f
+    const val DARK_SKY_LUMINANCE_FLOOR = 0.08f
+    const val BRIGHT_SKY_LUMINANCE_CEIL = 0.70f
+    const val TINT_BUCKET_COUNT = 16
+
+    /** Wider, softer vertical fade bounds shared by refined Overcast & Dusk rules. */
+    const val CLOUD_FEATHER_FADE_START = 0.26f
+    const val CLOUD_FEATHER_FADE_END = 0.56f
+    const val OVERCAST_CANOPY_FADE_END = 0.64f
+    const val DUSK_VERTICAL_BLEND_END = 0.78f
+
+    fun evaluate(topLuminance: Float): TopLuminanceWeatherProfile {
+        val luma = if (topLuminance.isFinite()) topLuminance.coerceIn(0f, 1f) else DEFAULT_TOP_LUMINANCE
+        val skyBright = smoothstep(DARK_SKY_LUMINANCE_FLOOR, BRIGHT_SKY_LUMINANCE_CEIL, luma)
+        return TopLuminanceWeatherProfile(
+            topLuminance = luma,
+            skyBrightnessFactor = skyBright,
+            cloudDensityScale = lerp(0.40f, 1.00f, skyBright),
+            cloudOpacityScale = lerp(0.28f, 1.00f, skyBright),
+            cloudWashOpacityScale = lerp(0.22f, 1.00f, skyBright),
+            cloudTintBrightness = skyBright,
+            overcastDensityScale = lerp(0.40f, 1.00f, skyBright),
+            overcastOpacityScale = lerp(0.28f, 1.00f, skyBright),
+            overcastTintBrightness = skyBright,
+            fogOpacityScale = lerp(0.84f, 1.00f, skyBright),
+            fogTintBrightness = lerp(0.88f, 1.00f, skyBright),
+            duskOpacityScale = lerp(0.56f, 1.00f, skyBright),
+            generalSkyTintScale = lerp(0.52f, 1.00f, skyBright),
+        )
+    }
+
+    /**
+     * Adjusts raw top-40% wallpaper luminance when Adaptive Night Dimming is actively darkening
+     * a bright photo at night, preventing bright daytime overlays over a night-dimmed sky.
+     */
+    fun applyAdaptiveNightDimming(rawTopLuminance: Float, adaptiveNightStrength: Float): Float {
+        val luma = if (rawTopLuminance.isFinite()) rawTopLuminance.coerceIn(0f, 1f) else DEFAULT_TOP_LUMINANCE
+        val dim = adaptiveNightStrength.coerceIn(0f, 1f)
+        return (luma * (1f - 0.50f * dim)).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Smooth visibility weight (`0f..1f`) for an organic cloud formation at [densityRank]
+     * given the current [densityScale] from [TopLuminanceWeatherProfile].
+     */
+    fun computeDensityWeight(densityRank: Float, densityScale: Float): Float =
+        1f - smoothstep(densityScale - 0.14f, densityScale + 0.10f, densityRank)
+
+    fun quantizeTintBucket(tintBrightness: Float): Int =
+        (tintBrightness.coerceIn(0f, 1f) * (TINT_BUCKET_COUNT - 1)).roundToInt()
+            .coerceIn(0, TINT_BUCKET_COUNT - 1)
+
+    fun bucketToTintFraction(bucket: Int): Float =
+        (bucket.coerceIn(0, TINT_BUCKET_COUNT - 1)).toFloat() / (TINT_BUCKET_COUNT - 1).toFloat()
+
+    fun lerpRgb(darkRgb: Int, brightRgb: Int, t: Float): Int {
+        val f = t.coerceIn(0f, 1f)
+        val r = (Color.red(darkRgb) + (Color.red(brightRgb) - Color.red(darkRgb)) * f).roundToInt().coerceIn(0, 255)
+        val g = (Color.green(darkRgb) + (Color.green(brightRgb) - Color.green(darkRgb)) * f).roundToInt().coerceIn(0, 255)
+        val b = (Color.blue(darkRgb) + (Color.blue(brightRgb) - Color.blue(darkRgb)) * f).roundToInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
+    }
+
+    fun scaleRgb(rgb: Int, factor: Float): Int {
+        val f = factor.coerceIn(0f, 1.25f)
+        val r = (Color.red(rgb) * f).roundToInt().coerceIn(0, 255)
+        val g = (Color.green(rgb) * f).roundToInt().coerceIn(0, 255)
+        val b = (Color.blue(rgb) * f).roundToInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
+    }
+
+    /**
+     * Ultra-feathered radial shader for organic cloud puffs so overlapping lobes melt smoothly
+     * into the upper sky without hard oval edges or horizontal stripe artifacts.
+     */
+    fun makeFeatheredPuffRadial(rgb: Int): RadialGradient {
+        val base = rgb and 0x00FFFFFF
+        return RadialGradient(
+            0f,
+            0f,
+            1f,
+            intArrayOf(
+                (0xE0 shl 24) or base,
+                (0xA4 shl 24) or base,
+                (0x46 shl 24) or base,
+                (0x10 shl 24) or base,
+                base,
+            ),
+            floatArrayOf(0f, 0.34f, 0.66f, 0.86f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+
+    /**
+     * Ultra-soft radial shader for airy sky wisps and delicate cloud veils.
+     */
+    fun makeFeatheredWispRadial(rgb: Int): RadialGradient {
+        val base = rgb and 0x00FFFFFF
+        return RadialGradient(
+            0f,
+            0f,
+            1f,
+            intArrayOf(
+                (0xCC shl 24) or base,
+                (0x78 shl 24) or base,
+                (0x2A shl 24) or base,
+                (0x08 shl 24) or base,
+                base,
+            ),
+            floatArrayOf(0f, 0.30f, 0.62f, 0.84f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+
+    /**
+     * Soft shadowed underside radial shader for subtle volumetric cloud depth.
+     */
+    fun makeFeatheredShadowRadial(rgb: Int): RadialGradient {
+        val base = rgb and 0x00FFFFFF
+        return RadialGradient(
+            0f,
+            0f,
+            1f,
+            intArrayOf(
+                (0xB8 shl 24) or base,
+                (0x6C shl 24) or base,
+                (0x22 shl 24) or base,
+                base,
+            ),
+            floatArrayOf(0f, 0.36f, 0.68f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+
+    /**
+     * Builds tint-adaptive Clouds shader sets (body, highlight, shadow, wisp) interpolated between
+     * dark night-slate and bright daylight cumulus tones.
+     */
+    fun buildAdaptiveCloudShaders(tintBrightness: Float): AdaptiveCloudShaderSet {
+        val t = tintBrightness.coerceIn(0f, 1f)
+        val body = arrayOf(
+            makeFeatheredPuffRadial(lerpRgb(0xFF2C384A.toInt(), 0xFFB8C7D8.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF243040.toInt(), 0xFFA2B4C8.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF1D2736.toInt(), 0xFF8CA0B6.toInt(), t)),
+        )
+        val highlight = arrayOf(
+            makeFeatheredPuffRadial(lerpRgb(0xFF47586E.toInt(), 0xFFEDF4FB.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF3C4C61.toInt(), 0xFFDAE6F2.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF324154.toInt(), 0xFFC5D5E4.toInt(), t)),
+        )
+        val shadow = arrayOf(
+            makeFeatheredShadowRadial(lerpRgb(0xFF17202D.toInt(), 0xFF7D90A6.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF121A26.toInt(), 0xFF667A92.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF0E141E.toInt(), 0xFF53667D.toInt(), t)),
+        )
+        val wisp = arrayOf(
+            makeFeatheredWispRadial(lerpRgb(0xFF3B4B60.toInt(), 0xFFE3ECF5.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF303F52.toInt(), 0xFFCEDCEB.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF273446.toInt(), 0xFFB7C8DA.toInt(), t)),
+        )
+        return AdaptiveCloudShaderSet(
+            bodyShaders = body,
+            highlightShaders = highlight,
+            shadowShaders = shadow,
+            wispShaders = wisp,
+        )
+    }
+
+    /**
+     * Builds tint-adaptive Overcast / Pre-Storm brooding cloud shader sets that stay restrained
+     * and dark-tinted on dark wallpapers while retaining depth on bright skies.
+     */
+    fun buildAdaptiveOvercastShaders(tintBrightness: Float): AdaptiveCloudShaderSet {
+        val t = tintBrightness.coerceIn(0f, 1f)
+        val body = arrayOf(
+            makeFeatheredPuffRadial(lerpRgb(0xFF171E28.toInt(), 0xFF3B4756.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF121821.toInt(), 0xFF2E3947.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF0D1219.toInt(), 0xFF222B37.toInt(), t)),
+        )
+        val highlight = arrayOf(
+            makeFeatheredPuffRadial(lerpRgb(0xFF283342.toInt(), 0xFF5C6C7F.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF202A37.toInt(), 0xFF4C5B6E.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF19212C.toInt(), 0xFF3B4859.toInt(), t)),
+        )
+        val shadow = arrayOf(
+            makeFeatheredShadowRadial(lerpRgb(0xFF0A0E14.toInt(), 0xFF1A222D.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF080B10.toInt(), 0xFF141B24.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF06090D.toInt(), 0xFF0E141C.toInt(), t)),
+        )
+        val wisp = arrayOf(
+            makeFeatheredWispRadial(lerpRgb(0xFF202A36.toInt(), 0xFF4F5E70.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF18202B.toInt(), 0xFF3E4B5B.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF121821.toInt(), 0xFF2F3B4A.toInt(), t)),
+        )
+        return AdaptiveCloudShaderSet(
+            bodyShaders = body,
+            highlightShaders = highlight,
+            shadowShaders = shadow,
+            wispShaders = wisp,
+        )
+    }
+
+    /**
+     * Generates organic, varied-scale drifting cloud wisps and cumulus puffs distributed
+     * non-uniformly across the upper sky (golden-ratio vertical dispersion) to eliminate the
+     * legacy 3-horizontal-stripe pattern.
+     */
+    fun buildOrganicClouds(
+        seed: Int,
+        isOvercastCanopy: Boolean,
+    ): List<OrganicCloudSpec> = buildList {
+        val rng = Random(seed)
+        val count = if (isOvercastCanopy) 16 else 15
+        val goldenRatio = 0.61803398875f
+
+        for (idx in 0 until count) {
+            // Quasi-random golden-ratio vertical scatter breaks up any horizontal row banding.
+            val yFrac = ((idx * goldenRatio + 0.13f + rng.nextFloat() * 0.11f) % 1f)
+            val yNorm = if (isOvercastCanopy) {
+                0.025f + yFrac * 0.34f
+            } else {
+                0.035f + yFrac * 0.35f
+            }
+
+            // Mix 3 varied-scale archetypes: airy wisps, organic billowy puffs, and small drifting tufts.
+            val archetype = idx % 3
+            val isWisp = archetype == 0
+            val isSmallTuft = archetype == 2
+
+            val widthNorm = when {
+                isWisp -> if (isOvercastCanopy) {
+                    0.26f + rng.nextFloat() * 0.18f
+                } else {
+                    0.22f + rng.nextFloat() * 0.16f
+                }
+                isSmallTuft -> if (isOvercastCanopy) {
+                    0.14f + rng.nextFloat() * 0.10f
+                } else {
+                    0.11f + rng.nextFloat() * 0.08f
+                }
+                else -> if (isOvercastCanopy) {
+                    0.22f + rng.nextFloat() * 0.16f
+                } else {
+                    0.16f + rng.nextFloat() * 0.15f
+                }
+            }
+
+            val heightNorm = when {
+                isWisp -> if (isOvercastCanopy) {
+                    0.038f + rng.nextFloat() * 0.024f
+                } else {
+                    0.028f + rng.nextFloat() * 0.020f
+                }
+                isSmallTuft -> if (isOvercastCanopy) {
+                    0.044f + rng.nextFloat() * 0.024f
+                } else {
+                    0.034f + rng.nextFloat() * 0.022f
+                }
+                else -> if (isOvercastCanopy) {
+                    0.060f + rng.nextFloat() * 0.036f
+                } else {
+                    0.050f + rng.nextFloat() * 0.038f
+                }
+            }
+
+            val speedBase = when {
+                isWisp -> 0.008 + rng.nextDouble() * 0.008
+                isSmallTuft -> 0.020 + rng.nextDouble() * 0.015
+                else -> 0.013 + rng.nextDouble() * 0.013
+            }
+            val speedX = if (isOvercastCanopy) speedBase * 1.25 else speedBase
+
+            val alpha = when {
+                isWisp -> if (isOvercastCanopy) {
+                    0.34f + rng.nextFloat() * 0.16f
+                } else {
+                    0.24f + rng.nextFloat() * 0.14f
+                }
+                isSmallTuft -> if (isOvercastCanopy) {
+                    0.38f + rng.nextFloat() * 0.16f
+                } else {
+                    0.28f + rng.nextFloat() * 0.14f
+                }
+                else -> if (isOvercastCanopy) {
+                    0.48f + rng.nextFloat() * 0.18f
+                } else {
+                    0.36f + rng.nextFloat() * 0.16f
+                }
+            }
+
+            val angleDeg = when {
+                isWisp -> (rng.nextFloat() - 0.5f) * 14f
+                isSmallTuft -> (rng.nextFloat() - 0.5f) * 10f
+                else -> (rng.nextFloat() - 0.5f) * 7f
+            }
+
+            val asymmetry = (rng.nextFloat() - 0.5f) * 0.24f
+            val lobes = when {
+                isWisp -> listOf(
+                    OrganicCloudLobe(-0.46f, 0.06f, 0.58f, 0.48f, 0.72f, angleOffsetDeg = -4f),
+                    OrganicCloudLobe(0.04f + asymmetry * 0.5f, -0.04f, 0.76f, 0.62f, 0.92f),
+                    OrganicCloudLobe(0.48f, 0.08f, 0.54f, 0.44f, 0.66f, angleOffsetDeg = 5f),
+                    OrganicCloudLobe(-0.14f + asymmetry, -0.18f, 0.46f, 0.52f, 0.74f, isHighlight = true),
+                )
+                isSmallTuft -> listOf(
+                    OrganicCloudLobe(-0.28f, 0.08f, 0.52f, 0.62f, 0.84f),
+                    OrganicCloudLobe(0.26f, 0.06f, 0.48f, 0.58f, 0.78f),
+                    OrganicCloudLobe(asymmetry * 0.7f, -0.18f, 0.56f, 0.72f, 0.92f, isHighlight = true),
+                )
+                else -> listOf(
+                    OrganicCloudLobe(-0.04f, 0.14f, 0.78f, 0.56f, 0.84f),
+                    OrganicCloudLobe(-0.44f, 0.06f, 0.48f, 0.64f, 0.80f),
+                    OrganicCloudLobe(0.44f, 0.08f, 0.44f, 0.58f, 0.76f),
+                    OrganicCloudLobe(-0.22f + asymmetry, -0.22f, 0.46f, 0.70f, 0.88f, isHighlight = true),
+                    OrganicCloudLobe(0.18f + asymmetry, -0.28f, 0.50f, 0.76f, 0.94f, isHighlight = true),
+                    OrganicCloudLobe(0.38f - asymmetry * 0.4f, -0.10f, 0.36f, 0.56f, 0.72f, isHighlight = true),
+                )
+            }
+
+            // Interleave densityRank across archetypes so low topLuminance preserves a natural mix.
+            val rankGroup = idx / 3
+            val totalGroups = ((count + 2) / 3).coerceAtLeast(1)
+            val densityRank = ((rankGroup.toFloat() / totalGroups.toFloat()) * 0.78f + archetype * 0.04f)
+                .coerceIn(0f, 0.86f)
+
+            add(
+                OrganicCloudSpec(
+                    phaseX = ((idx / count.toDouble()) + rng.nextDouble() * (0.72 / count)) % 1.0,
+                    speedX = speedX,
+                    yNorm = yNorm,
+                    widthNorm = widthNorm,
+                    heightNorm = heightNorm,
+                    alpha = alpha,
+                    angleDeg = angleDeg,
+                    layerIndex = (yFrac * 3f).toInt().coerceIn(0, 2),
+                    isWisp = isWisp,
+                    densityRank = densityRank,
+                    bobPeriodSec = 9.5 + rng.nextDouble() * 8.5,
+                    bobPhase = rng.nextDouble() * 2.0 * PI,
+                    lobes = lobes,
+                ),
+            )
+        }
+    }
+
+    /**
+     * Generates subtle, varied-scale twilight cloud wisps for Dusk (replacing rigid oval rows).
+     */
+    fun buildOrganicDuskWisps(seed: Int): List<OrganicCloudSpec> = buildList {
+        val rng = Random(seed)
+        val count = 9
+        val goldenRatio = 0.61803398875f
+        for (idx in 0 until count) {
+            val yFrac = ((idx * goldenRatio + 0.19f + rng.nextFloat() * 0.10f) % 1f)
+            val yNorm = 0.06f + yFrac * 0.30f
+            val isWisp = idx % 2 == 0
+            val widthNorm = if (isWisp) 0.24f + rng.nextFloat() * 0.16f else 0.16f + rng.nextFloat() * 0.12f
+            val heightNorm = if (isWisp) 0.028f + rng.nextFloat() * 0.018f else 0.040f + rng.nextFloat() * 0.024f
+            val asymmetry = (rng.nextFloat() - 0.5f) * 0.20f
+            val lobes = listOf(
+                OrganicCloudLobe(-0.38f, 0.06f, 0.56f, 0.54f, 0.78f),
+                OrganicCloudLobe(0.05f + asymmetry * 0.5f, -0.04f, 0.72f, 0.66f, 0.92f),
+                OrganicCloudLobe(0.40f, 0.08f, 0.50f, 0.50f, 0.72f),
+            )
+            add(
+                OrganicCloudSpec(
+                    phaseX = ((idx / count.toDouble()) + rng.nextDouble() * 0.12) % 1.0,
+                    speedX = 0.007 + rng.nextDouble() * 0.009,
+                    yNorm = yNorm,
+                    widthNorm = widthNorm,
+                    heightNorm = heightNorm,
+                    alpha = 0.24f + rng.nextFloat() * 0.14f,
+                    angleDeg = (rng.nextFloat() - 0.5f) * 9f,
+                    layerIndex = idx % 3,
+                    isWisp = isWisp,
+                    densityRank = (idx.toFloat() / count.toFloat()) * 0.80f,
+                    bobPeriodSec = 11.0 + rng.nextDouble() * 8.0,
+                    bobPhase = rng.nextDouble() * 2.0 * PI,
+                    lobes = lobes,
+                ),
+            )
+        }
+    }
+
+    private fun lerp(start: Float, end: Float, t: Float): Float =
+        start + (end - start) * t.coerceIn(0f, 1f)
+
+    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+}
+
+class AdaptiveCloudShaderSet(
+    val bodyShaders: Array<RadialGradient>,
+    val highlightShaders: Array<RadialGradient>,
+    val shadowShaders: Array<RadialGradient>,
+    val wispShaders: Array<RadialGradient>,
+)

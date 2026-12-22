@@ -208,6 +208,8 @@ import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperLuminanceSampler
+import com.example.wallpaper.TopLuminanceWeatherRules
+import com.example.wallpaper.rememberActiveTopLuminance
 import com.example.ui.theme.UnreadFolderOrange
 import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.wallpaper.AdaptiveNightDimming
@@ -397,7 +399,15 @@ fun HomeScreen(
     var homeScreenSizePx by remember { mutableStateOf(IntSize.Zero) }
     var canvasBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     val wallpaperSampler = LocalWallpaperLuminanceSampler.current
-    LaunchedEffect(homeResumeSignal, wallpaperSampler) {
+    val homeSpecForSampler = state.preferences.homeWallpaperSpec
+    LaunchedEffect(
+        homeResumeSignal,
+        wallpaperSampler,
+        homeSpecForSampler.kind,
+        homeSpecForSampler.mediaPath,
+        homeSpecForSampler.seasonalConfig?.backgroundPhotoPath,
+        homeSpecForSampler.updatedAtMs,
+    ) {
         wallpaperSampler?.refreshAsync()
     }
     var dualButtonBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
@@ -1023,6 +1033,13 @@ fun HomeScreen(
                 sunriseTimeIso = loadedWeather?.sunriseTimeIso,
                 sunsetTimeIso = loadedWeather?.sunsetTimeIso,
             )
+            val activeTopLuminance = rememberActiveTopLuminance(
+                spec = state.preferences.homeWallpaperSpec,
+                fallbackTopLuminance = wallpaperSampler?.topSkyLuminance
+                    ?: TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE,
+                hubState = state.preferences.wallpaperHubState,
+                weatherState = state.weatherState,
+            )
             DynamicWeatherOverlay(
                 profile = weatherProfile,
                 enabled = state.preferences.dynamicWeatherWallpaperEnabled &&
@@ -1034,6 +1051,7 @@ fun HomeScreen(
                 sunriseTimeIso = loadedWeather?.sunriseTimeIso,
                 sunsetTimeIso = loadedWeather?.sunsetTimeIso,
                 isPreviewOverride = previewMode != DynamicPreviewWeatherMode.AUTO,
+                topLuminance = activeTopLuminance,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
