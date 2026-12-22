@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
@@ -73,6 +75,7 @@ import com.example.service.BackTapCalibrationRejectReason
 import com.example.service.BackTapDetector
 import com.example.service.BackTapHaptics
 import com.example.service.BackTapRecordedSample
+import com.example.service.BackTapTelemetrySnapshot
 import com.example.service.VeilNotificationListener
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
@@ -115,6 +118,9 @@ fun BackTapCalibrationDialog(
     var retryTick by remember(effectiveTapCount) { mutableIntStateOf(0) }
     var verifyCount by remember(effectiveTapCount) { mutableIntStateOf(0) }
     var verifyLit by remember(effectiveTapCount) { mutableStateOf(false) }
+    var telemetry by remember(effectiveTapCount) {
+        mutableStateOf(BackTapTelemetrySnapshot.empty())
+    }
 
     // Pre-resolved retry messages so callbacks don't need Compose context
     val msgIncompleteSingle = stringResource(R.string.back_tap_register_retry_incomplete_single, effectiveTapCount)
@@ -267,10 +273,19 @@ fun BackTapCalibrationDialog(
         }
     }
 
+    // Poll per-sensor telemetry at ~30 fps for live sparklines and frozen window inspection
+    LaunchedEffect(recorder, phase) {
+        telemetry = recorder.snapshotTelemetry()
+        while (phase != RegistrationPhase.VERIFY_LIVE) {
+            delay(33L)
+            telemetry = recorder.snapshotTelemetry()
+        }
+    }
+
     // Auto-advance from Sample 1 confirmation pause -> Sample 2 capture
     LaunchedEffect(phase) {
         if (phase == RegistrationPhase.TRANSITION_TO_SAMPLE_2) {
-            delay(650L)
+            delay(1150L)
             activeTapDots = 0
             phase = RegistrationPhase.SAMPLE_2
         }
@@ -338,6 +353,7 @@ fun BackTapCalibrationDialog(
     }
 
     val resetRegistration = {
+        recorder.resetSessionPeaks()
         sample1 = null
         savedProfile = null
         activeTapDots = 0
@@ -345,6 +361,7 @@ fun BackTapCalibrationDialog(
         verifyCount = 0
         verifyLit = false
         phase = RegistrationPhase.SAMPLE_1
+        telemetry = recorder.snapshotTelemetry()
     }
 
     VeilDialog(
@@ -434,18 +451,25 @@ fun BackTapCalibrationDialog(
             }
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // Enrollment Ring Visual
-        val ringCd = stringResource(R.string.cd_back_tap_register_ring)
-        Box(
-            contentAlignment = Alignment.Center,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(148.dp)
-                .semantics { contentDescription = ringCd },
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
         ) {
-            Canvas(modifier = Modifier.size(144.dp)) {
+            // Compact Enrollment Ring Visual
+            val ringCd = stringResource(R.string.cd_back_tap_register_ring)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .semantics { contentDescription = ringCd },
+            ) {
+                Canvas(modifier = Modifier.size(100.dp)) {
                 val center = Offset(size.width / 2f, size.height / 2f)
                 val outerRadius = size.minDimension / 2f - 8.dp.toPx()
 
@@ -507,12 +531,12 @@ fun BackTapCalibrationDialog(
                 contentDescription = null,
                 tint = ringColor,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(34.dp)
                     .scale(iconScale),
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Tap Cadence Dots (during Sample 1 & Sample 2) or Verification Status
         if (phase != RegistrationPhase.VERIFY_LIVE) {
@@ -547,7 +571,7 @@ fun BackTapCalibrationDialog(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
         }
 
         // Primary Instruction / Status Prompt
@@ -641,10 +665,17 @@ fun BackTapCalibrationDialog(
             }
         }
 
+        // Per-Sensor Live / Frozen Waveform Lanes
+        Spacer(modifier = Modifier.height(12.dp))
+        BackTapWaveformPanel(
+            telemetry = telemetry,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
         // Calibrated Signature Summary Card on Final Verification Step
         val completedProfile = savedProfile
         if (phase == RegistrationPhase.VERIFY_LIVE && completedProfile != null) {
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             VeilCard(
                 tier = VeilSurfaceTier.SUBTLE,
                 shape = RoundedCornerShape(14.dp),
@@ -720,8 +751,9 @@ fun BackTapCalibrationDialog(
                 }
             }
         }
+        }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Bottom Action Controls
         if (phase == RegistrationPhase.VERIFY_LIVE) {
