@@ -824,6 +824,7 @@ internal fun PinnedOpenFolderOverlay(
                             nextAlarmText = state.nextAlarmText,
                             clockStyleId = state.preferences.clockStyleId,
                             clockTimeColorMode = state.preferences.clockTimeColorMode,
+                            clockOverlapLayout = state.preferences.clockOverlapLayout,
                             clockPrimaryFontFamily = state.preferences.clockPrimaryFontFamily,
                             clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
                             clockTextAlignment = state.preferences.clockTextAlignment,

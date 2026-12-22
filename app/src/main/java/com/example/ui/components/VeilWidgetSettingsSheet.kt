@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.FormatAlignRight
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewColumn
+import androidx.compose.material.icons.outlined.ViewStream
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.BuiltInWidgetId
+import com.example.model.ClockOverlapLayout
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
 import com.example.model.ClockTimeColorMode
@@ -92,6 +95,7 @@ private data class ResolvedWidgetStyleState(
     val textAlignment: String,
     val fontScale: Float,
     val clockTimeColorMode: String,
+    val clockOverlapLayout: String,
 )
 
 private fun defaultBackgroundModeFor(
@@ -126,6 +130,7 @@ private fun resolveTargetWidgetStyleState(
             ClockWidgetDefaults.MAX_FONT_SCALE,
         ),
         clockTimeColorMode = ClockTimeColorMode.normalize(prefs.clockTimeColorMode),
+        clockOverlapLayout = ClockOverlapLayout.normalize(prefs.clockOverlapLayout),
     )
 
     is WidgetSettingsTarget.BuiltInHeaderStackPage -> {
@@ -145,6 +150,7 @@ private fun resolveTargetWidgetStyleState(
                 ClockWidgetDefaults.MAX_FONT_SCALE,
             ),
             clockTimeColorMode = ClockTimeColorMode.normalize(page.clockTimeColorMode ?: prefs.clockTimeColorMode),
+            clockOverlapLayout = ClockOverlapLayout.normalize(page.clockOverlapLayout ?: prefs.clockOverlapLayout),
         )
     }
 
@@ -179,6 +185,9 @@ private fun resolveTargetWidgetStyleState(
                 .coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE),
             clockTimeColorMode = ClockTimeColorMode.normalize(
                 page.clockTimeColorMode ?: slot.clockTimeColorMode ?: prefs.clockTimeColorMode,
+            ),
+            clockOverlapLayout = ClockOverlapLayout.normalize(
+                page.clockOverlapLayout ?: slot.clockOverlapLayout ?: prefs.clockOverlapLayout,
             ),
         )
     }
@@ -215,6 +224,9 @@ private fun resolveTargetWidgetStyleState(
                 .coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE),
             clockTimeColorMode = ClockTimeColorMode.normalize(
                 page.clockTimeColorMode ?: slot.clockTimeColorMode ?: prefs.clockTimeColorMode,
+            ),
+            clockOverlapLayout = ClockOverlapLayout.normalize(
+                page.clockOverlapLayout ?: slot.clockOverlapLayout ?: prefs.clockOverlapLayout,
             ),
         )
     }
@@ -259,6 +271,7 @@ fun VeilWidgetSettingsSheet(
         textAlignment: String?,
         fontScale: Float?,
         clockTimeColorMode: String?,
+        clockOverlapLayout: String?,
     ) -> Unit,
     onSetShowWeatherCityName: (Boolean) -> Unit = {},
     onSetShowWeatherTopScrim: (Boolean) -> Unit = {},
@@ -476,6 +489,7 @@ fun VeilWidgetSettingsSheet(
                                     previewScale = if (isClockWidget) 0.72f else 0.86f,
                                     fontScale = activeStyle.fontScale,
                                     clockTimeColorMode = activeStyle.clockTimeColorMode,
+                                    clockOverlapLayout = activeStyle.clockOverlapLayout,
                                 )
                             }
 
@@ -484,18 +498,26 @@ fun VeilWidgetSettingsSheet(
                                 WidgetBackgroundStyleSelector(
                                     selectedMode = activeStyle.backgroundMode,
                                     onSelectMode = { mode ->
-                                        onUpdateStyle(activeTarget, null, mode, null, null, null, null, null, null)
+                                        onUpdateStyle(activeTarget, null, mode, null, null, null, null, null, null, null)
                                     },
                                 )
                             }
 
                             if (isStackedOverlapClockStyle) {
                                 Spacer(modifier = Modifier.height(16.dp))
+                                ClockOverlapLayoutSelector(
+                                    selectedLayout = activeStyle.clockOverlapLayout,
+                                    accentColor = accentColor,
+                                    onSelectLayout = { layout ->
+                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, null, layout)
+                                    },
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
                                 ClockTimeColorModeSelector(
                                     selectedMode = activeStyle.clockTimeColorMode,
                                     accentColor = accentColor,
                                     onSelectMode = { mode ->
-                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, mode)
+                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, mode, null)
                                     },
                                 )
                             }
@@ -545,7 +567,7 @@ fun VeilWidgetSettingsSheet(
                                         onValueChange = { raw ->
                                             val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
                                                 .coerceIn(0f, 1f)
-                                            onUpdateStyle(activeTarget, null, null, snapped, null, null, null, null, null)
+                                            onUpdateStyle(activeTarget, null, null, snapped, null, null, null, null, null, null)
                                         },
                                         valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
                                         steps = 19,
@@ -568,7 +590,7 @@ fun VeilWidgetSettingsSheet(
                                     selectedAlignment = activeStyle.textAlignment,
                                     accentColor = accentColor,
                                     onSelectAlignment = { alignment ->
-                                        onUpdateStyle(activeTarget, null, null, null, null, null, alignment, null, null)
+                                        onUpdateStyle(activeTarget, null, null, null, null, null, alignment, null, null, null)
                                     },
                                 )
                             }
@@ -892,6 +914,87 @@ private fun ClockTimeColorModeSelector(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onSelectMode(mode) }
                         .testTag("clock_time_color_mode_$mode"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) accentColor else mutedColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) accentColor else contentColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClockOverlapLayoutSelector(
+    selectedLayout: String,
+    accentColor: Color,
+    onSelectLayout: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val containerTintColor = contentColor.copy(alpha = 0.08f)
+    val options = listOf(
+        Triple(
+            ClockOverlapLayout.HORIZONTAL,
+            stringResource(R.string.clock_overlap_layout_horizontal),
+            Icons.Outlined.ViewColumn,
+        ),
+        Triple(
+            ClockOverlapLayout.VERTICAL,
+            stringResource(R.string.clock_overlap_layout_vertical),
+            Icons.Outlined.ViewStream,
+        ),
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.clock_overlap_layout_label),
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor,
+        )
+        Text(
+            text = stringResource(R.string.clock_overlap_layout_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = mutedColor,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            options.forEach { (layout, label, icon) ->
+                val selected = selectedLayout == layout
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) accentColor.copy(alpha = 0.20f) else containerTintColor,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) accentColor else hairlineStrongColor,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectLayout(layout) }
+                        .testTag("clock_overlap_layout_$layout"),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

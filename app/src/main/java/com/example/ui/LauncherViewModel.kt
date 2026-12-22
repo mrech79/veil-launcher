@@ -3516,6 +3516,10 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setClockTimeColorMode(mode) }
     }
 
+    fun setClockOverlapLayout(layout: String) {
+        viewModelScope.launch { prefsRepository.setClockOverlapLayout(layout) }
+    }
+
     fun updateEditingWidgetStyle(
         target: WidgetSettingsTarget,
         clockStyleId: String? = null,
@@ -3526,6 +3530,7 @@ class LauncherViewModel(
         textAlignment: String? = null,
         fontScale: Float? = null,
         clockTimeColorMode: String? = null,
+        clockOverlapLayout: String? = null,
     ) {
         viewModelScope.launch {
             when (target) {
@@ -3559,6 +3564,9 @@ class LauncherViewModel(
                     if (clockTimeColorMode != null) {
                         prefsRepository.setClockTimeColorMode(clockTimeColorMode)
                     }
+                    if (clockOverlapLayout != null) {
+                        prefsRepository.setClockOverlapLayout(clockOverlapLayout)
+                    }
                 }
 
                 is WidgetSettingsTarget.BuiltInHeaderStackPage -> {
@@ -3572,6 +3580,7 @@ class LauncherViewModel(
                         textAlignment = textAlignment,
                         fontScale = fontScale,
                         clockTimeColorMode = clockTimeColorMode,
+                        clockOverlapLayout = clockOverlapLayout,
                     )
                 }
 
@@ -3587,6 +3596,7 @@ class LauncherViewModel(
                         textAlignment = textAlignment,
                         fontScale = fontScale,
                         clockTimeColorMode = clockTimeColorMode,
+                        clockOverlapLayout = clockOverlapLayout,
                     )
                 }
 
@@ -3602,6 +3612,7 @@ class LauncherViewModel(
                         textAlignment = textAlignment,
                         fontScale = fontScale,
                         clockTimeColorMode = clockTimeColorMode,
+                        clockOverlapLayout = clockOverlapLayout,
                     )
                 }
             }

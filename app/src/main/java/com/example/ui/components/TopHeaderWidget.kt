@@ -127,6 +127,7 @@ import com.example.R
 import com.example.data.LauncherWidgetHost
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
+import com.example.model.ClockOverlapLayout
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
 import com.example.model.ClockTimeColorMode
@@ -369,6 +370,7 @@ fun BuiltInHeaderCard(
     nextAlarmText: String?,
     clockStyleId: String,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
+    clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
     clockPrimaryFontFamily: String,
     clockSecondaryFontFamily: String,
     clockTextAlignment: String,
@@ -771,6 +773,7 @@ fun BuiltInHeaderCard(
                         StyledClockContent(
                             clockStyleId = clockStyleId,
                             clockTimeColorMode = clockTimeColorMode,
+                            clockOverlapLayout = clockOverlapLayout,
                             timeText = timeText,
                             dateText = dateText,
                             weekdayShortText = weekdayShortText,
@@ -948,6 +951,7 @@ fun BuiltInHeaderCard(
                             nextAlarmText = nextAlarmText,
                             clockStyleId = clockStyleId,
                             clockTimeColorMode = clockTimeColorMode,
+                            clockOverlapLayout = clockOverlapLayout,
                             clockPrimaryFontFamily = clockPrimaryFontFamily,
                             clockSecondaryFontFamily = clockSecondaryFontFamily,
                             clockTextAlignment = clockTextAlignment,
@@ -1342,6 +1346,7 @@ fun BuiltInHeaderCard(
 fun StyledClockContent(
     clockStyleId: String,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
+    clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
     timeText: String,
     dateText: String,
     weekdayShortText: String,
@@ -1631,6 +1636,7 @@ fun StyledClockContent(
                     scale = scale,
                     clockTextAlignment = clockTextAlignment,
                     timeColorMode = clockTimeColorMode,
+                    layoutMode = clockOverlapLayout,
                     dateInkColor = matchedOpenColor,
                     adaptiveAccentColor = clockTokens.adaptiveAccentColor,
                     sampledWallpaperLuminance = clockTokens.sampledWallpaperLuminance,

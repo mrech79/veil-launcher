@@ -101,6 +101,7 @@ import com.example.R
 import com.example.data.LauncherWidgetHost
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
+import com.example.model.ClockOverlapLayout
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
 import com.example.model.ClockTimeColorMode
@@ -174,6 +175,7 @@ fun WidgetSlotView(
     nextAlarmText: String? = null,
     clockStyleId: String = ClockStyleId.MINIMAL,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
+    clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
     clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
@@ -580,6 +582,7 @@ fun WidgetSlotView(
                                 nextAlarmText = nextAlarmText,
                                 clockStyleId = clockStyleId,
                                 clockTimeColorMode = slot.clockTimeColorMode ?: clockTimeColorMode,
+                                clockOverlapLayout = slot.clockOverlapLayout ?: clockOverlapLayout,
                                 clockPrimaryFontFamily = clockPrimaryFontFamily,
                                 clockSecondaryFontFamily = clockSecondaryFontFamily,
                                 clockTextAlignment = clockTextAlignment,
@@ -626,6 +629,7 @@ fun WidgetSlotView(
                             nextAlarmText = nextAlarmText,
                             clockStyleId = clockStyleId,
                             clockTimeColorMode = slot.clockTimeColorMode ?: clockTimeColorMode,
+                            clockOverlapLayout = slot.clockOverlapLayout ?: clockOverlapLayout,
                             clockPrimaryFontFamily = clockPrimaryFontFamily,
                             clockSecondaryFontFamily = clockSecondaryFontFamily,
                             clockTextAlignment = clockTextAlignment,
@@ -1136,6 +1140,7 @@ fun SingleWidgetPageContent(
     nextAlarmText: String? = null,
     clockStyleId: String = ClockStyleId.MINIMAL,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
+    clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
     clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
@@ -1198,6 +1203,7 @@ fun SingleWidgetPageContent(
             nextAlarmText = nextAlarmText,
             clockStyleId = page.clockStyleId ?: clockStyleId,
             clockTimeColorMode = page.clockTimeColorMode ?: clockTimeColorMode,
+            clockOverlapLayout = page.clockOverlapLayout ?: clockOverlapLayout,
             clockPrimaryFontFamily = page.primaryFontFamily ?: clockPrimaryFontFamily,
             clockSecondaryFontFamily = page.secondaryFontFamily ?: clockSecondaryFontFamily,
             clockTextAlignment = page.textAlignment ?: clockTextAlignment,
@@ -1373,6 +1379,7 @@ private fun BuiltInMinimalWidgetCard(
     nextAlarmText: String?,
     clockStyleId: String,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
+    clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
     clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
@@ -1509,6 +1516,7 @@ private fun BuiltInMinimalWidgetCard(
                     StyledClockContent(
                         clockStyleId = clockStyleId,
                         clockTimeColorMode = clockTimeColorMode,
+                        clockOverlapLayout = clockOverlapLayout,
                         timeText = timeText,
                         dateText = dateText,
                         weekdayShortText = weekdayShortText,
@@ -1779,6 +1787,7 @@ private fun BuiltInMinimalWidgetCard(
                         StyledClockContent(
                             clockStyleId = clockStyleId,
                             clockTimeColorMode = clockTimeColorMode,
+                            clockOverlapLayout = clockOverlapLayout,
                             timeText = timeText,
                             dateText = dateText,
                             weekdayShortText = weekdayShortText,

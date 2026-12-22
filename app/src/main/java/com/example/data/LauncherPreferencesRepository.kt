@@ -18,6 +18,7 @@ import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
 import com.example.ui.theme.GlobalFontFamilyId
+import com.example.model.ClockOverlapLayout
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
 import com.example.model.ClockTimeColorMode
@@ -118,6 +119,7 @@ class LauncherPreferencesRepository(
         val SHOW_BUILTIN_WEATHER = booleanPreferencesKey("show_builtin_weather")
         val CLOCK_STYLE_ID = stringPreferencesKey("clock_style_id")
         val CLOCK_TIME_COLOR_MODE = stringPreferencesKey("clock_time_color_mode")
+        val CLOCK_OVERLAP_LAYOUT = stringPreferencesKey("clock_overlap_layout")
         val SHOW_CLOCK_ALARM = booleanPreferencesKey("show_clock_alarm")
         val SHOW_CLOCK_BATTERY = booleanPreferencesKey("show_clock_battery")
         val HEADER_TOP_OFFSET_DP = floatPreferencesKey("header_top_offset_dp")
@@ -248,15 +250,18 @@ class LauncherPreferencesRepository(
         }.orEmpty().map { slot ->
             val normalizedStyle = ClockStyleId.normalizeOptionalStyleId(slot.clockStyleId)
             val normalizedColorMode = slot.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) }
+            val normalizedOverlapLayout = slot.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) }
             val normalizedStack = slot.stackedItems.map { page ->
                 page.copy(
                     clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
                     clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
+                    clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
                 )
             }
             slot.copy(
                 clockStyleId = normalizedStyle,
                 clockTimeColorMode = normalizedColorMode,
+                clockOverlapLayout = normalizedOverlapLayout,
                 stackedItems = normalizedStack,
             )
         }
@@ -267,6 +272,7 @@ class LauncherPreferencesRepository(
             page.copy(
                 clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
                 clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
+                clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
             )
         }
 
@@ -290,6 +296,7 @@ class LauncherPreferencesRepository(
         val wasLegacyGhostBlock = rawClockStyle == ClockStyleId.LEGACY_GHOST_BLOCK
         val clockStyle = ClockStyleId.resolveActiveStyleId(rawClockStyle)
         val clockTimeColorMode = ClockTimeColorMode.normalize(prefs[Keys.CLOCK_TIME_COLOR_MODE])
+        val clockOverlapLayout = ClockOverlapLayout.normalize(prefs[Keys.CLOCK_OVERLAP_LAYOUT])
         val rawClockDarkTranslucent = prefs[Keys.CLOCK_DARK_TRANSLUCENT] ?: wasLegacyGhostBlock
         val storedWidgetAppearanceMode = prefs[Keys.WIDGET_APPEARANCE_MODE]
             ?.takeIf { it in WidgetAppearanceMode.allModes }
@@ -363,6 +370,7 @@ class LauncherPreferencesRepository(
             showBuiltInWeather = prefs[Keys.SHOW_BUILTIN_WEATHER] ?: true,
             clockStyleId = clockStyle,
             clockTimeColorMode = clockTimeColorMode,
+            clockOverlapLayout = clockOverlapLayout,
             showClockAlarm = prefs[Keys.SHOW_CLOCK_ALARM] ?: true,
             showClockBattery = prefs[Keys.SHOW_CLOCK_BATTERY] ?: true,
             headerTopOffsetDp = (prefs[Keys.HEADER_TOP_OFFSET_DP] ?: 0f).coerceIn(-160f, 960f),
@@ -703,6 +711,7 @@ class LauncherPreferencesRepository(
             showBuiltInWeather = current.showBuiltInWeather,
             clockStyleId = current.clockStyleId,
             clockTimeColorMode = current.clockTimeColorMode,
+            clockOverlapLayout = current.clockOverlapLayout,
             showClockAlarm = current.showClockAlarm,
             showClockBattery = current.showClockBattery,
             headerTopOffsetDp = current.headerTopOffsetDp,
@@ -836,10 +845,12 @@ class LauncherPreferencesRepository(
                 slot.copy(
                     clockStyleId = ClockStyleId.normalizeOptionalStyleId(slot.clockStyleId),
                     clockTimeColorMode = slot.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
+                    clockOverlapLayout = slot.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
                     stackedItems = slot.stackedItems.map { page ->
                         page.copy(
                             clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
                             clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
+                            clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
                         )
                     },
                 )
@@ -848,6 +859,7 @@ class LauncherPreferencesRepository(
                 page.copy(
                     clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
                     clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
+                    clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
                 )
             }
             prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(normalizedHeaderWidgets)
@@ -858,6 +870,7 @@ class LauncherPreferencesRepository(
             val importedLegacyGhost = parsed.clockStyleId == ClockStyleId.LEGACY_GHOST_BLOCK
             prefs[Keys.CLOCK_STYLE_ID] = ClockStyleId.resolveActiveStyleId(parsed.clockStyleId)
             prefs[Keys.CLOCK_TIME_COLOR_MODE] = ClockTimeColorMode.normalize(parsed.clockTimeColorMode)
+            prefs[Keys.CLOCK_OVERLAP_LAYOUT] = ClockOverlapLayout.normalize(parsed.clockOverlapLayout)
             prefs[Keys.SHOW_CLOCK_ALARM] = parsed.showClockAlarm
             prefs[Keys.SHOW_CLOCK_BATTERY] = parsed.showClockBattery
             prefs[Keys.HEADER_TOP_OFFSET_DP] = parsed.headerTopOffsetDp.coerceIn(-160f, 960f)
@@ -1143,6 +1156,13 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun setClockOverlapLayout(layout: String) {
+        val safe = ClockOverlapLayout.normalize(layout)
+        context.launcherDataStore.edit {
+            it[Keys.CLOCK_OVERLAP_LAYOUT] = safe
+        }
+    }
+
     suspend fun setGlobalFontFamily(fontFamily: String) {
         val safe = fontFamily.takeIf { it in GlobalFontFamilyId.allNames }
             ?: GlobalFontFamilyId.GOOGLE_SANS
@@ -1283,6 +1303,7 @@ class LauncherPreferencesRepository(
         textAlignment: String? = null,
         fontScale: Float? = null,
         clockTimeColorMode: String? = null,
+        clockOverlapLayout: String? = null,
     ): StackedWidgetPage {
         val safeStyle = clockStyleId?.let { ClockStyleId.resolveActiveStyleId(it) }
         val safeBg = backgroundMode?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
@@ -1304,6 +1325,7 @@ class LauncherPreferencesRepository(
             )
         }
         val safeColorMode = clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) }
+        val safeOverlapLayout = clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) }
         return page.copy(
             clockStyleId = safeStyle ?: page.clockStyleId,
             backgroundMode = safeBg ?: page.backgroundMode,
@@ -1313,6 +1335,7 @@ class LauncherPreferencesRepository(
             textAlignment = safeAlign ?: page.textAlignment,
             fontScale = safeFontScale ?: page.fontScale,
             clockTimeColorMode = safeColorMode ?: page.clockTimeColorMode,
+            clockOverlapLayout = safeOverlapLayout ?: page.clockOverlapLayout,
         )
     }
 
@@ -1327,6 +1350,7 @@ class LauncherPreferencesRepository(
         textAlignment: String? = null,
         fontScale: Float? = null,
         clockTimeColorMode: String? = null,
+        clockOverlapLayout: String? = null,
     ): WidgetSlotConfig {
         val pages = slot.resolvedPages()
         val targetIndex = if (pageId != null) {
@@ -1346,6 +1370,7 @@ class LauncherPreferencesRepository(
                     textAlignment = textAlignment,
                     fontScale = fontScale,
                     clockTimeColorMode = clockTimeColorMode,
+                    clockOverlapLayout = clockOverlapLayout,
                 )
             } else {
                 p
@@ -1361,6 +1386,7 @@ class LauncherPreferencesRepository(
             textAlignment = head.textAlignment,
             fontScale = head.fontScale,
             clockTimeColorMode = head.clockTimeColorMode,
+            clockOverlapLayout = head.clockOverlapLayout,
             stackedItems = if (slot.stackedItems.isNotEmpty()) updatedPages else emptyList(),
         )
     }
@@ -1376,6 +1402,7 @@ class LauncherPreferencesRepository(
         textAlignment: String? = null,
         fontScale: Float? = null,
         clockTimeColorMode: String? = null,
+        clockOverlapLayout: String? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
@@ -1393,6 +1420,7 @@ class LauncherPreferencesRepository(
                         textAlignment = textAlignment,
                         fontScale = fontScale,
                         clockTimeColorMode = clockTimeColorMode,
+                        clockOverlapLayout = clockOverlapLayout,
                     )
                 } else {
                     slot
@@ -1412,6 +1440,7 @@ class LauncherPreferencesRepository(
         textAlignment: String? = null,
         fontScale: Float? = null,
         clockTimeColorMode: String? = null,
+        clockOverlapLayout: String? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let {
@@ -1428,6 +1457,7 @@ class LauncherPreferencesRepository(
                         textAlignment = textAlignment,
                         fontScale = fontScale,
                         clockTimeColorMode = clockTimeColorMode,
+                        clockOverlapLayout = clockOverlapLayout,
                     )
                 } else {
                     page
@@ -1448,6 +1478,7 @@ class LauncherPreferencesRepository(
         textAlignment: String? = null,
         fontScale: Float? = null,
         clockTimeColorMode: String? = null,
+        clockOverlapLayout: String? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.FOLDERS_JSON]?.let {
@@ -1467,6 +1498,7 @@ class LauncherPreferencesRepository(
                             textAlignment = textAlignment,
                             fontScale = fontScale,
                             clockTimeColorMode = clockTimeColorMode,
+                            clockOverlapLayout = clockOverlapLayout,
                         ),
                     )
                 } else {

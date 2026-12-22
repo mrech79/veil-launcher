@@ -79,6 +79,7 @@ data class StackedWidgetPage(
     val textAlignment: String? = null,
     val fontScale: Float? = null,
     val clockTimeColorMode: String? = null,
+    val clockOverlapLayout: String? = null,
 )
 
 @Immutable
@@ -98,6 +99,7 @@ data class WidgetSlotConfig(
     val textAlignment: String? = null,
     val fontScale: Float? = null,
     val clockTimeColorMode: String? = null,
+    val clockOverlapLayout: String? = null,
     val stackedItems: List<StackedWidgetPage> = emptyList(),
     val isStackable: Boolean = false,
     val widthFraction: Float = 1.0f,
@@ -127,6 +129,7 @@ data class WidgetSlotConfig(
         textAlignment = textAlignment,
         fontScale = fontScale,
         clockTimeColorMode = clockTimeColorMode,
+        clockOverlapLayout = clockOverlapLayout,
     )
 
     fun resolvedPages(): List<StackedWidgetPage> {
@@ -182,6 +185,7 @@ data class WidgetSlotConfig(
             textAlignment = head.textAlignment,
             fontScale = head.fontScale,
             clockTimeColorMode = head.clockTimeColorMode,
+            clockOverlapLayout = head.clockOverlapLayout,
             stackedItems = remaining,
             isStackable = isStackable && remaining.size > 1 || isStackable,
         )
@@ -273,6 +277,19 @@ object ClockTimeColorMode {
     fun normalize(rawMode: String?): String = when (rawMode) {
         DYNAMIC -> DYNAMIC
         else -> DEFAULT
+    }
+}
+
+object ClockOverlapLayout {
+    const val HORIZONTAL = "horizontal"
+    const val VERTICAL = "vertical"
+
+    val allModes = listOf(HORIZONTAL, VERTICAL)
+
+    fun normalize(rawLayout: String?): String = when (rawLayout) {
+        HORIZONTAL -> HORIZONTAL
+        VERTICAL -> VERTICAL
+        else -> VERTICAL
     }
 }
 
@@ -1101,6 +1118,7 @@ data class LauncherPreferences(
     val showBuiltInWeather: Boolean = true,
     val clockStyleId: String = ClockStyleId.STACKED_SOFT,
     val clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
+    val clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
     val showClockAlarm: Boolean = true,
     val showClockBattery: Boolean = true,
     val headerTopOffsetDp: Float = 0f,
@@ -1228,6 +1246,7 @@ data class LauncherBackupSnapshot(
     val showBuiltInWeather: Boolean = true,
     val clockStyleId: String = ClockStyleId.STACKED_SOFT,
     val clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
+    val clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
     val showClockAlarm: Boolean = true,
     val showClockBattery: Boolean = true,
     val headerTopOffsetDp: Float = 0f,

@@ -2,14 +2,20 @@ package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,23 +24,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.graphics.ColorUtils
 import com.example.R
+import com.example.model.ClockOverlapLayout
 import com.example.model.ClockTextAlignment
 import com.example.model.ClockTimeColorMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
@@ -55,9 +68,30 @@ import kotlin.math.abs
 private val DefaultStackedHourBlue = VeilLuminousSkyBlue
 private val DefaultStackedMinuteDark = Color(0xFF141A24)
 private val NightSafeStackedMinuteSlate = Color(0xFF283242)
+private val MutedDateGrayDarkBg = Color(0xFFC2CAD6)
+private val MutedDateGrayNightLift = Color(0xFFE2E7F0)
+private val MutedDateGrayLightBg = Color(0xFF3F4856)
 
 private const val MIN_DIGIT_CONTRAST_RATIO = 3.2
 private const val MIN_DIGIT_LUMINANCE_GAP = 0.28f
+
+private val FullMonthAbbreviations = listOf(
+    Regex("\\bjanuary\\b", RegexOption.IGNORE_CASE) to "jan",
+    Regex("\\bfebruary\\b", RegexOption.IGNORE_CASE) to "feb",
+    Regex("\\bmarch\\b", RegexOption.IGNORE_CASE) to "mar",
+    Regex("\\bapril\\b", RegexOption.IGNORE_CASE) to "apr",
+    Regex("\\bmay\\b", RegexOption.IGNORE_CASE) to "may",
+    Regex("\\bjune\\b", RegexOption.IGNORE_CASE) to "jun",
+    Regex("\\bjuly\\b", RegexOption.IGNORE_CASE) to "jul",
+    Regex("\\baugust\\b", RegexOption.IGNORE_CASE) to "aug",
+    Regex("\\bseptember\\b", RegexOption.IGNORE_CASE) to "sep",
+    Regex("\\boctober\\b", RegexOption.IGNORE_CASE) to "oct",
+    Regex("\\bnovember\\b", RegexOption.IGNORE_CASE) to "nov",
+    Regex("\\bdecember\\b", RegexOption.IGNORE_CASE) to "dec",
+)
+
+private val OrdinalSuffixRegex = Regex("(?<=\\d)(?i)(st|nd|rd|th)\\b")
+private val CollapseSpacesRegex = Regex("\\s+")
 
 @Immutable
 data class StackedOverlapPalette(
@@ -65,6 +99,7 @@ data class StackedOverlapPalette(
     val minuteColor: Color,
     val dateBatteryColor: Color,
     val batteryAccentColor: Color,
+    val accentBarColor: Color,
 )
 
 /**
@@ -91,9 +126,58 @@ internal fun parseTwoDigitHourMinute(timeText: String): Pair<String, String> {
     }
 }
 
+private fun abbreviateMonthNamesLower(raw: String): String {
+    var result = raw
+        .trim()
+        .replace(",", "")
+        .replace(OrdinalSuffixRegex, "")
+        .replace(CollapseSpacesRegex, " ")
+        .lowercase()
+    FullMonthAbbreviations.forEach { (pattern, abbr) ->
+        result = result.replace(pattern, abbr)
+    }
+    return result
+}
+
 /**
- * Formats the single-row vertical date string in lowercase without commas or ordinal suffixes
- * (e.g. "tuesday december 22").
+ * Returns lowercase weekday and shortened lowercase month-day parts (e.g., "tuesday" to "dec 22").
+ */
+internal fun formatStackedOverlapShortDateParts(
+    weekdayFullText: String,
+    ordinalDateText: String,
+    shortDateText: String,
+    dateText: String,
+): Pair<String, String> {
+    var weekday = abbreviateMonthNamesLower(weekdayFullText)
+    val cleanShort = abbreviateMonthNamesLower(shortDateText)
+    val cleanOrdinal = abbreviateMonthNamesLower(ordinalDateText)
+    val cleanDate = abbreviateMonthNamesLower(dateText)
+
+    val monthDayCandidate = when {
+        cleanShort.isNotEmpty() -> cleanShort
+        cleanOrdinal.isNotEmpty() -> cleanOrdinal
+        else -> cleanDate
+    }
+
+    var monthDay = monthDayCandidate
+    if (weekday.isNotEmpty()) {
+        monthDay = monthDay
+            .replace(Regex("^${Regex.escape(weekday)}\\s+"), "")
+            .trim()
+    } else {
+        val tokens = monthDay.split(" ").filter { it.isNotBlank() }
+        if (tokens.size >= 3) {
+            weekday = tokens.first()
+            monthDay = tokens.drop(1).joinToString(" ")
+        }
+    }
+
+    return weekday to monthDay
+}
+
+/**
+ * Formats the single-row vertical date string with shortened lowercase month names
+ * (e.g., "tuesday dec 22").
  */
 internal fun formatStackedOverlapDateLabel(
     weekdayFullText: String,
@@ -101,31 +185,16 @@ internal fun formatStackedOverlapDateLabel(
     shortDateText: String,
     dateText: String,
 ): String {
-    val cleanWeekday = weekdayFullText.trim().lowercase()
-    val stripSuffix = Regex("(?<=\\d)(?i)(st|nd|rd|th)\\b")
-    val collapseSpaces = Regex("\\s+")
-    val cleanOrdinal = ordinalDateText
-        .trim()
-        .replace(",", "")
-        .replace(stripSuffix, "")
-        .replace(collapseSpaces, " ")
-        .lowercase()
+    val (weekday, monthDay) = formatStackedOverlapShortDateParts(
+        weekdayFullText = weekdayFullText,
+        ordinalDateText = ordinalDateText,
+        shortDateText = shortDateText,
+        dateText = dateText,
+    )
     return when {
-        cleanWeekday.isNotEmpty() && cleanOrdinal.isNotEmpty() -> {
-            if (cleanOrdinal.contains(cleanWeekday)) cleanOrdinal else "$cleanWeekday $cleanOrdinal"
-        }
-        dateText.isNotBlank() -> {
-            dateText
-                .trim()
-                .replace(",", "")
-                .replace(stripSuffix, "")
-                .replace(collapseSpaces, " ")
-                .lowercase()
-        }
-        cleanWeekday.isNotEmpty() && shortDateText.isNotBlank() -> {
-            "$cleanWeekday ${shortDateText.trim().lowercase()}"
-        }
-        else -> cleanWeekday.ifEmpty { shortDateText.trim().lowercase() }
+        weekday.isNotEmpty() && monthDay.isNotEmpty() -> "$weekday $monthDay"
+        weekday.isNotEmpty() -> weekday
+        else -> monthDay
     }
 }
 
@@ -170,8 +239,9 @@ internal fun enforceOverlapDigitContrastGap(
 }
 
 /**
- * Resolves overlapping digit colors and date/battery ink for [ClockStyleId.STACKED_OVERLAP].
- * - [ClockTimeColorMode.DEFAULT]: Iconic luminous blue hour overlapping dark charcoal minute.
+ * Resolves overlapping digit colors, opaque muted gray date/battery ink, and accent bar color
+ * for [ClockStyleId.STACKED_OVERLAP].
+ * - [ClockTimeColorMode.DEFAULT]: Iconic cyan-blue hour overlapping dark charcoal minute.
  * - [ClockTimeColorMode.DYNAMIC]: Adapts from wallpaper colors while enforcing minimum contrast/luminance gap.
  */
 internal fun resolveStackedOverlapPalette(
@@ -192,7 +262,21 @@ internal fun resolveStackedOverlapPalette(
         adaptive
     }
     val effectiveBgLuma = if (forceLightPreviewInk) 0.18f else backgroundLuminance.coerceIn(0f, 1f)
-    val opaqueDateInk = (if (forceLightPreviewInk) Color.White else dateInkColor).copy(alpha = 1f)
+
+    // Keep opaque muted gray for date & battery percentage text across both layouts,
+    // lifting cleanly for Adaptive Night Contrast (<15% brightness / Bedtime Mode)
+    // and darkening on bright wallpapers so opaque legibility is always preserved.
+    val opaqueMutedGray = when {
+        forceLightPreviewInk -> MutedDateGrayDarkBg
+        effectiveAdaptive.isOverrideActive -> MutedDateGrayNightLift
+        effectiveBgLuma >= 0.52f -> MutedDateGrayLightBg
+        else -> {
+            // Respect wallpaper-aware ink tint slightly while preserving muted neutral gray.
+            val neutralBase = MutedDateGrayDarkBg
+            androidx.compose.ui.graphics.lerp(neutralBase, dateInkColor.copy(alpha = 1f), 0.18f)
+                .copy(alpha = 1f)
+        }
+    }
 
     val (rawHour, rawMinute) = when (safeMode) {
         ClockTimeColorMode.DYNAMIC -> {
@@ -205,7 +289,6 @@ internal fun resolveStackedOverlapPalette(
                 ).copy(alpha = 1f).toArgb(),
                 baseHourHsl,
             )
-            // Keep vibrant chromatic identity for the dynamic hour digit
             if (baseHourHsl[1] >= 0.10f) {
                 baseHourHsl[1] = baseHourHsl[1].coerceIn(0.62f, 0.96f)
             }
@@ -215,7 +298,6 @@ internal fun resolveStackedOverlapPalette(
                 else -> baseHourHsl[2].coerceIn(0.56f, 0.72f)
             }
 
-            // Build a deeper complementary/analogous dark layer from wallpaper tint/primary
             val tintHsl = FloatArray(3)
             val blendedBase = androidx.compose.ui.graphics.lerp(
                 wallpaperPrimaryColor.copy(alpha = 1f),
@@ -223,7 +305,6 @@ internal fun resolveStackedOverlapPalette(
                 0.5f,
             )
             ColorUtils.colorToHSL(blendedBase.toArgb(), tintHsl)
-            // Subtle hue shift if virtually identical to hour so the overlap silhouette reads crisply
             val hueDelta = abs(tintHsl[0] - baseHourHsl[0]).let { d -> minOf(d, 360f - d) }
             if (hueDelta < 18f) {
                 tintHsl[0] = (tintHsl[0] + 28f) % 360f
@@ -263,30 +344,38 @@ internal fun resolveStackedOverlapPalette(
         }
     }
 
-    // Battery icon fill keeps high legibility without assuming white-on-fill
     val batteryFillAccent = if (safeMode == ClockTimeColorMode.DYNAMIC) {
         if (rawHour.luminance() > 0.18f) rawHour else adaptiveAccentColor.copy(alpha = 1f)
     } else {
-        adaptiveAccentColor.copy(alpha = 1f)
+        rawHour
     }
 
     return StackedOverlapPalette(
         hourColor = rawHour,
         minuteColor = rawMinute,
-        dateBatteryColor = opaqueDateInk,
+        dateBatteryColor = opaqueMutedGray,
         batteryAccentColor = batteryFillAccent,
+        accentBarColor = rawHour,
     )
 }
 
 /**
  * Rotates a single-row layout 90 degrees clockwise (reading top-to-bottom) while swapping
- * measured width and height so Compose aligns it flush to the widget's right edge with no clipping.
+ * measured width and height. When the parent constrains height exactly, the rotated row spans
+ * that exact vertical height so the date starts at the top numeral edge and the battery ends
+ * at the bottom numeral edge.
  */
 private fun Modifier.verticalRailClockwise(): Modifier = layout { measurable, constraints ->
+    val targetLength = if (constraints.hasFixedHeight) {
+        constraints.maxHeight
+    } else {
+        constraints.maxHeight
+    }
+    val innerMinWidth = if (constraints.hasFixedHeight) targetLength else 0
     val looseConstraints = constraints.copy(
-        minWidth = 0,
+        minWidth = innerMinWidth,
+        maxWidth = targetLength,
         minHeight = 0,
-        maxWidth = constraints.maxHeight,
         maxHeight = constraints.maxWidth,
     )
     val placeable = measurable.measure(looseConstraints)
@@ -312,6 +401,7 @@ fun StackedOverlapClockWidget(
     scale: Float,
     clockTextAlignment: String,
     timeColorMode: String,
+    layoutMode: String = ClockOverlapLayout.VERTICAL,
     dateInkColor: Color,
     adaptiveAccentColor: Color,
     sampledWallpaperLuminance: Float,
@@ -329,16 +419,29 @@ fun StackedOverlapClockWidget(
     val wallpaperTint = LocalWallpaperTint.current
     val veilAccent = LocalVeilAccent.current
 
+    val safeLayoutMode = ClockOverlapLayout.normalize(layoutMode)
     val (hourText, minuteText) = remember(timeText) {
         parseTwoDigitHourMinute(timeText)
     }
-    val dateLabel = remember(weekdayFullText, ordinalDateText, shortDateText, dateText) {
-        formatStackedOverlapDateLabel(
+    val (weekdayLabel, shortMonthDayLabel) = remember(
+        weekdayFullText,
+        ordinalDateText,
+        shortDateText,
+        dateText,
+    ) {
+        formatStackedOverlapShortDateParts(
             weekdayFullText = weekdayFullText,
             ordinalDateText = ordinalDateText,
             shortDateText = shortDateText,
             dateText = dateText,
         )
+    }
+    val dateLabel = remember(weekdayLabel, shortMonthDayLabel) {
+        when {
+            weekdayLabel.isNotEmpty() && shortMonthDayLabel.isNotEmpty() -> "$weekdayLabel $shortMonthDayLabel"
+            weekdayLabel.isNotEmpty() -> weekdayLabel
+            else -> shortMonthDayLabel
+        }
     }
     val clampedBattery = batteryPercent.coerceIn(0, 100)
     val effectiveAdaptive = if (forceLightPreviewInk) {
@@ -393,6 +496,11 @@ fun StackedOverlapClockWidget(
         animationSpec = animSpec,
         label = "stacked_overlap_battery_accent",
     )
+    val accentBarColor by animateColorAsState(
+        targetValue = targetPalette.accentBarColor,
+        animationSpec = animSpec,
+        label = "stacked_overlap_accent_bar_color",
+    )
 
     val clockA11y = "$hourText:$minuteText"
     val dateA11y = if (showBattery) {
@@ -406,152 +514,476 @@ fun StackedOverlapClockWidget(
         dateLabel
     }
 
+    val minuteShadow = if (textShadow != null) {
+        textShadow.copy(
+            color = textShadow.color.copy(alpha = textShadow.color.alpha.coerceAtLeast(0.62f)),
+        )
+    } else {
+        null
+    }
+
+    val outerAlignment = when (clockTextAlignment) {
+        ClockTextAlignment.CENTER -> Alignment.Center
+        ClockTextAlignment.RIGHT -> Alignment.CenterEnd
+        else -> Alignment.CenterStart
+    }
+
     BoxWithConstraints(
+        contentAlignment = outerAlignment,
         modifier = modifier
             .fillMaxWidth()
             .testTag("stacked_overlap_clock_widget"),
     ) {
+        val hasBoundedHeight = constraints.hasBoundedHeight
         val responsiveScale = computeResponsiveWidgetScale(
             maxWidth = maxWidth,
             maxHeight = maxHeight,
-            hasBoundedHeight = constraints.hasBoundedHeight,
-            baselineWidthDp = 220f,
-            baselineHeightDp = 132f,
+            hasBoundedHeight = hasBoundedHeight,
+            baselineWidthDp = if (safeLayoutMode == ClockOverlapLayout.HORIZONTAL) 240f else 220f,
+            baselineHeightDp = if (safeLayoutMode == ClockOverlapLayout.HORIZONTAL) 110f else 132f,
             userFontScale = (scale * globalFontScale).coerceIn(0.60f, 1.55f),
-            minGeometryScale = 0.56f,
+            minGeometryScale = 0.54f,
             maxGeometryScale = 1.48f,
             minFinalScale = 0.50f,
             maxFinalScale = 1.55f,
         )
 
-        val railGapDp = (6f * responsiveScale).coerceIn(3f, 10f)
-        val reservedRailWidthDp = (18f * responsiveScale).coerceIn(11f, 26f)
-        val horizontalPaddingDp = (2f * responsiveScale).coerceIn(0f, 6f)
-        val maxDigitWidthDp = (maxWidth.value - reservedRailWidthDp - railGapDp - horizontalPaddingDp * 2f)
-            .coerceAtLeast(44f)
-
-        val widthCapSp = maxDigitWidthDp / 1.24f
-        val heightCapSp = if (constraints.hasBoundedHeight) {
-            ((maxHeight.value - 4f).coerceAtLeast(36f)) / 1.62f
-        } else {
-            null
-        }
-        val baseDigitSp = 74f * responsiveScale
-        val digitSp = listOfNotNull(baseDigitSp, widthCapSp, heightCapSp)
-            .minOrNull()
-            ?.coerceIn(22f, 118f)
-            ?: baseDigitSp.coerceIn(22f, 118f)
-
-        val digitLineHeightSp = (digitSp * 0.88f).sp
-        val overlapStepYDp = (digitSp * 0.64f).dp
-        val minuteStaggerXDp = (digitSp * 0.06f).dp
-        val estimatedStackHeightDp = (digitSp * 0.86f) + overlapStepYDp.value
-
-        val railBudgetDp = if (constraints.hasBoundedHeight) {
-            maxOf(estimatedStackHeightDp, maxHeight.value)
-        } else {
-            estimatedStackHeightDp
-        }
-        val baseRailFontSp = (11.5f * responsiveScale).coerceIn(7.5f, 15.5f)
-        val batteryChars = if (showBattery) 5 else 0
-        val estimatedRailLengthDp = ((dateLabel.length + batteryChars) * baseRailFontSp * 0.58f) +
-            if (showBattery) baseRailFontSp * 2.1f else 0f
-        val railFitScale = if (estimatedRailLengthDp > railBudgetDp * 1.08f && estimatedRailLengthDp > 0f) {
-            ((railBudgetDp * 1.08f) / estimatedRailLengthDp).coerceIn(0.60f, 1.0f)
-        } else {
-            1.0f
-        }
-        val railFontSp = (baseRailFontSp * railFitScale).coerceIn(6.5f, 15.5f)
-        val railBatteryIconHeightDp = (railFontSp * 1.12f).coerceIn(7.5f, 16f).dp
-        val railItemSpacingDp = (railFontSp * 0.62f).coerceIn(3f, 9f).dp
-
         val digitWeight = resolveGlobalFontWeight(FontWeight.ExtraBold, globalBold)
         val railWeight = resolveSmartDesktopFontWeight(dateBatteryColor, FontWeight.SemiBold, globalBold)
-        val digitLetterSpacing = (-digitSp * 0.045f).sp
-        val digitStyleBase = MaterialTheme.typography.displayLarge.copy(
-            fontFamily = globalFontFamily,
-            fontWeight = digitWeight,
-            fontSize = digitSp.sp,
-            lineHeight = digitLineHeightSp,
-            letterSpacing = digitLetterSpacing,
-            fontFeatureSettings = "tnum",
-            platformStyle = PlatformTextStyle(includeFontPadding = false),
-            shadow = textShadow,
-        )
-        val minuteShadow = if (textShadow != null) {
-            textShadow.copy(
-                color = textShadow.color.copy(alpha = textShadow.color.alpha.coerceAtLeast(0.62f)),
+
+        if (safeLayoutMode == ClockOverlapLayout.HORIZONTAL) {
+            HorizontalOverlapClockContent(
+                hourText = hourText,
+                minuteText = minuteText,
+                weekdayLabel = weekdayLabel,
+                monthDayLabel = shortMonthDayLabel,
+                showBattery = showBattery,
+                clampedBattery = clampedBattery,
+                isCharging = isCharging,
+                maxWidthDp = maxWidth.value,
+                maxHeightDp = maxHeight.value,
+                hasBoundedHeight = hasBoundedHeight,
+                responsiveScale = responsiveScale,
+                globalFontFamily = globalFontFamily,
+                digitWeight = digitWeight,
+                dateWeight = railWeight,
+                hourColor = hourColor,
+                minuteColor = minuteColor,
+                dateBatteryColor = dateBatteryColor,
+                batteryAccentColor = batteryAccentColor,
+                accentBarColor = accentBarColor,
+                effectiveBgLuma = effectiveBgLuma,
+                effectiveAdaptive = effectiveAdaptive,
+                textShadow = textShadow,
+                minuteShadow = minuteShadow,
+                dropShadowEnabled = dropShadowEnabled,
+                accentDropShadowColor = accentDropShadowColor,
+                clockA11y = clockA11y,
+                dateA11y = dateA11y,
             )
         } else {
-            null
+            VerticalOverlapClockContent(
+                hourText = hourText,
+                minuteText = minuteText,
+                dateLabel = dateLabel,
+                showBattery = showBattery,
+                clampedBattery = clampedBattery,
+                isCharging = isCharging,
+                maxWidthDp = maxWidth.value,
+                maxHeightDp = maxHeight.value,
+                hasBoundedHeight = hasBoundedHeight,
+                responsiveScale = responsiveScale,
+                globalFontFamily = globalFontFamily,
+                digitWeight = digitWeight,
+                railWeight = railWeight,
+                hourColor = hourColor,
+                minuteColor = minuteColor,
+                dateBatteryColor = dateBatteryColor,
+                batteryAccentColor = batteryAccentColor,
+                effectiveBgLuma = effectiveBgLuma,
+                effectiveAdaptive = effectiveAdaptive,
+                textShadow = textShadow,
+                minuteShadow = minuteShadow,
+                dropShadowEnabled = dropShadowEnabled,
+                accentDropShadowColor = accentDropShadowColor,
+                clockA11y = clockA11y,
+                dateA11y = dateA11y,
+            )
         }
-        val railTextStyle = MaterialTheme.typography.labelSmall.copy(
-            fontFamily = globalFontFamily,
-            fontWeight = railWeight,
-            fontSize = railFontSp.sp,
-            lineHeight = (railFontSp * 1.15f).sp,
-            letterSpacing = (0.4f * railFitScale).sp,
-            platformStyle = PlatformTextStyle(includeFontPadding = false),
-            shadow = textShadow,
-        )
+    }
+}
 
-        val digitsBoxAlignment = when (clockTextAlignment) {
-            ClockTextAlignment.CENTER -> Alignment.Center
-            ClockTextAlignment.RIGHT -> Alignment.CenterEnd
-            else -> Alignment.CenterStart
-        }
+@Composable
+private fun HorizontalOverlapClockContent(
+    hourText: String,
+    minuteText: String,
+    weekdayLabel: String,
+    monthDayLabel: String,
+    showBattery: Boolean,
+    clampedBattery: Int,
+    isCharging: Boolean,
+    maxWidthDp: Float,
+    maxHeightDp: Float,
+    hasBoundedHeight: Boolean,
+    responsiveScale: Float,
+    globalFontFamily: FontFamily,
+    digitWeight: FontWeight,
+    dateWeight: FontWeight,
+    hourColor: Color,
+    minuteColor: Color,
+    dateBatteryColor: Color,
+    batteryAccentColor: Color,
+    accentBarColor: Color,
+    effectiveBgLuma: Float,
+    effectiveAdaptive: AdaptiveContrastState,
+    textShadow: Shadow?,
+    minuteShadow: Shadow?,
+    dropShadowEnabled: Boolean,
+    accentDropShadowColor: Color,
+    clockA11y: String,
+    dateA11y: String,
+) {
+    val horizontalPaddingDp = (2f * responsiveScale).coerceIn(0f, 6f)
+    val availableWidthDp = (maxWidthDp - horizontalPaddingDp * 2f).coerceAtLeast(88f)
+    val widthCapSp = availableWidthDp / 2.26f
+    val heightCapSp = if (hasBoundedHeight) {
+        ((maxHeightDp - 4f).coerceAtLeast(48f)) / 1.38f
+    } else {
+        null
+    }
+    val baseDigitSp = 70f * responsiveScale
+    val digitSp = listOfNotNull(baseDigitSp, widthCapSp, heightCapSp)
+        .minOrNull()
+        ?.coerceIn(24f, 112f)
+        ?: baseDigitSp.coerceIn(24f, 112f)
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = horizontalPaddingDp.dp),
-        ) {
-            Box(
-                contentAlignment = digitsBoxAlignment,
+    val digitLetterSpacing = (-digitSp * 0.045f).sp
+    val digitStyleBase = MaterialTheme.typography.displayLarge.copy(
+        fontFamily = globalFontFamily,
+        fontWeight = digitWeight,
+        fontSize = digitSp.sp,
+        lineHeight = (digitSp * 0.90f).sp,
+        letterSpacing = digitLetterSpacing,
+        fontFeatureSettings = "tnum",
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        shadow = textShadow,
+    )
+
+    val overlapXDp = (digitSp * 0.14f).dp
+    val footerTopGapDp = (digitSp * 0.06f).coerceIn(2f, 8f).dp
+    val dateSp = (digitSp * 0.19f).coerceIn(8.5f, 16.5f)
+    val dateLineHeightSp = (dateSp * 1.12f).sp
+    val barWidthDp = (dateSp * 0.22f).coerceIn(2f, 3.8f).dp
+    val barGapDp = (dateSp * 0.50f).coerceIn(4f, 9f).dp
+    // Reduced-size vertical battery icon tucked cleanly against the right edge of the last digit
+    val batteryFontSp = (dateSp * 0.88f).coerceIn(7.5f, 13.5f)
+    val batteryIconHeightDp = (batteryFontSp * 1.02f).coerceIn(8.5f, 13f).dp
+
+    val dateTextStyle = MaterialTheme.typography.labelSmall.copy(
+        fontFamily = globalFontFamily,
+        fontWeight = dateWeight,
+        fontSize = dateSp.sp,
+        lineHeight = dateLineHeightSp,
+        letterSpacing = 0.2.sp,
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        shadow = textShadow,
+    )
+
+    Layout(
+        modifier = Modifier
+            .padding(horizontal = horizontalPaddingDp.dp)
+            .testTag("stacked_overlap_horizontal_layout"),
+        content = {
+            // 0: Minute digits (underneath)
+            Text(
+                text = minuteText,
+                style = digitStyleBase.copy(shadow = minuteShadow),
+                color = minuteColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
                 modifier = Modifier
-                    .weight(1f)
+                    .zIndex(0f)
+                    .testTag("stacked_overlap_minute_text"),
+            )
+            // 1: Hour digits (on top, overlapping slightly into minute)
+            Text(
+                text = hourText,
+                style = digitStyleBase,
+                color = hourColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .zIndex(1f)
                     .semantics { contentDescription = clockA11y }
-                    .testTag("stacked_overlap_digits_box"),
+                    .testTag("stacked_overlap_hour_text"),
+            )
+            // 2: Footer constrained to exact digits width (left of '0' to right of '3')
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .semantics(mergeDescendants = true) { contentDescription = dateA11y }
+                    .testTag("stacked_overlap_horizontal_footer"),
             ) {
-                Box(modifier = Modifier) {
-                    Text(
-                        text = minuteText,
-                        style = digitStyleBase.copy(shadow = minuteShadow),
-                        color = minuteColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .height(IntrinsicSize.Min)
+                        .padding(end = if (showBattery) 6.dp else 0.dp),
+                ) {
+                    Box(
                         modifier = Modifier
-                            .zIndex(0f)
-                            .padding(top = overlapStepYDp, start = minuteStaggerXDp)
-                            .testTag("stacked_overlap_minute_text"),
+                            .width(barWidthDp)
+                            .fillMaxHeight()
+                            .then(
+                                if (dropShadowEnabled || effectiveBgLuma >= 0.40f || effectiveAdaptive.isOverrideActive) {
+                                    Modifier.shadow(
+                                        elevation = 1.5.dp,
+                                        shape = RoundedCornerShape(barWidthDp),
+                                        ambientColor = accentDropShadowColor,
+                                        spotColor = accentDropShadowColor,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .background(accentBarColor, RoundedCornerShape(barWidthDp))
+                            .testTag("stacked_overlap_date_accent_bar"),
                     )
-                    Text(
-                        text = hourText,
-                        style = digitStyleBase,
-                        color = hourColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
+                    Spacer(modifier = Modifier.width(barGapDp))
+                    Column(
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.testTag("stacked_overlap_date_column"),
+                    ) {
+                        if (weekdayLabel.isNotEmpty()) {
+                            Text(
+                                text = weekdayLabel,
+                                style = dateTextStyle,
+                                color = dateBatteryColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("stacked_overlap_weekday_text"),
+                            )
+                        }
+                        if (monthDayLabel.isNotEmpty()) {
+                            Text(
+                                text = monthDayLabel,
+                                style = dateTextStyle,
+                                color = dateBatteryColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("stacked_overlap_monthday_text"),
+                            )
+                        }
+                    }
+                }
+                if (showBattery) {
+                    VeilVerticalBatteryBadge(
+                        batteryPercent = clampedBattery,
+                        isCharging = isCharging,
+                        contentColor = dateBatteryColor,
+                        fontFamily = globalFontFamily,
+                        fontSize = batteryFontSp.sp,
+                        iconHeight = batteryIconHeightDp,
+                        adaptiveAccentColor = batteryAccentColor,
+                        backgroundLuminance = effectiveBgLuma,
+                        adaptive = effectiveAdaptive,
+                        textShadow = textShadow,
+                        dropShadowEnabled = dropShadowEnabled,
+                        shadowColor = accentDropShadowColor,
                         modifier = Modifier
-                            .zIndex(1f)
-                            .testTag("stacked_overlap_hour_text"),
+                            .padding(top = 1.dp)
+                            .testTag("stacked_overlap_battery_badge"),
                     )
                 }
             }
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val minutePlaceable = measurables[0].measure(loose)
+        val hourPlaceable = measurables[1].measure(loose)
+        val rawOverlapPx = overlapXDp.roundToPx()
+        val maxSafeOverlapPx = (minOf(hourPlaceable.width, minutePlaceable.width) * 0.28f).toInt()
+        val overlapPx = rawOverlapPx.coerceIn(0, maxSafeOverlapPx.coerceAtLeast(0))
 
-            Spacer(modifier = Modifier.width(railGapDp.dp))
+        val digitsWidth = (hourPlaceable.width + minutePlaceable.width - overlapPx)
+            .coerceAtMost(constraints.maxWidth)
+            .coerceAtLeast(1)
+        val digitsHeight = maxOf(hourPlaceable.height, minutePlaceable.height)
+        val footerGapPx = footerTopGapDp.roundToPx()
 
+        val footerPlaceable = measurables[2].measure(
+            Constraints(
+                minWidth = digitsWidth,
+                maxWidth = digitsWidth,
+                minHeight = 0,
+                maxHeight = (constraints.maxHeight - digitsHeight - footerGapPx)
+                    .takeIf { constraints.hasBoundedHeight }
+                    ?.coerceAtLeast(0)
+                    ?: Constraints.Infinity,
+            ),
+        )
+
+        val totalHeight = digitsHeight + footerGapPx + footerPlaceable.height
+        layout(digitsWidth, totalHeight) {
+            minutePlaceable.placeRelative(
+                x = (digitsWidth - minutePlaceable.width).coerceAtLeast(0),
+                y = 0,
+                zIndex = 0f,
+            )
+            hourPlaceable.placeRelative(
+                x = 0,
+                y = 0,
+                zIndex = 1f,
+            )
+            footerPlaceable.placeRelative(
+                x = 0,
+                y = digitsHeight + footerGapPx,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerticalOverlapClockContent(
+    hourText: String,
+    minuteText: String,
+    dateLabel: String,
+    showBattery: Boolean,
+    clampedBattery: Int,
+    isCharging: Boolean,
+    maxWidthDp: Float,
+    maxHeightDp: Float,
+    hasBoundedHeight: Boolean,
+    responsiveScale: Float,
+    globalFontFamily: FontFamily,
+    digitWeight: FontWeight,
+    railWeight: FontWeight,
+    hourColor: Color,
+    minuteColor: Color,
+    dateBatteryColor: Color,
+    batteryAccentColor: Color,
+    effectiveBgLuma: Float,
+    effectiveAdaptive: AdaptiveContrastState,
+    textShadow: Shadow?,
+    minuteShadow: Shadow?,
+    dropShadowEnabled: Boolean,
+    accentDropShadowColor: Color,
+    clockA11y: String,
+    dateA11y: String,
+) {
+    val railGapDp = (5f * responsiveScale).coerceIn(3f, 9f)
+    val reservedRailWidthDp = (18f * responsiveScale).coerceIn(11f, 24f)
+    val horizontalPaddingDp = (2f * responsiveScale).coerceIn(0f, 6f)
+    val maxDigitWidthDp = (maxWidthDp - reservedRailWidthDp - railGapDp - horizontalPaddingDp * 2f)
+        .coerceAtLeast(44f)
+
+    val widthCapSp = maxDigitWidthDp / 1.24f
+    val heightCapSp = if (hasBoundedHeight) {
+        ((maxHeightDp - 4f).coerceAtLeast(36f)) / 1.62f
+    } else {
+        null
+    }
+    val baseDigitSp = 74f * responsiveScale
+    val digitSp = listOfNotNull(baseDigitSp, widthCapSp, heightCapSp)
+        .minOrNull()
+        ?.coerceIn(22f, 118f)
+        ?: baseDigitSp.coerceIn(22f, 118f)
+
+    val digitLineHeightSp = (digitSp * 0.88f).sp
+    val overlapStepYDp = (digitSp * 0.64f).dp
+    val minuteStaggerXDp = (digitSp * 0.06f).dp
+    val estimatedStackHeightDp = (digitSp * 0.86f) + overlapStepYDp.value
+
+    val baseRailFontSp = (11.2f * responsiveScale).coerceIn(7.5f, 15f)
+    val batteryChars = if (showBattery) 5 else 0
+    val estimatedRailLengthDp = ((dateLabel.length + batteryChars) * baseRailFontSp * 0.57f) +
+        if (showBattery) baseRailFontSp * 2.0f else 0f
+    val railFitScale = if (estimatedRailLengthDp > estimatedStackHeightDp * 0.98f && estimatedRailLengthDp > 0f) {
+        ((estimatedStackHeightDp * 0.98f) / estimatedRailLengthDp).coerceIn(0.56f, 1.0f)
+    } else {
+        1.0f
+    }
+    val railFontSp = (baseRailFontSp * railFitScale).coerceIn(6.2f, 15f)
+    val railBatteryIconHeightDp = (railFontSp * 1.08f).coerceIn(7.2f, 14.5f).dp
+    val railItemSpacingDp = (railFontSp * 0.55f).coerceIn(3f, 8f).dp
+
+    val digitLetterSpacing = (-digitSp * 0.045f).sp
+    val digitStyleBase = MaterialTheme.typography.displayLarge.copy(
+        fontFamily = globalFontFamily,
+        fontWeight = digitWeight,
+        fontSize = digitSp.sp,
+        lineHeight = digitLineHeightSp,
+        letterSpacing = digitLetterSpacing,
+        fontFeatureSettings = "tnum",
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        shadow = textShadow,
+    )
+    val railTextStyle: TextStyle = MaterialTheme.typography.labelSmall.copy(
+        fontFamily = globalFontFamily,
+        fontWeight = railWeight,
+        fontSize = railFontSp.sp,
+        lineHeight = (railFontSp * 1.10f).sp,
+        letterSpacing = (0.35f * railFitScale).sp,
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        shadow = textShadow,
+    )
+
+    Layout(
+        modifier = Modifier
+            .padding(horizontal = horizontalPaddingDp.dp)
+            .testTag("stacked_overlap_vertical_layout"),
+        content = {
+            // 0: Tightly wrapped overlapping stacked digits (no unbounded weight spacer)
             Box(
-                contentAlignment = Alignment.CenterEnd,
+                modifier = Modifier
+                    .semantics { contentDescription = clockA11y }
+                    .testTag("stacked_overlap_digits_box"),
+            ) {
+                Text(
+                    text = minuteText,
+                    style = digitStyleBase.copy(shadow = minuteShadow),
+                    color = minuteColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier
+                        .zIndex(0f)
+                        .padding(top = overlapStepYDp, start = minuteStaggerXDp)
+                        .testTag("stacked_overlap_minute_text"),
+                )
+                Text(
+                    text = hourText,
+                    style = digitStyleBase,
+                    color = hourColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier
+                        .zIndex(1f)
+                        .testTag("stacked_overlap_hour_text"),
+                )
+            }
+
+            // 1: Vertical date + compact battery column constrained to exact top/bottom of digits
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .semantics(mergeDescendants = true) { contentDescription = dateA11y }
                     .testTag("stacked_overlap_vertical_rail"),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(railItemSpacingDp),
+                    horizontalArrangement = if (showBattery) {
+                        Arrangement.SpaceBetween
+                    } else {
+                        Arrangement.Center
+                    },
                     modifier = Modifier.verticalRailClockwise(),
                 ) {
                     Text(
@@ -561,7 +993,15 @@ fun StackedOverlapClockWidget(
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("stacked_overlap_date_text"),
+                        modifier = Modifier
+                            .then(
+                                if (showBattery) {
+                                    Modifier.padding(end = railItemSpacingDp)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .testTag("stacked_overlap_date_text"),
                     )
                     if (showBattery) {
                         VeilVerticalBatteryBadge(
@@ -582,6 +1022,30 @@ fun StackedOverlapClockWidget(
                     }
                 }
             }
+        },
+    ) { measurables, constraints ->
+        val railGapPx = railGapDp.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val digitsPlaceable = measurables[0].measure(loose)
+        val digitsHeight = digitsPlaceable.height.coerceAtLeast(1)
+        val remainingRailWidth = (constraints.maxWidth - digitsPlaceable.width - railGapPx)
+            .coerceAtLeast(1)
+
+        // Exact height constraint pins the rotated date + battery rail flush to the top & bottom of digits
+        val railPlaceable = measurables[1].measure(
+            Constraints(
+                minWidth = 0,
+                maxWidth = remainingRailWidth,
+                minHeight = digitsHeight,
+                maxHeight = digitsHeight,
+            ),
+        )
+
+        val totalWidth = (digitsPlaceable.width + railGapPx + railPlaceable.width)
+            .coerceAtMost(constraints.maxWidth)
+        layout(totalWidth, digitsHeight) {
+            digitsPlaceable.placeRelative(x = 0, y = 0)
+            railPlaceable.placeRelative(x = digitsPlaceable.width + railGapPx, y = 0)
         }
     }
 }

@@ -191,6 +191,10 @@
     <string name="clock_time_color_mode_desc">Keep the default blue/dark pair or adapt from your wallpaper with high overlap contrast</string>
     <string name="clock_time_color_mode_default">Default</string>
     <string name="clock_time_color_mode_dynamic">Dynamic</string>
+    <string name="clock_overlap_layout_label">Clock layout</string>
+    <string name="clock_overlap_layout_desc">Switch between side-by-side and stacked overlapping numerals</string>
+    <string name="clock_overlap_layout_horizontal">Horizontal</string>
+    <string name="clock_overlap_layout_vertical">Vertical</string>
     <string name="clock_setting_glass_opacity">Glass Opacity</string>
     <string name="clock_open_system_alarms">Open Clock &amp; Alarms</string>
     <string name="cd_active_alarm">Next active alarm</string>

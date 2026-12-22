@@ -76,6 +76,7 @@ import androidx.core.view.WindowCompat
 import com.example.R
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
+import com.example.model.ClockOverlapLayout
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
 import com.example.model.ClockTimeColorMode
@@ -682,6 +683,7 @@ internal fun VeilWidgetLivePreviewContent(
     previewScale: Float,
     fontScale: Float = ClockWidgetDefaults.DEFAULT_FONT_SCALE,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
+    clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
 ) {
     val clampedFontScale = LocalGlobalFontScale.current
     val effectiveScale = previewScale * clampedFontScale
@@ -952,6 +954,7 @@ internal fun VeilWidgetLivePreviewContent(
                 StyledClockContent(
                     clockStyleId = clockStyleId,
                     clockTimeColorMode = clockTimeColorMode,
+                    clockOverlapLayout = clockOverlapLayout,
                     timeText = previewData.timeText,
                     dateText = previewData.dateText,
                     weekdayShortText = previewData.weekdayShortText,
@@ -989,6 +992,7 @@ internal fun VeilWidgetLivePreviewContent(
                 StyledClockContent(
                     clockStyleId = clockStyleId,
                     clockTimeColorMode = clockTimeColorMode,
+                    clockOverlapLayout = clockOverlapLayout,
                     timeText = previewData.timeText,
                     dateText = previewData.dateText,
                     weekdayShortText = previewData.weekdayShortText,
