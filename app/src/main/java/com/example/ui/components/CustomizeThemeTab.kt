@@ -62,6 +62,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
+import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
+import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
+import com.example.ui.theme.GlobalFontFamilyId
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilComponentOverride
@@ -73,6 +77,7 @@ import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.VeilThemePolarity
 import com.example.ui.theme.VeilThemePresets
 import com.example.ui.theme.VeilThemeSpec
+import com.example.ui.theme.resolveGlobalFontFamily
 import kotlin.math.roundToInt
 
 private data class AccentSwatchOption(
@@ -122,6 +127,10 @@ fun VeilCustomizeTab(
     isAdaptiveNightActive: Boolean,
     onUpdateMasterEdits: (VeilMasterThemeEdits?) -> Unit,
     onSetComponentOverride: (String, VeilComponentOverride?) -> Unit,
+    globalFontFamily: String = GlobalFontFamilyId.GOOGLE_SANS,
+    globalFontScale: Float = GLOBAL_FONT_SCALE_DEFAULT,
+    onSetGlobalFontFamily: (String) -> Unit = {},
+    onSetGlobalFontScale: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val currentEdits = masterEdits ?: VeilMasterThemeEdits()
@@ -133,12 +142,15 @@ fun VeilCustomizeTab(
     val currentOpacity = (masterEdits?.surfaceOpacity ?: elevatedTier.opacity).coerceIn(0.10f, 0.90f)
     val currentBlurDp = (masterEdits?.blurIntensityDp ?: overlayTier.blurRadiusDp).coerceIn(0f, 28f)
     val currentCornerDp = (masterEdits?.cornerRoundingDp ?: activeTheme.shape.mediumCornerDp).coerceIn(4f, 32f)
+    val currentFontScale = globalFontScale.coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
     var localOpacity by remember { mutableFloatStateOf(currentOpacity) }
     var localBlurDp by remember { mutableFloatStateOf(currentBlurDp) }
     var localCornerDp by remember { mutableFloatStateOf(currentCornerDp) }
+    var localFontScale by remember { mutableFloatStateOf(currentFontScale) }
     LaunchedEffect(currentOpacity) { localOpacity = currentOpacity }
     LaunchedEffect(currentBlurDp) { localBlurDp = currentBlurDp }
     LaunchedEffect(currentCornerDp) { localCornerDp = currentCornerDp }
+    LaunchedEffect(currentFontScale) { localFontScale = currentFontScale }
 
     val currentPolarity = masterEdits?.polarity ?: activeTheme.polarity
     val currentWidgetsInherit = masterEdits?.widgetsInheritTheme ?: activeTheme.widgetsInheritTheme
@@ -167,6 +179,111 @@ fun VeilCustomizeTab(
             .padding(bottom = 12.dp)
             .testTag("theme_hub_customize_tab_content"),
     ) {
+        // Global Typography Card (Single Source of Truth across launcher, dialogs, readouts & widgets)
+        VeilCard(
+            tier = VeilSurfaceTier.ELEVATED,
+            wallpaperLuminance = wallpaperLuminance,
+            isAdaptiveNightActive = isAdaptiveNightActive,
+            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("theme_customize_typography_card"),
+        ) {
+            val contentColor = LocalContentColor.current
+            val mutedColor = contentColor.copy(alpha = 0.72f)
+
+            Text(
+                text = stringResource(R.string.theme_global_font_section),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = contentColor,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.theme_global_font_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor,
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("global_font_family_selector"),
+            ) {
+                GlobalFontFamilyId.allNames.forEach { fontName ->
+                    val isSelected = fontName == globalFontFamily
+                    val previewFamily = remember(fontName) { resolveGlobalFontFamily(fontName) }
+                    val chipTag = "global_font_chip_${fontName.lowercase().replace(" ", "_")}"
+                    VeilPillButton(
+                        onClick = { onSetGlobalFontFamily(fontName) },
+                        selected = isSelected,
+                        tier = VeilSurfaceTier.SUBTLE,
+                        wallpaperLuminance = wallpaperLuminance,
+                        isAdaptiveNightActive = isAdaptiveNightActive,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.testTag(chipTag),
+                    ) {
+                        Text(
+                            text = fontName,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = previewFamily,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = contentColor.copy(alpha = 0.14f))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LabeledVeilSlider(
+                title = stringResource(R.string.theme_global_font_size_title),
+                valueLabel = "${(localFontScale * 100f).roundToInt()}%",
+                value = localFontScale,
+                valueRange = GLOBAL_FONT_SCALE_MIN..GLOBAL_FONT_SCALE_MAX,
+                accentColor = primaryAccent,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isAdaptiveNightActive,
+                onValueChange = { next ->
+                    val snapped = ((next.coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX) * 20f).roundToInt() / 20f)
+                        .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
+                    localFontScale = snapped
+                    onSetGlobalFontScale(snapped)
+                },
+                onValueChangeFinished = {
+                    onSetGlobalFontScale(localFontScale)
+                },
+                sliderTestTag = "global_font_size_slider",
+            )
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "75%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mutedColor,
+                )
+                Text(
+                    text = "100%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mutedColor,
+                )
+                Text(
+                    text = "135%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mutedColor,
+                )
+            }
+        }
+
         // Master Properties Card
         VeilCard(
             tier = VeilSurfaceTier.ELEVATED,

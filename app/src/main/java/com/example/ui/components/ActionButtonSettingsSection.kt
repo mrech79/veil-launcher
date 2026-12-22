@@ -80,7 +80,6 @@ import com.example.model.AppItem
 import com.example.model.HomeFolderUi
 import com.example.model.RadialFanDefaults
 import com.example.model.VeilOrbSpecialActions
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
@@ -458,7 +457,6 @@ fun ActionButtonSettingsContent(
                                 displayTierSlideDpInt,
                             ),
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                             ),
                             color = accentColor,

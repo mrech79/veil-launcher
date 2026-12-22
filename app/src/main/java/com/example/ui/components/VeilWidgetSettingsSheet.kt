@@ -527,84 +527,6 @@ fun VeilWidgetSettingsSheet(
                                 }
                             }
 
-                            // Relative Font Size Scaling (75% - 135%, default 100%, per widget)
-                            val clampedFontScale = activeStyle.fontScale.coerceIn(
-                                ClockWidgetDefaults.MIN_FONT_SCALE,
-                                ClockWidgetDefaults.MAX_FONT_SCALE,
-                            )
-                            val fontScalePercent = (clampedFontScale * 100f).roundToInt()
-                            HorizontalDivider(
-                                color = hairlineColor,
-                                modifier = Modifier.padding(vertical = 14.dp),
-                            )
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.widget_font_size_label),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = contentColor,
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.widget_font_size_desc),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = mutedColor,
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "$fontScalePercent%",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = accentColor,
-                                        modifier = Modifier.testTag("widget_font_size_value"),
-                                    )
-                                }
-                                VeilSlider(
-                                    value = clampedFontScale,
-                                    onValueChange = { raw ->
-                                        val clamped = raw.coerceIn(
-                                            ClockWidgetDefaults.MIN_FONT_SCALE,
-                                            ClockWidgetDefaults.MAX_FONT_SCALE,
-                                        )
-                                        val snapped = ((clamped * 20f).roundToInt() / 20f).coerceIn(
-                                            ClockWidgetDefaults.MIN_FONT_SCALE,
-                                            ClockWidgetDefaults.MAX_FONT_SCALE,
-                                        )
-                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, snapped)
-                                    },
-                                    valueRange = ClockWidgetDefaults.MIN_FONT_SCALE..ClockWidgetDefaults.MAX_FONT_SCALE,
-                                    steps = 11,
-                                    wallpaperLuminance = wallpaperLuminance,
-                                    isAdaptiveNightActive = isNightActive,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("widget_font_size_slider"),
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = "75%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = mutedColor,
-                                    )
-                                    Text(
-                                        text = "100%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = mutedColor,
-                                    )
-                                    Text(
-                                        text = "135%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = mutedColor,
-                                    )
-                                }
-                            }
 
                             if (supportsTextAlignment) {
                                 HorizontalDivider(
@@ -620,35 +542,6 @@ fun VeilWidgetSettingsSheet(
                                 )
                             }
 
-                            if (supportsPrimaryFont) {
-                                HorizontalDivider(
-                                    color = hairlineColor,
-                                    modifier = Modifier.padding(vertical = 14.dp),
-                                )
-                                ClockFontFamilyPickerRow(
-                                    title = stringResource(R.string.clock_font_primary_family_label),
-                                    selectedFontId = activeStyle.primaryFontFamily,
-                                    accentColor = accentColor,
-                                    tagPrefix = "widget_primary_font",
-                                    onSelect = { fontId ->
-                                        onUpdateStyle(activeTarget, null, null, null, fontId, null, null, null)
-                                    },
-                                )
-                            }
-
-                            HorizontalDivider(
-                                color = hairlineColor,
-                                modifier = Modifier.padding(vertical = 14.dp),
-                            )
-                            ClockFontFamilyPickerRow(
-                                title = stringResource(R.string.clock_font_secondary_family_label),
-                                selectedFontId = activeStyle.secondaryFontFamily,
-                                accentColor = accentColor,
-                                tagPrefix = "widget_secondary_font",
-                                onSelect = { fontId ->
-                                    onUpdateStyle(activeTarget, null, null, null, null, fontId, null, null)
-                                },
-                            )
 
                             HorizontalDivider(
                                 color = hairlineColor,

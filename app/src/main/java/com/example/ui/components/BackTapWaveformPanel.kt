@@ -46,7 +46,6 @@ import com.example.R
 import com.example.service.BackTapTelemetrySnapshot
 import com.example.service.SensorLaneSnapshot
 import com.example.service.WaveformPeakMarker
-import com.example.ui.theme.JetBrainsMonoFontFamily
 
 private val LinearAccelCyan = Color(0xFF38BDF8)
 private val GyroAmber = Color(0xFFF59E0B)
@@ -123,7 +122,6 @@ fun BackTapWaveformPanel(
             Text(
                 text = stringResource(R.string.back_tap_waveform_window_span),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.sp,
                 ),
                 color = contentColor.copy(alpha = 0.52f),
@@ -295,7 +293,6 @@ private fun SensorWaveformLane(
                         Text(
                             text = liveValueText,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
@@ -307,7 +304,6 @@ private fun SensorWaveformLane(
                     Text(
                         text = peakText,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                         ),

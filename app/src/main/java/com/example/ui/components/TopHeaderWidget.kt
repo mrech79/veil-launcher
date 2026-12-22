@@ -135,18 +135,15 @@ import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
-import com.example.ui.theme.CaveatFontFamily
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.GoogleSansFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlobalFontFamily
+import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
-import com.example.ui.theme.OutfitFontFamily
-import com.example.ui.theme.PacificoFontFamily
-import com.example.ui.theme.PlusJakartaFontFamily
-import com.example.ui.theme.RubikFontFamily
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilPillButton
@@ -346,15 +343,9 @@ fun FloatingGlassActionMenuPopup(
     }
 }
 
-fun resolveClockFontFamily(fontFamilyId: String, presetFallback: FontFamily): FontFamily = when (fontFamilyId) {
-    ClockFontFamilyId.OUTFIT -> OutfitFontFamily
-    ClockFontFamilyId.PLUS_JAKARTA -> PlusJakartaFontFamily
-    ClockFontFamilyId.JETBRAINS_MONO -> JetBrainsMonoFontFamily
-    ClockFontFamilyId.RUBIK -> RubikFontFamily
-    ClockFontFamilyId.PACIFICO -> PacificoFontFamily
-    ClockFontFamilyId.CAVEAT -> CaveatFontFamily
-    else -> presetFallback
-}
+@Composable
+fun resolveClockFontFamily(fontFamilyId: String, presetFallback: FontFamily = GoogleSansFontFamily): FontFamily =
+    LocalGlobalFontFamily.current
 
 fun resolveClockHorizontalAlignment(clockTextAlignment: String): Alignment.Horizontal = when (clockTextAlignment) {
     ClockTextAlignment.CENTER -> Alignment.CenterHorizontally
@@ -791,8 +782,8 @@ fun BuiltInHeaderCard(
                         if (showBuiltInClock) {
                             Spacer(modifier = Modifier.height(8.dp))
                         }
-                        val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
-                        val weatherScale = clampedScale * 1.0f
+                        val secondaryFont = LocalGlobalFontFamily.current
+                        val weatherScale = clampedScale * LocalGlobalFontScale.current
                         var weatherBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
                         val weatherTokens = rememberVeilWidgetAdaptiveTokens(
                             boundsInScreen = if (weatherBoundsInRoot != Rect.Zero) weatherBoundsInRoot else headerBoundsInRoot,
@@ -1350,15 +1341,17 @@ fun StyledClockContent(
     val safeWeekdayFull = weekdayFullText.ifBlank { safeWeekday }
     val safeShortDate = shortDateText.ifBlank { dateText }
     val safeOrdinalDate = ordinalDateText.ifBlank { safeShortDate }
-    val primaryScale = scale * 1.5f
-    val secondaryScale = scale * 1.0f
+    val globalFontFamily = LocalGlobalFontFamily.current
+    val globalFontScale = LocalGlobalFontScale.current
+    val primaryScale = scale * globalFontScale * 1.5f
+    val secondaryScale = scale * globalFontScale
     val horizontalAlign = resolveClockHorizontalAlignment(clockTextAlignment)
     val boxContentAlign = when (clockTextAlignment) {
         ClockTextAlignment.CENTER -> Alignment.Center
         ClockTextAlignment.RIGHT -> Alignment.CenterEnd
         else -> Alignment.CenterStart
     }
-    val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
+    val secondaryFont = globalFontFamily
     val density = LocalDensity.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val surfaceStyle = LocalSurfaceStyle.current
@@ -1426,7 +1419,7 @@ fun StyledClockContent(
     ) {
         when (ClockStyleId.resolveActiveStyleId(clockStyleId)) {
             ClockStyleId.ANALOG_FORECAST_CARD -> {
-                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, PlusJakartaFontFamily)
+                val primaryFont = globalFontFamily
                 ForecastCardClockWidget(
                     palette = palette,
                     timeText = timeText,
@@ -1456,7 +1449,7 @@ fun StyledClockContent(
 
 
             ClockStyleId.FLIP_FORECAST_CARD -> {
-                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
+                val primaryFont = globalFontFamily
                 FlipForecastClockWidget(
                     timeText = timeText,
                     weatherState = weatherState,
@@ -1480,7 +1473,7 @@ fun StyledClockContent(
             }
 
             ClockStyleId.CONVEX_FLIP_GLASS_CARD -> {
-                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, PlusJakartaFontFamily)
+                val primaryFont = globalFontFamily
                 ConvexFlipGlassClockWidget(
                     timeText = timeText,
                     weatherState = weatherState,
@@ -1507,7 +1500,7 @@ fun StyledClockContent(
                 val density = LocalDensity.current
                 var statusBarHeightPx by remember { mutableFloatStateOf(0f) }
                 val cutPaddingPx = with(density) { (2f * secondaryScale).dp.toPx() }
-                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
+                val primaryFont = globalFontFamily
                 val stackedColor = if (forceLightPreviewInk) Color.White else matchedOpenColor
 
                 Box(
@@ -1585,7 +1578,7 @@ fun StyledClockContent(
             }
 
             ClockStyleId.CURSIVE -> {
-                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, PacificoFontFamily)
+                val primaryFont = globalFontFamily
                 Text(
                     text = "$safeWeekday.",
                     style = MaterialTheme.typography.displayLarge.copy(
@@ -1623,7 +1616,7 @@ fun StyledClockContent(
             }
 
             ClockStyleId.BOLD_BLOCK -> {
-                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, RubikFontFamily)
+                val primaryFont = globalFontFamily
                 Text(
                     text = "$safeWeekday.",
                     style = MaterialTheme.typography.displayLarge.copy(
@@ -1662,7 +1655,7 @@ fun StyledClockContent(
             }
 
             ClockStyleId.HANDWRITTEN -> {
-                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, CaveatFontFamily)
+                val primaryFont = globalFontFamily
                 Text(
                     text = "$safeWeekday.",
                     style = MaterialTheme.typography.displayLarge.copy(
@@ -1704,7 +1697,7 @@ fun StyledClockContent(
 
             else -> {
                 // MINIMAL
-                val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
+                val primaryFont = globalFontFamily
                 Text(
                     text = timeText,
                     style = MaterialTheme.typography.displayLarge.copy(
@@ -1754,7 +1747,7 @@ internal fun ClockStatusRow(
     batteryPercent: Int,
     isCharging: Boolean,
     scale: Float,
-    fontFamily: FontFamily = PlusJakartaFontFamily,
+    fontFamily: FontFamily = LocalGlobalFontFamily.current,
     textAlignment: String = ClockTextAlignment.LEFT,
     textShadow: Shadow?,
     uppercase: Boolean,
@@ -1885,76 +1878,6 @@ internal fun ClockStatusRow(
                     style = metaStyle,
                     color = resolvedForegroundColor,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ClockFontFamilyPickerRow(
-    title: String,
-    selectedFontId: String,
-    accentColor: Color,
-    tagPrefix: String,
-    onSelect: (String) -> Unit,
-) {
-    val contentColor = LocalContentColor.current
-    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
-    val containerTintColor = contentColor.copy(alpha = 0.08f)
-
-    val fontOptions = listOf(
-        ClockFontFamilyId.PRESET to stringResource(R.string.clock_font_preset),
-        ClockFontFamilyId.OUTFIT to stringResource(R.string.clock_font_outfit),
-        ClockFontFamilyId.PLUS_JAKARTA to stringResource(R.string.clock_font_plus_jakarta),
-        ClockFontFamilyId.JETBRAINS_MONO to stringResource(R.string.clock_font_jetbrains_mono),
-        ClockFontFamilyId.RUBIK to stringResource(R.string.clock_font_rubik),
-        ClockFontFamilyId.PACIFICO to stringResource(R.string.clock_font_pacifico),
-        ClockFontFamilyId.CAVEAT to stringResource(R.string.clock_font_caveat),
-    )
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            color = contentColor,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-        ) {
-            fontOptions.forEach { (fontId, label) ->
-                val selected = fontId == selectedFontId
-                val previewFamily = resolveClockFontFamily(fontId, OutfitFontFamily)
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (selected) accentColor.copy(alpha = 0.20f) else containerTintColor,
-                    border = BorderStroke(
-                        width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) accentColor else hairlineStrongColor,
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelect(fontId) }
-                        .testTag("${tagPrefix}_$fontId"),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = if (fontId == ClockFontFamilyId.PRESET) PlusJakartaFontFamily else previewFamily,
-                            ),
-                            color = if (selected) accentColor else contentColor,
-                            maxLines = 1,
-                        )
-                    }
-                }
             }
         }
     }

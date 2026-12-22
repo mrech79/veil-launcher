@@ -105,7 +105,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.example.model.TwilightScheduleResolver
-import com.example.ui.theme.JetBrainsMonoFontFamily
 
 private const val SCROLL_PREVIEW_SETTLE_DELAY_MS = 140L
 private const val TWILIGHT_CLOCK_REFRESH_MS = 15_000L
@@ -1395,7 +1394,6 @@ private fun TwilightWindowRow(
         Text(
             text = timeRange,
             style = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.5.sp,
                 fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
                 fontFeatureSettings = "tnum",

@@ -190,7 +190,6 @@ import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.SelectedContactsPickerDialog
 import com.example.ui.components.computeDragReorderTargetIndex as computeFanFolderDragTargetIndex
 import com.example.ui.components.reorderListMovingIndex as reorderFanFolderListMovingIndex
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilMenuDismissController
@@ -3324,9 +3323,7 @@ internal fun UnifiedColorScaleControl(
                 placeholder = {
                     Text(
                         text = stringResource(R.string.settings_color_hex_placeholder),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                        ),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = mutedColor,
                     )
                 },
@@ -3380,7 +3377,6 @@ internal fun UnifiedColorScaleControl(
                     null
                 },
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Medium,
                     color = contentColor,
                 ),
@@ -3472,7 +3468,6 @@ private fun ColorSliderMagnifyingLoupe(
                 Text(
                     text = "$colorName • $hexText",
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.SemiBold,
                     ),
                     color = VeilSilver,

@@ -296,14 +296,15 @@ object WeatherWidgetBackgroundMode {
 
 object ClockFontFamilyId {
     const val PRESET = "preset"
+    const val GOOGLE_SANS = "google_sans"
+    const val INTER = "inter"
     const val OUTFIT = "outfit"
     const val PLUS_JAKARTA = "plus_jakarta"
     const val JETBRAINS_MONO = "jetbrains_mono"
     const val RUBIK = "rubik"
-    const val PACIFICO = "pacifico"
-    const val CAVEAT = "caveat"
+    const val DM_SANS = "dm_sans"
 
-    val allIds = listOf(PRESET, OUTFIT, PLUS_JAKARTA, JETBRAINS_MONO, RUBIK, PACIFICO, CAVEAT)
+    val allIds = listOf(PRESET, GOOGLE_SANS, INTER, OUTFIT, PLUS_JAKARTA, JETBRAINS_MONO, RUBIK, DM_SANS)
 }
 
 object ClockTextAlignment {
@@ -1122,6 +1123,8 @@ data class LauncherPreferences(
     val actionButtonDynamicColor: Boolean = false,
     val actionButtonColorArgb: Long? = null,
     val actionButtonIconColorArgb: Long? = null,
+    val globalFontFamily: String = "Google Sans",
+    val globalFontScale: Float = 1.0f,
     val clockPrimaryFontScale: Float = 1.0f,
     val clockSecondaryFontScale: Float = 1.0f,
     val clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
@@ -1249,6 +1252,8 @@ data class LauncherBackupSnapshot(
     val actionButtonDynamicColor: Boolean = false,
     val actionButtonColorArgb: Long? = null,
     val actionButtonIconColorArgb: Long? = null,
+    val globalFontFamily: String = "Google Sans",
+    val globalFontScale: Float = 1.0f,
     val clockPrimaryFontScale: Float = 1.0f,
     val clockSecondaryFontScale: Float = 1.0f,
     val clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,

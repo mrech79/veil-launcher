@@ -77,7 +77,6 @@ import com.example.service.BackTapHaptics
 import com.example.service.BackTapRecordedSample
 import com.example.service.BackTapTelemetrySnapshot
 import com.example.service.VeilNotificationListener
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCard
@@ -404,7 +403,6 @@ fun BackTapCalibrationDialog(
                         RegistrationPhase.VERIFY_LIVE -> stringResource(R.string.back_tap_register_step_verify_badge)
                     },
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.SemiBold,
                     ),
                     color = ringColor,
@@ -712,7 +710,6 @@ fun BackTapCalibrationDialog(
                                 completedProfile.avgPeakMps2,
                             ),
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                             ),
                             color = cardContent,
@@ -730,7 +727,6 @@ fun BackTapCalibrationDialog(
                                 completedProfile.avgIntervalMs.toInt(),
                             ),
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                             ),
                             color = cardContent,

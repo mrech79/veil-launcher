@@ -1994,6 +1994,18 @@ class LauncherViewModel(
         }
     }
 
+    fun setGlobalFontFamily(fontFamily: String) {
+        viewModelScope.launch {
+            prefsRepository.setGlobalFontFamily(fontFamily)
+        }
+    }
+
+    fun setGlobalFontScale(fontScale: Float) {
+        viewModelScope.launch {
+            prefsRepository.setGlobalFontScale(fontScale)
+        }
+    }
+
     fun closeWallpaperStyle() {
         interactionStateFlow.update {
             it.copy(

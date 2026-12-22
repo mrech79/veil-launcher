@@ -95,7 +95,6 @@ import com.example.ui.components.VeilWidgetPreviewData
 import com.example.ui.components.VeilWidgetSettingsSheet
 import com.example.ui.components.WallpaperStyleDialog
 import com.example.ui.components.WidgetPickerDialog
-import com.example.ui.components.resolveClockFontFamily
 import com.example.wallpaper.WallpaperMediaManager
 import com.example.ui.screens.AllAppsDrawer
 import com.example.ui.screens.FolderEditorDialog
@@ -114,8 +113,6 @@ import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.MyApplicationTheme
-import com.example.ui.theme.OutfitFontFamily
-import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDialog
 import com.example.ui.theme.VeilHairlineStrong
@@ -828,6 +825,8 @@ class MainActivity : ComponentActivity() {
                 masterAccentColorArgb = state.preferences.masterAccentColorArgb,
                 adaptiveNightContrastEnabled = state.preferences.adaptiveNightContrastEnabled,
                 adaptiveContrastBrightnessThresholdPercent = state.preferences.adaptiveContrastBrightnessThresholdPercent,
+                globalFontFamily = state.preferences.globalFontFamily,
+                globalFontScale = state.preferences.globalFontScale,
                 externalRefreshSignal = adaptiveContrastRefreshTick,
                 adaptiveContrastOverride = adaptiveContrastOverride,
             ) {
@@ -1509,6 +1508,10 @@ class MainActivity : ComponentActivity() {
             onUpdateMasterThemeEdits = viewModel::updateActiveThemeMasterEdits,
             onSetComponentOverride = viewModel::setComponentOverride,
             onRestoreDefaultTheme = viewModel::restoreDefaultTheme,
+            globalFontFamily = state.preferences.globalFontFamily,
+            globalFontScale = state.preferences.globalFontScale,
+            onSetGlobalFontFamily = viewModel::setGlobalFontFamily,
+            onSetGlobalFontScale = viewModel::setGlobalFontScale,
         )
 
         if (state.isSeasonalStudioOpen) {

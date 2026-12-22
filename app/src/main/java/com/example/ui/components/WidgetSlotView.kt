@@ -110,13 +110,13 @@ import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlobalFontFamily
+import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
-import com.example.ui.theme.OutfitFontFamily
-import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
@@ -1143,8 +1143,7 @@ fun SingleWidgetPageContent(
             -> weatherFourDayBackgroundMode
             else -> WeatherWidgetBackgroundMode.GLASS
         }
-        val resolvedFontScale = (page.fontScale ?: ClockWidgetDefaults.DEFAULT_FONT_SCALE)
-            .coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE)
+        val resolvedFontScale = LocalGlobalFontScale.current
         BuiltInMinimalWidgetCard(
             builtInId = pageBuiltInId,
             timeText = timeText,
@@ -1356,13 +1355,10 @@ private fun BuiltInMinimalWidgetCard(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val normalizedFontScale = fontScale.coerceIn(
-        ClockWidgetDefaults.MIN_FONT_SCALE,
-        ClockWidgetDefaults.MAX_FONT_SCALE,
-    )
+    val normalizedFontScale = LocalGlobalFontScale.current
     val scale = if (compact) 0.9f * normalizedFontScale else normalizedFontScale
-    val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
-    val secondaryFont = resolveClockFontFamily(clockSecondaryFontFamily, PlusJakartaFontFamily)
+    val primaryFont = LocalGlobalFontFamily.current
+    val secondaryFont = LocalGlobalFontFamily.current
     val secondaryScale = scale * 1.0f
     val horizontalAlign = resolveClockHorizontalAlignment(clockTextAlignment)
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -1751,7 +1747,7 @@ private fun BatteryInlineBadge(
     batteryPercent: Int,
     isCharging: Boolean,
     scale: Float,
-    secondaryFont: androidx.compose.ui.text.font.FontFamily = PlusJakartaFontFamily,
+    secondaryFont: androidx.compose.ui.text.font.FontFamily = LocalGlobalFontFamily.current,
     foregroundColor: Color = VeilMutedSilver,
     adaptiveAccentColor: Color = LocalVeilAccent.current,
     sampledWallpaperLuminance: Float = LocalAdaptiveContrast.current.wallpaperLuminance,
@@ -1793,7 +1789,7 @@ private fun WeatherInlineSummaryRow(
     weatherState: WeatherState,
     useFahrenheit: Boolean,
     scale: Float,
-    secondaryFont: androidx.compose.ui.text.font.FontFamily = PlusJakartaFontFamily,
+    secondaryFont: androidx.compose.ui.text.font.FontFamily = LocalGlobalFontFamily.current,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
     foregroundColor: Color = VeilSilver,
     secondaryColor: Color = foregroundColor,

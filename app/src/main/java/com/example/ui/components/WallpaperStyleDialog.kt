@@ -154,6 +154,10 @@ fun WallpaperStyleDialog(
     onUpdateMasterThemeEdits: (VeilMasterThemeEdits?) -> Unit = {},
     onSetComponentOverride: (String, VeilComponentOverride?) -> Unit = { _, _ -> },
     onRestoreDefaultTheme: () -> Unit = {},
+    globalFontFamily: String = "Google Sans",
+    globalFontScale: Float = 1.0f,
+    onSetGlobalFontFamily: (String) -> Unit = {},
+    onSetGlobalFontScale: (Float) -> Unit = {},
     initialTab: WallpaperThemeHubTab = WallpaperThemeHubTab.THEMES,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -419,6 +423,10 @@ fun WallpaperStyleDialog(
                                     isAdaptiveNightActive = isAdaptiveNightActive,
                                     onUpdateMasterEdits = onUpdateMasterThemeEdits,
                                     onSetComponentOverride = onSetComponentOverride,
+                                    globalFontFamily = globalFontFamily,
+                                    globalFontScale = globalFontScale,
+                                    onSetGlobalFontFamily = onSetGlobalFontFamily,
+                                    onSetGlobalFontScale = onSetGlobalFontScale,
                                     modifier = Modifier.weight(1f),
                                 )
                             }

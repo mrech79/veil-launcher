@@ -13,6 +13,10 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.ClockFontFamilyId
+import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
+import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
+import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
+import com.example.ui.theme.GlobalFontFamilyId
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
 import com.example.model.ClockWidgetDefaults
@@ -154,6 +158,8 @@ class LauncherPreferencesRepository(
         val ACTION_BUTTON_DYNAMIC_COLOR = booleanPreferencesKey("action_button_dynamic_color")
         val ACTION_BUTTON_COLOR_ARGB = longPreferencesKey("action_button_color_argb")
         val ACTION_BUTTON_ICON_COLOR_ARGB = longPreferencesKey("action_button_icon_color_argb")
+        val GLOBAL_FONT_FAMILY = stringPreferencesKey("global_font_family")
+        val GLOBAL_FONT_SCALE = floatPreferencesKey("global_font_scale")
         val CLOCK_PRIMARY_FONT_SCALE = floatPreferencesKey("clock_primary_font_scale")
         val CLOCK_SECONDARY_FONT_SCALE = floatPreferencesKey("clock_secondary_font_scale")
         val CLOCK_PRIMARY_FONT_FAMILY = stringPreferencesKey("clock_primary_font_family")
@@ -282,6 +288,13 @@ class LauncherPreferencesRepository(
             rawClockDarkTranslucent
         }
 
+        val globalFontFamily = prefs[Keys.GLOBAL_FONT_FAMILY]
+            ?.takeIf { it in GlobalFontFamilyId.allNames }
+            ?: GlobalFontFamilyId.GOOGLE_SANS
+
+        val globalFontScale = (prefs[Keys.GLOBAL_FONT_SCALE] ?: GLOBAL_FONT_SCALE_DEFAULT)
+            .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
+
         val clockPrimaryFontFamily = prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY]
             ?.takeIf { it in ClockFontFamilyId.allIds }
             ?: ClockFontFamilyId.PRESET
@@ -382,6 +395,8 @@ class LauncherPreferencesRepository(
             actionButtonDynamicColor = prefs[Keys.ACTION_BUTTON_DYNAMIC_COLOR] ?: false,
             actionButtonColorArgb = prefs[Keys.ACTION_BUTTON_COLOR_ARGB],
             actionButtonIconColorArgb = prefs[Keys.ACTION_BUTTON_ICON_COLOR_ARGB],
+            globalFontFamily = globalFontFamily,
+            globalFontScale = globalFontScale,
             clockPrimaryFontScale = (prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
             clockSecondaryFontScale = (prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
             clockPrimaryFontFamily = clockPrimaryFontFamily,
@@ -637,6 +652,8 @@ class LauncherPreferencesRepository(
             prefs[Keys.USE_FILLED_COLOR_ICONS] = false
             prefs[Keys.SHOW_SYSTEM_BARS] = false
             prefs[Keys.HEADER_FONT_SCALE] = 1.0f
+            prefs[Keys.GLOBAL_FONT_FAMILY] = GlobalFontFamilyId.GOOGLE_SANS
+            prefs[Keys.GLOBAL_FONT_SCALE] = GLOBAL_FONT_SCALE_DEFAULT
             prefs[Keys.SURFACE_STYLE] = SurfaceStyleId.AUTO_GLASS
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
             prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
@@ -711,6 +728,8 @@ class LauncherPreferencesRepository(
             actionButtonDynamicColor = current.actionButtonDynamicColor,
             actionButtonColorArgb = current.actionButtonColorArgb,
             actionButtonIconColorArgb = current.actionButtonIconColorArgb,
+            globalFontFamily = current.globalFontFamily,
+            globalFontScale = current.globalFontScale,
             clockPrimaryFontScale = current.clockPrimaryFontScale,
             clockSecondaryFontScale = current.clockSecondaryFontScale,
             clockPrimaryFontFamily = current.clockPrimaryFontFamily,
@@ -874,6 +893,10 @@ class LauncherPreferencesRepository(
             else prefs[Keys.ACTION_BUTTON_COLOR_ARGB] = parsed.actionButtonColorArgb
             if (parsed.actionButtonIconColorArgb == null) prefs.remove(Keys.ACTION_BUTTON_ICON_COLOR_ARGB)
             else prefs[Keys.ACTION_BUTTON_ICON_COLOR_ARGB] = parsed.actionButtonIconColorArgb
+            prefs[Keys.GLOBAL_FONT_FAMILY] = parsed.globalFontFamily
+                .takeIf { it in GlobalFontFamilyId.allNames } ?: GlobalFontFamilyId.GOOGLE_SANS
+            prefs[Keys.GLOBAL_FONT_SCALE] = parsed.globalFontScale
+                .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
             prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] = parsed.clockPrimaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] = parsed.clockSecondaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY] = parsed.clockPrimaryFontFamily
@@ -1077,6 +1100,23 @@ class LauncherPreferencesRepository(
             it[Keys.CLOCK_STYLE_ID] = ClockStyleId.resolveActiveStyleId(clockStyleId)
             it[Keys.SHOW_CLOCK_ALARM] = showAlarm
             it[Keys.SHOW_CLOCK_BATTERY] = showBattery
+        }
+    }
+
+    suspend fun setGlobalFontFamily(fontFamily: String) {
+        val safe = fontFamily.takeIf { it in GlobalFontFamilyId.allNames }
+            ?: GlobalFontFamilyId.GOOGLE_SANS
+        context.launcherDataStore.edit {
+            it[Keys.GLOBAL_FONT_FAMILY] = safe
+        }
+    }
+
+    suspend fun setGlobalFontScale(fontScale: Float) {
+        val clamped = fontScale.coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
+        val snapped = ((clamped * 20f).roundToInt() / 20f)
+            .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
+        context.launcherDataStore.edit {
+            it[Keys.GLOBAL_FONT_SCALE] = snapped
         }
     }
 

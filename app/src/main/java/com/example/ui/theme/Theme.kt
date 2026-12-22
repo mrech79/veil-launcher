@@ -22,6 +22,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -289,6 +291,9 @@ internal fun readAdaptiveContrastState(
     )
 }
 
+val LocalGlobalFontFamily = compositionLocalOf<FontFamily> { GoogleSansFontFamily }
+val LocalGlobalFontScale = compositionLocalOf { GLOBAL_FONT_SCALE_DEFAULT }
+
 @Composable
 fun MyApplicationTheme(
     dynamicWallpaperAccent: Boolean = true,
@@ -296,6 +301,8 @@ fun MyApplicationTheme(
     masterAccentColorArgb: Long? = null,
     adaptiveNightContrastEnabled: Boolean = true,
     adaptiveContrastBrightnessThresholdPercent: Int = LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD,
+    globalFontFamily: String = GlobalFontFamilyId.GOOGLE_SANS,
+    globalFontScale: Float = GLOBAL_FONT_SCALE_DEFAULT,
     externalRefreshSignal: Int = 0,
     adaptiveContrastOverride: AdaptiveContrastState? = null,
     content: @Composable () -> Unit,
@@ -539,6 +546,19 @@ fun MyApplicationTheme(
         )
     }
     val colorScheme = remember(activeAccent) { veilColorScheme(activeAccent) }
+    val resolvedGlobalFontFamily = remember(globalFontFamily) {
+        resolveGlobalFontFamily(globalFontFamily)
+    }
+    val clampedGlobalFontScale = globalFontScale.coerceIn(
+        GLOBAL_FONT_SCALE_MIN,
+        GLOBAL_FONT_SCALE_MAX,
+    )
+    val scaledTypography = remember(resolvedGlobalFontFamily, clampedGlobalFontScale) {
+        veilTypography(
+            fontFamily = resolvedGlobalFontFamily,
+            fontScale = clampedGlobalFontScale,
+        )
+    }
 
     CompositionLocalProvider(
         LocalVeilAccent provides activeAccent,
@@ -549,10 +569,12 @@ fun MyApplicationTheme(
         LocalWallpaperLuminanceSampler provides wallpaperSampler,
         LocalSurfaceStyle provides surfaceStyle,
         LocalMasterAccentColor provides customMasterAccent,
+        LocalGlobalFontFamily provides resolvedGlobalFontFamily,
+        LocalGlobalFontScale provides clampedGlobalFontScale,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = scaledTypography,
             shapes = VeilShapes,
             content = content,
         )

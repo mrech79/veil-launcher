@@ -84,14 +84,14 @@ import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlobalFontFamily
+import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.WallpaperTextShadow
 import com.example.ui.theme.LocalVeilTheme
-import com.example.ui.theme.OutfitFontFamily
-import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilLuminousSkyBlue
@@ -668,13 +668,10 @@ internal fun VeilWidgetLivePreviewContent(
     previewScale: Float,
     fontScale: Float = ClockWidgetDefaults.DEFAULT_FONT_SCALE,
 ) {
-    val clampedFontScale = fontScale.coerceIn(
-        ClockWidgetDefaults.MIN_FONT_SCALE,
-        ClockWidgetDefaults.MAX_FONT_SCALE,
-    )
+    val clampedFontScale = LocalGlobalFontScale.current
     val effectiveScale = previewScale * clampedFontScale
-    val primaryFont = resolveClockFontFamily(primaryFontFamily, OutfitFontFamily)
-    val secondaryFont = resolveClockFontFamily(secondaryFontFamily, PlusJakartaFontFamily)
+    val primaryFont = LocalGlobalFontFamily.current
+    val secondaryFont = LocalGlobalFontFamily.current
     val previewShadow = WallpaperTextShadow
 
     CompositionLocalProvider(

@@ -55,7 +55,6 @@ import com.example.service.BackTapDebugEntry
 import com.example.service.BackTapDebugLog
 import com.example.service.BackTapDebugVerdict
 import com.example.service.ENABLE_BACK_TAP_DEBUG
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilCard
@@ -167,7 +166,6 @@ fun BackTapDebugSection() {
                     Text(
                         text = "${entries.size}/${BackTapDebugLog.MAX_ENTRIES}",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
                             fontFeatureSettings = "tnum",
                         ),
                         color = accentColor,
@@ -257,7 +255,6 @@ fun BackTapDebugSection() {
                 Text(
                     text = stringResource(R.string.settings_back_tap_debug_empty),
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
                     ),
                     color = cardMuted,
@@ -299,7 +296,6 @@ private fun BackTapDebugEntryRow(
         BackTapDebugVerdict.FAIL -> Color(0xFFF87171)
     }
     val monoStyle = MaterialTheme.typography.labelSmall.copy(
-        fontFamily = JetBrainsMonoFontFamily,
         fontFeatureSettings = "tnum",
         fontSize = 11.sp,
         lineHeight = 15.sp,

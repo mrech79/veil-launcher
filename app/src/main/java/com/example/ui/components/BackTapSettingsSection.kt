@@ -63,7 +63,6 @@ import com.example.model.BackTapAction
 import com.example.model.BackTapCalibrationProfile
 import com.example.model.BackTapTolerance
 import com.example.service.VeilAccessibilityService
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
@@ -435,7 +434,7 @@ private fun BackTapCalibrationProfileCard(
                         stringResource(R.string.settings_back_tap_profile_default_hint)
                     },
                     style = if (profile != null) {
-                        MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily)
+                        MaterialTheme.typography.labelSmall
                     } else {
                         MaterialTheme.typography.bodySmall
                     },
