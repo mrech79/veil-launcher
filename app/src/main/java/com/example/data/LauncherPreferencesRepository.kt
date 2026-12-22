@@ -1488,16 +1488,27 @@ class LauncherPreferencesRepository(
             },
             stackedItems = if (migratedSlot.stackedItems.isNotEmpty()) updatedPages else emptyList(),
         )
+        val previousDefaultWidth = migratedSlot.defaultWidthFraction()
+        val nextDefaultWidth = updatedSlot.defaultWidthFraction()
         val adjustedWidthFraction = when {
-            weatherFocusForecastMode == null -> updatedSlot.widthFraction.coerceIn(updatedSlot.minWidthFraction(), 1.0f)
-            updatedSlot.isCompactWeatherFocusOff() -> {
-                if (updatedSlot.widthFraction >= 0.99f) {
-                    WidgetSlotConfig.COMPACT_WEATHER_FOCUS_DEFAULT_WIDTH_FRACTION
+            weatherFocusForecastMode != null -> when {
+                updatedSlot.isCompactWeatherFocusOff() -> {
+                    if (updatedSlot.widthFraction >= 0.90f) {
+                        WidgetSlotConfig.COMPACT_WEATHER_FOCUS_DEFAULT_WIDTH_FRACTION
+                    } else {
+                        updatedSlot.widthFraction.coerceIn(updatedSlot.minWidthFraction(), 1.0f)
+                    }
+                }
+                updatedSlot.widthFraction <= 0.55f -> 1.0f
+                else -> updatedSlot.widthFraction.coerceIn(updatedSlot.minWidthFraction(), 1.0f)
+            }
+            clockOverlapLayout != null || clockStyleId != null -> {
+                if (kotlin.math.abs(nextDefaultWidth - previousDefaultWidth) > 0.01f) {
+                    nextDefaultWidth
                 } else {
                     updatedSlot.widthFraction.coerceIn(updatedSlot.minWidthFraction(), 1.0f)
                 }
             }
-            updatedSlot.widthFraction <= 0.55f -> 1.0f
             else -> updatedSlot.widthFraction.coerceIn(updatedSlot.minWidthFraction(), 1.0f)
         }
         return updatedSlot.copy(widthFraction = adjustedWidthFraction)
@@ -1704,7 +1715,10 @@ class LauncherPreferencesRepository(
                 ClockWidgetDefaults.MIN_FONT_SCALE,
                 ClockWidgetDefaults.MAX_FONT_SCALE,
             )
-            it[Keys.BUILTIN_HEADER_WIDTH_FRACTION] = widthFraction.coerceIn(0.45f, 1.0f)
+            it[Keys.BUILTIN_HEADER_WIDTH_FRACTION] = widthFraction.coerceIn(
+                WidgetSlotConfig.COMPACT_WIDGET_MIN_WIDTH_FRACTION,
+                1.0f,
+            )
         }
     }
 

@@ -3726,26 +3726,25 @@ class LauncherViewModel(
                 null
             }
             val isAnalogClock = builtInId == BuiltInWidgetId.ANALOG_CLOCK
-            val defaultWidthFraction = if (builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO) {
-                WidgetSlotConfig.COMPACT_WEATHER_FOCUS_DEFAULT_WIDTH_FRACTION
-            } else {
-                1.0f
-            }
+            val baseSlot = WidgetSlotConfig(
+                id = "w_${UUID.randomUUID()}",
+                type = WidgetSlotConfig.TYPE_BUILTIN,
+                builtInId = builtInId,
+                label = label,
+                minHeightDp = if (isAnalogClock) 168 else 96,
+                clockStyleId = resolvedStyleId,
+                analogClockStyle = if (isAnalogClock) com.example.model.AnalogClockStyleId.MINIMAL_DOTS else null,
+                analogClockColorMode = if (isAnalogClock) com.example.model.AnalogClockColorMode.AUTO else null,
+                analogClockShowSecondHand = if (isAnalogClock) false else null,
+                offsetXdp = offsetXdp,
+                offsetYdp = defaultY,
+            )
+            val defaultWidthFraction = baseSlot.defaultWidthFraction(
+                fallbackClockStyleId = uiState.value.preferences.clockStyleId,
+                fallbackOverlapLayout = uiState.value.preferences.clockOverlapLayout,
+            )
             prefsRepository.addHeaderWidget(
-                WidgetSlotConfig(
-                    id = "w_${UUID.randomUUID()}",
-                    type = WidgetSlotConfig.TYPE_BUILTIN,
-                    builtInId = builtInId,
-                    label = label,
-                    minHeightDp = if (isAnalogClock) 168 else 96,
-                    clockStyleId = resolvedStyleId,
-                    analogClockStyle = if (isAnalogClock) com.example.model.AnalogClockStyleId.MINIMAL_DOTS else null,
-                    analogClockColorMode = if (isAnalogClock) com.example.model.AnalogClockColorMode.AUTO else null,
-                    analogClockShowSecondHand = if (isAnalogClock) false else null,
-                    widthFraction = defaultWidthFraction,
-                    offsetXdp = offsetXdp,
-                    offsetYdp = defaultY,
-                ),
+                baseSlot.copy(widthFraction = defaultWidthFraction),
             )
         }
     }

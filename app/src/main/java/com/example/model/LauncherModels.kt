@@ -149,9 +149,18 @@ data class WidgetSlotConfig(
         const val TYPE_APPWIDGET = "appwidget"
         const val MAX_HEADER_STACK_SIZE = 4
         const val MAX_FOLDER_STACK_SIZE = 3
-        const val DEFAULT_MIN_WIDTH_FRACTION = 0.45f
-        const val COMPACT_WEATHER_FOCUS_MIN_WIDTH_FRACTION = 0.36f
-        const val COMPACT_WEATHER_FOCUS_DEFAULT_WIDTH_FRACTION = 0.50f
+        const val DEFAULT_MIN_WIDTH_FRACTION = 0.36f
+        const val COMPACT_WIDGET_MIN_WIDTH_FRACTION = 0.28f
+        const val COMPACT_WEATHER_FOCUS_MIN_WIDTH_FRACTION = 0.28f
+        const val COMPACT_WEATHER_FOCUS_DEFAULT_WIDTH_FRACTION = 0.48f
+        const val STACKED_OVERLAP_VERTICAL_MIN_WIDTH_FRACTION = 0.28f
+        const val STACKED_OVERLAP_VERTICAL_DEFAULT_WIDTH_FRACTION = 0.44f
+        const val STACKED_OVERLAP_HORIZONTAL_MIN_WIDTH_FRACTION = 0.36f
+        const val STACKED_OVERLAP_HORIZONTAL_DEFAULT_WIDTH_FRACTION = 0.62f
+        const val ANALOG_CLOCK_MIN_WIDTH_FRACTION = 0.28f
+        const val ANALOG_CLOCK_DEFAULT_WIDTH_FRACTION = 0.48f
+        const val COMPACT_HERO_MIN_WIDTH_FRACTION = 0.36f
+        const val COMPACT_HERO_DEFAULT_WIDTH_FRACTION = 0.72f
     }
 
     fun isCompactWeatherFocusOff(): Boolean {
@@ -165,11 +174,88 @@ data class WidgetSlotConfig(
         }
     }
 
-    fun minWidthFraction(): Float =
-        if (isCompactWeatherFocusOff()) COMPACT_WEATHER_FOCUS_MIN_WIDTH_FRACTION else DEFAULT_MIN_WIDTH_FRACTION
+    fun isStackedOverlapVertical(
+        fallbackClockStyleId: String? = null,
+        fallbackOverlapLayout: String? = null,
+    ): Boolean {
+        val pages = resolvedPages()
+        return pages.isNotEmpty() && pages.all { page ->
+            val effectiveBuiltInId = page.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
+            val isClockPage = page.type == TYPE_BUILTIN &&
+                (effectiveBuiltInId == BuiltInWidgetId.CLOCK || effectiveBuiltInId == BuiltInWidgetId.CLOCK_WEATHER)
+            val resolvedStyle = ClockStyleId.resolveActiveStyleId(
+                page.clockStyleId ?: clockStyleId ?: fallbackClockStyleId,
+            )
+            val resolvedLayout = ClockOverlapLayout.normalize(
+                page.clockOverlapLayout ?: clockOverlapLayout ?: fallbackOverlapLayout,
+            )
+            isClockPage &&
+                resolvedStyle == ClockStyleId.STACKED_OVERLAP &&
+                resolvedLayout == ClockOverlapLayout.VERTICAL
+        }
+    }
 
-    fun defaultWidthFraction(): Float =
-        if (isCompactWeatherFocusOff()) COMPACT_WEATHER_FOCUS_DEFAULT_WIDTH_FRACTION else 1.0f
+    fun isStackedOverlapHorizontal(
+        fallbackClockStyleId: String? = null,
+        fallbackOverlapLayout: String? = null,
+    ): Boolean {
+        val pages = resolvedPages()
+        return pages.isNotEmpty() && pages.all { page ->
+            val effectiveBuiltInId = page.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
+            val isClockPage = page.type == TYPE_BUILTIN &&
+                (effectiveBuiltInId == BuiltInWidgetId.CLOCK || effectiveBuiltInId == BuiltInWidgetId.CLOCK_WEATHER)
+            val resolvedStyle = ClockStyleId.resolveActiveStyleId(
+                page.clockStyleId ?: clockStyleId ?: fallbackClockStyleId,
+            )
+            val resolvedLayout = ClockOverlapLayout.normalize(
+                page.clockOverlapLayout ?: clockOverlapLayout ?: fallbackOverlapLayout,
+            )
+            isClockPage &&
+                resolvedStyle == ClockStyleId.STACKED_OVERLAP &&
+                resolvedLayout == ClockOverlapLayout.HORIZONTAL
+        }
+    }
+
+    fun isAnalogClockSlot(): Boolean {
+        val pages = resolvedPages()
+        return pages.isNotEmpty() && pages.all { page ->
+            page.type == TYPE_BUILTIN && page.builtInId == BuiltInWidgetId.ANALOG_CLOCK
+        }
+    }
+
+    fun isCompactDayOrTimeFocus(): Boolean {
+        val pages = resolvedPages()
+        return pages.isNotEmpty() && pages.all { page ->
+            page.type == TYPE_BUILTIN && (
+                page.builtInId == BuiltInWidgetId.COMPACT_DAY_HERO ||
+                    page.builtInId == BuiltInWidgetId.COMPACT_TIME_HERO
+                )
+        }
+    }
+
+    fun minWidthFraction(
+        fallbackClockStyleId: String? = null,
+        fallbackOverlapLayout: String? = null,
+    ): Float = when {
+        isCompactWeatherFocusOff() -> COMPACT_WEATHER_FOCUS_MIN_WIDTH_FRACTION
+        isStackedOverlapVertical(fallbackClockStyleId, fallbackOverlapLayout) -> STACKED_OVERLAP_VERTICAL_MIN_WIDTH_FRACTION
+        isAnalogClockSlot() -> ANALOG_CLOCK_MIN_WIDTH_FRACTION
+        isStackedOverlapHorizontal(fallbackClockStyleId, fallbackOverlapLayout) -> STACKED_OVERLAP_HORIZONTAL_MIN_WIDTH_FRACTION
+        isCompactDayOrTimeFocus() -> COMPACT_HERO_MIN_WIDTH_FRACTION
+        else -> DEFAULT_MIN_WIDTH_FRACTION
+    }
+
+    fun defaultWidthFraction(
+        fallbackClockStyleId: String? = null,
+        fallbackOverlapLayout: String? = null,
+    ): Float = when {
+        isCompactWeatherFocusOff() -> COMPACT_WEATHER_FOCUS_DEFAULT_WIDTH_FRACTION
+        isStackedOverlapVertical(fallbackClockStyleId, fallbackOverlapLayout) -> STACKED_OVERLAP_VERTICAL_DEFAULT_WIDTH_FRACTION
+        isAnalogClockSlot() -> ANALOG_CLOCK_DEFAULT_WIDTH_FRACTION
+        isStackedOverlapHorizontal(fallbackClockStyleId, fallbackOverlapLayout) -> STACKED_OVERLAP_HORIZONTAL_DEFAULT_WIDTH_FRACTION
+        isCompactDayOrTimeFocus() -> COMPACT_HERO_DEFAULT_WIDTH_FRACTION
+        else -> 1.0f
+    }
 
     fun toRootPage(): StackedWidgetPage = StackedWidgetPage(
         id = id,
@@ -203,6 +289,18 @@ data class WidgetSlotConfig(
         val base = customHeightDp ?: resolvedPages().maxOfOrNull { page ->
             if (page.type == TYPE_BUILTIN) {
                 when (page.builtInId) {
+                    BuiltInWidgetId.CLOCK,
+                    BuiltInWidgetId.CLOCK_WEATHER,
+                    -> {
+                        val resolvedStyle = ClockStyleId.resolveActiveStyleId(page.clockStyleId ?: clockStyleId)
+                        if (resolvedStyle == ClockStyleId.STACKED_OVERLAP) {
+                            val resolvedLayout = ClockOverlapLayout.normalize(page.clockOverlapLayout ?: clockOverlapLayout)
+                            val target = if (resolvedLayout == ClockOverlapLayout.HORIZONTAL) 108 else 128
+                            maxOf(page.minHeightDp, target)
+                        } else {
+                            page.minHeightDp
+                        }
+                    }
                     BuiltInWidgetId.FOUR_DAY_FORECAST -> maxOf(page.minHeightDp, 118)
                     BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> maxOf(page.minHeightDp, 120)
                     BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER -> maxOf(page.minHeightDp, 128)
@@ -215,14 +313,14 @@ data class WidgetSlotConfig(
                         val showUvPrecip = page.weatherFocusShowUvPrecip ?: weatherFocusShowUvPrecip ?: false
                         val uvBonus = if (showUvPrecip) 18 else 0
                         val target = when (mode) {
-                            WeatherFocusForecastMode.THREE_DAY -> if (showFooter) 162 else 128
-                            WeatherFocusForecastMode.FOUR_DAY -> if (showFooter) 256 else 224
-                            else -> if (showFooter) 148 else 112
+                            WeatherFocusForecastMode.THREE_DAY -> if (showFooter) 156 else 124
+                            WeatherFocusForecastMode.FOUR_DAY -> if (showFooter) 244 else 212
+                            else -> if (showFooter) 138 else 106
                         } + uvBonus
                         maxOf(page.minHeightDp, target)
                     }
-                    BuiltInWidgetId.COMPACT_DAY_HERO -> maxOf(page.minHeightDp, 144)
-                    BuiltInWidgetId.COMPACT_TIME_HERO -> maxOf(page.minHeightDp, 142)
+                    BuiltInWidgetId.COMPACT_DAY_HERO -> maxOf(page.minHeightDp, 132)
+                    BuiltInWidgetId.COMPACT_TIME_HERO -> maxOf(page.minHeightDp, 134)
                     BuiltInWidgetId.ANALOG_CLOCK -> maxOf(page.minHeightDp, 168)
                     else -> page.minHeightDp
                 }

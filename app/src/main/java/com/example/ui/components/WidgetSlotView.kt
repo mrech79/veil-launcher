@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -250,8 +251,14 @@ fun WidgetSlotView(
     val accentColor = LocalVeilAccent.current
     val isFreeform = canvasMaxWidthDp != null && canvasMaxHeightDp != null
 
-    val minWidthFraction = slot.minWidthFraction()
-    val defaultWidthFraction = slot.defaultWidthFraction()
+    val minWidthFraction = slot.minWidthFraction(
+        fallbackClockStyleId = clockStyleId,
+        fallbackOverlapLayout = clockOverlapLayout,
+    )
+    val defaultWidthFraction = slot.defaultWidthFraction(
+        fallbackClockStyleId = clockStyleId,
+        fallbackOverlapLayout = clockOverlapLayout,
+    )
 
     var liveWidthFraction by remember(slot.id) {
         mutableFloatStateOf(slot.widthFraction.coerceIn(minWidthFraction, 1.0f))
@@ -330,7 +337,7 @@ fun WidgetSlotView(
 
     @Composable
     fun RenderSlotInner(containerMaxWidthDp: Float) {
-        val targetWidth = (containerMaxWidthDp * liveWidthFraction.coerceIn(minWidthFraction, 1.0f)).coerceAtLeast(110f).dp
+        val targetWidth = (containerMaxWidthDp * liveWidthFraction.coerceIn(minWidthFraction, 1.0f)).coerceAtLeast(88f).dp
         val clampedX = liveOffsetXDp.coerceIn(effectiveMinX, effectiveMaxX)
         val clampedY = liveOffsetYDp.coerceIn(effectiveMinY, effectiveMaxY)
 
@@ -1484,25 +1491,30 @@ private fun BuiltInMinimalWidgetCard(
     val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
         clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
         clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
+    val isStackedOverlapClock = (builtInId == BuiltInWidgetId.CLOCK || builtInId == BuiltInWidgetId.CLOCK_WEATHER) &&
+        ClockStyleId.resolveActiveStyleId(clockStyleId) == ClockStyleId.STACKED_OVERLAP
+    val isStackedOverlapVertical = isStackedOverlapClock &&
+        ClockOverlapLayout.normalize(clockOverlapLayout) == ClockOverlapLayout.VERTICAL
     val isSelfContainedClockStyle = isForecastCardStyle ||
         clockStyleId == ClockStyleId.STACKED_OVERLAP
     val isCompactHeroWidget = builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
         builtInId == BuiltInWidgetId.COMPACT_DAY_HERO ||
         builtInId == BuiltInWidgetId.COMPACT_TIME_HERO
+    val isWeatherFocusOff = builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO &&
+        WeatherFocusForecastMode.normalize(weatherFocusForecastMode) == WeatherFocusForecastMode.OFF
     val isWeatherFocusThreeDay = (
         builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO &&
             WeatherFocusForecastMode.normalize(weatherFocusForecastMode) == WeatherFocusForecastMode.THREE_DAY
         ) || builtInId == BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER
     val isVerticalForecastWidget = builtInId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST ||
         isWeatherFocusThreeDay
-    val isFullBleedGlassCard = !compact && (
-        isForecastCardStyle ||
-            builtInId == BuiltInWidgetId.ANALOG_CLOCK ||
-            builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST ||
-            isVerticalForecastWidget ||
-            builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
-            isCompactHeroWidget
-        )
+    val effectiveColumnHorizontalAlign = when {
+        isStackedOverlapVertical || isWeatherFocusOff -> Alignment.Start
+        builtInId == BuiltInWidgetId.ANALOG_CLOCK ||
+            builtInId == BuiltInWidgetId.COMPACT_DAY_HERO ||
+            builtInId == BuiltInWidgetId.COMPACT_TIME_HERO -> Alignment.CenterHorizontally
+        else -> horizontalAlign
+    }
 
     // Header widgets (compact == false) are 100% transparent and unclipped so protruding weather artwork isn't sliced;
     // folder widgets inside dark folder card keep a barely-visible tint for contrast.
@@ -1527,7 +1539,7 @@ private fun BuiltInMinimalWidgetCard(
     val innerContent: @Composable () -> Unit = {
         Column(
             verticalArrangement = Arrangement.Center,
-            horizontalAlignment = horizontalAlign,
+            horizontalAlignment = effectiveColumnHorizontalAlign,
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
@@ -1538,13 +1550,10 @@ private fun BuiltInMinimalWidgetCard(
                     },
                 )
                 .then(
-                    if (isFullBleedGlassCard) {
-                        Modifier
+                    if (compact) {
+                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     } else {
-                        Modifier.padding(
-                            horizontal = if (compact) 12.dp else 4.dp,
-                            vertical = if (compact) 10.dp else 6.dp,
-                        )
+                        Modifier
                     },
                 ),
         ) {
@@ -1558,11 +1567,11 @@ private fun BuiltInMinimalWidgetCard(
                         interactive = !suppressChildTouches,
                         allowLiveTick = true,
                         modifier = if (explicitHeightDp != null) {
-                            Modifier.fillMaxWidth().height(explicitHeightDp.dp)
+                            Modifier.wrapContentWidth().height(explicitHeightDp.dp)
                         } else if (compact) {
-                            Modifier.fillMaxWidth().height(128.dp)
+                            Modifier.wrapContentWidth().height(128.dp)
                         } else {
-                            Modifier.fillMaxWidth()
+                            Modifier.wrapContentWidth()
                         },
                     )
                 }
@@ -1604,7 +1613,7 @@ private fun BuiltInMinimalWidgetCard(
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
                         isOverWallpaper = !compact,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = if (isStackedOverlapClock) Modifier.wrapContentWidth() else Modifier.fillMaxWidth(),
                     )
                 }
 
@@ -1721,7 +1730,7 @@ private fun BuiltInMinimalWidgetCard(
                         compact = compact,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = if (isWeatherFocusOff) Modifier.wrapContentWidth() else Modifier.fillMaxWidth(),
                     )
                 }
 
@@ -1745,7 +1754,7 @@ private fun BuiltInMinimalWidgetCard(
                         onClockClick = onOpenClockSettings,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.wrapContentWidth(),
                     )
                 }
 
@@ -1769,12 +1778,12 @@ private fun BuiltInMinimalWidgetCard(
                         onClockClick = onOpenClockSettings,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.wrapContentWidth(),
                     )
                 }
 
                 BuiltInWidgetId.WEATHER -> {
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    BoxWithConstraints(modifier = Modifier.wrapContentWidth()) {
                         val weatherScale = if (compact) {
                             secondaryScale
                         } else {
@@ -1782,11 +1791,11 @@ private fun BuiltInMinimalWidgetCard(
                                 maxWidth = maxWidth,
                                 maxHeight = maxHeight,
                                 hasBoundedHeight = constraints.hasBoundedHeight,
-                                baselineWidthDp = 240f,
-                                baselineHeightDp = 44f,
+                                baselineWidthDp = 160f,
+                                baselineHeightDp = 28f,
                                 userFontScale = secondaryScale,
-                                minGeometryScale = 0.72f,
-                                maxGeometryScale = 1.48f,
+                                minGeometryScale = 0.55f,
+                                maxGeometryScale = 1.0f,
                             )
                         }
                         WeatherInlineSummaryRow(
@@ -1819,11 +1828,11 @@ private fun BuiltInMinimalWidgetCard(
                                 maxWidth = maxWidth,
                                 maxHeight = maxHeight,
                                 hasBoundedHeight = constraints.hasBoundedHeight,
-                                baselineWidthDp = 260f,
-                                baselineHeightDp = 40f,
+                                baselineWidthDp = 180f,
+                                baselineHeightDp = 26f,
                                 userFontScale = secondaryScale,
-                                minGeometryScale = 0.72f,
-                                maxGeometryScale = 1.48f,
+                                minGeometryScale = 0.55f,
+                                maxGeometryScale = 1.0f,
                             )
                         }
                         Row(
@@ -1864,8 +1873,8 @@ private fun BuiltInMinimalWidgetCard(
                 else -> {
                     // CLOCK_WEATHER
                     Column(
-                        horizontalAlignment = horizontalAlign,
-                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = if (isStackedOverlapVertical) Alignment.Start else horizontalAlign,
+                        modifier = if (isStackedOverlapClock) Modifier.wrapContentWidth() else Modifier.fillMaxWidth(),
                     ) {
                         StyledClockContent(
                             clockStyleId = clockStyleId,
@@ -1903,7 +1912,7 @@ private fun BuiltInMinimalWidgetCard(
                             onRequestWeatherPermission = onRequestWeatherPermission,
                             onOpenWeatherApp = onOpenWeatherApp,
                             isOverWallpaper = !compact,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = if (isStackedOverlapClock) Modifier.wrapContentWidth() else Modifier.fillMaxWidth(),
                         )
                         if (!isSelfContainedClockStyle) {
                             Spacer(modifier = Modifier.height(6.dp))

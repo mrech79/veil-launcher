@@ -2426,7 +2426,7 @@ private fun createBuiltInSlot(
     clockStyleId: String?,
 ): WidgetSlotConfig {
     val isAnalogClock = builtInId == BuiltInWidgetId.ANALOG_CLOCK
-    return WidgetSlotConfig(
+    val baseSlot = WidgetSlotConfig(
         id = id,
         type = WidgetSlotConfig.TYPE_BUILTIN,
         builtInId = builtInId,
@@ -2438,6 +2438,7 @@ private fun createBuiltInSlot(
         analogClockColorMode = if (isAnalogClock) AnalogClockColorMode.AUTO else null,
         analogClockShowSecondHand = if (isAnalogClock) false else null,
     )
+    return baseSlot.copy(widthFraction = baseSlot.defaultWidthFraction())
 }
 
 

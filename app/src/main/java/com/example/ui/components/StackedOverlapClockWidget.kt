@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -522,16 +522,21 @@ fun StackedOverlapClockWidget(
         null
     }
 
-    val outerAlignment = when (clockTextAlignment) {
-        ClockTextAlignment.CENTER -> Alignment.Center
-        ClockTextAlignment.RIGHT -> Alignment.CenterEnd
-        else -> Alignment.CenterStart
+    val isVerticalMode = safeLayoutMode == ClockOverlapLayout.VERTICAL
+    val outerAlignment = if (isVerticalMode) {
+        Alignment.CenterStart
+    } else {
+        when (clockTextAlignment) {
+            ClockTextAlignment.CENTER -> Alignment.Center
+            ClockTextAlignment.RIGHT -> Alignment.CenterEnd
+            else -> Alignment.CenterStart
+        }
     }
 
     BoxWithConstraints(
         contentAlignment = outerAlignment,
         modifier = modifier
-            .fillMaxWidth()
+            .wrapContentWidth(align = if (isVerticalMode) Alignment.Start else Alignment.CenterHorizontally)
             .testTag("stacked_overlap_clock_widget"),
     ) {
         val hasBoundedHeight = constraints.hasBoundedHeight
@@ -539,12 +544,12 @@ fun StackedOverlapClockWidget(
             maxWidth = maxWidth,
             maxHeight = maxHeight,
             hasBoundedHeight = hasBoundedHeight,
-            baselineWidthDp = if (safeLayoutMode == ClockOverlapLayout.HORIZONTAL) 240f else 220f,
-            baselineHeightDp = if (safeLayoutMode == ClockOverlapLayout.HORIZONTAL) 110f else 132f,
+            baselineWidthDp = if (isVerticalMode) 124f else 196f,
+            baselineHeightDp = if (isVerticalMode) 122f else 102f,
             userFontScale = (scale * globalFontScale).coerceIn(0.60f, 1.55f),
-            minGeometryScale = 0.54f,
-            maxGeometryScale = 1.48f,
-            minFinalScale = 0.50f,
+            minGeometryScale = 0.45f,
+            maxGeometryScale = 1.0f,
+            minFinalScale = 0.42f,
             maxFinalScale = 1.55f,
         )
 
@@ -643,11 +648,10 @@ private fun HorizontalOverlapClockContent(
     clockA11y: String,
     dateA11y: String,
 ) {
-    val horizontalPaddingDp = (2f * responsiveScale).coerceIn(0f, 6f)
-    val availableWidthDp = (maxWidthDp - horizontalPaddingDp * 2f).coerceAtLeast(88f)
-    val widthCapSp = availableWidthDp / 2.26f
+    val availableWidthDp = maxWidthDp.coerceAtLeast(80f)
+    val widthCapSp = availableWidthDp / 2.20f
     val heightCapSp = if (hasBoundedHeight) {
-        ((maxHeightDp - 4f).coerceAtLeast(48f)) / 1.38f
+        maxHeightDp.coerceAtLeast(44f) / 1.38f
     } else {
         null
     }
@@ -691,7 +695,6 @@ private fun HorizontalOverlapClockContent(
 
     Layout(
         modifier = Modifier
-            .padding(horizontal = horizontalPaddingDp.dp)
             .testTag("stacked_overlap_horizontal_layout"),
         content = {
             // 0: Minute digits (underneath)
@@ -877,15 +880,14 @@ private fun VerticalOverlapClockContent(
     clockA11y: String,
     dateA11y: String,
 ) {
-    val railGapDp = (5f * responsiveScale).coerceIn(3f, 9f)
-    val reservedRailWidthDp = (18f * responsiveScale).coerceIn(11f, 24f)
-    val horizontalPaddingDp = (2f * responsiveScale).coerceIn(0f, 6f)
-    val maxDigitWidthDp = (maxWidthDp - reservedRailWidthDp - railGapDp - horizontalPaddingDp * 2f)
+    val railGapDp = (5f * responsiveScale).coerceIn(3f, 8f)
+    val reservedRailWidthDp = (16f * responsiveScale).coerceIn(10f, 22f)
+    val maxDigitWidthDp = (maxWidthDp - reservedRailWidthDp - railGapDp)
         .coerceAtLeast(44f)
 
     val widthCapSp = maxDigitWidthDp / 1.24f
     val heightCapSp = if (hasBoundedHeight) {
-        ((maxHeightDp - 4f).coerceAtLeast(36f)) / 1.62f
+        maxHeightDp.coerceAtLeast(36f) / 1.56f
     } else {
         null
     }
@@ -936,7 +938,6 @@ private fun VerticalOverlapClockContent(
 
     Layout(
         modifier = Modifier
-            .padding(horizontal = horizontalPaddingDp.dp)
             .testTag("stacked_overlap_vertical_layout"),
         content = {
             // 0: Tightly wrapped overlapping stacked digits (no unbounded weight spacer)

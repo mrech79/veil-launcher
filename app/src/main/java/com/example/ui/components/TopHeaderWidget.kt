@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -484,7 +485,17 @@ fun BuiltInHeaderCard(
     var holdMenuFocusable by remember { mutableStateOf(false) }
     var suppressChildClicks by remember { mutableStateOf(false) }
 
-    LaunchedEffect(topOffsetDp, builtInOffsetXDp, fontScale, builtInWidthFraction, isBuiltInDragging, canvasMinYDp) {
+    val isStackedOverlapHeader = showBuiltInClock &&
+        ClockStyleId.resolveActiveStyleId(clockStyleId) == ClockStyleId.STACKED_OVERLAP
+    val isVerticalStackedOverlapHeader = isStackedOverlapHeader &&
+        ClockOverlapLayout.normalize(clockOverlapLayout) == ClockOverlapLayout.VERTICAL
+    val headerMinWidthFraction = if (isVerticalStackedOverlapHeader) {
+        WidgetSlotConfig.STACKED_OVERLAP_VERTICAL_MIN_WIDTH_FRACTION
+    } else {
+        WidgetSlotConfig.DEFAULT_MIN_WIDTH_FRACTION
+    }
+
+    LaunchedEffect(topOffsetDp, builtInOffsetXDp, fontScale, builtInWidthFraction, isBuiltInDragging, canvasMinYDp, headerMinWidthFraction) {
         if (!isBuiltInDragging) {
             liveTopOffsetDp = topOffsetDp.coerceIn(canvasMinYDp, (canvasMaxHeightDp - 48f).coerceAtLeast(24f))
             liveOffsetXDp = builtInOffsetXDp.coerceIn(0f, (canvasMaxWidthDp - 80f).coerceAtLeast(24f))
@@ -492,7 +503,7 @@ fun BuiltInHeaderCard(
                 ClockWidgetDefaults.MIN_FONT_SCALE,
                 ClockWidgetDefaults.MAX_FONT_SCALE,
             )
-            liveWidthFraction = builtInWidthFraction.coerceIn(0.45f, 1.0f)
+            liveWidthFraction = builtInWidthFraction.coerceIn(headerMinWidthFraction, 1.0f)
         }
     }
 
@@ -551,7 +562,7 @@ fun BuiltInHeaderCard(
     val hasCustomBuiltInLayout = topOffsetDp > 1f || abs(builtInOffsetXDp) > 1f ||
         builtInWidthFraction < 0.99f || abs(fontScale - 1.0f) > 0.02f
 
-    val targetWidth = (canvasMaxWidthDp * liveWidthFraction.coerceIn(0.45f, 1.0f)).coerceAtLeast(140f).dp
+    val targetWidth = (canvasMaxWidthDp * liveWidthFraction.coerceIn(headerMinWidthFraction, 1.0f)).coerceAtLeast(88f).dp
     val maxCanvasX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
     val maxCanvasY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
 
@@ -734,7 +745,6 @@ fun BuiltInHeaderCard(
                     Modifier
                         .border(2.dp, accentColor.copy(alpha = 0.92f), RoundedCornerShape(18.dp))
                         .background(Color.Black.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 } else {
                     Modifier
                 },
@@ -755,15 +765,15 @@ fun BuiltInHeaderCard(
                     )
                 val headerScrimColor = Color.Transparent
                 Column(
-                    horizontalAlignment = alignedHorizontal,
+                    horizontalAlignment = if (isVerticalStackedOverlapHeader) Alignment.Start else alignedHorizontal,
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(
-                            if (!isForecastCardStyle) {
+                            if (!isSelfContainedClockStyle) {
                                 Modifier
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(headerScrimColor)
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(vertical = 2.dp)
                             } else {
                                 Modifier
                             },
@@ -813,7 +823,7 @@ fun BuiltInHeaderCard(
                             onOpenWeatherApp = {
                                 if (!isBuiltInEditing && !suppressChildClicks && !showHoldMenu) onOpenWeatherApp()
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = if (isStackedOverlapHeader) Modifier.wrapContentWidth() else Modifier.fillMaxWidth(),
                         )
                     }
 
@@ -1175,7 +1185,7 @@ fun BuiltInHeaderCard(
                 onDragDelta = { delta ->
                     val deltaDp = delta.x / density.density
                     val maxWidthDp = canvasMaxWidthDp.coerceAtLeast(120f)
-                    liveWidthFraction = (liveWidthFraction + deltaDp / maxWidthDp).coerceIn(0.45f, 1.0f)
+                    liveWidthFraction = (liveWidthFraction + deltaDp / maxWidthDp).coerceIn(headerMinWidthFraction, 1.0f)
                 },
                 onDragFinished = {
                     latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
@@ -1190,7 +1200,7 @@ fun BuiltInHeaderCard(
                     val deltaDp = delta.x / density.density
                     val maxWidthDp = canvasMaxWidthDp.coerceAtLeast(120f)
                     val oldFraction = liveWidthFraction
-                    val nextFraction = (oldFraction - deltaDp / maxWidthDp).coerceIn(0.45f, 1.0f)
+                    val nextFraction = (oldFraction - deltaDp / maxWidthDp).coerceIn(headerMinWidthFraction, 1.0f)
                     val actualDeltaDp = (oldFraction - nextFraction) * maxWidthDp
                     liveWidthFraction = nextFraction
                     liveOffsetXDp = (liveOffsetXDp + actualDeltaDp).coerceIn(0f, (canvasMaxWidthDp - 80f).coerceAtLeast(0f))
@@ -1443,8 +1453,12 @@ fun StyledClockContent(
         else -> null
     }
 
+    val resolvedStyleId = ClockStyleId.resolveActiveStyleId(clockStyleId)
+    val isVerticalStackedOverlap = resolvedStyleId == ClockStyleId.STACKED_OVERLAP &&
+        ClockOverlapLayout.normalize(clockOverlapLayout) == ClockOverlapLayout.VERTICAL
+
     Column(
-        horizontalAlignment = horizontalAlign,
+        horizontalAlignment = if (isVerticalStackedOverlap) Alignment.Start else horizontalAlign,
         modifier = modifier
             .onGloballyPositioned { coords ->
                 clockBoundsInRoot = coords.boundsInRoot()
@@ -1463,7 +1477,7 @@ fun StyledClockContent(
             )
             .testTag("header_clock_text"),
     ) {
-        when (ClockStyleId.resolveActiveStyleId(clockStyleId)) {
+        when (resolvedStyleId) {
             ClockStyleId.ANALOG_FORECAST_CARD -> {
                 val primaryFont = globalFontFamily
                 ForecastCardClockWidget(
@@ -1644,7 +1658,7 @@ fun StyledClockContent(
                     dropShadowEnabled = clockTokens.isTransparentBacked,
                     accentDropShadowColor = clockTokens.accentDropShadowColor,
                     forceLightPreviewInk = forceLightPreviewInk,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.wrapContentWidth(),
                 )
             }
 

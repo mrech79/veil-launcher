@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LocationOn
@@ -111,11 +112,11 @@ private fun CompactHeroWidgetSurface(
     onClick: () -> Unit,
     interactive: Boolean = true,
     assignedHeightDp: Dp? = null,
-    baselineWidthDp: Float = 352f,
-    baselineHeightDp: Float = 132f,
-    tightWidthThresholdDp: Dp = 230.dp,
-    minGeometryScale: Float = 0.62f,
-    maxGeometryScale: Float = 1.48f,
+    wrapWidth: Boolean = false,
+    baselineWidthDp: Float = 248f,
+    baselineHeightDp: Float = 130f,
+    minGeometryScale: Float = 0.45f,
+    maxGeometryScale: Float = 1.0f,
     modifier: Modifier = Modifier,
     content: @Composable (
         tokens: VeilWidgetAdaptiveTokens,
@@ -231,7 +232,7 @@ private fun CompactHeroWidgetSurface(
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (wrapWidth) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
             .then(if (assignedHeightDp != null) Modifier.height(assignedHeightDp) else Modifier)
             .onGloballyPositioned { coords ->
                 widgetBoundsInRoot = coords.boundsInRoot()
@@ -241,7 +242,7 @@ private fun CompactHeroWidgetSurface(
             .semantics { contentDescription = cardActionDescription }
             .testTag(testTag),
     ) {
-        val isTight = compact || maxWidth < tightWidthThresholdDp
+        val isTight = compact
         val hasExactAssignedHeight = assignedHeightDp != null ||
             (constraints.hasBoundedHeight && constraints.minHeight == constraints.maxHeight && constraints.maxHeight > 0)
         val responsiveScale = if (compact) {
@@ -344,7 +345,7 @@ private fun CompactWeatherBottomBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
         modifier = Modifier
-            .fillMaxWidth()
+            .wrapContentWidth()
             .clip(RoundedCornerShape(10.dp))
             .then(
                 if (interactive) {
@@ -581,24 +582,18 @@ fun CompactWeatherHeroWidget(
     }
 
     val isCompactOffMode = resolvedForecastMode == WeatherFocusForecastMode.OFF
+    val isTransparentBackground = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
     val uvExtraHeight = if (showUvPrecip) 18f else 0f
     val baselineWidthDp = when (resolvedForecastMode) {
-        WeatherFocusForecastMode.THREE_DAY -> 352f
-        WeatherFocusForecastMode.FOUR_DAY -> 352f
-        else -> 168f
+        WeatherFocusForecastMode.THREE_DAY -> 308f
+        WeatherFocusForecastMode.FOUR_DAY -> 292f
+        else -> if (showFooter) 172f else 138f
     }
     val baselineHeightDp = when (resolvedForecastMode) {
-        WeatherFocusForecastMode.THREE_DAY -> (if (showFooter) 158f else 126f) + uvExtraHeight
-        WeatherFocusForecastMode.FOUR_DAY -> (if (showFooter) 244f else 210f) + uvExtraHeight
-        else -> (if (showFooter) 142f else 108f) + uvExtraHeight
+        WeatherFocusForecastMode.THREE_DAY -> (if (showFooter) 152f else 120f) + uvExtraHeight
+        WeatherFocusForecastMode.FOUR_DAY -> (if (showFooter) 236f else 204f) + uvExtraHeight
+        else -> (if (showFooter) 136f else 104f) + uvExtraHeight
     }
-    val tightThresholdDp = when (resolvedForecastMode) {
-        WeatherFocusForecastMode.THREE_DAY -> 300.dp
-        WeatherFocusForecastMode.FOUR_DAY -> 230.dp
-        else -> 136.dp
-    }
-    val minGeometryScale = if (isCompactOffMode) 0.80f else 0.62f
-    val maxGeometryScale = if (isCompactOffMode) 1.16f else 1.48f
 
     CompactHeroWidgetSurface(
         scale = scale,
@@ -616,24 +611,32 @@ fun CompactWeatherHeroWidget(
         },
         interactive = interactive,
         assignedHeightDp = assignedHeightDp,
+        wrapWidth = isCompactOffMode,
         baselineWidthDp = baselineWidthDp,
         baselineHeightDp = baselineHeightDp,
-        tightWidthThresholdDp = tightThresholdDp,
-        minGeometryScale = minGeometryScale,
-        maxGeometryScale = maxGeometryScale,
+        minGeometryScale = 0.45f,
+        maxGeometryScale = 1.0f,
         modifier = modifier,
     ) { tokens, isTight, safeScale, hasExactAssignedHeight, _ ->
         val globalWeight = LocalGlobalFontWeight.current
         val padScale = safeScale.coerceIn(0.66f, 1.32f)
-        val outerHPad = when (resolvedForecastMode) {
-            WeatherFocusForecastMode.THREE_DAY -> if (isTight) (10f * padScale).dp else (14f * padScale).dp
-            WeatherFocusForecastMode.FOUR_DAY -> if (isTight) (12f * padScale).dp else (18f * padScale).dp
-            else -> if (isTight) (8f * padScale).dp else (11f * padScale).dp
+        val outerHPad = if (isTransparentBackground) {
+            if (isCompactOffMode) 0.dp else (2f * padScale).dp
+        } else {
+            when (resolvedForecastMode) {
+                WeatherFocusForecastMode.THREE_DAY -> if (isTight) (10f * padScale).dp else (12f * padScale).dp
+                WeatherFocusForecastMode.FOUR_DAY -> if (isTight) (10f * padScale).dp else (14f * padScale).dp
+                else -> if (isTight) (8f * padScale).dp else (10f * padScale).dp
+            }
         }
-        val outerVPad = when (resolvedForecastMode) {
-            WeatherFocusForecastMode.THREE_DAY -> if (isTight) (6f * padScale).dp else (9f * padScale).dp
-            WeatherFocusForecastMode.FOUR_DAY -> if (isTight) (10f * padScale).dp else (15f * padScale).dp
-            else -> if (isTight) (8f * padScale).dp else (11f * padScale).dp
+        val outerVPad = if (isTransparentBackground) {
+            if (isCompactOffMode) (2f * padScale).dp else (4f * padScale).dp
+        } else {
+            when (resolvedForecastMode) {
+                WeatherFocusForecastMode.THREE_DAY -> if (isTight) (6f * padScale).dp else (9f * padScale).dp
+                WeatherFocusForecastMode.FOUR_DAY -> if (isTight) (10f * padScale).dp else (12f * padScale).dp
+                else -> if (isTight) (8f * padScale).dp else (9f * padScale).dp
+            }
         }
         val heroTempSp = (if (isTight) 40f else 46f) * safeScale
         val conditionSp = (if (isTight) 12.5f else 14.5f) * safeScale
@@ -707,7 +710,7 @@ fun CompactWeatherHeroWidget(
         Column(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
-                .fillMaxWidth()
+                .then(if (isCompactOffMode) Modifier.width(IntrinsicSize.Max) else Modifier.fillMaxWidth())
                 .then(outerColumnHeightModifier)
                 .padding(horizontal = outerHPad, vertical = outerVPad),
         ) {
@@ -757,7 +760,6 @@ fun CompactWeatherHeroWidget(
                 else -> {
                     Column(
                         horizontalAlignment = Alignment.Start,
-                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -863,7 +865,7 @@ fun CompactWeatherHeroWidget(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .then(if (isCompactOffMode) Modifier.wrapContentWidth() else Modifier.fillMaxWidth())
                         .testTag("weather_focus_status_line"),
                 ) {
                     Text(
@@ -964,6 +966,8 @@ fun CompactDayHeroWidget(
         if (base.contains(year.toString())) base else "$base, $year"
     }
 
+    val isTransparentBackground = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
+
     CompactHeroWidgetSurface(
         scale = scale,
         glassOpacity = glassOpacity,
@@ -974,12 +978,29 @@ fun CompactDayHeroWidget(
         testTag = "compact_day_hero_widget",
         onClick = onClockClick,
         interactive = interactive,
+        wrapWidth = true,
+        baselineWidthDp = if (showCityName) 256f else 224f,
+        baselineHeightDp = 128f,
+        minGeometryScale = 0.45f,
+        maxGeometryScale = 1.0f,
         modifier = modifier,
     ) { tokens, isTight, safeScale, _, _ ->
         val globalWeight = LocalGlobalFontWeight.current
         val padScale = safeScale.coerceIn(0.68f, 1.32f)
-        val outerHPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
-        val outerVPad = if (isTight) (10f * padScale).dp else (15f * padScale).dp
+        val outerHPad = if (isTransparentBackground) {
+            0.dp
+        } else if (isTight) {
+            (10f * padScale).dp
+        } else {
+            (12f * padScale).dp
+        }
+        val outerVPad = if (isTransparentBackground) {
+            (2f * padScale).dp
+        } else if (isTight) {
+            (8f * padScale).dp
+        } else {
+            (11f * padScale).dp
+        }
         val heroDaySp = (if (isTight) 34f else 54f) * safeScale
         val subRowSp = (if (isTight) 9.5f else 12.5f) * safeScale
         val weatherBarSp = (if (isTight) 9.5f else 12f) * safeScale
@@ -988,7 +1009,7 @@ fun CompactDayHeroWidget(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .fillMaxWidth()
+                .width(IntrinsicSize.Max)
                 .padding(horizontal = outerHPad, vertical = outerVPad),
         ) {
             Text(
@@ -1015,7 +1036,7 @@ fun CompactDayHeroWidget(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .wrapContentWidth()
                     .testTag("day_focus_sub_row"),
             ) {
                 Text(
@@ -1132,6 +1153,8 @@ fun CompactTimeHeroWidget(
         }
     }
 
+    val isTransparentBackground = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
+
     CompactHeroWidgetSurface(
         scale = scale,
         glassOpacity = glassOpacity,
@@ -1142,12 +1165,29 @@ fun CompactTimeHeroWidget(
         testTag = "compact_time_hero_widget",
         onClick = onClockClick,
         interactive = interactive,
+        wrapWidth = true,
+        baselineWidthDp = if (showCityName) 256f else 224f,
+        baselineHeightDp = 130f,
+        minGeometryScale = 0.45f,
+        maxGeometryScale = 1.0f,
         modifier = modifier,
     ) { tokens, isTight, safeScale, _, _ ->
         val globalWeight = LocalGlobalFontWeight.current
         val padScale = safeScale.coerceIn(0.68f, 1.32f)
-        val outerHPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
-        val outerVPad = if (isTight) (10f * padScale).dp else (15f * padScale).dp
+        val outerHPad = if (isTransparentBackground) {
+            0.dp
+        } else if (isTight) {
+            (10f * padScale).dp
+        } else {
+            (12f * padScale).dp
+        }
+        val outerVPad = if (isTransparentBackground) {
+            (2f * padScale).dp
+        } else if (isTight) {
+            (8f * padScale).dp
+        } else {
+            (11f * padScale).dp
+        }
         val heroTimeSp = (if (isTight) 36f else 58f) * safeScale
         val subRowSp = (if (isTight) 10f else 13f) * safeScale
         val weatherBarSp = (if (isTight) 9.5f else 12f) * safeScale
@@ -1156,7 +1196,7 @@ fun CompactTimeHeroWidget(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .fillMaxWidth()
+                .width(IntrinsicSize.Max)
                 .padding(horizontal = outerHPad, vertical = outerVPad),
         ) {
             Text(
@@ -1183,7 +1223,7 @@ fun CompactTimeHeroWidget(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .wrapContentWidth()
                     .testTag("time_focus_sub_row"),
             ) {
                 Text(

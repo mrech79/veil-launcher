@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -61,6 +61,7 @@ import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.AdaptiveDayCharcoal
 import com.example.ui.theme.AdaptiveNightSoftWhite
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalWallpaperPrimaryColor
 import com.example.ui.theme.LocalWallpaperTint
@@ -426,18 +427,31 @@ fun AnalogClockWidget(
 
     val densityPx = density.density
     val isNightBoost = targetPalette.isNightContrastActive
+    val globalFontScale = LocalGlobalFontScale.current
 
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .fillMaxWidth()
+            .wrapContentSize()
             .testTag("analog_clock_widget"),
     ) {
-        val targetDiameter = if (constraints.hasBoundedHeight && maxHeight.value.isFinite() && maxHeight > 0.dp) {
-            minOf(maxWidth, maxHeight)
-        } else {
-            minOf(maxWidth, 210.dp)
-        }.coerceAtLeast(48.dp)
+        val hasBoundedHeight = constraints.hasBoundedHeight && maxHeight.value.isFinite() && maxHeight > 0.dp
+        val naturalDiameterDp = 168f
+        val responsiveScale = computeResponsiveWidgetScale(
+            maxWidth = maxWidth,
+            maxHeight = maxHeight,
+            hasBoundedHeight = hasBoundedHeight,
+            baselineWidthDp = naturalDiameterDp,
+            baselineHeightDp = naturalDiameterDp,
+            userFontScale = globalFontScale,
+            minGeometryScale = 0.35f,
+            maxGeometryScale = 1.0f,
+            minFinalScale = 0.30f,
+            maxFinalScale = 1.50f,
+        )
+        val maxFitDp = if (hasBoundedHeight) minOf(maxWidth, maxHeight) else maxWidth
+        val targetDiameter = minOf((naturalDiameterDp * responsiveScale).dp, maxFitDp)
+            .coerceAtLeast(48.dp)
 
         Box(
             contentAlignment = Alignment.Center,

@@ -180,7 +180,7 @@ internal fun WeatherFocusThreeDaySection(
     }
 
     val padScale = safeScale.coerceIn(0.66f, 1.32f)
-    val columnGap = if (isTight) (10f * padScale).dp else (14f * padScale).dp
+    val columnGap = if (isTight) (8f * padScale).dp else (10f * padScale).dp
     val currentTempSp = (if (isTight) 32f else 42f) * safeScale
     val heroIconSize = ((if (isTight) 40f else 48f) * safeScale.coerceIn(0.66f, 1.42f)).dp
     val conditionSp = (if (isTight) 12f else 14f) * safeScale
@@ -216,7 +216,6 @@ internal fun WeatherFocusThreeDaySection(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(((if (isTight) 6f else 8f) * padScale).dp),
-                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     text = currentTempStr,
