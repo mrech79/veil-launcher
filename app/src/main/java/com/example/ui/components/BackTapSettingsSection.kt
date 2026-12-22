@@ -167,7 +167,7 @@ fun BackTapSettingsContent(
             ) {
                 Text(
                     text = stringResource(R.string.settings_back_tap_listener_grant_cta),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
         }
@@ -274,7 +274,7 @@ fun BackTapSettingsContent(
             ) {
                 Text(
                     text = stringResource(R.string.settings_back_tap_accessibility_grant_cta),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
         }
@@ -419,7 +419,7 @@ private fun BackTapCalibrationProfileCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleSmall,
                     color = cardContentColor,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -470,7 +470,7 @@ private fun BackTapCalibrationProfileCard(
                             R.string.settings_back_tap_status_default
                         },
                     ),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelSmall,
                     color = if (calibrated) calibratedBadgeColor else cardMutedColor,
                     modifier = Modifier
                         .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -510,7 +510,7 @@ private fun BackTapCalibrationProfileCard(
                     )
                     Text(
                         text = registerButtonLabel,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelLarge,
                         color = accentColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -542,7 +542,7 @@ private fun BackTapCalibrationProfileCard(
                         )
                         Text(
                             text = stringResource(R.string.settings_back_tap_reset_default),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.labelMedium,
                             color = cardMutedColor,
                             maxLines = 1,
                         )
@@ -640,7 +640,6 @@ private fun BackTapToleranceSelector(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         ),
                         color = labelColor,
                         maxLines = 1,
@@ -713,7 +712,6 @@ private fun BackTapGestureActionBlock(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         ),
                         maxLines = 1,
                     )
@@ -768,7 +766,7 @@ private fun BackTapGestureActionBlock(
                             text = resolvedApp?.label
                                 ?: selectedAppPackage?.takeIf { it.isNotBlank() }
                                 ?: stringResource(R.string.settings_back_tap_app_not_selected),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.bodyMedium,
                             color = if (resolvedApp != null || !selectedAppPackage.isNullOrBlank()) {
                                 cardContentColor
                             } else {
@@ -804,7 +802,7 @@ private fun BackTapGestureActionBlock(
                                     R.string.settings_back_tap_app_change
                                 },
                             ),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelMedium,
                             color = accentColor,
                             maxLines = 1,
                         )

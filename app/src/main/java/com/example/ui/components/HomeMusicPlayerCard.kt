@@ -357,7 +357,6 @@ fun HomeMusicPlayerCard(
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontSize = 14.sp,
                                     lineHeight = 17.sp,
-                                    fontWeight = FontWeight.SemiBold,
                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                                 ),
                                 color = primaryColor,
@@ -371,7 +370,6 @@ fun HomeMusicPlayerCard(
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 12.sp,
                                         lineHeight = 15.sp,
-                                        fontWeight = FontWeight.Medium,
                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                                     ),
                                     color = secondaryColor,
@@ -496,7 +494,6 @@ private fun Skip15Icon(
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = 7.5.sp,
                 lineHeight = 7.5.sp,
-                fontWeight = FontWeight.Bold,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),
             color = tint,
@@ -710,7 +707,6 @@ private fun ScrubberTimestampLabel(
         style = MaterialTheme.typography.labelSmall.copy(
             fontSize = 11.5.sp,
             lineHeight = 14.sp,
-            fontWeight = FontWeight.SemiBold,
             fontFeatureSettings = "tnum",
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         ),

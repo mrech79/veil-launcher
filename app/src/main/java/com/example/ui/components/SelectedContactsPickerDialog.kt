@@ -229,7 +229,6 @@ fun SelectedContactsPickerDialog(
                                 Text(
                                     text = contact.displayName,
                                     style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                     ),
                                     color = contentColor,
                                     softWrap = true,
@@ -529,7 +528,7 @@ fun ContactAvatarCircle(
         } else {
             Text(
                 text = initials,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleMedium,
                 color = fallbackTextColor,
                 maxLines = 1,
             )

@@ -110,7 +110,7 @@ import com.example.model.UnifiedVeilColorScale
 import com.example.model.normalizeQuickSlots
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontBold
+import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
@@ -2625,7 +2625,6 @@ fun RadialFolderMenuOverlay(
                                             text = totalUnreadInFolder.toString(),
                                             color = Color.White,
                                             fontSize = 7.sp,
-                                            fontWeight = FontWeight.Bold,
                                             lineHeight = 7.sp,
                                         )
                                     }
@@ -2686,7 +2685,6 @@ fun RadialFolderMenuOverlay(
                         text = stringResource(R.string.radial_menu_release_to_cancel),
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.4.sp,
                         ),
                         color = radialVisuals.effectiveContentColor,
@@ -2894,7 +2892,7 @@ fun RadialFolderMenuOverlay(
                                 text = targetTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontSize = 16.sp,
-                                    fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold, LocalGlobalFontBold.current),
+                                    fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold, LocalGlobalFontWeight.current),
                                     letterSpacing = 1.sp,
                                     shadow = titleShadow,
                                 ),
@@ -2907,7 +2905,7 @@ fun RadialFolderMenuOverlay(
                                 text = targetCaption,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontSize = 11.5.sp,
-                                    fontWeight = resolveSmartDesktopFontWeight(captionColor, FontWeight.Medium, LocalGlobalFontBold.current),
+                                    fontWeight = resolveSmartDesktopFontWeight(captionColor, FontWeight.Medium, LocalGlobalFontWeight.current),
                                     shadow = captionShadow,
                                 ),
                                 color = captionColor,
@@ -2989,7 +2987,7 @@ fun RadialFolderMenuOverlay(
                             text = targetTitle,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontSize = 18.sp,
-                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold, LocalGlobalFontBold.current),
+                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold, LocalGlobalFontWeight.current),
                                 letterSpacing = 1.sp,
                                 shadow = titleShadow,
                             ),
@@ -3002,7 +3000,7 @@ fun RadialFolderMenuOverlay(
                             text = targetCaption,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontSize = 11.5.sp,
-                                fontWeight = resolveSmartDesktopFontWeight(captionColor, FontWeight.Medium, LocalGlobalFontBold.current),
+                                fontWeight = resolveSmartDesktopFontWeight(captionColor, FontWeight.Medium, LocalGlobalFontWeight.current),
                                 shadow = captionShadow,
                             ),
                             color = captionColor,
@@ -3103,7 +3101,7 @@ private fun RadialSettingsClearAllArea(
                     text = stringResource(R.string.radial_menu_clear_all),
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontSize = 12.5.sp,
-                        fontWeight = resolveGlobalFontWeight(FontWeight.SemiBold, LocalGlobalFontBold.current),
+                        fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
                     ),
                     color = pillInk,
                     maxLines = 1,
@@ -3122,7 +3120,6 @@ private fun RadialSettingsClearAllArea(
                             text = if (totalNotificationCount > 99) "99+" else totalNotificationCount.toString(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
                             ),
                             color = if (isArmed) Color(0xFF141820) else Color.White,
                             maxLines = 1,
@@ -3140,7 +3137,7 @@ private fun RadialSettingsClearAllArea(
             },
             style = MaterialTheme.typography.labelMedium.copy(
                 fontSize = 11.5.sp,
-                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold, LocalGlobalFontBold.current),
+                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold, LocalGlobalFontWeight.current),
                 letterSpacing = 0.8.sp,
                 shadow = titleShadow,
             ),
@@ -3246,7 +3243,6 @@ private fun RadialNotificationStackCard(
                         text = folderName.uppercase(),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
                             letterSpacing = 0.9.sp,
                         ),
                         color = stackPrimaryInk,
@@ -3262,7 +3258,6 @@ private fun RadialNotificationStackCard(
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
                         ),
                         color = if (isStackScrollLocked) accentColor else stackMutedInk,
                         maxLines = 1,
@@ -3466,7 +3461,6 @@ private fun RadialNotificationStackRow(
                         text = displayTitle,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontSize = 12.5.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                         ),
                         color = primaryInkColor,
                         maxLines = 1,
@@ -3488,7 +3482,6 @@ private fun RadialNotificationStackRow(
                                 text = if (groupedCount > 99) "99+" else groupedCount.toString(),
                                 color = Color.White,
                                 fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                             )
                         }
@@ -3820,7 +3813,6 @@ private fun RadialFolderSubArcLayer(
                                 text = appLabel.take(2).uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
-                                fontWeight = FontWeight.Bold,
                             )
                         }
 
@@ -4096,7 +4088,6 @@ private fun SubArcOrangeCountBadge(
             text = text,
             color = Color.White,
             fontSize = 8.5.sp,
-            fontWeight = FontWeight.Bold,
             lineHeight = 9.sp,
             maxLines = 1,
         )
@@ -4192,7 +4183,6 @@ private fun SwipeableRadialNotificationRow(
                     Text(
                         text = stringResource(R.string.radial_notif_dismiss_label),
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
                         ),
                         color = Color.White,
                         maxLines = 1,
@@ -4357,7 +4347,6 @@ private fun ExpandedRadialNotificationBox(
                     text = model.headerTitle.uppercase(),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
                         letterSpacing = 0.9.sp,
                     ),
                     color = primaryInk,
@@ -4373,7 +4362,6 @@ private fun ExpandedRadialNotificationBox(
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
                     ),
                     color = mutedInk,
                     maxLines = 1,
@@ -4467,7 +4455,6 @@ private fun ExpandedRadialNotificationBox(
                         text = clearButtonLabel,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
                         ),
                         color = Color.White,
                         maxLines = 1,

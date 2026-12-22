@@ -58,14 +58,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ui.theme.GLOBAL_FONT_BOLD_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
+import com.example.ui.theme.GLOBAL_FONT_WEIGHT_BOLD
+import com.example.ui.theme.GLOBAL_FONT_WEIGHT_DEFAULT
+import com.example.ui.theme.GLOBAL_FONT_WEIGHT_MEDIUM
+import com.example.ui.theme.GLOBAL_FONT_WEIGHT_NORMAL
+import com.example.ui.theme.GLOBAL_FONT_WEIGHT_SEMIBOLD
 import com.example.ui.theme.GlobalFontFamilyId
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilComponentKeys
@@ -78,6 +81,10 @@ import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.VeilThemePolarity
 import com.example.ui.theme.VeilThemePresets
 import com.example.ui.theme.VeilThemeSpec
+import com.example.ui.theme.globalFontWeightFromStepIndex
+import com.example.ui.theme.globalFontWeightLabel
+import com.example.ui.theme.globalFontWeightStepIndex
+import com.example.ui.theme.normalizeGlobalFontWeightValue
 import com.example.ui.theme.resolveGlobalFontFamily
 import kotlin.math.roundToInt
 
@@ -130,10 +137,10 @@ fun VeilCustomizeTab(
     onSetComponentOverride: (String, VeilComponentOverride?) -> Unit,
     globalFontFamily: String = GlobalFontFamilyId.GOOGLE_SANS,
     globalFontScale: Float = GLOBAL_FONT_SCALE_DEFAULT,
-    globalFontBold: Boolean = GLOBAL_FONT_BOLD_DEFAULT,
+    globalFontWeight: Int = GLOBAL_FONT_WEIGHT_DEFAULT,
     onSetGlobalFontFamily: (String) -> Unit = {},
     onSetGlobalFontScale: (Float) -> Unit = {},
-    onSetGlobalFontBold: (Boolean) -> Unit = {},
+    onSetGlobalFontWeight: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val currentEdits = masterEdits ?: VeilMasterThemeEdits()
@@ -146,14 +153,17 @@ fun VeilCustomizeTab(
     val currentBlurDp = (masterEdits?.blurIntensityDp ?: overlayTier.blurRadiusDp).coerceIn(0f, 28f)
     val currentCornerDp = (masterEdits?.cornerRoundingDp ?: activeTheme.shape.mediumCornerDp).coerceIn(4f, 32f)
     val currentFontScale = globalFontScale.coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
+    val currentFontWeightStep = globalFontWeightStepIndex(globalFontWeight).toFloat()
     var localOpacity by remember { mutableFloatStateOf(currentOpacity) }
     var localBlurDp by remember { mutableFloatStateOf(currentBlurDp) }
     var localCornerDp by remember { mutableFloatStateOf(currentCornerDp) }
     var localFontScale by remember { mutableFloatStateOf(currentFontScale) }
+    var localFontWeightStep by remember { mutableFloatStateOf(currentFontWeightStep) }
     LaunchedEffect(currentOpacity) { localOpacity = currentOpacity }
     LaunchedEffect(currentBlurDp) { localBlurDp = currentBlurDp }
     LaunchedEffect(currentCornerDp) { localCornerDp = currentCornerDp }
     LaunchedEffect(currentFontScale) { localFontScale = currentFontScale }
+    LaunchedEffect(currentFontWeightStep) { localFontWeightStep = currentFontWeightStep }
 
     val currentPolarity = masterEdits?.polarity ?: activeTheme.polarity
     val currentWidgetsInherit = masterEdits?.widgetsInheritTheme ?: activeTheme.widgetsInheritTheme
@@ -197,7 +207,7 @@ fun VeilCustomizeTab(
 
             Text(
                 text = stringResource(R.string.theme_global_font_section),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleSmall,
                 color = contentColor,
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -233,7 +243,6 @@ fun VeilCustomizeTab(
                             text = fontName,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontFamily = previewFamily,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -290,34 +299,61 @@ fun VeilCustomizeTab(
             HorizontalDivider(color = contentColor.copy(alpha = 0.14f))
             Spacer(modifier = Modifier.height(10.dp))
 
+            val activeWeightValue = globalFontWeightFromStepIndex(localFontWeightStep.roundToInt())
+            val activeWeightLabel = "${globalFontWeightLabel(activeWeightValue)} (W$activeWeightValue)"
+            LabeledVeilSlider(
+                title = stringResource(R.string.theme_global_font_weight_title),
+                valueLabel = activeWeightLabel,
+                value = localFontWeightStep,
+                valueRange = 0f..3f,
+                steps = 2,
+                accentColor = primaryAccent,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isAdaptiveNightActive,
+                onValueChange = { next ->
+                    val snappedIdx = next.roundToInt().coerceIn(0, 3)
+                    localFontWeightStep = snappedIdx.toFloat()
+                    onSetGlobalFontWeight(globalFontWeightFromStepIndex(snappedIdx))
+                },
+                onValueChangeFinished = {
+                    val snappedIdx = localFontWeightStep.roundToInt().coerceIn(0, 3)
+                    onSetGlobalFontWeight(globalFontWeightFromStepIndex(snappedIdx))
+                },
+                sliderTestTag = "global_font_weight_slider",
+            )
+            Text(
+                text = stringResource(R.string.theme_global_font_weight_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable { onSetGlobalFontBold(!globalFontBold) },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                val stepItems = listOf(
+                    GLOBAL_FONT_WEIGHT_NORMAL to R.string.theme_global_font_weight_normal,
+                    GLOBAL_FONT_WEIGHT_MEDIUM to R.string.theme_global_font_weight_medium,
+                    GLOBAL_FONT_WEIGHT_SEMIBOLD to R.string.theme_global_font_weight_semibold,
+                    GLOBAL_FONT_WEIGHT_BOLD to R.string.theme_global_font_weight_bold,
+                )
+                stepItems.forEachIndexed { idx, (weightVal, labelRes) ->
+                    val isSelected = normalizeGlobalFontWeightValue(activeWeightValue) == weightVal
                     Text(
-                        text = stringResource(R.string.theme_global_font_bold_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = contentColor,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.theme_global_font_bold_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = mutedColor,
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSelected) primaryAccent else mutedColor,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.RadioButton) {
+                                localFontWeightStep = idx.toFloat()
+                                onSetGlobalFontWeight(weightVal)
+                            }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .testTag("global_font_weight_step_$weightVal"),
                     )
                 }
-                VeilSwitch(
-                    checked = globalFontBold,
-                    onCheckedChange = onSetGlobalFontBold,
-                    wallpaperLuminance = wallpaperLuminance,
-                    isAdaptiveNightActive = isAdaptiveNightActive,
-                    modifier = Modifier.testTag("global_font_bold_switch"),
-                )
             }
         }
 
@@ -336,7 +372,7 @@ fun VeilCustomizeTab(
 
             Text(
                 text = stringResource(R.string.theme_customize_master_section),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleSmall,
                 color = contentColor,
             )
 
@@ -345,7 +381,7 @@ fun VeilCustomizeTab(
             // 1. Primary Accent Color Swatch Picker
             Text(
                 text = stringResource(R.string.theme_customize_accent_title),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelLarge,
                 color = contentColor,
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -366,7 +402,7 @@ fun VeilCustomizeTab(
                 ) {
                     Text(
                         text = stringResource(R.string.theme_customize_accent_preset),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelSmall,
                     )
                 }
 
@@ -413,7 +449,7 @@ fun VeilCustomizeTab(
             // 2. Polarity Segmented Pills (Auto, Light, Dark)
             Text(
                 text = stringResource(R.string.theme_customize_polarity_title),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelLarge,
                 color = contentColor,
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -518,7 +554,7 @@ fun VeilCustomizeTab(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.theme_customize_widgets_inherit_title),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = contentColor,
                     )
                     Text(
@@ -549,7 +585,7 @@ fun VeilCustomizeTab(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.theme_customize_haptics_title),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = contentColor,
                     )
                     Text(
@@ -603,7 +639,7 @@ fun VeilCustomizeTab(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.theme_customize_overrides_title),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleSmall,
                         color = contentColor,
                     )
                     Text(
@@ -617,7 +653,7 @@ fun VeilCustomizeTab(
                 if (activeOverrideCount > 0) {
                     Text(
                         text = stringResource(R.string.theme_customize_overrides_count, activeOverrideCount),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall,
                         color = primaryAccent,
                         modifier = Modifier
                             .clip(CircleShape)
@@ -701,7 +737,7 @@ private fun ComponentOverrideRowItem(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(meta.titleResId),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = contentColor,
                 )
                 Text(
@@ -822,6 +858,7 @@ private fun LabeledVeilSlider(
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: (() -> Unit)? = null,
     sliderTestTag: String,
+    steps: Int = 0,
 ) {
     val contentColor = LocalContentColor.current
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -832,12 +869,12 @@ private fun LabeledVeilSlider(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.bodyMedium,
                 color = contentColor,
             )
             Text(
                 text = valueLabel,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelMedium,
                 color = accentColor,
             )
         }
@@ -846,6 +883,7 @@ private fun LabeledVeilSlider(
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
+            steps = steps,
             wallpaperLuminance = wallpaperLuminance,
             isAdaptiveNightActive = isAdaptiveNightActive,
             modifier = Modifier.testTag(sliderTestTag),

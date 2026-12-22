@@ -106,7 +106,6 @@ fun BackTapWaveformPanel(
                         },
                     ),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.3.sp,
                     ),
                     color = if (telemetry.isFrozen) {
@@ -256,7 +255,6 @@ private fun SensorWaveformLane(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
                             fontSize = 11.sp,
                         ),
                         color = contentColor.copy(alpha = 0.88f),
@@ -282,7 +280,6 @@ private fun SensorWaveformLane(
                                 text = noSignalText,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
                                 ),
                                 color = NoSignalMutedAmber,
                                 maxLines = 1,
@@ -294,7 +291,6 @@ private fun SensorWaveformLane(
                             text = liveValueText,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Medium,
                             ),
                             color = lineColor,
                             maxLines = 1,
@@ -305,7 +301,6 @@ private fun SensorWaveformLane(
                         text = peakText,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
                         ),
                         color = mutedColor,
                         maxLines = 1,

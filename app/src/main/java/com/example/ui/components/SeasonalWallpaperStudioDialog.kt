@@ -409,7 +409,7 @@ fun SeasonalWallpaperStudioDialog(
                         )
                         Text(
                             text = stringResource(R.string.wallpaper_studio_show_controls),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                         )
                     }
@@ -492,7 +492,7 @@ fun SeasonalWallpaperStudioDialog(
                                 Column {
                                     Text(
                                         text = stringResource(R.string.wallpaper_studio_title),
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.titleSmall,
                                         color = Color.White,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -530,7 +530,7 @@ fun SeasonalWallpaperStudioDialog(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.wallpaper_studio_set_short),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = Color(0xFF020617),
                                     )
                                 }
@@ -556,7 +556,7 @@ fun SeasonalWallpaperStudioDialog(
                                         } else {
                                             stringResource(R.string.wallpaper_studio_minimize)
                                         },
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = Color(0xFFE2E8F0),
                                     )
                                     Icon(
@@ -638,7 +638,6 @@ fun SeasonalWallpaperStudioDialog(
                                                 text = config.backgroundPhotoName
                                                     ?: stringResource(R.string.wallpaper_studio_default_bg),
                                                 style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = FontWeight.SemiBold,
                                                 ),
                                                 color = Color.White,
                                                 maxLines = 1,
@@ -805,7 +804,6 @@ fun SeasonalWallpaperStudioDialog(
                                                 Text(
                                                     text = stringResource(R.string.wallpaper_studio_loop_length),
                                                     style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontWeight = FontWeight.SemiBold,
                                                     ),
                                                     color = Color(0xFFE2E8F0),
                                                 )
@@ -839,7 +837,6 @@ fun SeasonalWallpaperStudioDialog(
                                                             Text(
                                                                 text = "${sec}s",
                                                                 style = MaterialTheme.typography.labelMedium.copy(
-                                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                                                 ),
                                                                 color = if (selected) Color(0xFF020617) else Color(0xFFCBD5E1),
                                                             )
@@ -892,7 +889,6 @@ fun SeasonalWallpaperStudioDialog(
                                                         },
                                                     ),
                                                     style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontWeight = FontWeight.Bold,
                                                     ),
                                                     color = Color(0xFF020617),
                                                     textAlign = TextAlign.Center,
@@ -939,7 +935,6 @@ fun SeasonalWallpaperStudioDialog(
                                                         },
                                                     ),
                                                     style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontWeight = FontWeight.Bold,
                                                     ),
                                                     color = Color(0xFFF8FAFC),
                                                     textAlign = TextAlign.Center,
@@ -984,7 +979,7 @@ fun SeasonalWallpaperStudioDialog(
                                     config.loopDurationSec,
                                     (encodeProgress * 100f).roundToInt().coerceIn(0, 100),
                                 ),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.titleSmall,
                                 color = Color.White,
                             )
                             LinearProgressIndicator(
@@ -1048,7 +1043,6 @@ private fun WeatherSlotSelectorCard(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
                         fontSize = 10.sp,
                     ),
                     color = accentColor.copy(alpha = if (enabled) 1f else 0.65f),
@@ -1164,7 +1158,7 @@ private fun SlotParametersCard(
             ) {
                 Text(
                     text = "${meta.badge} ${meta.label} Parameters",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelLarge,
                     color = accentColor,
                 )
                 Text(
@@ -1233,7 +1227,7 @@ private fun ParamSliderTile(
                 )
                 Text(
                     text = paramDef.formatValue(value),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF7DD3FC),
                 )
             }

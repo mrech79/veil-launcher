@@ -513,7 +513,7 @@ private fun SystemWidgetOptionCard(
             ) {
                 Text(
                     text = provider.label,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.bodyLarge,
                     color = contentColor,
                     softWrap = true,
                     maxLines = 2,

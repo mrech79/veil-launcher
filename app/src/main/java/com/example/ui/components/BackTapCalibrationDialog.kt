@@ -391,7 +391,7 @@ fun BackTapCalibrationDialog(
                             R.string.back_tap_register_double_title
                         },
                     ),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleLarge,
                     color = contentColor,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -403,7 +403,6 @@ fun BackTapCalibrationDialog(
                         RegistrationPhase.VERIFY_LIVE -> stringResource(R.string.back_tap_register_step_verify_badge)
                     },
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = ringColor,
                     modifier = Modifier.testTag("back_tap_register_step_badge"),
@@ -619,7 +618,7 @@ fun BackTapCalibrationDialog(
 
                 Text(
                     text = headlineText,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.bodyLarge,
                     color = when {
                         !sensorAvailable -> mutedColor
                         currentPhase == RegistrationPhase.VERIFY_LIVE && currentVerifyCount > 0 -> successGreen
@@ -646,7 +645,7 @@ fun BackTapCalibrationDialog(
                     ) {
                         Text(
                             text = currentRetry,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.bodySmall,
                             color = warningAmber,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -710,7 +709,6 @@ fun BackTapCalibrationDialog(
                                 completedProfile.avgPeakMps2,
                             ),
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.SemiBold,
                             ),
                             color = cardContent,
                         )
@@ -727,7 +725,6 @@ fun BackTapCalibrationDialog(
                                 completedProfile.avgIntervalMs.toInt(),
                             ),
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.SemiBold,
                             ),
                             color = cardContent,
                         )
@@ -740,7 +737,7 @@ fun BackTapCalibrationDialog(
                         )
                         Text(
                             text = toleranceLabel,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelLarge,
                             color = accentColor,
                         )
                     }
@@ -780,7 +777,7 @@ fun BackTapCalibrationDialog(
                         )
                         Text(
                             text = stringResource(R.string.back_tap_register_reregister),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                         )
                     }
@@ -799,7 +796,7 @@ fun BackTapCalibrationDialog(
                 ) {
                     Text(
                         text = stringResource(R.string.back_tap_register_done),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                     )
                 }
@@ -819,7 +816,7 @@ fun BackTapCalibrationDialog(
             ) {
                 Text(
                     text = stringResource(R.string.back_tap_register_cancel),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
         }

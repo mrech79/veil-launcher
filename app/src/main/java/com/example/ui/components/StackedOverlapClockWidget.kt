@@ -53,7 +53,7 @@ import com.example.model.ClockTimeColorMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontBold
+import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalVeilAccent
@@ -413,7 +413,7 @@ fun StackedOverlapClockWidget(
 ) {
     val globalFontFamily = LocalGlobalFontFamily.current
     val globalFontScale = LocalGlobalFontScale.current
-    val globalBold = LocalGlobalFontBold.current
+    val globalWeight = LocalGlobalFontWeight.current
     val adaptive = LocalAdaptiveContrast.current
     val wallpaperPrimary = LocalWallpaperPrimaryColor.current
     val wallpaperTint = LocalWallpaperTint.current
@@ -548,8 +548,8 @@ fun StackedOverlapClockWidget(
             maxFinalScale = 1.55f,
         )
 
-        val digitWeight = resolveGlobalFontWeight(FontWeight.ExtraBold, globalBold)
-        val railWeight = resolveSmartDesktopFontWeight(dateBatteryColor, FontWeight.SemiBold, globalBold)
+        val digitWeight = resolveGlobalFontWeight(globalWeight)
+        val railWeight = resolveSmartDesktopFontWeight(dateBatteryColor, FontWeight.SemiBold, globalWeight)
 
         if (safeLayoutMode == ClockOverlapLayout.HORIZONTAL) {
             HorizontalOverlapClockContent(

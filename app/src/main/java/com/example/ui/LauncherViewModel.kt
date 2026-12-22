@@ -2006,9 +2006,9 @@ class LauncherViewModel(
         }
     }
 
-    fun setGlobalFontBold(enabled: Boolean) {
+    fun setGlobalFontWeight(weight: Int) {
         viewModelScope.launch {
-            prefsRepository.setGlobalFontBold(enabled)
+            prefsRepository.setGlobalFontWeight(weight)
         }
     }
 

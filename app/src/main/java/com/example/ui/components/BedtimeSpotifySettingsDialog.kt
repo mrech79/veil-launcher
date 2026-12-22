@@ -141,7 +141,7 @@ fun BedtimeSpotifySettingsDialog(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.bedtime_spotify_settings_title),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleMedium,
                         color = contentColor,
                     )
                     Text(
@@ -157,7 +157,7 @@ fun BedtimeSpotifySettingsDialog(
                 ) {
                     Text(
                         text = stringResource(R.string.bedtime_spotify_saved_count, playlists.size),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelSmall,
                         color = sleepPalette.iconColor,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
@@ -229,7 +229,6 @@ fun BedtimeSpotifySettingsDialog(
                                         Text(
                                             text = playlist.name,
                                             style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontWeight = FontWeight.SemiBold,
                                             ),
                                             color = cardContentColor,
                                             softWrap = true,
@@ -376,7 +375,6 @@ fun BedtimeSpotifySettingsDialog(
                 ) {
                     Text(
                         text = stringResource(R.string.bedtime_spotify_add_button),
-                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             } else {
@@ -427,7 +425,7 @@ fun BedtimeSpotifySettingsDialog(
                     ) {
                         Text(
                             text = stringResource(R.string.bedtime_spotify_auth_label),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.labelMedium,
                             color = cardMutedColor,
                         )
                         Row(
@@ -451,7 +449,7 @@ fun BedtimeSpotifySettingsDialog(
                             }
                             Text(
                                 text = statusText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelSmall,
                                 color = if (isConnected || isConnecting) statusColor else cardContentColor,
                             )
                         }
@@ -473,7 +471,7 @@ fun BedtimeSpotifySettingsDialog(
                     ) {
                         Text(
                             text = stringResource(R.string.bedtime_spotify_authorize_button),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelLarge,
                             color = sleepPalette.iconColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -497,7 +495,6 @@ fun BedtimeSpotifySettingsDialog(
                     Text(
                         text = stringResource(R.string.bedtime_spotify_settings_done),
                         color = sleepPalette.iconColor,
-                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             }

@@ -355,8 +355,12 @@
     <string name="theme_global_font_section">Global Font</string>
     <string name="theme_global_font_desc">Applies across menus, settings, dialogs, labels, readouts, and Veil Widgets</string>
     <string name="theme_global_font_size_title">Global Font Size</string>
-    <string name="theme_global_font_bold_title">Bold font</string>
-    <string name="theme_global_font_bold_desc">Apply bold weight globally across the launcher, menus, labels, and widgets</string>
+    <string name="theme_global_font_weight_title">Global Font Weight</string>
+    <string name="theme_global_font_weight_desc">Adjust weight uniformly across the launcher, settings, labels, and widgets</string>
+    <string name="theme_global_font_weight_normal">Normal</string>
+    <string name="theme_global_font_weight_medium">Medium</string>
+    <string name="theme_global_font_weight_semibold">SemiBold</string>
+    <string name="theme_global_font_weight_bold">Bold</string>
     <string name="clock_alignment_label">Text &amp; weather alignment</string>
     <string name="clock_alignment_left">Left</string>
     <string name="clock_alignment_center">Center</string>

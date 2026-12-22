@@ -156,10 +156,10 @@ fun WallpaperStyleDialog(
     onRestoreDefaultTheme: () -> Unit = {},
     globalFontFamily: String = "Google Sans",
     globalFontScale: Float = 1.0f,
-    globalFontBold: Boolean = false,
+    globalFontWeight: Int = 400,
     onSetGlobalFontFamily: (String) -> Unit = {},
     onSetGlobalFontScale: (Float) -> Unit = {},
-    onSetGlobalFontBold: (Boolean) -> Unit = {},
+    onSetGlobalFontWeight: (Int) -> Unit = {},
     initialTab: WallpaperThemeHubTab = WallpaperThemeHubTab.THEMES,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -331,7 +331,7 @@ fun WallpaperStyleDialog(
                                 } else {
                                     stringResource(R.string.wallpaper_style_title)
                                 },
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleLarge,
                                 color = hubOnSurface,
                                 softWrap = true,
                                 maxLines = 2,
@@ -427,10 +427,10 @@ fun WallpaperStyleDialog(
                                     onSetComponentOverride = onSetComponentOverride,
                                     globalFontFamily = globalFontFamily,
                                     globalFontScale = globalFontScale,
-                                    globalFontBold = globalFontBold,
+                                    globalFontWeight = globalFontWeight,
                                     onSetGlobalFontFamily = onSetGlobalFontFamily,
                                     onSetGlobalFontScale = onSetGlobalFontScale,
-                                    onSetGlobalFontBold = onSetGlobalFontBold,
+                                    onSetGlobalFontWeight = onSetGlobalFontWeight,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -733,7 +733,6 @@ private fun WallpaperApplyDraftBody(
         ) {
             Text(
                 text = stringResource(R.string.wallpaper_apply_cta),
-                fontWeight = FontWeight.Bold,
             )
         }
     }
@@ -776,7 +775,7 @@ private fun WallpaperTargetOptionRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleSmall,
                     color = VeilSilver,
                 )
                 Text(

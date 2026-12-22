@@ -265,7 +265,7 @@ fun ActionButtonSettingsContent(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.settings_action_button_position_title),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleSmall,
                 color = contentColor,
             )
             Text(
@@ -308,7 +308,7 @@ fun ActionButtonSettingsContent(
             )
             Text(
                 text = stringResource(R.string.settings_action_button_move_btn),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelLarge,
                 color = accentColor,
                 maxLines = 1,
             )
@@ -331,7 +331,7 @@ fun ActionButtonSettingsContent(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.settings_action_button_haptic_title),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleSmall,
                 color = contentColor,
             )
             Text(
@@ -366,7 +366,7 @@ fun ActionButtonSettingsContent(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.settings_radial_level2_scroll_sound_title),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleSmall,
                 color = contentColor,
             )
             Text(
@@ -415,7 +415,7 @@ fun ActionButtonSettingsContent(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.settings_radial_tier_slide_distance_title),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleSmall,
                         color = cardContentColor,
                     )
                     Text(
@@ -457,7 +457,6 @@ fun ActionButtonSettingsContent(
                                 displayTierSlideDpInt,
                             ),
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
                             ),
                             color = accentColor,
                             modifier = Modifier
@@ -520,7 +519,7 @@ fun ActionButtonSettingsContent(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = fanFoldersTitle,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleSmall,
                 color = contentColor,
             )
             Text(
@@ -551,7 +550,7 @@ fun ActionButtonSettingsContent(
             )
             Text(
                 text = stringResource(R.string.settings_fan_folders_new),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelLarge,
                 color = accentColor,
                 maxLines = 1,
             )
@@ -804,7 +803,7 @@ private fun ReorderableFanFoldersList(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = folder.name,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = rowContentColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -987,7 +986,7 @@ private fun ReorderableFanFoldersList(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = stringResource(R.string.settings_fan_folder_move_to_desktop),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = accentColor,
                                 maxLines = 1,
                             )
@@ -1025,7 +1024,7 @@ private fun FanFolderDropTargetDivider(
         )
         Text(
             text = stringResource(R.string.settings_fan_folder_drop_here),
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelSmall,
             color = accentColor,
             maxLines = 1,
         )
@@ -1097,7 +1096,7 @@ private fun CrossPadActionNode(
     ) {
         Text(
             text = directionLabel.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelSmall,
             color = if (isAssigned || isCenter) accentColor else mutedColor,
             maxLines = 1,
         )

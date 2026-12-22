@@ -162,7 +162,7 @@ fun VeilThemesGalleryTab(
         // 3. Built-in Presets Grid (all 6 presets in 2-column visual cards)
         Text(
             text = stringResource(R.string.theme_hub_builtin_section),
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall,
             color = onSurface,
             modifier = Modifier.padding(top = 2.dp),
         )
@@ -194,7 +194,7 @@ fun VeilThemesGalleryTab(
         // 4. Saved Custom Themes Section
         Text(
             text = stringResource(R.string.theme_hub_custom_section),
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall,
             color = onSurface,
             modifier = Modifier
                 .padding(top = 4.dp)
@@ -274,7 +274,7 @@ fun VeilThemesGalleryTab(
         ) {
             Text(
                 text = stringResource(R.string.theme_hub_delete_dialog_title),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium,
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -312,7 +312,7 @@ fun VeilThemesGalleryTab(
         ) {
             Text(
                 text = stringResource(R.string.theme_hub_restore_dialog_title),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium,
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -406,14 +406,13 @@ private fun LiveThemeMiniPreviewCard(
                         Text(
                             text = stringResource(R.string.theme_hub_live_preview_label),
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.5.sp,
                             ),
                             color = primaryAccent,
                         )
                         Text(
                             text = themeSpec.name,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleMedium,
                             color = contentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -487,7 +486,7 @@ private fun LiveThemeMiniPreviewCard(
                         )
                         Text(
                             text = stringResource(R.string.theme_hub_preview_folder),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelMedium,
                             color = contentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -542,7 +541,7 @@ private fun LiveThemeMiniPreviewCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.theme_hub_preview_toggle),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelMedium,
                             color = contentColor,
                         )
                         Text(
@@ -644,7 +643,6 @@ private fun BuiltInPresetTile(
                             text = stringResource(R.string.theme_hub_active_badge),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
                             ),
                             color = presetAccent,
                         )
@@ -656,7 +654,7 @@ private fun BuiltInPresetTile(
 
             Text(
                 text = preset.name,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleSmall,
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -734,7 +732,7 @@ private fun SavedCustomThemeRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = themeSpec.name,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -766,7 +764,7 @@ private fun SavedCustomThemeRow(
                     )
                     Text(
                         text = stringResource(R.string.theme_hub_active_badge),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall,
                         color = accent,
                     )
                 }
@@ -780,7 +778,7 @@ private fun SavedCustomThemeRow(
                 ) {
                     Text(
                         text = stringResource(R.string.action_apply),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelMedium,
                     )
                 }
             }
@@ -820,7 +818,7 @@ private fun SaveCustomThemeVeilDialog(
         val contentColor = LocalContentColor.current
         Text(
             text = stringResource(R.string.theme_hub_save_dialog_title),
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleMedium,
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(

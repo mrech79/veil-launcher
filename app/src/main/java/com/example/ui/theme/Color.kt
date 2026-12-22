@@ -143,21 +143,9 @@ fun resolveSmartDesktopTextShadow(textColor: Color): Shadow? =
 
 fun resolveSmartDesktopFontWeight(
     textColor: Color,
-    baseWeight: FontWeight? = FontWeight.Normal,
-    globalBold: Boolean = GLOBAL_FONT_BOLD_DEFAULT,
-): FontWeight {
-    val resolved = baseWeight ?: FontWeight.Normal
-    val legibilityWeight = if (textColor.luminance() > 0.45f) {
-        when {
-            resolved.weight <= FontWeight.Light.weight -> FontWeight.Medium
-            resolved.weight < FontWeight.SemiBold.weight -> FontWeight.SemiBold
-            else -> resolved
-        }
-    } else {
-        resolved
-    }
-    return resolveGlobalFontWeight(legibilityWeight, globalBold)
-}
+    baseWeight: FontWeight? = null,
+    globalWeight: FontWeight = FontWeight.Normal,
+): FontWeight = resolveGlobalFontWeight(globalWeight)
 
 val LocalVeilAccent = compositionLocalOf { VeilLuminousSkyBlue }
 val LocalWallpaperTint = compositionLocalOf { VeilLuminousSkyBlue }
@@ -181,26 +169,18 @@ const val VEIL_ACCENT_SHADOW_BLUR_DP = WALLPAPER_TEXT_SHADOW_BLUR_RADIUS
 const val VEIL_ACCENT_SHADOW_OFFSET_Y_DP = WALLPAPER_TEXT_SHADOW_OFFSET_Y
 
 fun resolveAdaptiveAccentFontWeight(
-    baseWeight: FontWeight? = FontWeight.SemiBold,
-    globalBold: Boolean = GLOBAL_FONT_BOLD_DEFAULT,
-): FontWeight {
-    val resolved = baseWeight ?: FontWeight.SemiBold
-    val legibilityWeight = if (resolved.weight < FontWeight.SemiBold.weight) {
-        FontWeight.SemiBold
-    } else {
-        resolved
-    }
-    return resolveGlobalFontWeight(legibilityWeight, globalBold)
-}
+    baseWeight: FontWeight? = null,
+    globalWeight: FontWeight = FontWeight.Normal,
+): FontWeight = resolveGlobalFontWeight(globalWeight)
 
 fun TextStyle.withVeilAccentLegibility(
     accentColor: Color,
     accentShadow: Shadow,
-    minFontWeight: FontWeight = FontWeight.SemiBold,
-    globalBold: Boolean = GLOBAL_FONT_BOLD_DEFAULT,
+    minFontWeight: FontWeight = FontWeight.Normal,
+    globalWeight: FontWeight = FontWeight.Normal,
 ): TextStyle = copy(
     color = accentColor,
-    fontWeight = resolveAdaptiveAccentFontWeight(fontWeight ?: minFontWeight, globalBold = globalBold),
+    fontWeight = resolveAdaptiveAccentFontWeight(fontWeight ?: minFontWeight, globalWeight = globalWeight),
     shadow = accentShadow,
 )
 

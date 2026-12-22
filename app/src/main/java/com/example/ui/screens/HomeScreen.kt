@@ -201,7 +201,7 @@ import com.example.ui.components.resolveRadialTarget
 import com.example.ui.components.resolveSubSlotNotificationBoxModel
 import com.example.ui.components.stepRadialFanGesture
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontBold
+import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalScreenBoundsSize
@@ -3598,7 +3598,7 @@ private fun FreeformHomeAppItem(
                                 fontWeight = resolveSmartDesktopFontWeight(
                                     adaptiveLabelColor,
                                     if (hasUnread) FontWeight.Bold else MaterialTheme.typography.titleMedium.fontWeight,
-                                    LocalGlobalFontBold.current,
+                                    LocalGlobalFontWeight.current,
                                 ),
                             ),
                             color = adaptiveLabelColor,
@@ -3617,7 +3617,7 @@ private fun FreeformHomeAppItem(
                                 fontWeight = resolveSmartDesktopFontWeight(
                                     adaptiveSecondaryLabelColor,
                                     MaterialTheme.typography.bodyMedium.fontWeight,
-                                    LocalGlobalFontBold.current,
+                                    LocalGlobalFontWeight.current,
                                 ),
                                 shadow = adaptiveSecondaryTextShadow,
                             ),
@@ -3641,7 +3641,7 @@ private fun FreeformHomeAppItem(
                                 fontWeight = resolveSmartDesktopFontWeight(
                                     adaptiveLabelColor,
                                     if (hasUnread) FontWeight.Bold else MaterialTheme.typography.titleMedium.fontWeight,
-                                    LocalGlobalFontBold.current,
+                                    LocalGlobalFontWeight.current,
                                 ),
                             ),
                             color = adaptiveLabelColor,
@@ -3657,7 +3657,7 @@ private fun FreeformHomeAppItem(
                                 fontWeight = resolveSmartDesktopFontWeight(
                                     adaptiveSecondaryLabelColor,
                                     MaterialTheme.typography.bodyMedium.fontWeight,
-                                    LocalGlobalFontBold.current,
+                                    LocalGlobalFontWeight.current,
                                 ),
                                 shadow = adaptiveSecondaryTextShadow,
                             ),
@@ -4253,7 +4253,7 @@ private fun FreeformHomeFolderItem(
                                     } else {
                                         MaterialTheme.typography.titleMedium.fontWeight
                                     },
-                                    LocalGlobalFontBold.current,
+                                    LocalGlobalFontWeight.current,
                                 ),
                             ),
                             color = adaptiveLabelColor,
@@ -4275,7 +4275,7 @@ private fun FreeformHomeFolderItem(
                                     fontWeight = resolveSmartDesktopFontWeight(
                                         adaptiveSecondaryLabelColor,
                                         MaterialTheme.typography.labelSmall.fontWeight,
-                                        LocalGlobalFontBold.current,
+                                        LocalGlobalFontWeight.current,
                                     ),
                                     shadow = adaptiveSecondaryTextShadow,
                                 ),
@@ -4306,7 +4306,7 @@ private fun FreeformHomeFolderItem(
                                     fontWeight = resolveSmartDesktopFontWeight(
                                         adaptiveSecondaryLabelColor,
                                         MaterialTheme.typography.labelSmall.fontWeight,
-                                        LocalGlobalFontBold.current,
+                                        LocalGlobalFontWeight.current,
                                     ),
                                     shadow = adaptiveSecondaryTextShadow,
                                 ),
@@ -4331,7 +4331,7 @@ private fun FreeformHomeFolderItem(
                                     } else {
                                         MaterialTheme.typography.titleMedium.fontWeight
                                     },
-                                    LocalGlobalFontBold.current,
+                                    LocalGlobalFontWeight.current,
                                 ),
                             ),
                             color = adaptiveLabelColor,
@@ -4611,7 +4611,7 @@ private fun FolderNotificationPreviewRow(
                 Text(
                     text = notification.app.label,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = resolveSmartDesktopFontWeight(labelColor, FontWeight.SemiBold, LocalGlobalFontBold.current),
+                        fontWeight = resolveSmartDesktopFontWeight(labelColor, FontWeight.SemiBold, LocalGlobalFontWeight.current),
                         shadow = primaryShadow,
                     ),
                     color = labelColor,
@@ -4625,7 +4625,7 @@ private fun FolderNotificationPreviewRow(
                             fontWeight = resolveSmartDesktopFontWeight(
                                 secondaryLabelColor,
                                 MaterialTheme.typography.bodyMedium.fontWeight,
-                                LocalGlobalFontBold.current,
+                                LocalGlobalFontWeight.current,
                             ),
                             shadow = secondaryShadow,
                         ),
@@ -4671,7 +4671,7 @@ private fun FolderNotificationPreviewRow(
                 Text(
                     text = notification.app.label,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = resolveSmartDesktopFontWeight(labelColor, FontWeight.SemiBold, LocalGlobalFontBold.current),
+                        fontWeight = resolveSmartDesktopFontWeight(labelColor, FontWeight.SemiBold, LocalGlobalFontWeight.current),
                         shadow = primaryShadow,
                     ),
                     color = labelColor,
@@ -4686,7 +4686,7 @@ private fun FolderNotificationPreviewRow(
                             fontWeight = resolveSmartDesktopFontWeight(
                                 secondaryLabelColor,
                                 MaterialTheme.typography.bodyMedium.fontWeight,
-                                LocalGlobalFontBold.current,
+                                LocalGlobalFontWeight.current,
                             ),
                             shadow = secondaryShadow,
                         ),

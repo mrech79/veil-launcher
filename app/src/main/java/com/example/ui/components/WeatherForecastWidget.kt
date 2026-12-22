@@ -58,7 +58,7 @@ import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontBold
+import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
@@ -93,7 +93,7 @@ fun WeatherAndFourDayForecastWidget(
 ) {
     val locale = Locale.getDefault()
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val globalBold = LocalGlobalFontBold.current
+    val globalWeight = LocalGlobalFontWeight.current
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
@@ -306,7 +306,7 @@ fun WeatherAndFourDayForecastWidget(
             primaryShadow,
             tempFontSp,
             unitFontSp,
-            globalBold,
+            globalWeight,
         ) {
             buildAnnotatedString {
                 if (loaded != null) {
@@ -318,7 +318,7 @@ fun WeatherAndFourDayForecastWidget(
                     withStyle(
                         SpanStyle(
                             fontSize = tempFontSp.sp,
-                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.Bold, globalBold),
+                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.Bold, globalWeight),
                             color = primaryInk,
                             shadow = primaryShadow,
                         ),
@@ -328,7 +328,7 @@ fun WeatherAndFourDayForecastWidget(
                     withStyle(
                         SpanStyle(
                             fontSize = unitFontSp.sp,
-                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalBold),
+                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                             color = primaryInk,
                             shadow = primaryShadow,
                         ),
@@ -339,7 +339,7 @@ fun WeatherAndFourDayForecastWidget(
                     withStyle(
                         SpanStyle(
                             fontSize = tempFontSp.sp,
-                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.Bold, globalBold),
+                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.Bold, globalWeight),
                             color = primaryInk,
                             shadow = primaryShadow,
                         ),
@@ -400,7 +400,7 @@ fun WeatherAndFourDayForecastWidget(
                         text = conditionLabel,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalBold),
+                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                             fontSize = conditionFontSp.sp,
                             lineHeight = (conditionFontSp * 1.24f).sp,
                             shadow = primaryShadow,
@@ -432,7 +432,7 @@ fun WeatherAndFourDayForecastWidget(
                                 text = cityLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
-                                    fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.Medium, globalBold),
+                                    fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.Medium, globalWeight),
                                     fontSize = cityFontSp.sp,
                                     lineHeight = (cityFontSp * 1.24f).sp,
                                     shadow = secondaryShadow,
@@ -468,7 +468,7 @@ fun WeatherAndFourDayForecastWidget(
                             fontSizeSp = badgeFontSp,
                             compact = isTight,
                             scale = padScale,
-                            globalBold = globalBold,
+                            globalWeight = globalWeight,
                             textShadow = primaryShadow,
                             modifier = Modifier.testTag("weather_four_day_high_badge"),
                         )
@@ -481,7 +481,7 @@ fun WeatherAndFourDayForecastWidget(
                             fontSizeSp = badgeFontSp,
                             compact = isTight,
                             scale = padScale,
-                            globalBold = globalBold,
+                            globalWeight = globalWeight,
                             textShadow = secondaryShadow,
                             modifier = Modifier.testTag("weather_four_day_low_badge"),
                         )
@@ -524,7 +524,7 @@ fun WeatherAndFourDayForecastWidget(
                     text = stringResource(R.string.weather_four_day_forecast_label),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(mutedInk, FontWeight.SemiBold, globalBold),
+                        fontWeight = resolveSmartDesktopFontWeight(mutedInk, FontWeight.SemiBold, globalWeight),
                         fontSize = ((if (isTight) 8.5f else 10f) * safeScale).sp,
                         lineHeight = ((if (isTight) 8.5f else 10f) * safeScale * 1.24f).sp,
                         letterSpacing = 1.2.sp,
@@ -577,7 +577,7 @@ fun WeatherAndFourDayForecastWidget(
                             text = dayAbbr,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.SemiBold, globalBold),
+                                fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.SemiBold, globalWeight),
                                 fontSize = dayAbbrSp.sp,
                                 lineHeight = (dayAbbrSp * 1.24f).sp,
                                 letterSpacing = 0.6.sp,
@@ -602,7 +602,7 @@ fun WeatherAndFourDayForecastWidget(
                             text = dayHigh,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalBold),
+                                fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                                 fontSize = dayHighSp.sp,
                                 lineHeight = (dayHighSp * 1.22f).sp,
                                 shadow = primaryShadow,
@@ -617,7 +617,7 @@ fun WeatherAndFourDayForecastWidget(
                             text = dayLow,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(mutedInk, FontWeight.Medium, globalBold),
+                                fontWeight = resolveSmartDesktopFontWeight(mutedInk, FontWeight.Medium, globalWeight),
                                 fontSize = dayLowSp.sp,
                                 lineHeight = (dayLowSp * 1.22f).sp,
                                 shadow = mutedShadow,
@@ -644,7 +644,7 @@ private fun TemperaturePillBadge(
     fontSizeSp: Float,
     compact: Boolean,
     scale: Float = 1f,
-    globalBold: Boolean = false,
+    globalWeight: FontWeight = FontWeight.Normal,
     textShadow: Shadow?,
     modifier: Modifier = Modifier,
 ) {
@@ -671,7 +671,7 @@ private fun TemperaturePillBadge(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = fontFamily,
-                fontWeight = resolveSmartDesktopFontWeight(textColor, FontWeight.SemiBold, globalBold),
+                fontWeight = resolveSmartDesktopFontWeight(textColor, FontWeight.SemiBold, globalWeight),
                 fontSize = fontSizeSp.sp,
                 lineHeight = (fontSizeSp * 1.15f).sp,
                 shadow = textShadow,

@@ -414,7 +414,7 @@ private fun WallpaperLiveActivationBanner(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.wallpaper_activate_live_title),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleSmall,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -682,7 +682,6 @@ private fun CollectionSourceCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
                         lineHeight = 18.sp,
                     ),
@@ -728,7 +727,6 @@ private fun CollectionSourceCard(
                             ),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
                             ),
                             color = if (isSolarShuffle) accentColor else VeilMutedSilver,
                             maxLines = 1,
@@ -778,7 +776,7 @@ private fun CollectionSourceCard(
                         )
                         Text(
                             text = stringResource(R.string.wallpaper_action_shuffle),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelSmall,
                             color = VeilSilver,
                             maxLines = 1,
                         )
@@ -815,7 +813,7 @@ private fun CollectionSourceCard(
                             )
                             Text(
                                 text = stringResource(R.string.wallpaper_action_change),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.labelSmall,
                                 color = VeilSilver,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -931,7 +929,7 @@ private fun DynamicWeatherEffectsCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.settings_dynamic_weather_effects_title),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleSmall,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -1047,7 +1045,7 @@ private fun DynamicWeatherEffectsCard(
                         ) {
                             Text(
                                 text = liveStatusText,
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = LocalContentColor.current,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -1082,7 +1080,7 @@ private fun DynamicWeatherEffectsCard(
                                         R.string.wallpaper_preview_weather_prefix,
                                         activePreviewLabel,
                                     ),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1169,7 +1167,7 @@ private fun TwilightOffsetPreviewCard(
             ) {
                 Text(
                     text = stringResource(R.string.twilight_offset_title),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -1217,7 +1215,6 @@ private fun TwilightOffsetPreviewCard(
                             ),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
                             ),
                             color = if (snapshot.isLiveSunTimes) accentColor else mutedColor,
                             maxLines = 1,
@@ -1270,7 +1267,6 @@ private fun TwilightOffsetPreviewCard(
                                 text = label,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontFeatureSettings = "tnum",
                                 ),
                                 color = if (selected) onAccentColor else LocalContentColor.current.copy(alpha = 0.86f),
@@ -1373,7 +1369,6 @@ private fun TwilightWindowRow(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
                 ),
                 color = labelColor,
                 maxLines = 1,
@@ -1383,7 +1378,6 @@ private fun TwilightWindowRow(
                 text = statusText,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
                 ),
                 color = if (isActive) TwilightAmberActive else LocalContentColor.current.copy(alpha = 0.42f),
                 maxLines = 1,
@@ -1395,7 +1389,6 @@ private fun TwilightWindowRow(
             text = timeRange,
             style = MaterialTheme.typography.bodySmall.copy(
                 fontSize = 11.5.sp,
-                fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
                 fontFeatureSettings = "tnum",
             ),
             color = timeColor,
@@ -1460,7 +1453,7 @@ private fun SeasonalStudioEntryCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.wallpaper_create_seasonal_title),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleSmall,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -1526,7 +1519,7 @@ private fun WallpaperSlotPreviewCard(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),

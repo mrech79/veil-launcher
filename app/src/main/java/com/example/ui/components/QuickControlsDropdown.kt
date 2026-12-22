@@ -268,7 +268,6 @@ fun QuickControlsDropdown(
                             Text(
                                 text = timeText,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
                                 ),
                                 color = VeilSilver,
                             )
@@ -483,7 +482,6 @@ fun QuickControlsDropdown(
                                 Text(
                                     text = stringResource(R.string.notification_access_enable_btn),
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
                                     ),
                                     color = accentColor,
                                 )
@@ -576,7 +574,6 @@ fun QuickControlsDropdown(
                                                 Text(
                                                     text = alert.app.label,
                                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                                        fontWeight = FontWeight.SemiBold,
                                                     ),
                                                     color = VeilSilver,
                                                     maxLines = 1,
@@ -721,7 +718,7 @@ private fun ExpandedShadeTile(
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.bodyMedium,
                 color = VeilSilver,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

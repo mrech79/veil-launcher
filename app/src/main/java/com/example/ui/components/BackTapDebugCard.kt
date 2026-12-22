@@ -158,7 +158,7 @@ fun BackTapDebugSection() {
                 ) {
                     Text(
                         text = stringResource(R.string.settings_back_tap_debug_card_title),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelLarge,
                         color = cardContent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -210,7 +210,7 @@ fun BackTapDebugSection() {
                                         R.string.settings_back_tap_debug_copy
                                     },
                                 ),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelSmall,
                                 color = if (justCopied) accentColor else cardContent,
                                 maxLines = 1,
                             )
@@ -240,7 +240,7 @@ fun BackTapDebugSection() {
                             )
                             Text(
                                 text = stringResource(R.string.settings_back_tap_debug_clear),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.labelSmall,
                                 color = cardMuted,
                                 maxLines = 1,
                             )
@@ -334,7 +334,7 @@ private fun BackTapDebugEntryRow(
                 )
                 Text(
                     text = "${entry.toleranceLabel()}·${entry.gesture.label}",
-                    style = monoStyle.copy(fontWeight = FontWeight.Medium),
+                    style = monoStyle,
                     color = contentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -348,7 +348,7 @@ private fun BackTapDebugEntryRow(
             ) {
                 Text(
                     text = "${entry.verdict.label} · ${entry.reason}",
-                    style = monoStyle.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
+                    style = monoStyle.copy(fontSize = 10.sp),
                     color = verdictColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

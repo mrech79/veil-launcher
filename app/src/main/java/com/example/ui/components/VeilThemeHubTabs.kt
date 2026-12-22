@@ -133,7 +133,6 @@ fun VeilHubSegmentedTabBar(
                     Text(
                         text = stringResource(labelRes),
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         ),
                         color = if (isSelected) onSurface else onSurfaceMuted,
                         softWrap = true,

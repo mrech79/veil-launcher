@@ -637,7 +637,6 @@ fun QuickReplyContactBubblesOverlay(
                                         text = badgeLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
                                         ),
                                         color = Color.White,
                                         maxLines = 1,
@@ -667,7 +666,6 @@ fun QuickReplyContactBubblesOverlay(
                             Text(
                                 text = activeBubble.senderName,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
                                 ),
                                 color = primaryInk,
@@ -679,7 +677,6 @@ fun QuickReplyContactBubblesOverlay(
                                 text = " · ",
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
                                 ),
                                 color = secondaryInk,
                                 maxLines = 1,
@@ -688,7 +685,6 @@ fun QuickReplyContactBubblesOverlay(
                                 text = relativeTimeText,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
                                 ),
                                 color = secondaryInk,
                                 maxLines = 1,
@@ -1396,7 +1392,6 @@ private fun FloatingContactBubbleItem(
                     text = badgeLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
                     ),
                     color = Color.White,
                     maxLines = 1,

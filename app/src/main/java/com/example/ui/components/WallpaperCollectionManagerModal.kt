@@ -226,7 +226,7 @@ internal fun WallpaperCollectionManagerModal(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleMedium,
                                 color = onSurfaceColor,
                                 softWrap = true,
                                 maxLines = 2,
@@ -276,7 +276,7 @@ internal fun WallpaperCollectionManagerModal(
                         ) {
                             Text(
                                 text = stringResource(R.string.wallpaper_day_night_split_title),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelLarge,
                                 color = onSurfaceColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -287,7 +287,7 @@ internal fun WallpaperCollectionManagerModal(
                                     sliderDayPercent,
                                     100 - sliderDayPercent,
                                 ),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = accentColor,
                                 maxLines = 1,
                                 modifier = Modifier.testTag("collection_day_night_split_value"),
@@ -316,7 +316,7 @@ internal fun WallpaperCollectionManagerModal(
                                 dayPoolCount,
                                 nightPoolCount,
                             ),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.labelMedium,
                             color = onSurfaceMuted,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
@@ -361,7 +361,7 @@ internal fun WallpaperCollectionManagerModal(
                                             R.string.wallpaper_collection_empty_videos
                                         },
                                     ),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = VeilSilver,
                                     textAlign = TextAlign.Center,
                                 )
@@ -498,7 +498,7 @@ internal fun WallpaperCollectionManagerModal(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = stringResource(R.string.wallpaper_collection_add_more),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                             )
                         }
@@ -513,7 +513,7 @@ internal fun WallpaperCollectionManagerModal(
                         ) {
                             Text(
                                 text = stringResource(R.string.wallpaper_collection_done),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelLarge,
                                 color = VeilSilver,
                             )
                         }
@@ -562,7 +562,7 @@ private fun CollectionSectionHeader(
                 },
                 count,
             ),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelLarge,
             color = onSurfaceColor,
             maxLines = 1,
         )
@@ -726,7 +726,6 @@ private fun CollectionThumbnailTile(
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
                         ),
                         color = Color(0xFF06131A),
                         maxLines = 1,
@@ -758,7 +757,6 @@ private fun CollectionThumbnailTile(
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
                         ),
                         color = Color.White.copy(alpha = 0.94f),
                         maxLines = 1,
@@ -803,7 +801,7 @@ internal fun DeleteAllCollectionConfirmDialog(
                         R.string.wallpaper_delete_all_videos_title
                     },
                 ),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium,
             )
         },
         text = {
@@ -830,7 +828,6 @@ internal fun DeleteAllCollectionConfirmDialog(
             ) {
                 Text(
                     text = stringResource(R.string.wallpaper_delete_all_confirm),
-                    fontWeight = FontWeight.Bold,
                 )
             }
         },

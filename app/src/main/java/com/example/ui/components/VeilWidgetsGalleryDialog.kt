@@ -658,7 +658,7 @@ private fun VeilGalleryPreviewCard(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelMedium,
                 color = PreviewCardInkPrimary,
                 softWrap = true,
                 maxLines = 2,
@@ -875,7 +875,6 @@ internal fun VeilWidgetLivePreviewContent(
                             text = displayTemp,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = FontWeight.SemiBold,
                                 fontSize = tempSp.sp,
                                 lineHeight = (tempSp * 1.2f).sp,
                                 shadow = previewShadow,
@@ -887,7 +886,6 @@ internal fun VeilWidgetLivePreviewContent(
                             text = previewWeather.summary,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = FontWeight.Medium,
                                 fontSize = summarySp.sp,
                                 lineHeight = (summarySp * 1.24f).sp,
                                 shadow = previewShadow,
@@ -914,7 +912,6 @@ internal fun VeilWidgetLivePreviewContent(
                         text = previewData.dateText,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = FontWeight.Medium,
                             fontSize = dateSp.sp,
                             lineHeight = (dateSp * 1.24f).sp,
                             shadow = previewShadow,
@@ -941,7 +938,6 @@ internal fun VeilWidgetLivePreviewContent(
                             fontFamily = secondaryFont,
                             fontSize = batterySp.sp,
                             lineHeight = (batterySp * 1.24f).sp,
-                            fontWeight = FontWeight.SemiBold,
                             shadow = previewShadow,
                         ),
                         color = PreviewCardInkPrimary,

@@ -529,7 +529,6 @@ fun HealthEdgePillOverlay(
                                     Text(
                                         text = connectLabel,
                                         style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
                                         ),
                                         color = accentColor,
                                     )
@@ -771,7 +770,6 @@ private fun HealthPillMetricItem(
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontSize = 15.sp,
                     lineHeight = 17.sp,
-                    fontWeight = FontWeight.Bold,
                 ),
                 color = primaryInkColor,
                 maxLines = 1,
@@ -781,7 +779,6 @@ private fun HealthPillMetricItem(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 11.sp,
                     lineHeight = 13.sp,
-                    fontWeight = FontWeight.Medium,
                 ),
                 color = mutedInkColor,
                 maxLines = 1,

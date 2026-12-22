@@ -114,7 +114,7 @@ import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontBold
+import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalIsLightWallpaper
@@ -1414,7 +1414,7 @@ private fun BuiltInMinimalWidgetCard(
     val secondaryScale = scale * 1.0f
     val horizontalAlign = resolveClockHorizontalAlignment(clockTextAlignment)
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val globalBold = LocalGlobalFontBold.current
+    val globalWeight = LocalGlobalFontWeight.current
     val surfaceStyle = LocalSurfaceStyle.current
     val masterAccent = LocalMasterAccentColor.current
     val isLightWallpaper = LocalIsLightWallpaper.current
@@ -1753,9 +1753,9 @@ private fun BuiltInMinimalWidgetCard(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
                                     fontWeight = if (compact) {
-                                        resolveGlobalFontWeight(FontWeight.Medium, globalBold)
+                                        resolveGlobalFontWeight(globalWeight)
                                     } else {
-                                        resolveSmartDesktopFontWeight(effectiveOpenColor, FontWeight.Medium, globalBold)
+                                        resolveSmartDesktopFontWeight(effectiveOpenColor, FontWeight.Medium, globalWeight)
                                     },
                                     fontSize = (12f * rowScale).sp,
                                     shadow = textShadow,
@@ -1878,7 +1878,7 @@ private fun BatteryInlineBadge(
     dropShadowEnabled: Boolean = false,
     accentDropShadowColor: Color = Color.Black.copy(alpha = 0.62f),
 ) {
-    val globalBold = LocalGlobalFontBold.current
+    val globalWeight = LocalGlobalFontWeight.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         VeilVerticalBatteryIcon(
             batteryPercent = batteryPercent,
@@ -1896,9 +1896,9 @@ private fun BatteryInlineBadge(
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = secondaryFont,
                 fontWeight = if (textShadow != null) {
-                    resolveSmartDesktopFontWeight(foregroundColor, FontWeight.Medium, globalBold)
+                    resolveSmartDesktopFontWeight(foregroundColor, FontWeight.Medium, globalWeight)
                 } else {
-                    resolveGlobalFontWeight(FontWeight.Medium, globalBold)
+                    resolveGlobalFontWeight(globalWeight)
                 },
                 fontSize = (11f * scale).sp,
                 shadow = textShadow,
@@ -1927,7 +1927,7 @@ private fun WeatherInlineSummaryRow(
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
 ) {
-    val globalBold = LocalGlobalFontBold.current
+    val globalWeight = LocalGlobalFontWeight.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = when (clockTextAlignment) {
@@ -1970,9 +1970,9 @@ private fun WeatherInlineSummaryRow(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
                         fontWeight = if (textShadow != null) {
-                            resolveSmartDesktopFontWeight(foregroundColor, FontWeight.Medium, globalBold)
+                            resolveSmartDesktopFontWeight(foregroundColor, FontWeight.Medium, globalWeight)
                         } else {
-                            resolveGlobalFontWeight(FontWeight.Medium, globalBold)
+                            resolveGlobalFontWeight(globalWeight)
                         },
                         fontSize = (11.5f * scale).sp,
                         lineHeight = (15f * scale).sp,
@@ -1988,9 +1988,9 @@ private fun WeatherInlineSummaryRow(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
                         fontWeight = if (secondaryTextShadow != null) {
-                            resolveSmartDesktopFontWeight(secondaryColor, FontWeight.Medium, globalBold)
+                            resolveSmartDesktopFontWeight(secondaryColor, FontWeight.Medium, globalWeight)
                         } else {
-                            resolveGlobalFontWeight(FontWeight.Medium, globalBold)
+                            resolveGlobalFontWeight(globalWeight)
                         },
                         fontSize = (11f * scale).sp,
                         lineHeight = (14.5f * scale).sp,
@@ -2013,7 +2013,7 @@ private fun WeatherInlineSummaryRow(
                     text = stringResource(R.string.weather_tap_enable),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalBold = globalBold),
+                        fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalWeight = globalWeight),
                         fontSize = (11.5f * scale).sp,
                         lineHeight = (15f * scale).sp,
                         letterSpacing = 0.2.sp,
@@ -2028,9 +2028,9 @@ private fun WeatherInlineSummaryRow(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
                         fontWeight = if (secondaryTextShadow != null) {
-                            resolveSmartDesktopFontWeight(secondaryColor, FontWeight.Medium, globalBold)
+                            resolveSmartDesktopFontWeight(secondaryColor, FontWeight.Medium, globalWeight)
                         } else {
-                            resolveGlobalFontWeight(FontWeight.Medium, globalBold)
+                            resolveGlobalFontWeight(globalWeight)
                         },
                         fontSize = (11f * scale).sp,
                         lineHeight = (14.5f * scale).sp,

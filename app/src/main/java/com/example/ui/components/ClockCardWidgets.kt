@@ -71,7 +71,7 @@ import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontBold
+import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilLuminousSkyBlue
 import com.example.ui.theme.VeilSilver
@@ -753,7 +753,7 @@ fun ForecastCardClockWidget(
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth(),
         ) {
-            val globalBold = LocalGlobalFontBold.current
+            val globalWeight = LocalGlobalFontWeight.current
             val compactCard = maxWidth < 210.dp
             val cardScale = if (compactCard) {
                 safeScale
@@ -799,7 +799,7 @@ fun ForecastCardClockWidget(
                         text = weekdayFullText,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium, globalBold),
+                            fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium, globalWeight),
                             fontSize = weekdaySp.sp,
                             lineHeight = (weekdaySp * 1.22f).sp,
                             shadow = cardTextShadow,
@@ -812,7 +812,7 @@ fun ForecastCardClockWidget(
                         text = ordinalDateText,
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontFamily = primaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium, globalBold),
+                            fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium, globalWeight),
                             fontSize = ordinalDateSp.sp,
                             lineHeight = (ordinalDateSp * 1.16f).sp,
                             shadow = cardTextShadow,
@@ -868,7 +868,7 @@ fun ForecastCardClockWidget(
                                         text = stringResource(R.string.weather_tap_enable),
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontFamily = secondaryFont,
-                                            fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium, globalBold),
+                                            fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium, globalWeight),
                                             fontSize = permSp.sp,
                                             lineHeight = (permSp * 1.22f).sp,
                                             shadow = cardTextShadow,
@@ -967,7 +967,7 @@ fun ForecastCardClockWidget(
                                     ),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = secondaryFont,
-                                        fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium, globalBold),
+                                        fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium, globalWeight),
                                         fontSize = statusSp.sp,
                                         lineHeight = (statusSp * 1.22f).sp,
                                         shadow = cardTextShadow,
@@ -1002,7 +1002,7 @@ fun ForecastCardClockWidget(
                                 text = parts.joinToString(" · "),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
-                                    fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium, globalBold),
+                                    fontWeight = resolveSmartDesktopFontWeight(resolvedCardForeground, FontWeight.Medium, globalWeight),
                                     fontSize = metaSp.sp,
                                     lineHeight = (metaSp * 1.22f).sp,
                                     shadow = cardTextShadow,
@@ -1035,7 +1035,7 @@ private fun ForecastColumnCell(
     dropShadowEnabled: Boolean = false,
     iconShadowColor: Color = Color.Black.copy(alpha = 0.62f),
 ) {
-    val globalBold = LocalGlobalFontBold.current
+    val globalWeight = LocalGlobalFontWeight.current
     val safeScale = scale.coerceIn(0.56f, 1.68f)
     val tempSp = (if (compact) 9f else 15f) * safeScale
     val labelSp = (if (compact) 7.5f else 11f) * safeScale
@@ -1055,7 +1055,7 @@ private fun ForecastColumnCell(
             text = tempText,
             style = MaterialTheme.typography.titleSmall.copy(
                 fontFamily = fontFamily,
-                fontWeight = resolveSmartDesktopFontWeight(foreground, FontWeight.Medium, globalBold),
+                fontWeight = resolveSmartDesktopFontWeight(foreground, FontWeight.Medium, globalWeight),
                 fontSize = tempSp.sp,
                 lineHeight = (tempSp * 1.18f).sp,
                 shadow = textShadow,
@@ -1068,7 +1068,7 @@ private fun ForecastColumnCell(
             text = labelText,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = fontFamily,
-                fontWeight = resolveSmartDesktopFontWeight(secondaryForeground, FontWeight.Medium, globalBold),
+                fontWeight = resolveSmartDesktopFontWeight(secondaryForeground, FontWeight.Medium, globalWeight),
                 fontSize = labelSp.sp,
                 lineHeight = (labelSp * 1.2f).sp,
                 shadow = secondaryTextShadow,

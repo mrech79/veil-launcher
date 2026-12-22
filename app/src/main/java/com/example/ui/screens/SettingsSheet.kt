@@ -1024,7 +1024,6 @@ fun SettingsBottomSheet(
                     Text(
                         text = wakeAlarmStatusText,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Medium,
                         ),
                         color = if (isWakeAlarmOn) accentColor else mutedColor,
                         maxLines = 1,
@@ -1603,7 +1602,7 @@ fun SettingsBottomSheet(
                             HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 10.dp))
                             Text(
                                 text = healthMetricsTitle,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.bodyLarge,
                                 color = contentColor,
                             )
                             Text(
@@ -1659,7 +1658,6 @@ fun SettingsBottomSheet(
                                     Text(
                                         text = stringResource(labelRes),
                                         style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = if (isChecked) FontWeight.SemiBold else FontWeight.Normal,
                                         ),
                                         color = if (isChecked) contentColor else mutedColor,
                                     )
@@ -1809,7 +1807,7 @@ fun SettingsBottomSheet(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.settings_places_location_grant),
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        style = MaterialTheme.typography.labelLarge,
                                         color = accentColor,
                                     )
                                 }
@@ -1869,7 +1867,7 @@ fun SettingsBottomSheet(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = placesApiKeyTitle,
-                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                                style = MaterialTheme.typography.bodyLarge,
                                                 color = contentColor,
                                             )
                                             Text(
@@ -2154,7 +2152,7 @@ fun SettingsBottomSheet(
                                         ) {
                                             Text(
                                                 text = allowedContactsTitle,
-                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                                style = MaterialTheme.typography.bodyLarge,
                                                 color = contentColor,
                                             )
                                             Text(
@@ -2694,7 +2692,6 @@ private fun AllowedContactsRadioRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 ),
                 color = if (selected) contentColor else contentColor.copy(alpha = 0.9f),
             )
@@ -2708,7 +2705,7 @@ private fun AllowedContactsRadioRow(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = trailingActionLabel,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelMedium,
                 color = accentColor,
                 modifier = Modifier.padding(end = 8.dp),
             )
@@ -2785,7 +2782,7 @@ private fun SettingsAccordionCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleMedium,
                         color = contentColor,
                         softWrap = true,
                         maxLines = 2,
@@ -2900,7 +2897,6 @@ fun ReplaceFolderWidgetDialog(
                 Text(
                     text = stringResource(R.string.widget_replace_confirm),
                     color = accentColor,
-                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
@@ -3377,7 +3373,6 @@ internal fun UnifiedColorScaleControl(
                     null
                 },
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.Medium,
                     color = contentColor,
                 ),
                 keyboardOptions = KeyboardOptions(
@@ -3468,7 +3463,6 @@ private fun ColorSliderMagnifyingLoupe(
                 Text(
                     text = "$colorName • $hexText",
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = VeilSilver,
                     maxLines = 1,
@@ -3906,7 +3900,6 @@ fun MultiAppPickerDialog(
                         Text(
                             text = stringResource(R.string.picker_save),
                             color = accentColor,
-                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
@@ -3943,7 +3936,6 @@ internal fun FolderAppsFilterSwitch(
                 Text(
                     text = stringResource(R.string.picker_folder_filter_in_folder),
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (!showUnassignedOnly) FontWeight.SemiBold else FontWeight.Normal,
                     ),
                     color = if (!showUnassignedOnly) accentColor else mutedColor,
                     modifier = Modifier
@@ -3962,7 +3954,6 @@ internal fun FolderAppsFilterSwitch(
                 Text(
                     text = stringResource(R.string.picker_folder_filter_unassigned),
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (showUnassignedOnly) FontWeight.SemiBold else FontWeight.Normal,
                     ),
                     color = if (showUnassignedOnly) accentColor else mutedColor,
                     modifier = Modifier
@@ -4163,7 +4154,6 @@ fun SingleAppPickerDialog(
                                         Text(
                                             text = quickSearchTitle,
                                             style = MaterialTheme.typography.bodyLarge.copy(
-                                                fontWeight = FontWeight.SemiBold,
                                             ),
                                             color = if (isQuickSearchSelected) accentColor else contentColor,
                                             maxLines = 1,

@@ -13,11 +13,13 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.ClockFontFamilyId
-import com.example.ui.theme.GLOBAL_FONT_BOLD_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
+import com.example.ui.theme.GLOBAL_FONT_WEIGHT_BOLD
+import com.example.ui.theme.GLOBAL_FONT_WEIGHT_DEFAULT
 import com.example.ui.theme.GlobalFontFamilyId
+import com.example.ui.theme.normalizeGlobalFontWeightValue
 import com.example.model.ClockOverlapLayout
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
@@ -165,7 +167,8 @@ class LauncherPreferencesRepository(
         val ACTION_BUTTON_ICON_COLOR_ARGB = longPreferencesKey("action_button_icon_color_argb")
         val GLOBAL_FONT_FAMILY = stringPreferencesKey("global_font_family")
         val GLOBAL_FONT_SCALE = floatPreferencesKey("global_font_scale")
-        val GLOBAL_FONT_BOLD = booleanPreferencesKey("global_font_bold")
+        val GLOBAL_FONT_WEIGHT = intPreferencesKey("global_font_weight")
+        val LEGACY_GLOBAL_FONT_BOLD = booleanPreferencesKey("global_font_bold")
         val CLOCK_PRIMARY_FONT_SCALE = floatPreferencesKey("clock_primary_font_scale")
         val CLOCK_SECONDARY_FONT_SCALE = floatPreferencesKey("clock_secondary_font_scale")
         val CLOCK_PRIMARY_FONT_FAMILY = stringPreferencesKey("clock_primary_font_family")
@@ -318,7 +321,13 @@ class LauncherPreferencesRepository(
         val globalFontScale = (prefs[Keys.GLOBAL_FONT_SCALE] ?: GLOBAL_FONT_SCALE_DEFAULT)
             .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
 
-        val globalFontBold = prefs[Keys.GLOBAL_FONT_BOLD] ?: GLOBAL_FONT_BOLD_DEFAULT
+        val globalFontWeight = prefs[Keys.GLOBAL_FONT_WEIGHT]
+            ?.let(::normalizeGlobalFontWeightValue)
+            ?: if (prefs[Keys.LEGACY_GLOBAL_FONT_BOLD] == true) {
+                GLOBAL_FONT_WEIGHT_BOLD
+            } else {
+                GLOBAL_FONT_WEIGHT_DEFAULT
+            }
 
         val clockPrimaryFontFamily = prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY]
             ?.takeIf { it in ClockFontFamilyId.allIds }
@@ -424,7 +433,7 @@ class LauncherPreferencesRepository(
             actionButtonIconColorArgb = prefs[Keys.ACTION_BUTTON_ICON_COLOR_ARGB],
             globalFontFamily = globalFontFamily,
             globalFontScale = globalFontScale,
-            globalFontBold = globalFontBold,
+            globalFontWeight = globalFontWeight,
             clockPrimaryFontScale = (prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
             clockSecondaryFontScale = (prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
             clockPrimaryFontFamily = clockPrimaryFontFamily,
@@ -683,7 +692,8 @@ class LauncherPreferencesRepository(
             prefs[Keys.HEADER_FONT_SCALE] = 1.0f
             prefs[Keys.GLOBAL_FONT_FAMILY] = GlobalFontFamilyId.GOOGLE_SANS
             prefs[Keys.GLOBAL_FONT_SCALE] = GLOBAL_FONT_SCALE_DEFAULT
-            prefs[Keys.GLOBAL_FONT_BOLD] = GLOBAL_FONT_BOLD_DEFAULT
+            prefs[Keys.GLOBAL_FONT_WEIGHT] = GLOBAL_FONT_WEIGHT_DEFAULT
+            prefs.remove(Keys.LEGACY_GLOBAL_FONT_BOLD)
             prefs[Keys.SURFACE_STYLE] = SurfaceStyleId.AUTO_GLASS
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
             prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
@@ -762,7 +772,7 @@ class LauncherPreferencesRepository(
             actionButtonIconColorArgb = current.actionButtonIconColorArgb,
             globalFontFamily = current.globalFontFamily,
             globalFontScale = current.globalFontScale,
-            globalFontBold = current.globalFontBold,
+            globalFontWeight = current.globalFontWeight,
             clockPrimaryFontScale = current.clockPrimaryFontScale,
             clockSecondaryFontScale = current.clockSecondaryFontScale,
             clockPrimaryFontFamily = current.clockPrimaryFontFamily,
@@ -942,7 +952,18 @@ class LauncherPreferencesRepository(
                 .takeIf { it in GlobalFontFamilyId.allNames } ?: GlobalFontFamilyId.GOOGLE_SANS
             prefs[Keys.GLOBAL_FONT_SCALE] = parsed.globalFontScale
                 .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
-            prefs[Keys.GLOBAL_FONT_BOLD] = parsed.globalFontBold
+            val importedWeight = runCatching {
+                val obj = org.json.JSONObject(rawJson)
+                when {
+                    obj.has("globalFontWeight") && !obj.isNull("globalFontWeight") ->
+                        normalizeGlobalFontWeightValue(obj.optInt("globalFontWeight", parsed.globalFontWeight))
+                    obj.has("globalFontBold") && !obj.isNull("globalFontBold") ->
+                        if (obj.optBoolean("globalFontBold", false)) GLOBAL_FONT_WEIGHT_BOLD else GLOBAL_FONT_WEIGHT_DEFAULT
+                    else -> normalizeGlobalFontWeightValue(parsed.globalFontWeight)
+                }
+            }.getOrElse { normalizeGlobalFontWeightValue(parsed.globalFontWeight) }
+            prefs[Keys.GLOBAL_FONT_WEIGHT] = importedWeight
+            prefs.remove(Keys.LEGACY_GLOBAL_FONT_BOLD)
             prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] = parsed.clockPrimaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] = parsed.clockSecondaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY] = parsed.clockPrimaryFontFamily
@@ -1180,9 +1201,11 @@ class LauncherPreferencesRepository(
         }
     }
 
-    suspend fun setGlobalFontBold(enabled: Boolean) {
+    suspend fun setGlobalFontWeight(weight: Int) {
+        val safe = normalizeGlobalFontWeightValue(weight)
         context.launcherDataStore.edit {
-            it[Keys.GLOBAL_FONT_BOLD] = enabled
+            it[Keys.GLOBAL_FONT_WEIGHT] = safe
+            it.remove(Keys.LEGACY_GLOBAL_FONT_BOLD)
         }
     }
 
