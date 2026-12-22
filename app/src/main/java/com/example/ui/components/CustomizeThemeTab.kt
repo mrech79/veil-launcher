@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.GLOBAL_FONT_BOLD_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
@@ -129,8 +130,10 @@ fun VeilCustomizeTab(
     onSetComponentOverride: (String, VeilComponentOverride?) -> Unit,
     globalFontFamily: String = GlobalFontFamilyId.GOOGLE_SANS,
     globalFontScale: Float = GLOBAL_FONT_SCALE_DEFAULT,
+    globalFontBold: Boolean = GLOBAL_FONT_BOLD_DEFAULT,
     onSetGlobalFontFamily: (String) -> Unit = {},
     onSetGlobalFontScale: (Float) -> Unit = {},
+    onSetGlobalFontBold: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val currentEdits = masterEdits ?: VeilMasterThemeEdits()
@@ -280,6 +283,40 @@ fun VeilCustomizeTab(
                     text = "135%",
                     style = MaterialTheme.typography.labelSmall,
                     color = mutedColor,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = contentColor.copy(alpha = 0.14f))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable { onSetGlobalFontBold(!globalFontBold) },
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.theme_global_font_bold_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = contentColor,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.theme_global_font_bold_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor,
+                    )
+                }
+                VeilSwitch(
+                    checked = globalFontBold,
+                    onCheckedChange = onSetGlobalFontBold,
+                    wallpaperLuminance = wallpaperLuminance,
+                    isAdaptiveNightActive = isAdaptiveNightActive,
+                    modifier = Modifier.testTag("global_font_bold_switch"),
                 )
             }
         }

@@ -112,6 +112,7 @@ import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlobalFontBold
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalIsLightWallpaper
@@ -127,6 +128,7 @@ import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.rememberWallpaperRegionContrast
 import com.example.ui.theme.resolveAdaptiveColor
+import com.example.ui.theme.resolveGlobalFontWeight
 import com.example.ui.theme.resolveMenuAdaptiveTint
 import com.example.ui.theme.resolveAdaptiveAccentFontWeight
 import com.example.ui.theme.resolveSmartDesktopFontWeight
@@ -1398,6 +1400,7 @@ private fun BuiltInMinimalWidgetCard(
     val secondaryScale = scale * 1.0f
     val horizontalAlign = resolveClockHorizontalAlignment(clockTextAlignment)
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val globalBold = LocalGlobalFontBold.current
     val surfaceStyle = LocalSurfaceStyle.current
     val masterAccent = LocalMasterAccentColor.current
     val isLightWallpaper = LocalIsLightWallpaper.current
@@ -1670,54 +1673,90 @@ private fun BuiltInMinimalWidgetCard(
                 }
 
                 BuiltInWidgetId.WEATHER -> {
-                    WeatherInlineSummaryRow(
-                        weatherState = weatherState,
-                        useFahrenheit = useFahrenheit,
-                        scale = secondaryScale,
-                        secondaryFont = secondaryFont,
-                        clockTextAlignment = clockTextAlignment,
-                        foregroundColor = effectiveOpenColor,
-                        secondaryColor = widgetTokens.secondaryColor,
-                        permissionTint = widgetTokens.precipAccentColor,
-                        textShadow = textShadow,
-                        secondaryTextShadow = if (compact) null else widgetTokens.secondaryTextShadow,
-                        accentTextShadow = widgetTokens.accentTextShadow,
-                        dropShadowEnabled = widgetTokens.isTransparentBacked,
-                        iconDropShadowColor = widgetTokens.iconDropShadowColor,
-                        accentDropShadowColor = widgetTokens.accentDropShadowColor,
-                        onRequestWeatherPermission = onRequestWeatherPermission,
-                        onOpenWeatherApp = onOpenWeatherApp,
-                    )
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val weatherScale = if (compact) {
+                            secondaryScale
+                        } else {
+                            computeResponsiveWidgetScale(
+                                maxWidth = maxWidth,
+                                maxHeight = maxHeight,
+                                hasBoundedHeight = constraints.hasBoundedHeight,
+                                baselineWidthDp = 240f,
+                                baselineHeightDp = 44f,
+                                userFontScale = secondaryScale,
+                                minGeometryScale = 0.72f,
+                                maxGeometryScale = 1.48f,
+                            )
+                        }
+                        WeatherInlineSummaryRow(
+                            weatherState = weatherState,
+                            useFahrenheit = useFahrenheit,
+                            scale = weatherScale,
+                            secondaryFont = secondaryFont,
+                            clockTextAlignment = clockTextAlignment,
+                            foregroundColor = effectiveOpenColor,
+                            secondaryColor = widgetTokens.secondaryColor,
+                            permissionTint = widgetTokens.precipAccentColor,
+                            textShadow = textShadow,
+                            secondaryTextShadow = if (compact) null else widgetTokens.secondaryTextShadow,
+                            accentTextShadow = widgetTokens.accentTextShadow,
+                            dropShadowEnabled = widgetTokens.isTransparentBacked,
+                            iconDropShadowColor = widgetTokens.iconDropShadowColor,
+                            accentDropShadowColor = widgetTokens.accentDropShadowColor,
+                            onRequestWeatherPermission = onRequestWeatherPermission,
+                            onOpenWeatherApp = onOpenWeatherApp,
+                        )
+                    }
                 }
 
                 BuiltInWidgetId.BATTERY_DATE -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = dateText,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = secondaryFont,
-                                fontWeight = if (compact) FontWeight.Medium else resolveSmartDesktopFontWeight(effectiveOpenColor, FontWeight.Medium),
-                                fontSize = (12f * secondaryScale).sp,
-                                shadow = textShadow,
-                            ),
-                            color = effectiveOpenColor,
-                        )
-                        BatteryInlineBadge(
-                            batteryPercent = batteryPercent,
-                            isCharging = isCharging,
-                            scale = secondaryScale,
-                            secondaryFont = secondaryFont,
-                            foregroundColor = effectiveOpenColor,
-                            adaptiveAccentColor = widgetTokens.adaptiveAccentColor,
-                            sampledWallpaperLuminance = widgetTokens.sampledWallpaperLuminance,
-                            textShadow = textShadow,
-                            dropShadowEnabled = widgetTokens.isTransparentBacked,
-                            accentDropShadowColor = widgetTokens.accentDropShadowColor,
-                        )
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val rowScale = if (compact) {
+                            secondaryScale
+                        } else {
+                            computeResponsiveWidgetScale(
+                                maxWidth = maxWidth,
+                                maxHeight = maxHeight,
+                                hasBoundedHeight = constraints.hasBoundedHeight,
+                                baselineWidthDp = 260f,
+                                baselineHeightDp = 40f,
+                                userFontScale = secondaryScale,
+                                minGeometryScale = 0.72f,
+                                maxGeometryScale = 1.48f,
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = dateText,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = secondaryFont,
+                                    fontWeight = if (compact) {
+                                        resolveGlobalFontWeight(FontWeight.Medium, globalBold)
+                                    } else {
+                                        resolveSmartDesktopFontWeight(effectiveOpenColor, FontWeight.Medium, globalBold)
+                                    },
+                                    fontSize = (12f * rowScale).sp,
+                                    shadow = textShadow,
+                                ),
+                                color = effectiveOpenColor,
+                            )
+                            BatteryInlineBadge(
+                                batteryPercent = batteryPercent,
+                                isCharging = isCharging,
+                                scale = rowScale,
+                                secondaryFont = secondaryFont,
+                                foregroundColor = effectiveOpenColor,
+                                adaptiveAccentColor = widgetTokens.adaptiveAccentColor,
+                                sampledWallpaperLuminance = widgetTokens.sampledWallpaperLuminance,
+                                textShadow = textShadow,
+                                dropShadowEnabled = widgetTokens.isTransparentBacked,
+                                accentDropShadowColor = widgetTokens.accentDropShadowColor,
+                            )
+                        }
                     }
                 }
 
@@ -1819,6 +1858,7 @@ private fun BatteryInlineBadge(
     dropShadowEnabled: Boolean = false,
     accentDropShadowColor: Color = Color.Black.copy(alpha = 0.62f),
 ) {
+    val globalBold = LocalGlobalFontBold.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         VeilVerticalBatteryIcon(
             batteryPercent = batteryPercent,
@@ -1830,15 +1870,15 @@ private fun BatteryInlineBadge(
             dropShadowEnabled = dropShadowEnabled,
             shadowColor = accentDropShadowColor,
         )
-        Spacer(modifier = Modifier.width(3.dp))
+        Spacer(modifier = Modifier.width((3f * scale).dp))
         Text(
             text = "$batteryPercent%",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = secondaryFont,
                 fontWeight = if (textShadow != null) {
-                    resolveSmartDesktopFontWeight(foregroundColor, FontWeight.Medium)
+                    resolveSmartDesktopFontWeight(foregroundColor, FontWeight.Medium, globalBold)
                 } else {
-                    FontWeight.Medium
+                    resolveGlobalFontWeight(FontWeight.Medium, globalBold)
                 },
                 fontSize = (11f * scale).sp,
                 shadow = textShadow,
@@ -1867,6 +1907,7 @@ private fun WeatherInlineSummaryRow(
     onRequestWeatherPermission: () -> Unit,
     onOpenWeatherApp: () -> Unit,
 ) {
+    val globalBold = LocalGlobalFontBold.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = when (clockTextAlignment) {
@@ -1903,15 +1944,15 @@ private fun WeatherInlineSummaryRow(
                     dropShadowEnabled = dropShadowEnabled,
                     shadowColor = iconDropShadowColor,
                 )
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width((5f * scale).dp))
                 Text(
                     text = "$displayTemp ${weatherState.summary}",
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
                         fontWeight = if (textShadow != null) {
-                            resolveSmartDesktopFontWeight(foregroundColor, FontWeight.Medium)
+                            resolveSmartDesktopFontWeight(foregroundColor, FontWeight.Medium, globalBold)
                         } else {
-                            FontWeight.Medium
+                            resolveGlobalFontWeight(FontWeight.Medium, globalBold)
                         },
                         fontSize = (11.5f * scale).sp,
                         lineHeight = (15f * scale).sp,
@@ -1927,9 +1968,9 @@ private fun WeatherInlineSummaryRow(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
                         fontWeight = if (secondaryTextShadow != null) {
-                            resolveSmartDesktopFontWeight(secondaryColor, FontWeight.Medium)
+                            resolveSmartDesktopFontWeight(secondaryColor, FontWeight.Medium, globalBold)
                         } else {
-                            FontWeight.Medium
+                            resolveGlobalFontWeight(FontWeight.Medium, globalBold)
                         },
                         fontSize = (11f * scale).sp,
                         lineHeight = (14.5f * scale).sp,
@@ -1947,12 +1988,12 @@ private fun WeatherInlineSummaryRow(
                     dropShadowEnabled = dropShadowEnabled,
                     shadowColor = accentDropShadowColor,
                 )
-                Spacer(modifier = Modifier.width(3.dp))
+                Spacer(modifier = Modifier.width((3f * scale).dp))
                 Text(
                     text = stringResource(R.string.weather_tap_enable),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold),
+                        fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalBold = globalBold),
                         fontSize = (11.5f * scale).sp,
                         lineHeight = (15f * scale).sp,
                         letterSpacing = 0.2.sp,
@@ -1967,9 +2008,9 @@ private fun WeatherInlineSummaryRow(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
                         fontWeight = if (secondaryTextShadow != null) {
-                            resolveSmartDesktopFontWeight(secondaryColor, FontWeight.Medium)
+                            resolveSmartDesktopFontWeight(secondaryColor, FontWeight.Medium, globalBold)
                         } else {
-                            FontWeight.Medium
+                            resolveGlobalFontWeight(FontWeight.Medium, globalBold)
                         },
                         fontSize = (11f * scale).sp,
                         lineHeight = (14.5f * scale).sp,

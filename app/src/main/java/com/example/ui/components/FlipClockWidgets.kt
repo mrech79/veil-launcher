@@ -84,11 +84,13 @@ import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlobalFontBold
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveAccentFontWeight
+import com.example.ui.theme.resolveGlobalFontWeight
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
@@ -115,10 +117,11 @@ private fun WeatherPrecipUvRow(
     precipTextShadow: Shadow? = textStyle.shadow,
     modifier: Modifier = Modifier,
 ) {
+    val globalBold = LocalGlobalFontBold.current
     val precipText = precipPercent?.let { "$it%" } ?: "--%"
     val uvText = uvIndex?.let { "UV ${it.roundToInt()}" } ?: "UV --"
     val precipAccentStyle = textStyle.copy(
-        fontWeight = resolveAdaptiveAccentFontWeight(textStyle.fontWeight),
+        fontWeight = resolveAdaptiveAccentFontWeight(textStyle.fontWeight, globalBold = globalBold),
         shadow = precipTextShadow ?: textStyle.shadow,
     )
     Row(
@@ -402,9 +405,22 @@ fun FlipForecastClockWidget(
             )
             .testTag("flip_forecast_clock_widget"),
     ) {
+        val globalBold = LocalGlobalFontBold.current
         val compact = isPreview || maxWidth < 210.dp || scale <= 0.50f
-        val tileHorizontalInset = if (compact) 4.dp else 10.dp
-        val tileGap = if (compact) 6.dp else 12.dp
+        val safeScale = if (compact) {
+            scale.coerceIn(0.42f, 1.35f)
+        } else {
+            computeResponsiveWidgetScale(
+                maxWidth = maxWidth,
+                maxHeight = maxHeight,
+                hasBoundedHeight = constraints.hasBoundedHeight,
+                baselineWidthDp = 352f,
+                baselineHeightDp = 175f,
+                userFontScale = scale,
+            )
+        }
+        val tileHorizontalInset = if (compact) 4.dp else (10f * safeScale.coerceIn(0.68f, 1.32f)).dp
+        val tileGap = if (compact) 6.dp else (12f * safeScale.coerceIn(0.68f, 1.32f)).dp
         val tileWidth = ((maxWidth - tileHorizontalInset * 2 - tileGap) / 2f).coerceAtLeast(36.dp)
         val tileAspectRatio = if (compact) 1.44f else 1.28f
         val tileHeight = if (compact) {
@@ -448,7 +464,7 @@ fun FlipForecastClockWidget(
 
         val dateStyle = MaterialTheme.typography.titleMedium.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold),
+            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold, globalBold),
             shadow = stripPrimaryTextShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -472,7 +488,7 @@ fun FlipForecastClockWidget(
         }
         val windStyle = MaterialTheme.typography.labelMedium.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium),
+            fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium, globalBold),
             shadow = stripSecondaryTextShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -491,7 +507,7 @@ fun FlipForecastClockWidget(
         }
         val tempStyle = MaterialTheme.typography.titleLarge.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold),
+            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold, globalBold),
             shadow = stripPrimaryTextShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -520,7 +536,7 @@ fun FlipForecastClockWidget(
         }
         val precipUvStyle = MaterialTheme.typography.labelMedium.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium),
+            fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium, globalBold),
             shadow = stripSecondaryTextShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -700,36 +716,7 @@ Box(
                                                     text = stringResource(R.string.weather_tap_enable),
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFamily = secondaryFont,
-                                                        fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium),
-                                                        fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
-                                                        shadow = stripSecondaryTextShadow,
-                                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                                    ),
-                                                    color = stripTextSecondary,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-
-                                        is WeatherState.Loaded -> {
-                                            Text(
-                                                text = windText,
-                                                style = windStyle.copy(fontSize = windFontSize),
-                                                color = stripTextSecondary,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-
-                                        WeatherState.Loading -> {
-                                            Text(
-                                                text = stringResource(R.string.weather_loading),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = secondaryFont,
-                                                    fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium),
+                                                    fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium, globalBold),
                                                     fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                     shadow = stripSecondaryTextShadow,
                                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -740,17 +727,46 @@ Box(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
+                                    }
 
-                                        WeatherState.Unavailable -> {
-                                            Text(
-                                                text = stringResource(R.string.weather_unavailable),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = secondaryFont,
-                                                    fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium),
-                                                    fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
-                                                    shadow = stripSecondaryTextShadow,
-                                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                                ),
+                                    is WeatherState.Loaded -> {
+                                        Text(
+                                            text = windText,
+                                            style = windStyle.copy(fontSize = windFontSize),
+                                            color = stripTextSecondary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    WeatherState.Loading -> {
+                                        Text(
+                                            text = stringResource(R.string.weather_loading),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = secondaryFont,
+                                                fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium, globalBold),
+                                                fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
+                                                shadow = stripSecondaryTextShadow,
+                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                            ),
+                                            color = stripTextSecondary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    WeatherState.Unavailable -> {
+                                        Text(
+                                            text = stringResource(R.string.weather_unavailable),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = secondaryFont,
+                                                fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium, globalBold),
+                                                fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
+                                                shadow = stripSecondaryTextShadow,
+                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                            ),
                                                 color = stripTextSecondary,
                                                 maxLines = 1,
                                                 softWrap = false,
@@ -937,143 +953,163 @@ fun FlipFourDayForecastWidget(
         resolveNextFourForecastDays(Calendar.getInstance(), locale)
     }
     val cardBrush = Brush.verticalGradient(colors = listOf(forecastCardTop, forecastCardBottom))
-    val cardShape = RoundedCornerShape(if (compact) 9.dp else (11f * safeScale).dp)
     val borderColor = if (isNightMode) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.28f)
+    val globalBold = LocalGlobalFontBold.current
 
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .onGloballyPositioned { coords ->
                 widgetBoundsInRoot = coords.boundsInRoot()
             }
-            .padding(
-                start = if (compact) 2.dp else 4.dp,
-                end = if (compact) 2.dp else 4.dp,
-                top = if (compact) 2.dp else 4.dp,
-            )
             .testTag("flip_forecast_daily_row"),
     ) {
-        nextDays.forEachIndexed { idx, dayAbbr ->
-            val forecast = loaded?.dailyForecasts?.getOrNull(idx + 1)
-            val dayCode = forecast?.weatherCode ?: heroWeatherCode
-            val highTemp = forecast?.temperatureMaxC ?: loaded?.temperatureC
-            val lowTemp = forecast?.temperatureMinC ?: highTemp
-            val precip = forecast?.precipitationProbabilityPercent ?: loaded?.humidityPercent
-            val highLowText = if (highTemp != null && lowTemp != null) {
-                "${formatCompactDegree(highTemp, useFahrenheit, false)} / ${formatCompactDegree(lowTemp, useFahrenheit, false)}"
-            } else {
-                "--° / --°"
-            }
-            val precipText = precip?.let { "$it%" } ?: "--%"
+        val responsiveScale = if (compact) {
+            safeScale
+        } else {
+            computeResponsiveWidgetScale(
+                maxWidth = maxWidth,
+                maxHeight = maxHeight,
+                hasBoundedHeight = constraints.hasBoundedHeight,
+                baselineWidthDp = 352f,
+                baselineHeightDp = 104f,
+                userFontScale = scale,
+            )
+        }
+        val padScale = responsiveScale.coerceIn(0.68f, 1.32f)
+        val cardShape = RoundedCornerShape(if (compact) 9.dp else (11f * padScale).dp)
 
-            val cardSurfaceModifier = when {
-                isTransparent -> Modifier.clip(cardShape)
-                inheritTheme -> Modifier.veilSurface(
-                    tier = VeilSurfaceTier.ELEVATED,
-                    componentKey = VeilComponentKeys.CLOCK_WIDGETS,
-                    shape = cardShape,
-                    wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
-                    isAdaptiveNightActive = isNightMode,
-                )
-                else -> Modifier
-                    .clip(cardShape)
-                    .background(cardBrush)
-                    .border(0.85.dp, borderColor, cardShape)
-            }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(((if (compact) 5f else 7f) * padScale).dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = ((if (compact) 2f else 4f) * padScale).dp,
+                    end = ((if (compact) 2f else 4f) * padScale).dp,
+                    top = ((if (compact) 2f else 4f) * padScale).dp,
+                ),
+        ) {
+            nextDays.forEachIndexed { idx, dayAbbr ->
+                val forecast = loaded?.dailyForecasts?.getOrNull(idx + 1)
+                val dayCode = forecast?.weatherCode ?: heroWeatherCode
+                val highTemp = forecast?.temperatureMaxC ?: loaded?.temperatureC
+                val lowTemp = forecast?.temperatureMinC ?: highTemp
+                val precip = forecast?.precipitationProbabilityPercent ?: loaded?.humidityPercent
+                val highLowText = if (highTemp != null && lowTemp != null) {
+                    "${formatCompactDegree(highTemp, useFahrenheit, false)} / ${formatCompactDegree(lowTemp, useFahrenheit, false)}"
+                } else {
+                    "--° / --°"
+                }
+                val precipText = precip?.let { "$it%" } ?: "--%"
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .weight(1f)
-                    .then(cardSurfaceModifier)
-                    .then(
-                        if (interactive) {
-                            Modifier.clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onOpenWeatherApp,
-                            )
-                        } else {
-                            Modifier
-                        },
+                val cardSurfaceModifier = when {
+                    isTransparent -> Modifier.clip(cardShape)
+                    inheritTheme -> Modifier.veilSurface(
+                        tier = VeilSurfaceTier.ELEVATED,
+                        componentKey = VeilComponentKeys.CLOCK_WIDGETS,
+                        shape = cardShape,
+                        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
+                        isAdaptiveNightActive = isNightMode,
                     )
-                    .padding(
-                        horizontal = if (compact) 2.dp else 3.dp,
-                        vertical = ((if (compact) 4f else 6f) * safeScale.coerceAtLeast(0.85f)).dp,
-                    ),
-            ) {
-                val daySp = (if (compact) 8f else 11.5f) * safeScale
-                val condSp = (if (compact) 7f else 9.5f) * safeScale
-                val highLowSp = (if (compact) 7.5f else 10.5f) * safeScale
-                val precipSp = (if (compact) 7.5f else 10.5f) * safeScale
-                Text(
-                    text = dayAbbr,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold),
-                        fontSize = daySp.sp,
-                        lineHeight = (daySp * 1.22f).sp,
-                        shadow = forecastPrimaryShadow,
-                    ),
-                    color = forecastTextPrimary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
-                VeilShadowedWeatherArtwork(
-                    weatherCode = dayCode,
-                    isDay = idx != 2,
-                    dropShadowEnabled = tokens.isTransparentBacked,
-                    shadowColor = tokens.weatherArtworkShadowColor,
-                    blurRadius = 4.5.dp,
-                    modifier = Modifier.size(((if (compact) 18f else 27f) * safeScale.coerceAtMost(1.22f)).dp),
-                )
-                Spacer(modifier = Modifier.height(if (compact) 2.dp else 3.dp))
-                Text(
-                    text = shortWeatherConditionLabel(dayCode),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(forecastTextSecondary, FontWeight.Medium),
-                        fontSize = condSp.sp,
-                        lineHeight = (condSp * 1.22f).sp,
-                        shadow = forecastSecondaryShadow,
-                    ),
-                    color = forecastTextSecondary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = highLowText,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold),
-                        fontSize = highLowSp.sp,
-                        lineHeight = (highLowSp * 1.22f).sp,
-                        shadow = forecastPrimaryShadow,
-                    ),
-                    color = forecastTextPrimary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = precipText,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = secondaryFont,
-                        fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold),
-                        fontSize = precipSp.sp,
-                        lineHeight = (precipSp * 1.22f).sp,
-                        shadow = precipTextShadow,
-                    ),
-                    color = precipAccent,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                    else -> Modifier
+                        .clip(cardShape)
+                        .background(cardBrush)
+                        .border(0.85.dp, borderColor, cardShape)
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(cardSurfaceModifier)
+                        .then(
+                            if (interactive) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onOpenWeatherApp,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(
+                            horizontal = ((if (compact) 2f else 3f) * padScale).dp,
+                            vertical = ((if (compact) 4f else 6f) * padScale).dp,
+                        ),
+                ) {
+                    val daySp = (if (compact) 8f else 11.5f) * responsiveScale
+                    val condSp = (if (compact) 7f else 9.5f) * responsiveScale
+                    val highLowSp = (if (compact) 7.5f else 10.5f) * responsiveScale
+                    val precipSp = (if (compact) 7.5f else 10.5f) * responsiveScale
+                    Text(
+                        text = dayAbbr,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = secondaryFont,
+                            fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold, globalBold),
+                            fontSize = daySp.sp,
+                            lineHeight = (daySp * 1.22f).sp,
+                            shadow = forecastPrimaryShadow,
+                        ),
+                        color = forecastTextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(((if (compact) 2f else 3f) * padScale).dp))
+                    VeilShadowedWeatherArtwork(
+                        weatherCode = dayCode,
+                        isDay = idx != 2,
+                        dropShadowEnabled = tokens.isTransparentBacked,
+                        shadowColor = tokens.weatherArtworkShadowColor,
+                        blurRadius = 4.5.dp,
+                        modifier = Modifier.size(((if (compact) 18f else 27f) * responsiveScale.coerceIn(0.66f, 1.42f)).dp),
+                    )
+                    Spacer(modifier = Modifier.height(((if (compact) 2f else 3f) * padScale).dp))
+                    Text(
+                        text = shortWeatherConditionLabel(dayCode),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = secondaryFont,
+                            fontWeight = resolveSmartDesktopFontWeight(forecastTextSecondary, FontWeight.Medium, globalBold),
+                            fontSize = condSp.sp,
+                            lineHeight = (condSp * 1.22f).sp,
+                            shadow = forecastSecondaryShadow,
+                        ),
+                        color = forecastTextSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = highLowText,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = secondaryFont,
+                            fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold, globalBold),
+                            fontSize = highLowSp.sp,
+                            lineHeight = (highLowSp * 1.22f).sp,
+                            shadow = forecastPrimaryShadow,
+                        ),
+                        color = forecastTextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = precipText,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = secondaryFont,
+                            fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalBold = globalBold),
+                            fontSize = precipSp.sp,
+                            lineHeight = (precipSp * 1.22f).sp,
+                            shadow = precipTextShadow,
+                        ),
+                        color = precipAccent,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -1246,12 +1282,25 @@ fun ConvexFlipGlassClockWidget(
             )
             .testTag("convex_flip_glass_clock_widget"),
     ) {
+        val globalBold = LocalGlobalFontBold.current
         val compact = isPreview || maxWidth < 210.dp || scale <= 0.50f
-        val topCardInset = if (compact) 8.dp else 16.dp
-        val tileHorizontalInset = if (compact) 8.dp else 14.dp
-        val tileGap = if (compact) 8.dp else 16.dp
-        val smokedCorner = if (compact) 10.dp else (18f * safeScale.coerceAtMost(1.15f)).dp
-        val tileCorner = if (compact) 8.dp else (16f * safeScale).dp.coerceIn(10.dp, 18.dp)
+        val safeScale = if (compact) {
+            scale.coerceIn(0.42f, 1.35f)
+        } else {
+            computeResponsiveWidgetScale(
+                maxWidth = maxWidth,
+                maxHeight = maxHeight,
+                hasBoundedHeight = constraints.hasBoundedHeight,
+                baselineWidthDp = 352f,
+                baselineHeightDp = 175f,
+                userFontScale = scale,
+            )
+        }
+        val topCardInset = if (compact) 8.dp else (16f * safeScale.coerceIn(0.68f, 1.32f)).dp
+        val tileHorizontalInset = if (compact) 8.dp else (14f * safeScale.coerceIn(0.68f, 1.32f)).dp
+        val tileGap = if (compact) 8.dp else (16f * safeScale.coerceIn(0.68f, 1.32f)).dp
+        val smokedCorner = if (compact) 10.dp else (18f * safeScale.coerceAtMost(1.25f)).dp
+        val tileCorner = if (compact) 8.dp else (16f * safeScale).dp.coerceIn(10.dp, 20.dp)
         val tileWidthApprox = ((maxWidth - tileHorizontalInset * 2 - tileGap) / 2f).coerceAtLeast(36.dp)
         val tileHeight = if (compact) 44.dp else minOf((114f * safeScale).dp, tileWidthApprox * 1.05f)
 
@@ -1264,7 +1313,7 @@ fun ConvexFlipGlassClockWidget(
             (estFooter + estProtrusion + estOverlap).coerceIn(74.dp, minOf(maxWidth * 0.48f, (168f * safeScale).dp)) * 1.15f
         }
         val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
-        val footerOuterPad = if (compact) 6.dp else 14.dp
+        val footerOuterPad = if (compact) 6.dp else (14f * safeScale.coerceIn(0.68f, 1.32f)).dp
         val centerSpacerWidth = if (compact) 36.dp else maxOf(72.dp, weatherIconSize * 0.66f)
         val sideColumnWidth = ((maxWidth - centerSpacerWidth) / 2f - footerOuterPad)
             .coerceAtLeast(if (compact) 26.dp else 54.dp)
@@ -1272,7 +1321,7 @@ fun ConvexFlipGlassClockWidget(
 
         val leftPrimaryStyle = MaterialTheme.typography.titleSmall.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.SemiBold),
+            fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.SemiBold, globalBold),
             shadow = footerPrimaryShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -1309,7 +1358,7 @@ fun ConvexFlipGlassClockWidget(
         }
         val precipUvStyle = MaterialTheme.typography.bodySmall.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(footerSecondaryInk, FontWeight.Medium),
+            fontWeight = resolveSmartDesktopFontWeight(footerSecondaryInk, FontWeight.Medium, globalBold),
             shadow = footerSecondaryShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -1526,7 +1575,7 @@ Box(
                                                 text = formatCompactDegree(loaded.temperatureC, useFahrenheit, includeUnit = false),
                                                 style = MaterialTheme.typography.headlineMedium.copy(
                                                     fontFamily = secondaryFont,
-                                                    fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal),
+                                                    fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal, globalBold),
                                                     fontSize = (if (compact) 10.5f else 24f * safeScale).sp,
                                                     shadow = footerPrimaryShadow,
                                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -1540,7 +1589,7 @@ Box(
                                                     text = formatCompactDegree(todayHigh, useFahrenheit, includeUnit = false),
                                                     style = MaterialTheme.typography.labelMedium.copy(
                                                         fontFamily = secondaryFont,
-                                                        fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal),
+                                                        fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal, globalBold),
                                                         fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                         shadow = footerPrimaryShadow,
                                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -1552,7 +1601,7 @@ Box(
                                                     text = formatCompactDegree(todayLow, useFahrenheit, includeUnit = false),
                                                     style = MaterialTheme.typography.labelMedium.copy(
                                                         fontFamily = secondaryFont,
-                                                        fontWeight = resolveSmartDesktopFontWeight(footerMutedInk, FontWeight.Normal),
+                                                        fontWeight = resolveSmartDesktopFontWeight(footerMutedInk, FontWeight.Normal, globalBold),
                                                         fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                         shadow = footerMutedShadow,
                                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -1655,6 +1704,7 @@ private fun ConvexBowedTimeTile(
     headerFontFamily: FontFamily = fontFamily,
     headerFontSize: TextUnit = amPmSize,
 ) {
+    val globalBold = LocalGlobalFontBold.current
     val tileShape = RoundedCornerShape(cornerRadius)
     val cylindricalBrush = Brush.verticalGradient(
         0.00f to Color(0xFFE2E4E8),
@@ -1692,7 +1742,7 @@ private fun ConvexBowedTimeTile(
                 text = topHeaderText,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = headerFontFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = resolveGlobalFontWeight(FontWeight.SemiBold, globalBold),
                     fontSize = headerFontSize,
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                 ),
@@ -1713,7 +1763,7 @@ private fun ConvexBowedTimeTile(
             text = digitText,
             style = MaterialTheme.typography.displayLarge.copy(
                 fontFamily = fontFamily,
-                fontWeight = FontWeight.Medium,
+                fontWeight = resolveGlobalFontWeight(FontWeight.Medium, globalBold),
                 fontSize = digitFontSize,
                 lineHeight = digitFontSize,
                 letterSpacing = (-1.5).sp,
@@ -1732,7 +1782,7 @@ private fun ConvexBowedTimeTile(
                 text = amPmText,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = headerFontFamily,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = resolveGlobalFontWeight(FontWeight.Bold, globalBold),
                     fontSize = amPmSize,
                 ),
                 color = digitColor.copy(alpha = 0.78f),
@@ -1939,12 +1989,13 @@ private fun MechanicalSplitFlapTile(
                 }
             },
     ) {
+        val globalBold = LocalGlobalFontBold.current
         if (topHeaderText != null) {
             Text(
                 text = topHeaderText,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = headerFontFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = resolveGlobalFontWeight(FontWeight.SemiBold, globalBold),
                     fontSize = headerFontSize,
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                 ),
@@ -1965,7 +2016,7 @@ private fun MechanicalSplitFlapTile(
             text = digitText,
             style = MaterialTheme.typography.displayLarge.copy(
                 fontFamily = fontFamily,
-                fontWeight = digitFontWeight,
+                fontWeight = resolveGlobalFontWeight(digitFontWeight, globalBold),
                 fontSize = digitFontSize,
                 lineHeight = digitFontSize,
                 letterSpacing = (-1.5).sp,
@@ -1984,7 +2035,7 @@ private fun MechanicalSplitFlapTile(
                 text = amPmText,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = headerFontFamily,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = resolveGlobalFontWeight(FontWeight.Bold, globalBold),
                     fontSize = amPmSize,
                 ),
                 color = digitColor.copy(alpha = 0.78f),

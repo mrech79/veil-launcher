@@ -52,6 +52,7 @@ import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlobalFontBold
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
@@ -96,6 +97,7 @@ fun CurrentAndThreeDayWeatherWidget(
 ) {
     val locale = Locale.getDefault()
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val globalBold = LocalGlobalFontBold.current
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
@@ -245,26 +247,39 @@ fun CurrentAndThreeDayWeatherWidget(
             .testTag("current_three_day_weather_widget"),
     ) {
         val isTight = compact || maxWidth < 300.dp
-        val padScale = safeScale.coerceAtMost(1.1f)
-        val outerHPad = if (isTight) (10f * padScale).dp else (14f * padScale).dp
-        val outerVPad = if (isTight) (6f * padScale).dp else (8f * padScale).dp
-        val columnGap = if (isTight) (10f * padScale).dp else (14f * padScale).dp
-
-        val currentTempSp = (if (isTight) 32f else 42f) * safeScale
-        val heroIconSize = ((if (isTight) 40f else 48f) * safeScale.coerceIn(0.75f, 1.15f)).dp
-        val conditionSp = (if (isTight) 12.5f else 14.5f) * safeScale
-        val todayHighLowSp = (if (isTight) 11.5f else 13f) * safeScale
-
-        val daySp = (if (isTight) 11.5f else 13.5f) * safeScale
-        val forecastIconSize = ((if (isTight) 22f else 27f) * safeScale.coerceIn(0.75f, 1.2f)).dp
-        val forecastHighLowSp = (if (isTight) 11f else 13f) * safeScale
-        val precipSp = (if (isTight) 10.5f else 12f) * safeScale
 
         // Bound the shared Row to the widget's exact assigned height when explicitly resized,
         // or to IntrinsicSize.Min so loose parent bounds (e.g. full-screen Box) never stretch
         // the 3-day forecast column away from the current weather block.
         val hasExactAssignedHeight = assignedHeightDp != null ||
             (constraints.hasBoundedHeight && constraints.minHeight == constraints.maxHeight && constraints.maxHeight > 0)
+        val safeScale = if (compact) {
+            scale.coerceIn(0.45f, 1.35f)
+        } else {
+            computeResponsiveWidgetScale(
+                maxWidth = maxWidth,
+                maxHeight = assignedHeightDp ?: maxHeight,
+                hasBoundedHeight = hasExactAssignedHeight,
+                baselineWidthDp = 352f,
+                baselineHeightDp = 126f,
+                userFontScale = scale,
+            )
+        }
+        val padScale = safeScale.coerceIn(0.66f, 1.32f)
+        val outerHPad = if (isTight) (10f * padScale).dp else (14f * padScale).dp
+        val outerVPad = if (isTight) (6f * padScale).dp else (8f * padScale).dp
+        val columnGap = if (isTight) (10f * padScale).dp else (14f * padScale).dp
+
+        val currentTempSp = (if (isTight) 32f else 42f) * safeScale
+        val heroIconSize = ((if (isTight) 40f else 48f) * safeScale.coerceIn(0.66f, 1.42f)).dp
+        val conditionSp = (if (isTight) 12.5f else 14.5f) * safeScale
+        val todayHighLowSp = (if (isTight) 11.5f else 13f) * safeScale
+
+        val daySp = (if (isTight) 11.5f else 13.5f) * safeScale
+        val forecastIconSize = ((if (isTight) 22f else 27f) * safeScale.coerceIn(0.66f, 1.42f)).dp
+        val forecastHighLowSp = (if (isTight) 11f else 13f) * safeScale
+        val precipSp = (if (isTight) 10.5f else 12f) * safeScale
+
         val rowHeightModifier = if (hasExactAssignedHeight) {
             Modifier.fillMaxHeight()
         } else {
@@ -289,14 +304,14 @@ fun CurrentAndThreeDayWeatherWidget(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (isTight) 6.dp else 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(((if (isTight) 6f else 8f) * padScale).dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = currentTempStr,
                         style = MaterialTheme.typography.displayMedium.copy(
                             fontFamily = primaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.Bold),
+                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.Bold, globalBold),
                             fontSize = currentTempSp.sp,
                             lineHeight = (currentTempSp * 1.05f).sp,
                             letterSpacing = (-1.2).sp,
@@ -323,13 +338,13 @@ fun CurrentAndThreeDayWeatherWidget(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(((if (isTight) 4f else 6f) * safeScale.coerceAtLeast(0.85f)).dp))
+                Spacer(modifier = Modifier.height(((if (isTight) 4f else 6f) * padScale).dp))
 
                 Text(
                     text = conditionLabel,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold),
+                        fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalBold),
                         fontSize = conditionSp.sp,
                         lineHeight = (conditionSp * 1.2f).sp,
                         shadow = primaryShadow,
@@ -341,13 +356,13 @@ fun CurrentAndThreeDayWeatherWidget(
                     modifier = Modifier.testTag("current_three_day_condition"),
                 )
 
-                Spacer(modifier = Modifier.height(((if (isTight) 3f else 4.5f) * safeScale.coerceAtLeast(0.85f)).dp))
+                Spacer(modifier = Modifier.height(((if (isTight) 3f else 4.5f) * padScale).dp))
 
                 Text(
                     text = stringResource(R.string.weather_high_low_arrows, highStr, lowStr),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.SemiBold),
+                        fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.SemiBold, globalBold),
                         fontSize = todayHighLowSp.sp,
                         lineHeight = (todayHighLowSp * 1.2f).sp,
                         shadow = secondaryShadow,
@@ -398,7 +413,7 @@ fun CurrentAndThreeDayWeatherWidget(
                                 text = dayAbbr,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
-                                    fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold),
+                                    fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalBold),
                                     fontSize = daySp.sp,
                                     lineHeight = (daySp * 1.16f).sp,
                                     letterSpacing = 0.5.sp,
@@ -434,7 +449,7 @@ fun CurrentAndThreeDayWeatherWidget(
                                 text = highLowText,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
-                                    fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold),
+                                    fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalBold),
                                     fontSize = forecastHighLowSp.sp,
                                     lineHeight = (forecastHighLowSp * 1.16f).sp,
                                     shadow = primaryShadow,
@@ -445,12 +460,12 @@ fun CurrentAndThreeDayWeatherWidget(
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(modifier = Modifier.height(1.dp))
+                            Spacer(modifier = Modifier.height((1f * padScale).dp))
                             Text(
                                 text = precipText,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = secondaryFont,
-                                    fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold),
+                                    fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalBold = globalBold),
                                     fontSize = precipSp.sp,
                                     lineHeight = (precipSp * 1.16f).sp,
                                     shadow = precipTextShadow,

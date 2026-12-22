@@ -2006,6 +2006,12 @@ class LauncherViewModel(
         }
     }
 
+    fun setGlobalFontBold(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setGlobalFontBold(enabled)
+        }
+    }
+
     fun closeWallpaperStyle() {
         interactionStateFlow.update {
             it.copy(

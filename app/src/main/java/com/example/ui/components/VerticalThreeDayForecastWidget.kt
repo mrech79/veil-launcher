@@ -49,6 +49,7 @@ import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlobalFontBold
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
@@ -92,6 +93,7 @@ fun VerticalThreeDayForecastWidget(
 ) {
     val locale = Locale.getDefault()
     val adaptiveContrast = LocalAdaptiveContrast.current
+    val globalBold = LocalGlobalFontBold.current
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
@@ -221,16 +223,29 @@ fun VerticalThreeDayForecastWidget(
             .testTag("vertical_three_day_forecast_widget"),
     ) {
         val isTight = compact || maxWidth < 190.dp
-        val hPad = if (isTight) (6f * safeScale.coerceAtMost(1.1f)).dp else (10f * safeScale.coerceAtMost(1.1f)).dp
-        val vPad = if (isTight) (4f * safeScale.coerceIn(0.75f, 1.05f)).dp else (6f * safeScale.coerceIn(0.75f, 1.08f)).dp
-        val rowGap = if (isTight) (4f * safeScale.coerceIn(0.75f, 1.05f)).dp else (6f * safeScale.coerceIn(0.75f, 1.08f)).dp
+        val hasBoundedHeight = constraints.hasBoundedHeight
+        val safeScale = if (compact) {
+            scale.coerceIn(0.45f, 1.35f)
+        } else {
+            computeResponsiveWidgetScale(
+                maxWidth = maxWidth,
+                maxHeight = maxHeight,
+                hasBoundedHeight = hasBoundedHeight,
+                baselineWidthDp = 176f,
+                baselineHeightDp = 128f,
+                userFontScale = scale,
+            )
+        }
+        val padScale = safeScale.coerceIn(0.66f, 1.32f)
+        val hPad = if (isTight) (6f * padScale).dp else (10f * padScale).dp
+        val vPad = if (isTight) (4f * padScale).dp else (6f * padScale).dp
+        val rowGap = if (isTight) (4f * padScale).dp else (6f * padScale).dp
 
         val daySp = (if (isTight) 11.5f else 13.5f) * safeScale
-        val iconSize = ((if (isTight) 22f else 27f) * safeScale.coerceIn(0.75f, 1.2f)).dp
+        val iconSize = ((if (isTight) 22f else 27f) * safeScale.coerceIn(0.66f, 1.42f)).dp
         val highLowSp = (if (isTight) 11f else 13f) * safeScale
         val precipSp = (if (isTight) 10.5f else 12f) * safeScale
 
-        val hasBoundedHeight = constraints.hasBoundedHeight
         Column(
             verticalArrangement = if (hasBoundedHeight) {
                 Arrangement.SpaceBetween
@@ -260,7 +275,7 @@ fun VerticalThreeDayForecastWidget(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = if (isTight) 1.dp else 1.5.dp)
+                        .padding(vertical = ((if (isTight) 1f else 1.5f) * padScale).dp)
                         .testTag("vertical_three_day_row_$idx"),
                 ) {
                     // Left: 3-letter day label
@@ -272,7 +287,7 @@ fun VerticalThreeDayForecastWidget(
                             text = dayAbbr,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold),
+                                fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalBold),
                                 fontSize = daySp.sp,
                                 lineHeight = (daySp * 1.16f).sp,
                                 letterSpacing = 0.5.sp,
@@ -310,7 +325,7 @@ fun VerticalThreeDayForecastWidget(
                             text = highLowText,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold),
+                                fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalBold),
                                 fontSize = highLowSp.sp,
                                 lineHeight = (highLowSp * 1.16f).sp,
                                 shadow = primaryShadow,
@@ -321,12 +336,12 @@ fun VerticalThreeDayForecastWidget(
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(modifier = Modifier.height(1.dp))
+                        Spacer(modifier = Modifier.height((1f * padScale).dp))
                         Text(
                             text = precipText,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold),
+                                fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalBold = globalBold),
                                 fontSize = precipSp.sp,
                                 lineHeight = (precipSp * 1.16f).sp,
                                 shadow = precipTextShadow,

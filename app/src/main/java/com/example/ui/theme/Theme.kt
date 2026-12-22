@@ -293,6 +293,7 @@ internal fun readAdaptiveContrastState(
 
 val LocalGlobalFontFamily = compositionLocalOf<FontFamily> { GoogleSansFontFamily }
 val LocalGlobalFontScale = compositionLocalOf { GLOBAL_FONT_SCALE_DEFAULT }
+val LocalGlobalFontBold = compositionLocalOf { GLOBAL_FONT_BOLD_DEFAULT }
 
 @Composable
 fun MyApplicationTheme(
@@ -303,6 +304,7 @@ fun MyApplicationTheme(
     adaptiveContrastBrightnessThresholdPercent: Int = LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD,
     globalFontFamily: String = GlobalFontFamilyId.GOOGLE_SANS,
     globalFontScale: Float = GLOBAL_FONT_SCALE_DEFAULT,
+    globalFontBold: Boolean = GLOBAL_FONT_BOLD_DEFAULT,
     externalRefreshSignal: Int = 0,
     adaptiveContrastOverride: AdaptiveContrastState? = null,
     content: @Composable () -> Unit,
@@ -553,10 +555,11 @@ fun MyApplicationTheme(
         GLOBAL_FONT_SCALE_MIN,
         GLOBAL_FONT_SCALE_MAX,
     )
-    val scaledTypography = remember(resolvedGlobalFontFamily, clampedGlobalFontScale) {
+    val scaledTypography = remember(resolvedGlobalFontFamily, clampedGlobalFontScale, globalFontBold) {
         veilTypography(
             fontFamily = resolvedGlobalFontFamily,
             fontScale = clampedGlobalFontScale,
+            fontBold = globalFontBold,
         )
     }
 
@@ -571,6 +574,7 @@ fun MyApplicationTheme(
         LocalMasterAccentColor provides customMasterAccent,
         LocalGlobalFontFamily provides resolvedGlobalFontFamily,
         LocalGlobalFontScale provides clampedGlobalFontScale,
+        LocalGlobalFontBold provides globalFontBold,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

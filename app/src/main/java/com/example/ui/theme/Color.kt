@@ -144,9 +144,10 @@ fun resolveSmartDesktopTextShadow(textColor: Color): Shadow? =
 fun resolveSmartDesktopFontWeight(
     textColor: Color,
     baseWeight: FontWeight? = FontWeight.Normal,
+    globalBold: Boolean = GLOBAL_FONT_BOLD_DEFAULT,
 ): FontWeight {
     val resolved = baseWeight ?: FontWeight.Normal
-    return if (textColor.luminance() > 0.45f) {
+    val legibilityWeight = if (textColor.luminance() > 0.45f) {
         when {
             resolved.weight <= FontWeight.Light.weight -> FontWeight.Medium
             resolved.weight < FontWeight.SemiBold.weight -> FontWeight.SemiBold
@@ -155,6 +156,7 @@ fun resolveSmartDesktopFontWeight(
     } else {
         resolved
     }
+    return resolveGlobalFontWeight(legibilityWeight, globalBold)
 }
 
 val LocalVeilAccent = compositionLocalOf { VeilLuminousSkyBlue }
@@ -180,22 +182,25 @@ const val VEIL_ACCENT_SHADOW_OFFSET_Y_DP = WALLPAPER_TEXT_SHADOW_OFFSET_Y
 
 fun resolveAdaptiveAccentFontWeight(
     baseWeight: FontWeight? = FontWeight.SemiBold,
+    globalBold: Boolean = GLOBAL_FONT_BOLD_DEFAULT,
 ): FontWeight {
     val resolved = baseWeight ?: FontWeight.SemiBold
-    return if (resolved.weight < FontWeight.SemiBold.weight) {
+    val legibilityWeight = if (resolved.weight < FontWeight.SemiBold.weight) {
         FontWeight.SemiBold
     } else {
         resolved
     }
+    return resolveGlobalFontWeight(legibilityWeight, globalBold)
 }
 
 fun TextStyle.withVeilAccentLegibility(
     accentColor: Color,
     accentShadow: Shadow,
     minFontWeight: FontWeight = FontWeight.SemiBold,
+    globalBold: Boolean = GLOBAL_FONT_BOLD_DEFAULT,
 ): TextStyle = copy(
     color = accentColor,
-    fontWeight = resolveAdaptiveAccentFontWeight(fontWeight ?: minFontWeight),
+    fontWeight = resolveAdaptiveAccentFontWeight(fontWeight ?: minFontWeight, globalBold = globalBold),
     shadow = accentShadow,
 )
 

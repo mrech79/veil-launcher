@@ -11,6 +11,7 @@ import com.example.R
 const val GLOBAL_FONT_SCALE_MIN: Float = 0.75f
 const val GLOBAL_FONT_SCALE_MAX: Float = 1.35f
 const val GLOBAL_FONT_SCALE_DEFAULT: Float = 1.0f
+const val GLOBAL_FONT_BOLD_DEFAULT: Boolean = false
 
 object GlobalFontFamilyId {
     const val GOOGLE_SANS = "Google Sans"
@@ -83,7 +84,18 @@ val DmSansFontFamily = FontFamily(
 val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Normal),
     Font(R.font.jetbrains_mono, FontWeight.Medium),
+    Font(R.font.jetbrains_mono, FontWeight.SemiBold),
+    Font(R.font.jetbrains_mono, FontWeight.Bold),
 )
+
+fun resolveGlobalFontWeight(
+    baseWeight: FontWeight = FontWeight.Normal,
+    globalBold: Boolean = GLOBAL_FONT_BOLD_DEFAULT,
+): FontWeight = if (globalBold && baseWeight.weight < FontWeight.Bold.weight) {
+    FontWeight.Bold
+} else {
+    baseWeight
+}
 
 fun resolveGlobalFontFamily(fontName: String): FontFamily = when (fontName) {
     GlobalFontFamilyId.GOOGLE_SANS -> GoogleSansFontFamily
@@ -99,110 +111,112 @@ fun resolveGlobalFontFamily(fontName: String): FontFamily = when (fontName) {
 fun veilTypography(
     fontFamily: FontFamily = GoogleSansFontFamily,
     fontScale: Float = GLOBAL_FONT_SCALE_DEFAULT,
+    fontBold: Boolean = GLOBAL_FONT_BOLD_DEFAULT,
 ): Typography {
     val s = fontScale.coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
+    fun w(base: FontWeight): FontWeight = resolveGlobalFontWeight(base, fontBold)
     return Typography(
         displayLarge = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Light,
+            fontWeight = w(FontWeight.Light),
             fontSize = (60f * s).sp,
             lineHeight = (64f * s).sp,
             letterSpacing = (-1.5f * s).sp,
         ),
         displayMedium = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Normal,
+            fontWeight = w(FontWeight.Normal),
             fontSize = (45f * s).sp,
             lineHeight = (52f * s).sp,
             letterSpacing = 0.sp,
         ),
         displaySmall = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Normal,
+            fontWeight = w(FontWeight.Normal),
             fontSize = (36f * s).sp,
             lineHeight = (44f * s).sp,
             letterSpacing = 0.sp,
         ),
         headlineLarge = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Normal,
+            fontWeight = w(FontWeight.Normal),
             fontSize = (32f * s).sp,
             lineHeight = (40f * s).sp,
             letterSpacing = 0.sp,
         ),
         headlineMedium = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = w(FontWeight.Medium),
             fontSize = (24f * s).sp,
             lineHeight = (30f * s).sp,
             letterSpacing = (-0.3f * s).sp,
         ),
         headlineSmall = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = w(FontWeight.Medium),
             fontSize = (20f * s).sp,
             lineHeight = (26f * s).sp,
             letterSpacing = 0.sp,
         ),
         titleLarge = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = w(FontWeight.Medium),
             fontSize = (22f * s).sp,
             lineHeight = (28f * s).sp,
             letterSpacing = 0.sp,
         ),
         titleMedium = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = w(FontWeight.Medium),
             fontSize = (17f * s).sp,
             lineHeight = (22f * s).sp,
             letterSpacing = 0.sp,
         ),
         titleSmall = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = w(FontWeight.Medium),
             fontSize = (14f * s).sp,
             lineHeight = (20f * s).sp,
             letterSpacing = (0.1f * s).sp,
         ),
         bodyLarge = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Normal,
+            fontWeight = w(FontWeight.Normal),
             fontSize = (16f * s).sp,
             lineHeight = (22f * s).sp,
             letterSpacing = (0.15f * s).sp,
         ),
         bodyMedium = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Normal,
+            fontWeight = w(FontWeight.Normal),
             fontSize = (14f * s).sp,
             lineHeight = (20f * s).sp,
             letterSpacing = (0.15f * s).sp,
         ),
         bodySmall = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Normal,
+            fontWeight = w(FontWeight.Normal),
             fontSize = (12f * s).sp,
             lineHeight = (16f * s).sp,
             letterSpacing = (0.4f * s).sp,
         ),
         labelLarge = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = w(FontWeight.Medium),
             fontSize = (14f * s).sp,
             lineHeight = (20f * s).sp,
             letterSpacing = (0.1f * s).sp,
         ),
         labelMedium = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = w(FontWeight.Medium),
             fontSize = (12f * s).sp,
             lineHeight = (16f * s).sp,
             letterSpacing = (0.8f * s).sp,
         ),
         labelSmall = TextStyle(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Normal,
+            fontWeight = w(FontWeight.Normal),
             fontSize = (11f * s).sp,
             lineHeight = (14f * s).sp,
             letterSpacing = (0.6f * s).sp,

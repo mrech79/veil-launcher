@@ -39,6 +39,7 @@ import com.example.R
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlobalFontBold
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilBatteryCriticalRed
 import com.example.ui.theme.VeilBatteryLowAmber
@@ -314,6 +315,7 @@ fun VeilVerticalBatteryBadge(
     ),
     modifier: Modifier = Modifier,
 ) {
+    val globalBold = LocalGlobalFontBold.current
     val clamped = batteryPercent.coerceIn(0, 100)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -335,7 +337,7 @@ fun VeilVerticalBatteryBadge(
             text = "$clamped%",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = fontFamily,
-                fontWeight = resolveSmartDesktopFontWeight(contentColor, FontWeight.SemiBold),
+                fontWeight = resolveSmartDesktopFontWeight(contentColor, FontWeight.SemiBold, globalBold),
                 fontSize = fontSize,
                 lineHeight = (fontSize.value * 1.15f).sp,
                 letterSpacing = (-0.2).sp,

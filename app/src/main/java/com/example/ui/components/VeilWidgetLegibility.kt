@@ -459,3 +459,47 @@ fun VeilAdaptivePageIndicatorRow(
         }
     }
 }
+
+/**
+ * Computes a single bounded scale multiplier from a widget's measured width/height relative to
+ * its baseline layout size, multiplied by the user's [userFontScale].
+ *
+ * - Uses the limiting dimension ([minOf] width ratio and height ratio) when height is bounded
+ *   so tall narrow or wide short widgets do not clip or overflow.
+ * - Falls back to the width ratio when height is unbounded.
+ * - Clamps both geometry ratio and final scale so tiny widgets remain legible and large widgets
+ *   stay visually balanced.
+ */
+fun computeResponsiveWidgetScale(
+    maxWidth: Dp,
+    maxHeight: Dp,
+    hasBoundedHeight: Boolean,
+    baselineWidthDp: Float,
+    baselineHeightDp: Float,
+    userFontScale: Float,
+    minGeometryScale: Float = 0.62f,
+    maxGeometryScale: Float = 1.48f,
+    minFinalScale: Float = 0.56f,
+    maxFinalScale: Float = 1.68f,
+): Float {
+    val safeWidthRatio = if (maxWidth.value.isFinite() && maxWidth.value > 0f && baselineWidthDp > 0f) {
+        maxWidth.value / baselineWidthDp
+    } else {
+        1f
+    }
+    val geometryRatio = if (
+        hasBoundedHeight &&
+        maxHeight.value.isFinite() &&
+        maxHeight.value > 0f &&
+        baselineHeightDp > 0f
+    ) {
+        val heightRatio = maxHeight.value / baselineHeightDp
+        minOf(safeWidthRatio, heightRatio)
+    } else {
+        safeWidthRatio
+    }
+    val clampedGeometryScale = geometryRatio.coerceIn(minGeometryScale, maxGeometryScale)
+    val safeUserScale = userFontScale.coerceIn(0.65f, 1.50f)
+    return (clampedGeometryScale * safeUserScale).coerceIn(minFinalScale, maxFinalScale)
+}
+

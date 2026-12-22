@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.ClockFontFamilyId
+import com.example.ui.theme.GLOBAL_FONT_BOLD_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
@@ -160,6 +161,7 @@ class LauncherPreferencesRepository(
         val ACTION_BUTTON_ICON_COLOR_ARGB = longPreferencesKey("action_button_icon_color_argb")
         val GLOBAL_FONT_FAMILY = stringPreferencesKey("global_font_family")
         val GLOBAL_FONT_SCALE = floatPreferencesKey("global_font_scale")
+        val GLOBAL_FONT_BOLD = booleanPreferencesKey("global_font_bold")
         val CLOCK_PRIMARY_FONT_SCALE = floatPreferencesKey("clock_primary_font_scale")
         val CLOCK_SECONDARY_FONT_SCALE = floatPreferencesKey("clock_secondary_font_scale")
         val CLOCK_PRIMARY_FONT_FAMILY = stringPreferencesKey("clock_primary_font_family")
@@ -295,6 +297,8 @@ class LauncherPreferencesRepository(
         val globalFontScale = (prefs[Keys.GLOBAL_FONT_SCALE] ?: GLOBAL_FONT_SCALE_DEFAULT)
             .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
 
+        val globalFontBold = prefs[Keys.GLOBAL_FONT_BOLD] ?: GLOBAL_FONT_BOLD_DEFAULT
+
         val clockPrimaryFontFamily = prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY]
             ?.takeIf { it in ClockFontFamilyId.allIds }
             ?: ClockFontFamilyId.PRESET
@@ -397,6 +401,7 @@ class LauncherPreferencesRepository(
             actionButtonIconColorArgb = prefs[Keys.ACTION_BUTTON_ICON_COLOR_ARGB],
             globalFontFamily = globalFontFamily,
             globalFontScale = globalFontScale,
+            globalFontBold = globalFontBold,
             clockPrimaryFontScale = (prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
             clockSecondaryFontScale = (prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
             clockPrimaryFontFamily = clockPrimaryFontFamily,
@@ -654,6 +659,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.HEADER_FONT_SCALE] = 1.0f
             prefs[Keys.GLOBAL_FONT_FAMILY] = GlobalFontFamilyId.GOOGLE_SANS
             prefs[Keys.GLOBAL_FONT_SCALE] = GLOBAL_FONT_SCALE_DEFAULT
+            prefs[Keys.GLOBAL_FONT_BOLD] = GLOBAL_FONT_BOLD_DEFAULT
             prefs[Keys.SURFACE_STYLE] = SurfaceStyleId.AUTO_GLASS
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
             prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
@@ -730,6 +736,7 @@ class LauncherPreferencesRepository(
             actionButtonIconColorArgb = current.actionButtonIconColorArgb,
             globalFontFamily = current.globalFontFamily,
             globalFontScale = current.globalFontScale,
+            globalFontBold = current.globalFontBold,
             clockPrimaryFontScale = current.clockPrimaryFontScale,
             clockSecondaryFontScale = current.clockSecondaryFontScale,
             clockPrimaryFontFamily = current.clockPrimaryFontFamily,
@@ -897,6 +904,7 @@ class LauncherPreferencesRepository(
                 .takeIf { it in GlobalFontFamilyId.allNames } ?: GlobalFontFamilyId.GOOGLE_SANS
             prefs[Keys.GLOBAL_FONT_SCALE] = parsed.globalFontScale
                 .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
+            prefs[Keys.GLOBAL_FONT_BOLD] = parsed.globalFontBold
             prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] = parsed.clockPrimaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] = parsed.clockSecondaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY] = parsed.clockPrimaryFontFamily
@@ -1117,6 +1125,12 @@ class LauncherPreferencesRepository(
             .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
         context.launcherDataStore.edit {
             it[Keys.GLOBAL_FONT_SCALE] = snapped
+        }
+    }
+
+    suspend fun setGlobalFontBold(enabled: Boolean) {
+        context.launcherDataStore.edit {
+            it[Keys.GLOBAL_FONT_BOLD] = enabled
         }
     }
 

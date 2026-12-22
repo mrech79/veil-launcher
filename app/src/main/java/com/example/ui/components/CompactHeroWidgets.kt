@@ -61,6 +61,7 @@ import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalGlobalFontBold
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
@@ -229,7 +230,19 @@ private fun CompactHeroWidgetSurface(
             .testTag(testTag),
     ) {
         val isTight = compact || maxWidth < 230.dp
-        content(tokens, isTight, safeScale, maxWidth)
+        val responsiveScale = if (compact) {
+            safeScale
+        } else {
+            computeResponsiveWidgetScale(
+                maxWidth = maxWidth,
+                maxHeight = maxHeight,
+                hasBoundedHeight = constraints.hasBoundedHeight,
+                baselineWidthDp = 352f,
+                baselineHeightDp = 132f,
+                userFontScale = scale,
+            )
+        }
+        content(tokens, isTight, responsiveScale, maxWidth)
     }
 }
 
@@ -241,6 +254,7 @@ private fun CompactBatteryInlineSegment(
     fontSizeSp: Float,
     tokens: VeilWidgetAdaptiveTokens,
 ) {
+    val globalBold = LocalGlobalFontBold.current
     val labelTint = tokens.secondaryColor
     Row(verticalAlignment = Alignment.CenterVertically) {
         VeilVerticalBatteryIcon(
@@ -253,12 +267,12 @@ private fun CompactBatteryInlineSegment(
             dropShadowEnabled = tokens.isTransparentBacked,
             shadowColor = tokens.accentDropShadowColor,
         )
-        Spacer(modifier = Modifier.width(2.5.dp))
+        Spacer(modifier = Modifier.width((fontSizeSp * 0.22f).dp))
         Text(
             text = "$batteryPercent%",
             style = MaterialTheme.typography.labelMedium.copy(
                 fontFamily = fontFamily,
-                fontWeight = resolveSmartDesktopFontWeight(labelTint, FontWeight.SemiBold),
+                fontWeight = resolveSmartDesktopFontWeight(labelTint, FontWeight.SemiBold, globalBold),
                 fontSize = fontSizeSp.sp,
                 lineHeight = (fontSizeSp * 1.2f).sp,
                 shadow = tokens.secondaryTextShadow,
@@ -277,11 +291,12 @@ private fun CompactDotDivider(
     fontSizeSp: Float,
     tokens: VeilWidgetAdaptiveTokens,
 ) {
+    val globalBold = LocalGlobalFontBold.current
     Text(
         text = " • ",
         style = MaterialTheme.typography.labelMedium.copy(
             fontFamily = fontFamily,
-            fontWeight = FontWeight.Medium,
+            fontWeight = resolveSmartDesktopFontWeight(tokens.mutedColor, FontWeight.Medium, globalBold),
             fontSize = fontSizeSp.sp,
             lineHeight = (fontSizeSp * 1.2f).sp,
             shadow = tokens.mutedTextShadow,
@@ -307,6 +322,7 @@ private fun CompactWeatherBottomBar(
     testTag: String,
     interactive: Boolean = true,
 ) {
+    val globalBold = LocalGlobalFontBold.current
     val isNightOverride = tokens.isNightOverrideActive
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -350,7 +366,7 @@ private fun CompactWeatherBottomBar(
                 val primaryConditionText = buildAnnotatedString {
                     withStyle(
                         SpanStyle(
-                            fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.Bold),
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.Bold, globalBold),
                             color = tokens.primaryColor,
                             shadow = tokens.primaryTextShadow,
                         ),
@@ -359,7 +375,7 @@ private fun CompactWeatherBottomBar(
                     }
                     withStyle(
                         SpanStyle(
-                            fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold),
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold, globalBold),
                             color = tokens.primaryColor,
                             shadow = tokens.primaryTextShadow,
                         ),
@@ -369,7 +385,7 @@ private fun CompactWeatherBottomBar(
                     if (showCityName && city != null) {
                         withStyle(
                             SpanStyle(
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = resolveSmartDesktopFontWeight(tokens.mutedColor, FontWeight.Medium, globalBold),
                                 color = tokens.mutedColor,
                                 shadow = tokens.mutedTextShadow,
                             ),
@@ -378,7 +394,7 @@ private fun CompactWeatherBottomBar(
                         }
                         withStyle(
                             SpanStyle(
-                                fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                                fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium, globalBold),
                                 color = tokens.secondaryColor,
                                 shadow = tokens.secondaryTextShadow,
                             ),
@@ -397,7 +413,7 @@ private fun CompactWeatherBottomBar(
                     blurRadius = 4.5.dp,
                     modifier = Modifier.size(iconSize),
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width((fontSizeSp * 0.5f).dp))
                 Text(
                     text = primaryConditionText,
                     style = MaterialTheme.typography.labelMedium.copy(
@@ -419,7 +435,7 @@ private fun CompactWeatherBottomBar(
                     text = highLowLabel,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.SemiBold),
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.SemiBold, globalBold),
                         fontSize = fontSizeSp.sp,
                         lineHeight = (fontSizeSp * 1.24f).sp,
                         shadow = tokens.secondaryTextShadow,
@@ -440,12 +456,12 @@ private fun CompactWeatherBottomBar(
                     dropShadowEnabled = tokens.isTransparentBacked,
                     shadowColor = tokens.accentDropShadowColor,
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width((fontSizeSp * 0.35f).dp))
                 Text(
                     text = stringResource(R.string.weather_tap_enable),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold),
+                        fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalBold = globalBold),
                         fontSize = fontSizeSp.sp,
                         shadow = tokens.accentTextShadow,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -467,7 +483,7 @@ private fun CompactWeatherBottomBar(
                     ),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium, globalBold),
                         fontSize = fontSizeSp.sp,
                         shadow = tokens.secondaryTextShadow,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -558,18 +574,19 @@ fun CompactWeatherHeroWidget(
         },
         interactive = interactive,
         modifier = modifier,
-    ) { tokens, isTight, safeScale, maxWidth ->
-        val padScale = safeScale.coerceAtMost(1.12f)
+    ) { tokens, isTight, safeScale, _ ->
+        val globalBold = LocalGlobalFontBold.current
+        val padScale = safeScale.coerceIn(0.68f, 1.32f)
         val outerHPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
-        val outerVPad = if (isTight) (10f * safeScale).dp else (15f * safeScale).dp
+        val outerVPad = if (isTight) (10f * padScale).dp else (15f * padScale).dp
         val heroTempSp = (if (isTight) 34f else 52f) * safeScale
         val conditionSp = (if (isTight) 11f else 14f) * safeScale
         val highLowSp = (if (isTight) 10f else 12.5f) * safeScale
         val statusSp = (if (isTight) 9.5f else 12f) * safeScale
         val heroIconSize = if (isTight) {
-            (52f * safeScale.coerceIn(0.8f, 1.15f)).dp
+            (52f * safeScale.coerceIn(0.70f, 1.25f)).dp
         } else {
-            (maxWidth * 0.25f).coerceIn(68.dp, 88.dp)
+            (78f * safeScale).dp.coerceIn(52.dp, 124.dp)
         }
 
         val conditionLocationAnnotated = remember(
@@ -582,11 +599,12 @@ fun CompactWeatherHeroWidget(
             tokens.primaryTextShadow,
             tokens.secondaryTextShadow,
             tokens.mutedTextShadow,
+            globalBold,
         ) {
             buildAnnotatedString {
                 withStyle(
                     SpanStyle(
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold),
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold, globalBold),
                         color = tokens.primaryColor,
                         shadow = tokens.primaryTextShadow,
                     ),
@@ -596,7 +614,7 @@ fun CompactWeatherHeroWidget(
                 if (showCityName && cityLabel != null) {
                     withStyle(
                         SpanStyle(
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.mutedColor, FontWeight.Medium, globalBold),
                             color = tokens.mutedColor,
                             shadow = tokens.mutedTextShadow,
                         ),
@@ -605,7 +623,7 @@ fun CompactWeatherHeroWidget(
                     }
                     withStyle(
                         SpanStyle(
-                            fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium, globalBold),
                             color = tokens.secondaryColor,
                             shadow = tokens.secondaryTextShadow,
                         ),
@@ -631,13 +649,13 @@ fun CompactWeatherHeroWidget(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = if (isTight) 10.dp else 14.dp),
+                        .padding(end = ((if (isTight) 10f else 14f) * padScale).dp),
                 ) {
                     Text(
                         text = currentTempStr,
                         style = MaterialTheme.typography.displayMedium.copy(
                             fontFamily = primaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.Bold),
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.Bold, globalBold),
                             fontSize = heroTempSp.sp,
                             lineHeight = (heroTempSp * 1.08f).sp,
                             letterSpacing = (-1.5).sp,
@@ -650,7 +668,7 @@ fun CompactWeatherHeroWidget(
                         modifier = Modifier.testTag("weather_focus_temp"),
                     )
 
-                    Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4.5f) * safeScale.coerceAtLeast(0.85f)).dp))
+                    Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4.5f) * padScale).dp))
 
                     Text(
                         text = conditionLocationAnnotated,
@@ -665,13 +683,13 @@ fun CompactWeatherHeroWidget(
                         modifier = Modifier.testTag("weather_focus_condition_location"),
                     )
 
-                    Spacer(modifier = Modifier.height(((if (isTight) 3f else 5f) * safeScale.coerceAtLeast(0.85f)).dp))
+                    Spacer(modifier = Modifier.height(((if (isTight) 3f else 5f) * padScale).dp))
 
                     Text(
                         text = stringResource(R.string.weather_high_low_arrows, highStr, lowStr),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.SemiBold),
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.SemiBold, globalBold),
                             fontSize = highLowSp.sp,
                             lineHeight = (highLowSp * 1.24f).sp,
                             shadow = tokens.secondaryTextShadow,
@@ -701,7 +719,7 @@ fun CompactWeatherHeroWidget(
                 }
             }
 
-            Spacer(modifier = Modifier.height(if (isTight) 8.dp else 11.dp))
+            Spacer(modifier = Modifier.height(((if (isTight) 8f else 11f) * padScale).dp))
 
             VeilAdaptiveDividerLine(
                 color = tokens.dividerColor,
@@ -710,7 +728,7 @@ fun CompactWeatherHeroWidget(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Spacer(modifier = Modifier.height(if (isTight) 7.dp else 9.dp))
+            Spacer(modifier = Modifier.height(((if (isTight) 7f else 9f) * padScale).dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -723,7 +741,7 @@ fun CompactWeatherHeroWidget(
                     text = statusDateLabel,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium, globalBold),
                         fontSize = statusSp.sp,
                         lineHeight = (statusSp * 1.2f).sp,
                         shadow = tokens.secondaryTextShadow,
@@ -743,7 +761,7 @@ fun CompactWeatherHeroWidget(
                     text = timeWithPeriod,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold),
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold, globalBold),
                         fontSize = statusSp.sp,
                         lineHeight = (statusSp * 1.2f).sp,
                         shadow = tokens.primaryTextShadow,
@@ -828,13 +846,14 @@ fun CompactDayHeroWidget(
         interactive = interactive,
         modifier = modifier,
     ) { tokens, isTight, safeScale, _ ->
-        val padScale = safeScale.coerceAtMost(1.12f)
+        val globalBold = LocalGlobalFontBold.current
+        val padScale = safeScale.coerceIn(0.68f, 1.32f)
         val outerHPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
-        val outerVPad = if (isTight) (10f * safeScale).dp else (15f * safeScale).dp
+        val outerVPad = if (isTight) (10f * padScale).dp else (15f * padScale).dp
         val heroDaySp = (if (isTight) 34f else 54f) * safeScale
         val subRowSp = (if (isTight) 9.5f else 12.5f) * safeScale
         val weatherBarSp = (if (isTight) 9.5f else 12f) * safeScale
-        val weatherIconSize = ((if (isTight) 18f else 22f) * safeScale).dp
+        val weatherIconSize = ((if (isTight) 18f else 22f) * safeScale.coerceIn(0.66f, 1.45f)).dp
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -846,10 +865,10 @@ fun CompactDayHeroWidget(
                 text = dayAbbr,
                 style = MaterialTheme.typography.displayLarge.copy(
                     fontFamily = primaryFont,
-                    fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.ExtraBold),
+                    fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.ExtraBold, globalBold),
                     fontSize = heroDaySp.sp,
                     lineHeight = (heroDaySp * 1.08f).sp,
-                    letterSpacing = ((if (isTight) 2.2f else 3.8f) * safeScale.coerceAtMost(1.15f)).sp,
+                    letterSpacing = ((if (isTight) 2.2f else 3.8f) * padScale).sp,
                     shadow = tokens.primaryTextShadow,
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                 ),
@@ -860,7 +879,7 @@ fun CompactDayHeroWidget(
                 modifier = Modifier.testTag("day_focus_hero_abbr"),
             )
 
-            Spacer(modifier = Modifier.height(((if (isTight) 3.5f else 5.5f) * safeScale.coerceAtLeast(0.85f)).dp))
+            Spacer(modifier = Modifier.height(((if (isTight) 3.5f else 5.5f) * padScale).dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -873,7 +892,7 @@ fun CompactDayHeroWidget(
                     text = timeWithPeriod,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold),
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold, globalBold),
                         fontSize = subRowSp.sp,
                         lineHeight = (subRowSp * 1.2f).sp,
                         shadow = tokens.primaryTextShadow,
@@ -892,7 +911,7 @@ fun CompactDayHeroWidget(
                     text = dateWithYear,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium, globalBold),
                         fontSize = subRowSp.sp,
                         lineHeight = (subRowSp * 1.2f).sp,
                         shadow = tokens.secondaryTextShadow,
@@ -917,7 +936,7 @@ fun CompactDayHeroWidget(
                 )
             }
 
-            Spacer(modifier = Modifier.height(if (isTight) 7.dp else 10.dp))
+            Spacer(modifier = Modifier.height(((if (isTight) 7f else 10f) * padScale).dp))
 
             VeilAdaptiveDividerLine(
                 color = tokens.dividerColor,
@@ -926,7 +945,7 @@ fun CompactDayHeroWidget(
                 modifier = Modifier.fillMaxWidth(0.92f),
             )
 
-            Spacer(modifier = Modifier.height(if (isTight) 6.dp else 9.dp))
+            Spacer(modifier = Modifier.height(((if (isTight) 6f else 9f) * padScale).dp))
 
             CompactWeatherBottomBar(
                 weatherState = weatherState,
@@ -995,13 +1014,14 @@ fun CompactTimeHeroWidget(
         interactive = interactive,
         modifier = modifier,
     ) { tokens, isTight, safeScale, _ ->
-        val padScale = safeScale.coerceAtMost(1.12f)
+        val globalBold = LocalGlobalFontBold.current
+        val padScale = safeScale.coerceIn(0.68f, 1.32f)
         val outerHPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
-        val outerVPad = if (isTight) (10f * safeScale).dp else (15f * safeScale).dp
+        val outerVPad = if (isTight) (10f * padScale).dp else (15f * padScale).dp
         val heroTimeSp = (if (isTight) 36f else 58f) * safeScale
         val subRowSp = (if (isTight) 10f else 13f) * safeScale
         val weatherBarSp = (if (isTight) 9.5f else 12f) * safeScale
-        val weatherIconSize = ((if (isTight) 18f else 22f) * safeScale).dp
+        val weatherIconSize = ((if (isTight) 18f else 22f) * safeScale.coerceIn(0.66f, 1.45f)).dp
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1013,7 +1033,7 @@ fun CompactTimeHeroWidget(
                 text = timeText,
                 style = MaterialTheme.typography.displayLarge.copy(
                     fontFamily = primaryFont,
-                    fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.ExtraBold),
+                    fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.ExtraBold, globalBold),
                     fontSize = heroTimeSp.sp,
                     lineHeight = (heroTimeSp * 1.08f).sp,
                     letterSpacing = (-1.6).sp,
@@ -1027,7 +1047,7 @@ fun CompactTimeHeroWidget(
                 modifier = Modifier.testTag("time_focus_hero_clock"),
             )
 
-            Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4.5f) * safeScale.coerceAtLeast(0.85f)).dp))
+            Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4.5f) * padScale).dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1040,7 +1060,7 @@ fun CompactTimeHeroWidget(
                     text = fullDayDate,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium),
+                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium, globalBold),
                         fontSize = subRowSp.sp,
                         lineHeight = (subRowSp * 1.2f).sp,
                         shadow = tokens.secondaryTextShadow,
@@ -1065,7 +1085,7 @@ fun CompactTimeHeroWidget(
                 )
             }
 
-            Spacer(modifier = Modifier.height(if (isTight) 7.dp else 10.dp))
+            Spacer(modifier = Modifier.height(((if (isTight) 7f else 10f) * padScale).dp))
 
             VeilAdaptiveDividerLine(
                 color = tokens.dividerColor,
@@ -1074,7 +1094,7 @@ fun CompactTimeHeroWidget(
                 modifier = Modifier.fillMaxWidth(0.92f),
             )
 
-            Spacer(modifier = Modifier.height(if (isTight) 6.dp else 9.dp))
+            Spacer(modifier = Modifier.height(((if (isTight) 6f else 9f) * padScale).dp))
 
             CompactWeatherBottomBar(
                 weatherState = weatherState,

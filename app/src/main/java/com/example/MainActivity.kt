@@ -827,6 +827,7 @@ class MainActivity : ComponentActivity() {
                 adaptiveContrastBrightnessThresholdPercent = state.preferences.adaptiveContrastBrightnessThresholdPercent,
                 globalFontFamily = state.preferences.globalFontFamily,
                 globalFontScale = state.preferences.globalFontScale,
+                globalFontBold = state.preferences.globalFontBold,
                 externalRefreshSignal = adaptiveContrastRefreshTick,
                 adaptiveContrastOverride = adaptiveContrastOverride,
             ) {
@@ -1510,8 +1511,10 @@ class MainActivity : ComponentActivity() {
             onRestoreDefaultTheme = viewModel::restoreDefaultTheme,
             globalFontFamily = state.preferences.globalFontFamily,
             globalFontScale = state.preferences.globalFontScale,
+            globalFontBold = state.preferences.globalFontBold,
             onSetGlobalFontFamily = viewModel::setGlobalFontFamily,
             onSetGlobalFontScale = viewModel::setGlobalFontScale,
+            onSetGlobalFontBold = viewModel::setGlobalFontBold,
         )
 
         if (state.isSeasonalStudioOpen) {
