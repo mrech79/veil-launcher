@@ -424,13 +424,12 @@ object SeasonalDynamicWeatherMapper {
         2, 3 -> when {
             precipitationProbability != null && precipitationProbability >= 60 ->
                 SeasonalAtmospherePreset.OVERCAST_PRE_STORM
-            isTwilight && weatherCode == 2 -> SeasonalAtmospherePreset.DUSK_DAWN
             else -> SeasonalAtmospherePreset.CLOUDY_OVERCAST
         }
-        else -> when {
-            isTwilight -> SeasonalAtmospherePreset.DUSK_DAWN
-            isDay -> SeasonalAtmospherePreset.CLEAR_DAY
-            else -> SeasonalAtmospherePreset.CLEAR_NIGHT
+        else -> if (isDay) {
+            SeasonalAtmospherePreset.CLEAR_DAY
+        } else {
+            SeasonalAtmospherePreset.CLEAR_NIGHT
         }
     }
 
@@ -464,19 +463,18 @@ object SeasonalDynamicWeatherMapper {
     fun isTwilightFromWeatherOrClock(
         weatherState: WeatherState,
         nowMs: Long = System.currentTimeMillis(),
+        cachedSunriseMinutes: Int? = null,
+        cachedSunsetMinutes: Int? = null,
+        offsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
     ): Boolean {
-        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
-        val currentMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        if (weatherState is WeatherState.Loaded) {
-            val sunriseMins = parseClockMinutesFromIso(weatherState.sunriseTimeIso)
-            val sunsetMins = parseClockMinutesFromIso(weatherState.sunsetTimeIso)
-            if (sunriseMins != null && sunsetMins != null && sunsetMins > sunriseMins) {
-                val window = 50
-                return kotlin.math.abs(currentMins - sunriseMins) <= window ||
-                    kotlin.math.abs(currentMins - sunsetMins) <= window
-            }
-        }
-        return isTwilightByClock(nowMs)
+        val snapshot = TwilightScheduleResolver.resolveSnapshot(
+            weatherState = weatherState,
+            cachedSunriseMinutes = cachedSunriseMinutes,
+            cachedSunsetMinutes = cachedSunsetMinutes,
+            offsetMinutes = offsetMinutes,
+            nowMs = nowMs,
+        )
+        return snapshot.isDawnActive || snapshot.isDuskActive
     }
 
     const val DEFAULT_SUNRISE_MINUTES = 6 * 60
@@ -760,12 +758,209 @@ object SeasonalDynamicWeatherMapper {
                 isTwilight = isTwilight,
             )
         } else {
-            val fallbackPreset = when {
-                isTwilight -> SeasonalAtmospherePreset.DUSK_DAWN
-                isDaytimeByClock(nowMs) -> SeasonalAtmospherePreset.CLEAR_DAY
-                else -> SeasonalAtmospherePreset.CLEAR_NIGHT
+            val fallbackPreset = if (isDaytimeByClock(nowMs)) {
+                SeasonalAtmospherePreset.CLEAR_DAY
+            } else {
+                SeasonalAtmospherePreset.CLEAR_NIGHT
             }
             applyAtmospherePreset(config, fallbackPreset, dynamicWeatherEnabled = true)
+        }
+    }
+}
+
+@Immutable
+data class TwilightWindowBounds(
+    val sunriseMinutes: Int,
+    val sunsetMinutes: Int,
+    val offsetMinutes: Int,
+    val dawnStartMinutes: Float,
+    val dawnEndMinutes: Float,
+    val duskStartMinutes: Float,
+    val duskEndMinutes: Float,
+)
+
+@Immutable
+data class TwilightWindowSnapshot(
+    val sunriseMinutes: Int,
+    val sunsetMinutes: Int,
+    val offsetMinutes: Int,
+    val dawnStartMinutes: Int,
+    val dawnEndMinutes: Int,
+    val duskStartMinutes: Int,
+    val duskEndMinutes: Int,
+    val isDawnActive: Boolean,
+    val isDuskActive: Boolean,
+    val isLiveSunTimes: Boolean,
+)
+
+@Immutable
+data class TwilightWeights(
+    val dawn: Float,
+    val dusk: Float,
+) {
+    val total: Float get() = (dawn + dusk).coerceIn(0f, 1f)
+}
+
+/**
+ * Single clock-driven authority for dawn and dusk twilight windows, offset filtering,
+ * smooth fade weights, and live/fallback readout formatting.
+ */
+object TwilightScheduleResolver {
+    const val DEFAULT_OFFSET_MINUTES = 0
+    val ALLOWED_OFFSETS: List<Int> = listOf(0, 30, 60, 90, 120)
+    const val BASE_DAWN_BEFORE_SUNRISE_MINS = 30f
+    const val BASE_DAWN_AFTER_SUNRISE_MINS = 45f
+    const val BASE_DUSK_BEFORE_SUNSET_MINS = 45f
+    const val BASE_DUSK_AFTER_SUNSET_MINS = 30f
+    private const val MINUTES_PER_DAY = 24 * 60
+
+    fun sanitizeOffsetMinutes(offsetMinutes: Int): Int =
+        if (offsetMinutes in ALLOWED_OFFSETS) offsetMinutes else DEFAULT_OFFSET_MINUTES
+
+    fun offsetLabel(offsetMinutes: Int): String {
+        val safe = sanitizeOffsetMinutes(offsetMinutes)
+        return if (safe == 0) "Off" else "±${safe}m"
+    }
+
+    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        val span = edge1 - edge0
+        if (span <= 0.0001f) return if (x >= edge1) 1f else 0f
+        val t = ((x - edge0) / span).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    fun computeWindowBounds(
+        sunriseMinutes: Int,
+        sunsetMinutes: Int,
+        offsetMinutes: Int = DEFAULT_OFFSET_MINUTES,
+    ): TwilightWindowBounds {
+        val safeSunrise = sunriseMinutes.coerceIn(0, MINUTES_PER_DAY - 2)
+        val safeSunset = sunsetMinutes.coerceIn(safeSunrise + 1, MINUTES_PER_DAY - 1)
+        val sunriseF = safeSunrise.toFloat()
+        val sunsetF = safeSunset.toFloat()
+        val maxDayMin = (MINUTES_PER_DAY - 1).toFloat()
+        val midpoint = (sunriseF + sunsetF) * 0.5f
+        val safeOffset = sanitizeOffsetMinutes(offsetMinutes)
+        val offsetF = safeOffset.toFloat()
+
+        val dawnStart = (sunriseF - BASE_DAWN_BEFORE_SUNRISE_MINS - offsetF).coerceIn(0f, sunriseF)
+        val dawnEnd = (sunriseF + BASE_DAWN_AFTER_SUNRISE_MINS + offsetF).coerceIn(sunriseF, midpoint)
+        val duskStart = (sunsetF - BASE_DUSK_BEFORE_SUNSET_MINS - offsetF).coerceIn(maxOf(midpoint, dawnEnd), sunsetF)
+        val duskEnd = (sunsetF + BASE_DUSK_AFTER_SUNSET_MINS + offsetF).coerceIn(sunsetF, maxDayMin)
+
+        return TwilightWindowBounds(
+            sunriseMinutes = safeSunrise,
+            sunsetMinutes = safeSunset,
+            offsetMinutes = safeOffset,
+            dawnStartMinutes = dawnStart,
+            dawnEndMinutes = dawnEnd,
+            duskStartMinutes = duskStart,
+            duskEndMinutes = duskEnd,
+        )
+    }
+
+    fun computeWeights(
+        currentMinutes: Float,
+        sunriseMinutes: Int,
+        sunsetMinutes: Int,
+        offsetMinutes: Int = DEFAULT_OFFSET_MINUTES,
+    ): TwilightWeights {
+        val bounds = computeWindowBounds(
+            sunriseMinutes = sunriseMinutes,
+            sunsetMinutes = sunsetMinutes,
+            offsetMinutes = offsetMinutes,
+        )
+        val sunrise = bounds.sunriseMinutes.toFloat()
+        val sunset = bounds.sunsetMinutes.toFloat()
+
+        return when {
+            currentMinutes < bounds.dawnStartMinutes -> TwilightWeights(0f, 0f)
+            currentMinutes < sunrise -> TwilightWeights(
+                dawn = smoothstep(bounds.dawnStartMinutes, sunrise, currentMinutes),
+                dusk = 0f,
+            )
+            currentMinutes < bounds.dawnEndMinutes -> TwilightWeights(
+                dawn = 1f - smoothstep(sunrise, bounds.dawnEndMinutes, currentMinutes),
+                dusk = 0f,
+            )
+            currentMinutes < bounds.duskStartMinutes -> TwilightWeights(0f, 0f)
+            currentMinutes < sunset -> TwilightWeights(
+                dawn = 0f,
+                dusk = smoothstep(bounds.duskStartMinutes, sunset, currentMinutes),
+            )
+            currentMinutes < bounds.duskEndMinutes -> TwilightWeights(
+                dawn = 0f,
+                dusk = 1f - smoothstep(sunset, bounds.duskEndMinutes, currentMinutes),
+            )
+            else -> TwilightWeights(0f, 0f)
+        }
+    }
+
+    fun currentClockMinutes(nowMs: Long = System.currentTimeMillis()): Float {
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        return cal.get(Calendar.HOUR_OF_DAY) * 60f +
+            cal.get(Calendar.MINUTE) +
+            cal.get(Calendar.SECOND) / 60f
+    }
+
+    fun resolveSnapshot(
+        weatherState: WeatherState = WeatherState.Loading,
+        cachedSunriseMinutes: Int? = null,
+        cachedSunsetMinutes: Int? = null,
+        offsetMinutes: Int = DEFAULT_OFFSET_MINUTES,
+        nowMs: Long = System.currentTimeMillis(),
+    ): TwilightWindowSnapshot {
+        val liveSun = SeasonalDynamicWeatherMapper.extractSunMinutes(weatherState)
+        val isLiveSunTimes = liveSun != null
+        val (sunrise, sunset) = liveSun ?: SeasonalDynamicWeatherMapper.resolveSunMinutes(
+            weatherState = weatherState,
+            cachedSunriseMinutes = cachedSunriseMinutes,
+            cachedSunsetMinutes = cachedSunsetMinutes,
+        )
+        val bounds = computeWindowBounds(
+            sunriseMinutes = sunrise,
+            sunsetMinutes = sunset,
+            offsetMinutes = offsetMinutes,
+        )
+        val nowMinutes = currentClockMinutes(nowMs)
+        val isDawnActive = bounds.dawnEndMinutes > bounds.dawnStartMinutes &&
+            nowMinutes >= bounds.dawnStartMinutes &&
+            nowMinutes <= bounds.dawnEndMinutes
+        val isDuskActive = bounds.duskEndMinutes > bounds.duskStartMinutes &&
+            nowMinutes >= bounds.duskStartMinutes &&
+            nowMinutes <= bounds.duskEndMinutes
+
+        return TwilightWindowSnapshot(
+            sunriseMinutes = bounds.sunriseMinutes,
+            sunsetMinutes = bounds.sunsetMinutes,
+            offsetMinutes = bounds.offsetMinutes,
+            dawnStartMinutes = bounds.dawnStartMinutes.roundToInt().coerceIn(0, MINUTES_PER_DAY - 1),
+            dawnEndMinutes = bounds.dawnEndMinutes.roundToInt().coerceIn(0, MINUTES_PER_DAY - 1),
+            duskStartMinutes = bounds.duskStartMinutes.roundToInt().coerceIn(0, MINUTES_PER_DAY - 1),
+            duskEndMinutes = bounds.duskEndMinutes.roundToInt().coerceIn(0, MINUTES_PER_DAY - 1),
+            isDawnActive = isDawnActive,
+            isDuskActive = isDuskActive,
+            isLiveSunTimes = isLiveSunTimes,
+        )
+    }
+
+    fun formatClockMinutes(
+        minutesOfDay: Int,
+        is24Hour: Boolean,
+    ): String {
+        val clamped = minutesOfDay.coerceIn(0, MINUTES_PER_DAY - 1)
+        val h = clamped / 60
+        val m = clamped % 60
+        return if (is24Hour) {
+            String.format(Locale.US, "%02d:%02d", h, m)
+        } else {
+            val amPm = if (h < 12) "AM" else "PM"
+            val h12 = when {
+                h == 0 -> 12
+                h > 12 -> h - 12
+                else -> h
+            }
+            String.format(Locale.US, "%d:%02d %s", h12, m, amPm)
         }
     }
 }
@@ -805,6 +1000,7 @@ data class WallpaperHubState(
     val activeVideoIndex: Int = 0,
     val isVideoPinned: Boolean = false,
     val dayNightSplitPercent: Int = WallpaperShuffleResolver.DEFAULT_DAY_SPLIT_PERCENT,
+    val twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
 ) {
     val isPhotoSolarShuffle: Boolean
         get() = photoPoolPaths.size > 1 && !isPhotoPinned
@@ -834,12 +1030,22 @@ data class WallpaperHubState(
         }
     }
 
-    fun sanitized(): WallpaperHubState =
-        if (sourceKind in WallpaperSourceKind.allSources) {
+    fun sanitized(): WallpaperHubState {
+        val safeSource = if (sourceKind in WallpaperSourceKind.allSources) {
+            sourceKind
+        } else {
+            WallpaperSourceKind.SYSTEM
+        }
+        val safeOffset = TwilightScheduleResolver.sanitizeOffsetMinutes(twilightOffsetMinutes)
+        return if (safeSource == sourceKind && safeOffset == twilightOffsetMinutes) {
             this
         } else {
-            copy(sourceKind = WallpaperSourceKind.SYSTEM)
+            copy(
+                sourceKind = safeSource,
+                twilightOffsetMinutes = safeOffset,
+            )
         }
+    }
 
     fun activePhotoPath(): String? {
         if (photoPoolPaths.isEmpty()) return null

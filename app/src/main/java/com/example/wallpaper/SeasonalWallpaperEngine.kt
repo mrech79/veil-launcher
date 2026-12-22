@@ -18,6 +18,7 @@ import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalSlotConfig
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.SeasonalWeatherType
+import com.example.model.TwilightScheduleResolver
 import com.example.model.WallpaperFitMode
 import java.util.Calendar
 import kotlin.math.PI
@@ -168,6 +169,7 @@ class SeasonalWallpaperEngine {
     private var activeMediaBrightnessScore: Float? = null
     private var solarSunriseMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES
     private var solarSunsetMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES
+    private var twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES
     private var cachedTwilightCheckMs: Long = -1L
     private var cachedLiveTwilight: DawnDuskWeights = DawnDuskWeights(0f, 0f)
     private val adaptiveNightDimmingPass = AdaptiveNightDimmingCanvasPass()
@@ -416,10 +418,10 @@ class SeasonalWallpaperEngine {
         internal const val SKY_HORIZON_FADE_END = 0.54f
         internal const val MAX_DUSK_DAWN_PROGRESSION_ALPHA = 0.58f
         internal const val LOCK_SCREEN_DUSK_DAWN_ALPHA_SCALE = 0.78f
-        internal const val DAWN_BEFORE_SUNRISE_MINS = 30f
-        internal const val DAWN_AFTER_SUNRISE_MINS = 45f
-        internal const val DUSK_BEFORE_SUNSET_MINS = 45f
-        internal const val DUSK_AFTER_SUNSET_MINS = 30f
+        internal const val DAWN_BEFORE_SUNRISE_MINS = TwilightScheduleResolver.BASE_DAWN_BEFORE_SUNRISE_MINS
+        internal const val DAWN_AFTER_SUNRISE_MINS = TwilightScheduleResolver.BASE_DAWN_AFTER_SUNRISE_MINS
+        internal const val DUSK_BEFORE_SUNSET_MINS = TwilightScheduleResolver.BASE_DUSK_BEFORE_SUNSET_MINS
+        internal const val DUSK_AFTER_SUNSET_MINS = TwilightScheduleResolver.BASE_DUSK_AFTER_SUNSET_MINS
         internal const val OVERCAST_TWILIGHT_AMBER_SCALE = 0.50f
         internal const val PRE_STORM_TWILIGHT_AMBER_SCALE = 0.42f
 
@@ -430,45 +432,19 @@ class SeasonalWallpaperEngine {
             val total: Float get() = (dawn + dusk).coerceIn(0f, 1f)
         }
 
-        private fun smoothstepCurve(edge0: Float, edge1: Float, x: Float): Float {
-            val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-            return t * t * (3f - 2f * t)
-        }
-
         internal fun computeDawnDuskWeights(
             currentMinutes: Float,
             sunriseMinutes: Int,
             sunsetMinutes: Int,
+            offsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
         ): DawnDuskWeights {
-            val sunrise = sunriseMinutes.toFloat()
-            val sunset = sunsetMinutes.toFloat()
-            val dayLength = (sunset - sunrise).coerceAtLeast(120f)
-            val dawnBefore = DAWN_BEFORE_SUNRISE_MINS
-            val dawnAfter = min(DAWN_AFTER_SUNRISE_MINS, dayLength * 0.40f)
-            val duskBefore = min(DUSK_BEFORE_SUNSET_MINS, dayLength * 0.40f)
-            val duskAfter = DUSK_AFTER_SUNSET_MINS
-
-            return when {
-                currentMinutes < sunrise - dawnBefore -> DawnDuskWeights(0f, 0f)
-                currentMinutes < sunrise -> DawnDuskWeights(
-                    dawn = smoothstepCurve(sunrise - dawnBefore, sunrise, currentMinutes),
-                    dusk = 0f,
-                )
-                currentMinutes < sunrise + dawnAfter -> DawnDuskWeights(
-                    dawn = 1f - smoothstepCurve(sunrise, sunrise + dawnAfter, currentMinutes),
-                    dusk = 0f,
-                )
-                currentMinutes < sunset - duskBefore -> DawnDuskWeights(0f, 0f)
-                currentMinutes < sunset -> DawnDuskWeights(
-                    dawn = 0f,
-                    dusk = smoothstepCurve(sunset - duskBefore, sunset, currentMinutes),
-                )
-                currentMinutes < sunset + duskAfter -> DawnDuskWeights(
-                    dawn = 0f,
-                    dusk = 1f - smoothstepCurve(sunset, sunset + duskAfter, currentMinutes),
-                )
-                else -> DawnDuskWeights(0f, 0f)
-            }
+            val weights = TwilightScheduleResolver.computeWeights(
+                currentMinutes = currentMinutes,
+                sunriseMinutes = sunriseMinutes,
+                sunsetMinutes = sunsetMinutes,
+                offsetMinutes = offsetMinutes,
+            )
+            return DawnDuskWeights(dawn = weights.dawn, dusk = weights.dusk)
         }
 
         internal fun computeDuskDawnProgressionScale(
@@ -618,12 +594,20 @@ class SeasonalWallpaperEngine {
         brightnessScore: Float?,
         sunriseMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES,
         sunsetMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES,
+        twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
     ) {
+        val safeOffset = TwilightScheduleResolver.sanitizeOffsetMinutes(twilightOffsetMinutes)
+        val timingChanged = solarSunriseMinutes != sunriseMinutes ||
+            solarSunsetMinutes != sunsetMinutes ||
+            this.twilightOffsetMinutes != safeOffset
         adaptiveNightDimmingEnabled = enabled
         activeMediaBrightnessScore = brightnessScore?.coerceIn(0f, 1f)
         solarSunriseMinutes = sunriseMinutes
         solarSunsetMinutes = sunsetMinutes
-        cachedTwilightCheckMs = -1L
+        this.twilightOffsetMinutes = safeOffset
+        if (timingChanged) {
+            cachedTwilightCheckMs = -1L
+        }
     }
 
     fun release() {
@@ -839,11 +823,12 @@ class SeasonalWallpaperEngine {
     }
 
     private fun drawDefaultLockedBackdrop(canvas: Canvas, w: Float, h: Float) {
-        if (cachedSkyShader == null || cachedSkyWidth != w || cachedSkyHeight != h || cachedSkyPreset != atmospherePreset) {
+        val backdropPreset = resolveEffectiveBackdropPreset(sampleLiveDawnDuskWeights())
+        if (cachedSkyShader == null || cachedSkyWidth != w || cachedSkyHeight != h || cachedSkyPreset != backdropPreset) {
             cachedSkyWidth = w
             cachedSkyHeight = h
-            cachedSkyPreset = atmospherePreset
-            val skyColors = skyPaletteForPreset(atmospherePreset)
+            cachedSkyPreset = backdropPreset
+            val skyColors = skyPaletteForPreset(backdropPreset)
             cachedSkyBaseColor = skyColors[1]
             cachedSkyShader = LinearGradient(
                 0f,
@@ -854,12 +839,12 @@ class SeasonalWallpaperEngine {
                 floatArrayOf(0f, 0.42f, 0.76f, 1f),
                 Shader.TileMode.CLAMP,
             )
-            val isDayScene = atmospherePreset == SeasonalAtmospherePreset.CLEAR_DAY ||
-                atmospherePreset == SeasonalAtmospherePreset.CLOUDY_OVERCAST
+            val isDayScene = backdropPreset == SeasonalAtmospherePreset.CLEAR_DAY ||
+                backdropPreset == SeasonalAtmospherePreset.CLOUDY_OVERCAST
             val moonX = if (isDayScene) w * 0.80f else w * 0.74f
             val moonY = if (isDayScene) h * 0.16f else h * 0.22f
             val glowRadius = (min(w, h) * if (isDayScene) 0.36f else 0.22f).coerceAtLeast(16f)
-            val orbColors = if (atmospherePreset == SeasonalAtmospherePreset.CLEAR_DAY) {
+            val orbColors = if (backdropPreset == SeasonalAtmospherePreset.CLEAR_DAY) {
                 intArrayOf(
                     Color.argb(185, 255, 249, 214),
                     Color.argb(72, 255, 232, 168),
@@ -886,8 +871,8 @@ class SeasonalWallpaperEngine {
         canvas.drawRect(0f, 0f, w, h, fillPaint)
         fillPaint.shader = null
 
-        val showNightElements = atmospherePreset == SeasonalAtmospherePreset.NONE ||
-            atmospherePreset == SeasonalAtmospherePreset.CLEAR_NIGHT
+        val showNightElements = backdropPreset == SeasonalAtmospherePreset.NONE ||
+            backdropPreset == SeasonalAtmospherePreset.CLEAR_NIGHT
 
         if (showNightElements) {
             val densityScale = max(1f, min(w, h) / 420f)
@@ -903,14 +888,14 @@ class SeasonalWallpaperEngine {
 
             fillPaint.color = Color.argb(217, 240, 249, 255)
             canvas.drawCircle(moonX, moonY, min(w, h) * 0.032f, fillPaint)
-        } else if (atmospherePreset == SeasonalAtmospherePreset.CLEAR_DAY) {
+        } else if (backdropPreset == SeasonalAtmospherePreset.CLEAR_DAY) {
             fillPaint.shader = cachedMoonShader
             canvas.drawRect(0f, 0f, w, h, fillPaint)
             fillPaint.shader = null
         }
 
         // Distant mountain ridge
-        fillPaint.color = when (atmospherePreset) {
+        fillPaint.color = when (backdropPreset) {
             SeasonalAtmospherePreset.CLEAR_DAY -> Color.rgb(0x28, 0x4E, 0x6E)
             SeasonalAtmospherePreset.CLOUDY_OVERCAST -> Color.rgb(0x3D, 0x4B, 0x5C)
             SeasonalAtmospherePreset.RAIN -> Color.rgb(0x16, 0x22, 0x30)
@@ -930,7 +915,7 @@ class SeasonalWallpaperEngine {
         canvas.drawPath(path, fillPaint)
 
         // Foreground alpine ridge
-        fillPaint.color = when (atmospherePreset) {
+        fillPaint.color = when (backdropPreset) {
             SeasonalAtmospherePreset.CLEAR_DAY -> Color.rgb(0x17, 0x33, 0x2E)
             SeasonalAtmospherePreset.CLOUDY_OVERCAST -> Color.rgb(0x23, 0x30, 0x3D)
             SeasonalAtmospherePreset.RAIN -> Color.rgb(0x0D, 0x15, 0x20)
@@ -1233,15 +1218,15 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalAtmospherePreset.DUSK_DAWN -> {
-                val effectiveProgress = if (liveTwilight.total > 0.001f && duskDawnProgression >= 0.99f) {
-                    (liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA).coerceAtLeast(0.22f)
-                } else {
-                    duskDawnProgression
-                }
+                // Single clock-driven twilight authority: never snap to dusk outside the live window.
+                if (liveTwilight.total <= 0.001f) return
+                val effectiveProgress = (liveTwilight.total * MAX_DUSK_DAWN_PROGRESSION_ALPHA) *
+                    duskDawnProgression.coerceIn(0f, 1f)
                 val duskScale = computeDuskDawnProgressionScale(
                     rawProgression = effectiveProgress,
                     isLockScreen = isLockScreenLayer,
                 )
+                if (duskScale <= 0.001f) return
 
                 // Soft indigo-to-amber sky wash strictly constrained to the upper ~54% sky region with 0% fade at horizon.
                 val fadeBottom = h * SKY_HORIZON_FADE_END
@@ -1262,15 +1247,13 @@ class SeasonalWallpaperEngine {
                 fillPaint.shader = null
 
                 // Directional warm amber/gold sunrise & sunset sky gradient strictly constrained above the horizon.
-                val dawnWeight = if (liveTwilight.total > 0.001f) liveTwilight.dawn else 0f
-                val duskWeight = if (liveTwilight.total > 0.001f) liveTwilight.dusk else 1f
                 drawDirectionalDawnDuskAmber(
                     canvas = canvas,
                     w = w,
                     h = h,
                     elapsedSec = elapsedSec,
-                    dawnWeight = dawnWeight,
-                    duskWeight = duskWeight,
+                    dawnWeight = liveTwilight.dawn,
+                    duskWeight = liveTwilight.dusk,
                     duskScale = duskScale,
                     skyStrengthScale = 1f,
                     hasCustomPhoto = hasCustomPhoto,
@@ -1943,18 +1926,28 @@ class SeasonalWallpaperEngine {
         }
     }
 
+    private fun resolveEffectiveBackdropPreset(liveTwilight: DawnDuskWeights): String {
+        if (atmospherePreset == SeasonalAtmospherePreset.DUSK_DAWN && liveTwilight.total <= 0.001f) {
+            val currentMinutes = TwilightScheduleResolver.currentClockMinutes()
+            return if (currentMinutes >= solarSunriseMinutes && currentMinutes < solarSunsetMinutes) {
+                SeasonalAtmospherePreset.CLEAR_DAY
+            } else {
+                SeasonalAtmospherePreset.CLEAR_NIGHT
+            }
+        }
+        return atmospherePreset
+    }
+
     private fun sampleLiveDawnDuskWeights(): DawnDuskWeights {
         val nowMs = System.currentTimeMillis()
         if (cachedTwilightCheckMs < 0L || abs(nowMs - cachedTwilightCheckMs) >= 1000L) {
             cachedTwilightCheckMs = nowMs
-            val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
-            val currentMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60f +
-                cal.get(Calendar.MINUTE) +
-                cal.get(Calendar.SECOND) / 60f
+            val currentMinutes = TwilightScheduleResolver.currentClockMinutes(nowMs)
             cachedLiveTwilight = computeDawnDuskWeights(
                 currentMinutes = currentMinutes,
                 sunriseMinutes = solarSunriseMinutes,
                 sunsetMinutes = solarSunsetMinutes,
+                offsetMinutes = twilightOffsetMinutes,
             )
         }
         return cachedLiveTwilight

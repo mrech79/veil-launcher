@@ -325,6 +325,7 @@ class VeilWallpaperService : WallpaperService() {
                 brightnessScore = brightness,
                 sunriseMinutes = sunrise,
                 sunsetMinutes = sunset,
+                twilightOffsetMinutes = activeHubState.twilightOffsetMinutes,
             )
         }
 
@@ -352,7 +353,7 @@ class VeilWallpaperService : WallpaperService() {
             val (next, hub) = resolveSpecForCurrentState()
             val slotTag = if (!isPreview && isLockScreenShowing) "lock" else "home"
             val resolvedBrightness = AdaptiveNightDimming.resolveActiveBrightnessScore(next, hub)
-            val key = "$slotTag|${next.kind}|${next.mediaPath}|${next.fitMode}|${next.updatedAtMs}|${next.seasonalConfig}|$resolvedBrightness|${hub.cachedSunriseMinutes}|${hub.cachedSunsetMinutes}"
+            val key = "$slotTag|${next.kind}|${next.mediaPath}|${next.fitMode}|${next.updatedAtMs}|${next.seasonalConfig}|$resolvedBrightness|${hub.cachedSunriseMinutes}|${hub.cachedSunsetMinutes}|${hub.twilightOffsetMinutes}"
             activeHubState = hub
             if (!forceReload && key == activeSpecKey) return
 

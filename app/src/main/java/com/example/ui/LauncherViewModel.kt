@@ -2093,6 +2093,18 @@ class LauncherViewModel(
         }
     }
 
+    fun setTwilightOffsetMinutes(offsetMinutes: Int) {
+        val safeOffset = com.example.model.TwilightScheduleResolver.sanitizeOffsetMinutes(offsetMinutes)
+        viewModelScope.launch {
+            val prefs = prefsRepository.preferencesFlow.first()
+            val currentHub = prefs.wallpaperHubState
+            if (currentHub.twilightOffsetMinutes == safeOffset) return@launch
+            prefsRepository.setWallpaperHubState(
+                currentHub.copy(twilightOffsetMinutes = safeOffset),
+            )
+        }
+    }
+
     fun pickPhotosForWallpaper(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {

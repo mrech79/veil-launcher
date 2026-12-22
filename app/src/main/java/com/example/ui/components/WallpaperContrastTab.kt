@@ -97,7 +97,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+import android.text.format.DateFormat
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.example.model.TwilightScheduleResolver
+import com.example.ui.theme.JetBrainsMonoFontFamily
+
 private const val SCROLL_PREVIEW_SETTLE_DELAY_MS = 140L
+private const val TWILIGHT_CLOCK_REFRESH_MS = 15_000L
 private const val PREVIEW_CARD_MAX_DECODE_PX = 512
 private const val LIVE_WEATHER_THUMB_MAX_DECODE_PX = 256
 
@@ -106,6 +117,7 @@ private val LiveWeatherThumbShape = RoundedCornerShape(12.dp)
 private val SourceTileShape = RoundedCornerShape(18.dp)
 private val ControlPillShape = RoundedCornerShape(12.dp)
 private val TrashTint = Color(0xFFF87171)
+private val TwilightAmberActive = Color(0xFFF59E0B)
 
 @Immutable
 private data class WeatherOverlayTimeMeta(
@@ -162,6 +174,7 @@ internal fun WallpaperOverviewBody(
     onClearSavedVideos: () -> Unit,
     dynamicWeatherEffectsEnabled: Boolean,
     onToggleDynamicWeatherEffects: (Boolean) -> Unit,
+    onSetTwilightOffsetMinutes: (Int) -> Unit = {},
     onCyclePreviewWeather: () -> Unit,
     onRequestWeatherPermission: () -> Unit,
     onOpenSeasonalStudio: (SeasonalWallpaperConfig?) -> Unit,
@@ -333,6 +346,19 @@ internal fun WallpaperOverviewBody(
             onToggleDynamicWeatherEffects = onToggleDynamicWeatherEffects,
             onCyclePreviewWeather = onCyclePreviewWeather,
             onRequestWeatherPermission = onRequestWeatherPermission,
+        )
+
+        // Always-Visible Dusk / Dawn Filter Offset & Start/Stop Time Preview Card
+        TwilightOffsetPreviewCard(
+            offsetMinutes = hubState.twilightOffsetMinutes,
+            weatherState = displayedWeatherState,
+            cachedSunriseMinutes = hubState.cachedSunriseMinutes,
+            cachedSunsetMinutes = hubState.cachedSunsetMinutes,
+            accentColor = accentColor,
+            wallpaperLuminance = displayedWallpaperLuminance,
+            isAdaptiveNightActive = displayedIsAdaptiveNightActive,
+            isBusy = isBusy,
+            onSelectOffset = onSetTwilightOffsetMinutes,
         )
 
         // Seasonal Video Wallpaper Studio Entry
@@ -1067,6 +1093,319 @@ private fun DynamicWeatherEffectsCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TwilightOffsetPreviewCard(
+    offsetMinutes: Int,
+    weatherState: WeatherState,
+    cachedSunriseMinutes: Int?,
+    cachedSunsetMinutes: Int?,
+    accentColor: Color,
+    wallpaperLuminance: Float,
+    isAdaptiveNightActive: Boolean,
+    isBusy: Boolean,
+    onSelectOffset: (Int) -> Unit,
+) {
+    val context = LocalContext.current
+    val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(TWILIGHT_CLOCK_REFRESH_MS)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    val safeOffset = TwilightScheduleResolver.sanitizeOffsetMinutes(offsetMinutes)
+    val snapshot = remember(
+        weatherState,
+        cachedSunriseMinutes,
+        cachedSunsetMinutes,
+        safeOffset,
+        nowMs,
+    ) {
+        TwilightScheduleResolver.resolveSnapshot(
+            weatherState = weatherState,
+            cachedSunriseMinutes = cachedSunriseMinutes,
+            cachedSunsetMinutes = cachedSunsetMinutes,
+            offsetMinutes = safeOffset,
+            nowMs = nowMs,
+        )
+    }
+
+    val onAccentColor = remember(accentColor) {
+        if (accentColor.luminance() > 0.45f) Color(0xFF070C14) else Color.White
+    }
+    val dawnRange = remember(snapshot.dawnStartMinutes, snapshot.dawnEndMinutes, is24Hour) {
+        "${TwilightScheduleResolver.formatClockMinutes(snapshot.dawnStartMinutes, is24Hour)} – " +
+            TwilightScheduleResolver.formatClockMinutes(snapshot.dawnEndMinutes, is24Hour)
+    }
+    val duskRange = remember(snapshot.duskStartMinutes, snapshot.duskEndMinutes, is24Hour) {
+        "${TwilightScheduleResolver.formatClockMinutes(snapshot.duskStartMinutes, is24Hour)} – " +
+            TwilightScheduleResolver.formatClockMinutes(snapshot.duskEndMinutes, is24Hour)
+    }
+    val mutedColor = LocalContentColor.current.copy(alpha = 0.68f)
+
+    VeilCard(
+        tier = VeilSurfaceTier.ELEVATED,
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isAdaptiveNightActive,
+        contentPadding = PaddingValues(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .testTag("twilight_offset_preview_card"),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            // Header + Source Pill
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.twilight_offset_title),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (snapshot.isLiveSunTimes) {
+                        accentColor.copy(alpha = 0.14f)
+                    } else {
+                        Color.White.copy(alpha = 0.06f)
+                    },
+                    border = BorderStroke(
+                        width = 0.75.dp,
+                        color = if (snapshot.isLiveSunTimes) accentColor.copy(alpha = 0.36f) else VeilHairline,
+                    ),
+                    modifier = Modifier.testTag("twilight_source_pill"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        if (snapshot.isLiveSunTimes) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(accentColor),
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .border(1.1.dp, mutedColor, CircleShape),
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                if (snapshot.isLiveSunTimes) {
+                                    R.string.twilight_source_live
+                                } else {
+                                    R.string.twilight_source_cached
+                                },
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = if (snapshot.isLiveSunTimes) accentColor else mutedColor,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+
+            // Single horizontal row of 5 chips: Off, ±30m, ±60m, ±90m, ±120m
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                TwilightScheduleResolver.ALLOWED_OFFSETS.forEach { option ->
+                    val selected = safeOffset == option
+                    val label = if (option == 0) {
+                        stringResource(R.string.twilight_offset_off)
+                    } else {
+                        TwilightScheduleResolver.offsetLabel(option)
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clickable(enabled = !isBusy) {
+                                nowMs = System.currentTimeMillis()
+                                onSelectOffset(option)
+                            }
+                            .testTag("twilight_offset_chip_$option"),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) accentColor else Color.White.copy(alpha = 0.06f),
+                                )
+                                .border(
+                                    width = if (selected) 0.dp else 1.dp,
+                                    color = if (selected) Color.Transparent else VeilHairline,
+                                    shape = RoundedCornerShape(10.dp),
+                                ),
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = if (selected) onAccentColor else LocalContentColor.current.copy(alpha = 0.86f),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Two compact monospace/tabular rows for Dawn & Dusk start – end times + Active/Inactive dots
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color.White.copy(alpha = 0.04f),
+                border = BorderStroke(1.dp, VeilHairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    TwilightWindowRow(
+                        label = stringResource(R.string.twilight_window_dawn),
+                        timeRange = dawnRange,
+                        isActive = snapshot.isDawnActive,
+                        testTag = "twilight_row_dawn",
+                    )
+                    HorizontalDivider(color = VeilHairline.copy(alpha = 0.65f))
+                    TwilightWindowRow(
+                        label = stringResource(R.string.twilight_window_dusk),
+                        timeRange = duskRange,
+                        isActive = snapshot.isDuskActive,
+                        testTag = "twilight_row_dusk",
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TwilightWindowRow(
+    label: String,
+    timeRange: String,
+    isActive: Boolean,
+    testTag: String,
+) {
+    val statusText = stringResource(
+        if (isActive) R.string.twilight_status_active else R.string.twilight_status_inactive,
+    )
+    val cdText = stringResource(R.string.twilight_status_cd, label, statusText)
+    val dimDotColor = LocalContentColor.current.copy(alpha = 0.25f)
+    val labelColor = if (isActive) {
+        LocalContentColor.current
+    } else {
+        LocalContentColor.current.copy(alpha = 0.72f)
+    }
+    val timeColor = if (isActive) {
+        TwilightAmberActive
+    } else {
+        LocalContentColor.current.copy(alpha = 0.82f)
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 9.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$cdText, $timeRange"
+            }
+            .testTag(testTag),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .size(14.dp)
+                .testTag("${testTag}_status_dot"),
+        ) {
+            if (isActive) {
+                drawCircle(
+                    color = TwilightAmberActive.copy(alpha = 0.28f),
+                    radius = size.minDimension * 0.5f,
+                )
+                drawCircle(
+                    color = TwilightAmberActive,
+                    radius = size.minDimension * 0.27f,
+                )
+            } else {
+                drawCircle(
+                    color = dimDotColor,
+                    radius = size.minDimension * 0.25f,
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = labelColor,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = if (isActive) TwilightAmberActive else LocalContentColor.current.copy(alpha = 0.42f),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+
+        Text(
+            text = timeRange,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 11.5.sp,
+                fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                fontFeatureSettings = "tnum",
+            ),
+            color = timeColor,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.End,
+            modifier = Modifier.testTag("${testTag}_range"),
+        )
     }
 }
 

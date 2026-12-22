@@ -1475,6 +1475,7 @@ class MainActivity : ComponentActivity() {
             onShuffleVideos = viewModel::shuffleVideoCollection,
             onClearSavedVideos = viewModel::clearSavedUploadedVideos,
             onSetDayNightSplitPercent = viewModel::setDayNightSplitPercent,
+            onSetTwilightOffsetMinutes = viewModel::setTwilightOffsetMinutes,
             dynamicWeatherEffectsEnabled = state.preferences.dynamicWeatherWallpaperEnabled,
             onToggleDynamicWeatherEffects = viewModel::setDynamicWeatherWallpaperEnabled,
             onCyclePreviewWeather = viewModel::cyclePreviewWeatherMode,

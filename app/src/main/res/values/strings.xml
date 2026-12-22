@@ -263,6 +263,15 @@
 
     <string name="settings_dynamic_weather_effects_title">Dynamic Weather &amp; Time Effects</string>
     <string name="settings_dynamic_weather_effects_desc">Apply procedural weather and time-of-day effects over your active wallpaper</string>
+    <string name="twilight_offset_title">Dusk / Dawn Filter Offset</string>
+    <string name="twilight_source_live">Live sun times</string>
+    <string name="twilight_source_cached">Cached fallback</string>
+    <string name="twilight_window_dawn">Dawn</string>
+    <string name="twilight_window_dusk">Dusk</string>
+    <string name="twilight_status_active">Active</string>
+    <string name="twilight_status_inactive">Inactive</string>
+    <string name="twilight_offset_off">Off</string>
+    <string name="twilight_status_cd">%1$s window %2$s</string>
 
     <string name="settings_notification_privacy_title">Notification preview privacy</string>
     <string name="settings_notification_privacy_desc">Choose how much alert detail is visible on Home and Shade</string>

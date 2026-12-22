@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.model.SeasonalWallpaperConfig
+import com.example.model.TwilightScheduleResolver
 import com.example.model.WallpaperFitMode
 import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
@@ -77,6 +78,8 @@ fun WallpaperSpecCanvas(
         cachedSunriseMinutes = hubState?.cachedSunriseMinutes,
         cachedSunsetMinutes = hubState?.cachedSunsetMinutes,
     )
+    val twilightOffsetMinutes = hubState?.twilightOffsetMinutes
+        ?: TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES
 
     when (spec.kind) {
         WallpaperKind.PHOTO -> {
@@ -129,6 +132,7 @@ fun WallpaperSpecCanvas(
                     brightnessScore = activeBrightnessScore,
                     sunriseMinutes = sunriseMinutes,
                     sunsetMinutes = sunsetMinutes,
+                    twilightOffsetMinutes = twilightOffsetMinutes,
                     modifier = modifier.fillMaxSize(),
                 )
             } else {
@@ -168,6 +172,7 @@ fun WallpaperSpecCanvas(
                         brightnessScore = activeBrightnessScore,
                         sunriseMinutes = sunriseMinutes,
                         sunsetMinutes = sunsetMinutes,
+                        twilightOffsetMinutes = twilightOffsetMinutes,
                         modifier = modifier.fillMaxSize(),
                     )
                 }
@@ -258,6 +263,7 @@ fun SeasonalLiveCanvas(
     brightnessScore: Float? = null,
     sunriseMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNRISE_MINUTES,
     sunsetMinutes: Int = SeasonalDynamicWeatherMapper.DEFAULT_SUNSET_MINUTES,
+    twilightOffsetMinutes: Int = TwilightScheduleResolver.DEFAULT_OFFSET_MINUTES,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -307,6 +313,7 @@ fun SeasonalLiveCanvas(
             brightnessScore = brightnessScore,
             sunriseMinutes = sunriseMinutes,
             sunsetMinutes = sunsetMinutes,
+            twilightOffsetMinutes = twilightOffsetMinutes,
         )
         engine.configure(config, w, h, isLockScreen = isLockScreen)
         val dt = if (frameTickNanos != 0L && frameTickNanos != lastAppliedTickNanos) {
