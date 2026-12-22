@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1135,7 +1136,9 @@ fun SingleWidgetPageContent(
     } else {
         val pageBuiltInId = page.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
         val resolvedBackgroundMode = page.backgroundMode ?: when (pageBuiltInId) {
-            BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> WeatherWidgetBackgroundMode.TRANSPARENT
+            BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST,
+            BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER,
+            -> WeatherWidgetBackgroundMode.TRANSPARENT
             BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST,
             BuiltInWidgetId.COMPACT_WEATHER_HERO,
             BuiltInWidgetId.COMPACT_DAY_HERO,
@@ -1402,10 +1405,12 @@ private fun BuiltInMinimalWidgetCard(
     val isCompactHeroWidget = builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
         builtInId == BuiltInWidgetId.COMPACT_DAY_HERO ||
         builtInId == BuiltInWidgetId.COMPACT_TIME_HERO
+    val isVerticalForecastWidget = builtInId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST ||
+        builtInId == BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER
     val isFullBleedGlassCard = !compact && (
         isForecastCardStyle ||
             builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST ||
-            builtInId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST ||
+            isVerticalForecastWidget ||
             builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
             isCompactHeroWidget
         )
@@ -1436,6 +1441,13 @@ private fun BuiltInMinimalWidgetCard(
             horizontalAlignment = horizontalAlign,
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (explicitHeightDp != null && isVerticalForecastWidget && !compact) {
+                        Modifier.fillMaxHeight()
+                    } else {
+                        Modifier
+                    },
+                )
                 .then(
                     if (isFullBleedGlassCard) {
                         Modifier
@@ -1512,7 +1524,27 @@ private fun BuiltInMinimalWidgetCard(
                         compact = compact,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (explicitHeightDp != null && !compact) Modifier.fillMaxHeight() else Modifier),
+                    )
+                }
+
+                BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER -> {
+                    CurrentAndThreeDayWeatherWidget(
+                        weatherState = weatherState,
+                        useFahrenheit = useFahrenheit,
+                        primaryFont = primaryFont,
+                        secondaryFont = secondaryFont,
+                        scale = scale,
+                        glassOpacity = clockGlassOpacity,
+                        backgroundMode = backgroundMode,
+                        compact = compact,
+                        onRequestWeatherPermission = onRequestWeatherPermission,
+                        onOpenWeatherApp = onOpenWeatherApp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (explicitHeightDp != null && !compact) Modifier.fillMaxHeight() else Modifier),
                     )
                 }
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -224,15 +225,21 @@ fun VerticalThreeDayForecastWidget(
         val vPad = if (isTight) (4f * safeScale.coerceIn(0.75f, 1.05f)).dp else (6f * safeScale.coerceIn(0.75f, 1.08f)).dp
         val rowGap = if (isTight) (4f * safeScale.coerceIn(0.75f, 1.05f)).dp else (6f * safeScale.coerceIn(0.75f, 1.08f)).dp
 
-        val daySp = (if (isTight) 10.5f else 12f) * safeScale
-        val iconSize = ((if (isTight) 21f else 25f) * safeScale.coerceIn(0.75f, 1.2f)).dp
-        val highLowSp = (if (isTight) 10f else 11.5f) * safeScale
-        val precipSp = (if (isTight) 9.5f else 10.5f) * safeScale
+        val daySp = (if (isTight) 11.5f else 13.5f) * safeScale
+        val iconSize = ((if (isTight) 22f else 27f) * safeScale.coerceIn(0.75f, 1.2f)).dp
+        val highLowSp = (if (isTight) 11f else 13f) * safeScale
+        val precipSp = (if (isTight) 10.5f else 12f) * safeScale
 
+        val hasBoundedHeight = constraints.hasBoundedHeight
         Column(
-            verticalArrangement = Arrangement.spacedBy(rowGap),
+            verticalArrangement = if (hasBoundedHeight) {
+                Arrangement.SpaceBetween
+            } else {
+                Arrangement.spacedBy(rowGap)
+            },
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (hasBoundedHeight) Modifier.fillMaxHeight() else Modifier)
                 .padding(horizontal = hPad, vertical = vPad)
                 .testTag("vertical_three_day_rows"),
         ) {

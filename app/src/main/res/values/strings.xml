@@ -95,6 +95,8 @@
     <string name="widget_builtin_four_day_forecast_desc">Translucent 4-day daily forecast cards</string>
     <string name="widget_builtin_vertical_three_day_forecast">Vertical 3-Day Forecast</string>
     <string name="widget_builtin_vertical_three_day_forecast_desc">Compact stacked 3-day forecast for side-by-side layout</string>
+    <string name="widget_builtin_current_three_day_weather">Current + 3-Day Weather</string>
+    <string name="widget_builtin_current_three_day_weather_desc">Current weather alongside vertical 3-day forecast</string>
     <string name="widget_builtin_weather_four_day">Weather &amp; 4-Day Forecast</string>
     <string name="widget_builtin_weather_four_day_desc">Current weather with high/low badges and 4-day forecast</string>
     <string name="widget_builtin_weather_focus">Weather Focus</string>
