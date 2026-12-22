@@ -660,13 +660,7 @@ internal fun PinnedOpenFolderOverlay(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = folderUi.folder.name,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = if (showFolderUnread) {
-                                            FontWeight.Bold
-                                        } else {
-                                            MaterialTheme.typography.titleMedium.fontWeight
-                                        },
-                                    ),
+                                    style = MaterialTheme.typography.titleMedium,
                                     color = effectiveLabelColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -703,9 +697,7 @@ internal fun PinnedOpenFolderOverlay(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = workStatusText,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Medium,
-                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = if (isWorkProfileActive) workActiveBlue else mutedLabelColor,
                                         maxLines = 1,
                                     )
@@ -948,8 +940,8 @@ internal fun PinnedOpenFolderOverlay(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.folder_reorder_done),
+                                        style = MaterialTheme.typography.labelLarge,
                                         color = accentColor,
-                                        fontWeight = FontWeight.SemiBold,
                                     )
                                 }
                             }
@@ -1274,7 +1266,6 @@ internal fun PinnedOpenFolderOverlay(
                                                         text = app.label,
                                                         style = MaterialTheme.typography.labelMedium.copy(
                                                             fontSize = 12.sp,
-                                                            fontWeight = if (appHasUnread) FontWeight.Bold else FontWeight.Medium,
                                                         ),
                                                         color = effectiveLabelColor,
                                                         maxLines = 1,
@@ -1340,9 +1331,7 @@ internal fun PinnedOpenFolderOverlay(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = stringResource(R.string.folder_reorder_remove_drop_zone),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (isHoveringRemoveZone) FontWeight.SemiBold else FontWeight.Medium,
-                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = VeilErrorSoft,
                                 )
                             }

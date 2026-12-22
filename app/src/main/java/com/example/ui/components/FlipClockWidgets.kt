@@ -627,7 +627,6 @@ Box(
                                 cornerRadius = tileCorner,
                                 fontFamily = primaryFont,
                                 digitFontSize = digitFontSize,
-                                digitFontWeight = FontWeight.Black,
                                 amPmText = null,
                                 amPmSize = amPmSize,
                                 modifier = Modifier
@@ -646,7 +645,6 @@ Box(
                                 cornerRadius = tileCorner,
                                 fontFamily = primaryFont,
                                 digitFontSize = digitFontSize,
-                                digitFontWeight = FontWeight.Black,
                                 amPmText = timeParts.amPm,
                                 amPmSize = amPmSize,
                                 modifier = Modifier
@@ -1812,7 +1810,6 @@ private fun MechanicalSplitFlapTile(
     amPmSize: TextUnit,
     modifier: Modifier = Modifier,
     showLayeredCardStack: Boolean = false,
-    digitFontWeight: FontWeight = FontWeight.ExtraBold,
     digitTopPadding: Dp = 0.dp,
     topHeaderText: String? = null,
     headerColor: Color = digitColor.copy(alpha = 0.85f),

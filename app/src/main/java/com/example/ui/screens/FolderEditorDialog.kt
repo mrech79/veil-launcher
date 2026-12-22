@@ -664,7 +664,7 @@ fun FolderEditorDialog(
             ) {
                 Text(
                     text = stringResource(R.string.folder_quick_slots_title),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelMedium,
                     color = activeAccent,
                 )
                 Text(
@@ -917,7 +917,6 @@ fun FolderEditorDialog(
                 Text(
                     text = stringResource(R.string.picker_save),
                     color = activeAccent,
-                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
@@ -1301,7 +1300,6 @@ private fun QuickSlotAppPickerDialog(
                         text = stringResource(R.string.folder_quick_slot_section_in_folder),
                         style = MaterialTheme.typography.labelMedium,
                         color = activeAccent,
-                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
                     )
                 }
@@ -1343,7 +1341,6 @@ private fun QuickSlotAppPickerDialog(
                         text = stringResource(R.string.folder_quick_slot_section_all_apps),
                         style = MaterialTheme.typography.labelMedium,
                         color = mutedColor,
-                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
                     )
                 }

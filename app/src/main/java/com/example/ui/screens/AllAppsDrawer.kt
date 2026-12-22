@@ -1057,9 +1057,7 @@ private fun DrawerFilterChip(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
+            style = MaterialTheme.typography.labelMedium,
             color = if (selected) {
                 if (isLightSurface) primaryInkColor else accentColor
             } else {
@@ -1145,7 +1143,6 @@ private fun DrawerAppTile(
                     text = app.label,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontSize = 12.sp,
-                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.Medium,
                         shadow = textShadow,
                     ),
                     color = labelColor,
@@ -1472,9 +1469,7 @@ internal fun DrawerInstantAnswerCard(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = result.formattedAnswer,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.SemiBold,
-                    ),
+                    style = MaterialTheme.typography.titleLarge,
                     color = primaryInkColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1507,9 +1502,7 @@ internal fun DrawerInstantAnswerCard(
                         text = stringResource(
                             if (isCopied) R.string.drawer_math_copied else R.string.drawer_math_tap_to_copy,
                         ),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isCopied) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
+                        style = MaterialTheme.typography.labelSmall,
                         color = if (isCopied) accentColor else mutedInkColor,
                         modifier = Modifier.testTag(
                             if (isCopied) "drawer_instant_result_copied" else "drawer_instant_result_copy_hint",
@@ -1548,7 +1541,6 @@ internal fun DrawerSearchSectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.3.sp,
                 shadow = textShadow,
             ),
@@ -1561,7 +1553,6 @@ internal fun DrawerSearchSectionHeader(
             Text(
                 text = count.toString(),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Medium,
                     shadow = textShadow,
                 ),
                 color = mutedInkColor.copy(alpha = 0.72f),
@@ -1644,7 +1635,7 @@ internal fun DrawerSystemSettingsSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = setting.title,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.bodyLarge,
                             color = primaryInkColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1710,7 +1701,7 @@ internal fun DrawerContactsSection(
             if (showHeader) {
                 Text(
                     text = stringResource(R.string.drawer_contacts_section_label),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelMedium,
                     color = mutedInkColor,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
                 )
@@ -1754,7 +1745,7 @@ internal fun DrawerContactsSection(
                             ) {
                                 Text(
                                     text = ContactsRepository.computeInitials(contact.displayName),
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = accentColor,
                                 )
                             }
@@ -1765,7 +1756,7 @@ internal fun DrawerContactsSection(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = contact.displayName,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.bodyLarge,
                                 color = primaryInkColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1879,7 +1870,7 @@ private fun DrawerContactsPermissionCard(
                 ) {
                     Text(
                         text = stringResource(R.string.drawer_contacts_permission_action),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelMedium,
                         color = accentColor,
                     )
                 }
@@ -1972,7 +1963,7 @@ internal fun DrawerPlacesSection(
             if (showHeader) {
                 Text(
                     text = stringResource(R.string.drawer_places_section_label),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelMedium,
                     color = mutedInkColor,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
                 )
@@ -2017,7 +2008,7 @@ internal fun DrawerPlacesSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = place.mainText,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.bodyLarge,
                             color = primaryInkColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

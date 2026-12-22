@@ -1,9 +1,15 @@
 package com.example.ui.theme
 
+import androidx.annotation.FontRes
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontLoadingStrategy
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -75,61 +81,85 @@ object GlobalFontFamilyId {
     )
 }
 
-val GoogleSansFontFamily = FontFamily(
-    Font(R.font.google_sans, FontWeight.Light),
-    Font(R.font.google_sans, FontWeight.Normal),
-    Font(R.font.google_sans, FontWeight.Medium),
-    Font(R.font.google_sans, FontWeight.SemiBold),
-    Font(R.font.google_sans, FontWeight.Bold),
+@OptIn(ExperimentalTextApi::class)
+private fun weightedFont(
+    @FontRes resId: Int,
+    weight: FontWeight,
+): Font = Font(
+    resId = resId,
+    weight = weight,
+    style = FontStyle.Normal,
+    loadingStrategy = FontLoadingStrategy.Blocking,
+    variationSettings = FontVariation.Settings(
+        FontVariation.weight(weight.weight),
+    ),
 )
 
-val InterFontFamily = FontFamily(
-    Font(R.font.inter, FontWeight.Light),
-    Font(R.font.inter, FontWeight.Normal),
-    Font(R.font.inter, FontWeight.Medium),
-    Font(R.font.inter, FontWeight.SemiBold),
-    Font(R.font.inter, FontWeight.Bold),
+/**
+ * Builds a multi-weight [FontFamily] backed by dedicated static W400/W500/W600/W700 `.ttf`
+ * resources while also wiring [FontVariation.weight] so variable font assets interpolate cleanly
+ * along the `wght` axis on API 26+. Only genuine weights are registered so heavier weights fall
+ * back to `FontSynthesis.All` instead of silently mapping back to a W400 file.
+ */
+private fun curatedMultiWeightFontFamily(
+    @FontRes normalRes: Int,
+    @FontRes mediumRes: Int,
+    @FontRes semiBoldRes: Int,
+    @FontRes boldRes: Int,
+): FontFamily = FontFamily(
+    weightedFont(normalRes, FontWeight.Normal),
+    weightedFont(mediumRes, FontWeight.Medium),
+    weightedFont(semiBoldRes, FontWeight.SemiBold),
+    weightedFont(boldRes, FontWeight.Bold),
 )
 
-val PlusJakartaFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold),
+val GoogleSansFontFamily = curatedMultiWeightFontFamily(
+    normalRes = R.font.google_sans,
+    mediumRes = R.font.google_sans_medium,
+    semiBoldRes = R.font.google_sans_semibold,
+    boldRes = R.font.google_sans_bold,
 )
 
-val OutfitFontFamily = FontFamily(
-    Font(R.font.outfit, FontWeight.Thin),
-    Font(R.font.outfit, FontWeight.ExtraLight),
-    Font(R.font.outfit, FontWeight.Light),
-    Font(R.font.outfit, FontWeight.Normal),
-    Font(R.font.outfit, FontWeight.Medium),
-    Font(R.font.outfit, FontWeight.SemiBold),
-    Font(R.font.outfit, FontWeight.Bold),
+val InterFontFamily = curatedMultiWeightFontFamily(
+    normalRes = R.font.inter,
+    mediumRes = R.font.inter_medium,
+    semiBoldRes = R.font.inter_semibold,
+    boldRes = R.font.inter_bold,
 )
 
-val RubikFontFamily = FontFamily(
-    Font(R.font.rubik, FontWeight.Normal),
-    Font(R.font.rubik, FontWeight.Medium),
-    Font(R.font.rubik, FontWeight.SemiBold),
-    Font(R.font.rubik, FontWeight.Bold),
-    Font(R.font.rubik, FontWeight.ExtraBold),
-    Font(R.font.rubik, FontWeight.Black),
+val PlusJakartaFontFamily = curatedMultiWeightFontFamily(
+    normalRes = R.font.plus_jakarta_sans,
+    mediumRes = R.font.plus_jakarta_sans_medium,
+    semiBoldRes = R.font.plus_jakarta_sans_semibold,
+    boldRes = R.font.plus_jakarta_sans_bold,
 )
 
-val DmSansFontFamily = FontFamily(
-    Font(R.font.dm_sans, FontWeight.Light),
-    Font(R.font.dm_sans, FontWeight.Normal),
-    Font(R.font.dm_sans, FontWeight.Medium),
-    Font(R.font.dm_sans, FontWeight.SemiBold),
-    Font(R.font.dm_sans, FontWeight.Bold),
+val OutfitFontFamily = curatedMultiWeightFontFamily(
+    normalRes = R.font.outfit,
+    mediumRes = R.font.outfit_medium,
+    semiBoldRes = R.font.outfit_semibold,
+    boldRes = R.font.outfit_bold,
 )
 
-val JetBrainsMonoFontFamily = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium),
-    Font(R.font.jetbrains_mono, FontWeight.SemiBold),
-    Font(R.font.jetbrains_mono, FontWeight.Bold),
+val RubikFontFamily = curatedMultiWeightFontFamily(
+    normalRes = R.font.rubik,
+    mediumRes = R.font.rubik_medium,
+    semiBoldRes = R.font.rubik_semibold,
+    boldRes = R.font.rubik_bold,
+)
+
+val DmSansFontFamily = curatedMultiWeightFontFamily(
+    normalRes = R.font.dm_sans,
+    mediumRes = R.font.dm_sans_medium,
+    semiBoldRes = R.font.dm_sans_semibold,
+    boldRes = R.font.dm_sans_bold,
+)
+
+val JetBrainsMonoFontFamily = curatedMultiWeightFontFamily(
+    normalRes = R.font.jetbrains_mono,
+    mediumRes = R.font.jetbrains_mono_medium,
+    semiBoldRes = R.font.jetbrains_mono_semibold,
+    boldRes = R.font.jetbrains_mono_bold,
 )
 
 fun resolveGlobalFontWeight(
@@ -157,6 +187,7 @@ fun veilTypography(
         displayLarge = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (60f * s).sp,
             lineHeight = (64f * s).sp,
             letterSpacing = (-1.5f * s).sp,
@@ -164,6 +195,7 @@ fun veilTypography(
         displayMedium = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (45f * s).sp,
             lineHeight = (52f * s).sp,
             letterSpacing = 0.sp,
@@ -171,6 +203,7 @@ fun veilTypography(
         displaySmall = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (36f * s).sp,
             lineHeight = (44f * s).sp,
             letterSpacing = 0.sp,
@@ -178,6 +211,7 @@ fun veilTypography(
         headlineLarge = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (32f * s).sp,
             lineHeight = (40f * s).sp,
             letterSpacing = 0.sp,
@@ -185,6 +219,7 @@ fun veilTypography(
         headlineMedium = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (24f * s).sp,
             lineHeight = (30f * s).sp,
             letterSpacing = (-0.3f * s).sp,
@@ -192,6 +227,7 @@ fun veilTypography(
         headlineSmall = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (20f * s).sp,
             lineHeight = (26f * s).sp,
             letterSpacing = 0.sp,
@@ -199,6 +235,7 @@ fun veilTypography(
         titleLarge = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (22f * s).sp,
             lineHeight = (28f * s).sp,
             letterSpacing = 0.sp,
@@ -206,6 +243,7 @@ fun veilTypography(
         titleMedium = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (17f * s).sp,
             lineHeight = (22f * s).sp,
             letterSpacing = 0.sp,
@@ -213,6 +251,7 @@ fun veilTypography(
         titleSmall = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (14f * s).sp,
             lineHeight = (20f * s).sp,
             letterSpacing = (0.1f * s).sp,
@@ -220,6 +259,7 @@ fun veilTypography(
         bodyLarge = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (16f * s).sp,
             lineHeight = (22f * s).sp,
             letterSpacing = (0.15f * s).sp,
@@ -227,6 +267,7 @@ fun veilTypography(
         bodyMedium = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (14f * s).sp,
             lineHeight = (20f * s).sp,
             letterSpacing = (0.15f * s).sp,
@@ -234,6 +275,7 @@ fun veilTypography(
         bodySmall = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (12f * s).sp,
             lineHeight = (16f * s).sp,
             letterSpacing = (0.4f * s).sp,
@@ -241,6 +283,7 @@ fun veilTypography(
         labelLarge = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (14f * s).sp,
             lineHeight = (20f * s).sp,
             letterSpacing = (0.1f * s).sp,
@@ -248,6 +291,7 @@ fun veilTypography(
         labelMedium = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (12f * s).sp,
             lineHeight = (16f * s).sp,
             letterSpacing = (0.8f * s).sp,
@@ -255,6 +299,7 @@ fun veilTypography(
         labelSmall = TextStyle(
             fontFamily = fontFamily,
             fontWeight = fontWeight,
+            fontSynthesis = FontSynthesis.All,
             fontSize = (11f * s).sp,
             lineHeight = (14f * s).sp,
             letterSpacing = (0.6f * s).sp,

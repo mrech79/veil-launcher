@@ -2673,7 +2673,7 @@ fun HomeScreen(
                         )
                         Text(
                             text = stringResource(R.string.radial_drop_to_absorb_hint),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelLarge,
                             color = VeilSilver,
                         )
                     }
@@ -2740,7 +2740,7 @@ fun HomeScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.radial_move_mode_done),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelLarge,
                                 color = accentColor,
                             )
                         }
@@ -3141,7 +3141,7 @@ private fun NotificationAccessPromptBanner(
             ) {
                 Text(
                     text = stringResource(R.string.notification_access_enable_btn),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelMedium,
                 )
             }
             IconButton(
@@ -3198,9 +3198,10 @@ internal fun UnreadIndicatorDot(
         ) {
             Text(
                 text = countLabel,
-                fontSize = 9.sp,
-                lineHeight = 10.sp,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.sp,
+                    lineHeight = 10.sp,
+                ),
                 color = Color(0xFF0A0D12),
             )
         }

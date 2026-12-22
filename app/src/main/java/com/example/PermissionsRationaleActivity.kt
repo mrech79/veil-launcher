@@ -80,7 +80,7 @@ private fun HealthPermissionsRationaleScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.health_rationale_title),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.headlineSmall,
                         color = VeilSilver,
                     )
                     Text(

@@ -817,7 +817,7 @@ private fun QuickSearchAppRow(
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = app.label,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.bodyLarge,
             color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
