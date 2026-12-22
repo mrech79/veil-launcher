@@ -98,6 +98,7 @@ class LauncherPreferencesRepository(
         Types.newParameterizedType(Map::class.java, String::class.java, VeilComponentOverride::class.java),
     )
     private val veilMasterThemeEditsAdapter = moshi.adapter(VeilMasterThemeEdits::class.java)
+    private val backTapCalibrationProfileAdapter = moshi.adapter(com.example.model.BackTapCalibrationProfile::class.java)
     private val backupAdapter = moshi.adapter(LauncherBackupSnapshot::class.java).indent("  ")
 
     private object Keys {
@@ -184,7 +185,9 @@ class LauncherPreferencesRepository(
         val WALLPAPER_HUB_STATE_JSON = stringPreferencesKey("wallpaper_hub_state_json")
         val HOME_DOUBLE_TAP_ACTION = stringPreferencesKey("home_double_tap_action")
         val BACK_TAP_ENABLED = booleanPreferencesKey("back_tap_enabled")
-        val BACK_TAP_THRESHOLD = floatPreferencesKey("back_tap_threshold")
+        val BACK_TAP_TOLERANCE = stringPreferencesKey("back_tap_tolerance")
+        val BACK_TAP_DOUBLE_PROFILE_JSON = stringPreferencesKey("back_tap_double_profile_json")
+        val BACK_TAP_TRIPLE_PROFILE_JSON = stringPreferencesKey("back_tap_triple_profile_json")
         val BACK_TAP_DOUBLE_ACTION = stringPreferencesKey("back_tap_double_action")
         val BACK_TAP_DOUBLE_APP_PACKAGE = stringPreferencesKey("back_tap_double_app_package")
         val BACK_TAP_TRIPLE_ACTION = stringPreferencesKey("back_tap_triple_action")
@@ -431,12 +434,17 @@ class LauncherPreferencesRepository(
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN,
             backTapEnabled = prefs[Keys.BACK_TAP_ENABLED]
                 ?: com.example.model.BackTapDefaults.DEFAULT_ENABLED,
-            backTapThreshold = (
-                prefs[Keys.BACK_TAP_THRESHOLD] ?: com.example.model.BackTapDefaults.DEFAULT_THRESHOLD
-                ).coerceIn(
-                com.example.model.BackTapDefaults.MIN_THRESHOLD,
-                com.example.model.BackTapDefaults.MAX_THRESHOLD,
-            ),
+            backTapTolerance = prefs[Keys.BACK_TAP_TOLERANCE]
+                ?.takeIf { it in com.example.model.BackTapTolerance.allKeys }
+                ?: com.example.model.BackTapDefaults.DEFAULT_TOLERANCE,
+            backTapDoubleProfile = prefs[Keys.BACK_TAP_DOUBLE_PROFILE_JSON]?.let { json ->
+                runCatching { backTapCalibrationProfileAdapter.fromJson(json) }.getOrNull()
+                    ?.takeIf { it.isValidFor(2) }
+            },
+            backTapTripleProfile = prefs[Keys.BACK_TAP_TRIPLE_PROFILE_JSON]?.let { json ->
+                runCatching { backTapCalibrationProfileAdapter.fromJson(json) }.getOrNull()
+                    ?.takeIf { it.isValidFor(3) }
+            },
             backTapDoubleAction = prefs[Keys.BACK_TAP_DOUBLE_ACTION]
                 ?.takeIf { it in com.example.model.BackTapAction.allModes }
                 ?: com.example.model.BackTapDefaults.DEFAULT_DOUBLE_ACTION,
@@ -733,7 +741,9 @@ class LauncherPreferencesRepository(
             wallpaperHubState = current.wallpaperHubState,
             homeDoubleTapAction = current.homeDoubleTapAction,
             backTapEnabled = current.backTapEnabled,
-            backTapThreshold = current.backTapThreshold,
+            backTapTolerance = current.backTapTolerance,
+            backTapDoubleProfile = current.backTapDoubleProfile,
+            backTapTripleProfile = current.backTapTripleProfile,
             backTapDoubleAction = current.backTapDoubleAction,
             backTapDoubleAppPackage = current.backTapDoubleAppPackage,
             backTapTripleAction = current.backTapTripleAction,
@@ -923,10 +933,21 @@ class LauncherPreferencesRepository(
                 .takeIf { it in com.example.model.HomeDoubleTapAction.allModes }
                 ?: com.example.model.HomeDoubleTapAction.LOCK_SCREEN
             prefs[Keys.BACK_TAP_ENABLED] = parsed.backTapEnabled
-            prefs[Keys.BACK_TAP_THRESHOLD] = parsed.backTapThreshold.coerceIn(
-                com.example.model.BackTapDefaults.MIN_THRESHOLD,
-                com.example.model.BackTapDefaults.MAX_THRESHOLD,
-            )
+            prefs[Keys.BACK_TAP_TOLERANCE] = parsed.backTapTolerance
+                .takeIf { it in com.example.model.BackTapTolerance.allKeys }
+                ?: com.example.model.BackTapDefaults.DEFAULT_TOLERANCE
+            val importedDoubleProfile = parsed.backTapDoubleProfile?.takeIf { it.isValidFor(2) }
+            if (importedDoubleProfile == null) {
+                prefs.remove(Keys.BACK_TAP_DOUBLE_PROFILE_JSON)
+            } else {
+                prefs[Keys.BACK_TAP_DOUBLE_PROFILE_JSON] = backTapCalibrationProfileAdapter.toJson(importedDoubleProfile)
+            }
+            val importedTripleProfile = parsed.backTapTripleProfile?.takeIf { it.isValidFor(3) }
+            if (importedTripleProfile == null) {
+                prefs.remove(Keys.BACK_TAP_TRIPLE_PROFILE_JSON)
+            } else {
+                prefs[Keys.BACK_TAP_TRIPLE_PROFILE_JSON] = backTapCalibrationProfileAdapter.toJson(importedTripleProfile)
+            }
             prefs[Keys.BACK_TAP_DOUBLE_ACTION] = parsed.backTapDoubleAction
                 .takeIf { it in com.example.model.BackTapAction.allModes }
                 ?: com.example.model.BackTapDefaults.DEFAULT_DOUBLE_ACTION
@@ -2162,12 +2183,31 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit { it[Keys.BACK_TAP_ENABLED] = enabled }
     }
 
-    suspend fun setBackTapThreshold(threshold: Float) {
-        val clamped = threshold.coerceIn(
-            com.example.model.BackTapDefaults.MIN_THRESHOLD,
-            com.example.model.BackTapDefaults.MAX_THRESHOLD,
-        )
-        context.launcherDataStore.edit { it[Keys.BACK_TAP_THRESHOLD] = clamped }
+    suspend fun setBackTapTolerance(toleranceKey: String) {
+        val normalized = com.example.model.BackTapTolerance.fromKey(toleranceKey).key
+        context.launcherDataStore.edit { it[Keys.BACK_TAP_TOLERANCE] = normalized }
+    }
+
+    suspend fun setBackTapDoubleProfile(profile: com.example.model.BackTapCalibrationProfile?) {
+        val valid = profile?.takeIf { it.isValidFor(2) }
+        context.launcherDataStore.edit { prefs ->
+            if (valid == null) {
+                prefs.remove(Keys.BACK_TAP_DOUBLE_PROFILE_JSON)
+            } else {
+                prefs[Keys.BACK_TAP_DOUBLE_PROFILE_JSON] = backTapCalibrationProfileAdapter.toJson(valid)
+            }
+        }
+    }
+
+    suspend fun setBackTapTripleProfile(profile: com.example.model.BackTapCalibrationProfile?) {
+        val valid = profile?.takeIf { it.isValidFor(3) }
+        context.launcherDataStore.edit { prefs ->
+            if (valid == null) {
+                prefs.remove(Keys.BACK_TAP_TRIPLE_PROFILE_JSON)
+            } else {
+                prefs[Keys.BACK_TAP_TRIPLE_PROFILE_JSON] = backTapCalibrationProfileAdapter.toJson(valid)
+            }
+        }
     }
 
     suspend fun setBackTapDoubleAction(action: String) {

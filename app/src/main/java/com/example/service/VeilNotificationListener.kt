@@ -40,7 +40,9 @@ import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.LauncherPreferencesRepository
 import com.example.model.BackTapAction
+import com.example.model.BackTapCalibrationProfile
 import com.example.model.BackTapDefaults
+import com.example.model.BackTapTolerance
 import com.example.model.UnreadPreview
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1331,7 +1333,9 @@ class VeilNotificationListener : NotificationListenerService() {
 
     private data class BackTapSettingsSnapshot(
         val enabled: Boolean = BackTapDefaults.DEFAULT_ENABLED,
-        val threshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
+        val tolerance: BackTapTolerance = BackTapTolerance.BALANCED,
+        val doubleProfile: BackTapCalibrationProfile? = null,
+        val tripleProfile: BackTapCalibrationProfile? = null,
         val doubleAction: String = BackTapDefaults.DEFAULT_DOUBLE_ACTION,
         val doubleAppPackage: String? = null,
         val tripleAction: String = BackTapDefaults.DEFAULT_TRIPLE_ACTION,
@@ -1426,7 +1430,9 @@ class VeilNotificationListener : NotificationListenerService() {
         if (backTapDetector == null) {
             backTapDetector = BackTapDetector(
                 context = applicationContext,
-                initialThreshold = backTapSettings.threshold,
+                initialDoubleProfile = backTapSettings.doubleProfile,
+                initialTripleProfile = backTapSettings.tripleProfile,
+                initialTolerance = backTapSettings.tolerance,
                 initialWaitForTripleTap = backTapSettings.tripleAction != BackTapAction.NONE,
                 onDoubleTap = ::handleBackDoubleTapDetected,
                 onTripleTap = ::handleBackTripleTapDetected,
@@ -1460,7 +1466,9 @@ class VeilNotificationListener : NotificationListenerService() {
                 .map { prefs ->
                     BackTapSettingsSnapshot(
                         enabled = prefs.backTapEnabled,
-                        threshold = prefs.backTapThreshold,
+                        tolerance = BackTapTolerance.fromKey(prefs.backTapTolerance),
+                        doubleProfile = prefs.backTapDoubleProfile,
+                        tripleProfile = prefs.backTapTripleProfile,
                         doubleAction = prefs.backTapDoubleAction,
                         doubleAppPackage = prefs.backTapDoubleAppPackage,
                         tripleAction = prefs.backTapTripleAction,
@@ -1471,7 +1479,9 @@ class VeilNotificationListener : NotificationListenerService() {
                 .distinctUntilChanged()
                 .collect { snapshot ->
                     backTapSettings = snapshot
-                    backTapDetector?.tapThreshold = snapshot.threshold
+                    backTapDetector?.doubleTapProfile = snapshot.doubleProfile
+                    backTapDetector?.tripleTapProfile = snapshot.tripleProfile
+                    backTapDetector?.tolerance = snapshot.tolerance
                     backTapDetector?.waitForTripleTap = snapshot.tripleAction != BackTapAction.NONE
                     syncBackTapDetectorState()
                 }

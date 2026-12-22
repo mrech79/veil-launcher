@@ -1,13 +1,8 @@
 package com.example.ui.components
 
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,13 +20,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -40,27 +36,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,44 +60,39 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.model.AppItem
 import com.example.model.BackTapAction
-import com.example.model.BackTapDefaults
-import com.example.service.BackTapDetector
-import com.example.service.BackTapHaptics
+import com.example.model.BackTapCalibrationProfile
+import com.example.model.BackTapTolerance
 import com.example.service.VeilAccessibilityService
-import com.example.service.VeilNotificationListener
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
-import kotlinx.coroutines.delay
-import kotlin.math.abs
-import kotlin.math.roundToInt
-
-private const val METER_MAX_MPS2 = 10f
-private const val CALIBRATION_PING_DEBOUNCE_MS = 90L
-private const val CALIBRATION_LIVE_Z_THROTTLE_MS = 33L
 
 @Composable
 fun BackTapSettingsContent(
     enabled: Boolean,
-    threshold: Float,
+    tolerance: BackTapTolerance,
+    doubleProfile: BackTapCalibrationProfile?,
+    tripleProfile: BackTapCalibrationProfile?,
     doubleAction: String,
     doubleAppPackage: String?,
     tripleAction: String,
     tripleAppPackage: String?,
     hapticEnabled: Boolean,
     hasNotificationListenerAccess: Boolean,
-    isCalibrationVisible: Boolean,
     allApps: List<AppItem>,
     useMonochromeIcons: Boolean,
     appPackIcons: Map<String, ImageBitmap>,
     onSetEnabled: (Boolean) -> Unit,
-    onSetThreshold: (Float) -> Unit,
+    onSetTolerance: (BackTapTolerance) -> Unit,
+    onRegisterDoubleTap: () -> Unit,
+    onResetDoubleTapProfile: () -> Unit,
+    onRegisterTripleTap: () -> Unit,
+    onResetTripleTapProfile: () -> Unit,
     onSetDoubleAction: (String) -> Unit,
     onPickDoubleApp: () -> Unit,
     onSetTripleAction: (String) -> Unit,
@@ -195,7 +179,6 @@ fun BackTapSettingsContent(
         title = stringResource(R.string.settings_back_tap_enabled_title),
         subtitle = stringResource(R.string.settings_back_tap_enabled_desc),
         checked = enabled,
-        accentColor = accentColor,
         onCheckedChange = onSetEnabled,
         testTag = "setting_back_tap_enabled",
     )
@@ -305,99 +288,63 @@ fun BackTapSettingsContent(
         title = stringResource(R.string.settings_back_tap_haptic_title),
         subtitle = stringResource(R.string.settings_back_tap_haptic_desc),
         checked = hapticEnabled,
-        accentColor = accentColor,
         onCheckedChange = onSetHapticEnabled,
         testTag = "setting_back_tap_haptic",
     )
 
-    HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 8.dp))
+    HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 10.dp))
 
-    // 6) Shared Sensitivity Slider (1.5f Ultra-Light to 8.0f Firm)
-    val feelLabel = stringResource(
-        when {
-            threshold <= 2.2f -> R.string.settings_back_tap_feel_ultra_light
-            threshold <= 3.8f -> R.string.settings_back_tap_feel_balanced
-            threshold <= 5.8f -> R.string.settings_back_tap_feel_moderate
-            else -> R.string.settings_back_tap_feel_firm
-        },
-    )
+    // 6) Guided Tap Calibration (Register Double Tap & Register Triple Tap)
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = stringResource(R.string.settings_back_tap_threshold_title),
-                style = MaterialTheme.typography.bodyLarge,
-                color = contentColor,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = accentColor.copy(alpha = 0.14f),
-                border = BorderStroke(0.75.dp, accentColor.copy(alpha = 0.35f)),
-            ) {
-                Text(
-                    text = "${stringResource(R.string.settings_back_tap_threshold_value, threshold)} · $feelLabel",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = accentColor,
-                    modifier = Modifier
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                        .testTag("setting_back_tap_threshold_value"),
-                )
-            }
-        }
+        Text(
+            text = stringResource(R.string.settings_back_tap_calibration_title),
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor,
+        )
+        Text(
+            text = stringResource(R.string.settings_back_tap_calibration_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = mutedColor,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
 
-        VeilSlider(
-            value = threshold,
-            onValueChange = { raw ->
-                val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(
-                    BackTapDefaults.MIN_THRESHOLD,
-                    BackTapDefaults.MAX_THRESHOLD,
-                )
-                onSetThreshold(snapped)
-            },
-            valueRange = BackTapDefaults.MIN_THRESHOLD..BackTapDefaults.MAX_THRESHOLD,
-            wallpaperLuminance = wallpaperLuminance,
-            isAdaptiveNightActive = isNightActive,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("setting_back_tap_threshold_slider"),
+        BackTapCalibrationProfileCard(
+            title = stringResource(R.string.settings_back_tap_double_profile_title),
+            registerButtonLabel = stringResource(R.string.settings_back_tap_register_double_cta),
+            profile = doubleProfile,
+            accentColor = accentColor,
+            registerTestTag = "setting_back_tap_register_double_button",
+            resetTestTag = "setting_back_tap_reset_double_button",
+            statusTestTag = "setting_back_tap_double_status",
+            onRegister = onRegisterDoubleTap,
+            onReset = onResetDoubleTapProfile,
         )
 
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = stringResource(R.string.settings_back_tap_scale_min),
-                style = MaterialTheme.typography.labelSmall,
-                color = mutedColor,
-            )
-            Text(
-                text = stringResource(R.string.settings_back_tap_scale_max),
-                style = MaterialTheme.typography.labelSmall,
-                color = mutedColor,
-            )
-        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        BackTapCalibrationProfileCard(
+            title = stringResource(R.string.settings_back_tap_triple_profile_title),
+            registerButtonLabel = stringResource(R.string.settings_back_tap_register_triple_cta),
+            profile = tripleProfile,
+            accentColor = accentColor,
+            registerTestTag = "setting_back_tap_register_triple_button",
+            resetTestTag = "setting_back_tap_reset_triple_button",
+            statusTestTag = "setting_back_tap_triple_status",
+            onRegister = onRegisterTripleTap,
+            onReset = onResetTripleTapProfile,
+        )
     }
 
-    Spacer(modifier = Modifier.height(12.dp))
+    HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 12.dp))
 
-    // 7) Live Calibration Test Area
-    BackTapCalibrationTestArea(
-        threshold = threshold,
-        waitForTripleTap = tripleAction != BackTapAction.NONE,
-        isActive = isCalibrationVisible,
+    // 7) Tolerance Segmented Selector (Strict / Balanced / Relaxed)
+    BackTapToleranceSelector(
+        selectedTolerance = tolerance,
         accentColor = accentColor,
+        onSelectTolerance = onSetTolerance,
     )
 
-    Spacer(modifier = Modifier.height(10.dp))
+    Spacer(modifier = Modifier.height(12.dp))
 
     // 8) Helper note reminding user to disable Android's native Quick Tap
     VeilCard(
@@ -429,6 +376,276 @@ fun BackTapSettingsContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = noteMutedColor,
             )
+        }
+    }
+}
+
+@Composable
+private fun BackTapCalibrationProfileCard(
+    title: String,
+    registerButtonLabel: String,
+    profile: BackTapCalibrationProfile?,
+    accentColor: Color,
+    registerTestTag: String,
+    resetTestTag: String,
+    statusTestTag: String,
+    onRegister: () -> Unit,
+    onReset: () -> Unit,
+) {
+    val adaptiveContrast = LocalAdaptiveContrast.current
+    val wallpaperLuminance = adaptiveContrast.wallpaperLuminance
+    val isNightActive = adaptiveContrast.isOverrideActive
+    val calibrated = profile != null
+    val calibratedBadgeColor = Color(0xFF4ADE80)
+
+    VeilCard(
+        tier = VeilSurfaceTier.ELEVATED,
+        shape = RoundedCornerShape(16.dp),
+        wallpaperLuminance = wallpaperLuminance,
+        isAdaptiveNightActive = isNightActive,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        val cardContentColor = LocalContentColor.current
+        val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = cardContentColor,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (profile != null) {
+                        stringResource(
+                            R.string.settings_back_tap_profile_metrics,
+                            profile.avgPeakMps2,
+                            profile.avgIntervalMs.toInt(),
+                        )
+                    } else {
+                        stringResource(R.string.settings_back_tap_profile_default_hint)
+                    },
+                    style = if (profile != null) {
+                        MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily)
+                    } else {
+                        MaterialTheme.typography.bodySmall
+                    },
+                    color = cardMutedColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (calibrated) {
+                    calibratedBadgeColor.copy(alpha = 0.16f)
+                } else {
+                    cardContentColor.copy(alpha = 0.08f)
+                },
+                border = BorderStroke(
+                    width = 0.75.dp,
+                    color = if (calibrated) {
+                        calibratedBadgeColor.copy(alpha = 0.45f)
+                    } else {
+                        cardContentColor.copy(alpha = 0.16f)
+                    },
+                ),
+            ) {
+                Text(
+                    text = stringResource(
+                        if (calibrated) {
+                            R.string.settings_back_tap_status_calibrated
+                        } else {
+                            R.string.settings_back_tap_status_default
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (calibrated) calibratedBadgeColor else cardMutedColor,
+                    modifier = Modifier
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag(statusTestTag),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            VeilPillButton(
+                onClick = onRegister,
+                selected = true,
+                tier = VeilSurfaceTier.SUBTLE,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isNightActive,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag(registerTestTag),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.TouchApp,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = registerButtonLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = accentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (calibrated) {
+                VeilPillButton(
+                    onClick = onReset,
+                    selected = false,
+                    tier = VeilSurfaceTier.SUBTLE,
+                    wallpaperLuminance = wallpaperLuminance,
+                    isAdaptiveNightActive = isNightActive,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag(resetTestTag),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.RestartAlt,
+                            contentDescription = null,
+                            tint = cardMutedColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_back_tap_reset_default),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = cardMutedColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackTapToleranceSelector(
+    selectedTolerance: BackTapTolerance,
+    accentColor: Color,
+    onSelectTolerance: (BackTapTolerance) -> Unit,
+) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val veilTheme = LocalVeilTheme.current
+    val containerShape = RoundedCornerShape(14.dp)
+    val segmentShape = RoundedCornerShape(10.dp)
+
+    val options = listOf(
+        BackTapTolerance.STRICT to stringResource(R.string.settings_back_tap_tolerance_strict),
+        BackTapTolerance.BALANCED to stringResource(R.string.settings_back_tap_tolerance_balanced),
+        BackTapTolerance.RELAXED to stringResource(R.string.settings_back_tap_tolerance_relaxed),
+    )
+
+    val description = stringResource(
+        when (selectedTolerance) {
+            BackTapTolerance.STRICT -> R.string.settings_back_tap_tolerance_strict_desc
+            BackTapTolerance.BALANCED -> R.string.settings_back_tap_tolerance_balanced_desc
+            BackTapTolerance.RELAXED -> R.string.settings_back_tap_tolerance_relaxed_desc
+        },
+    )
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.settings_back_tap_tolerance_title),
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor,
+        )
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = mutedColor,
+            modifier = Modifier.testTag("setting_back_tap_tolerance_desc"),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(containerShape)
+                .background(contentColor.copy(alpha = 0.08f))
+                .border(0.75.dp, contentColor.copy(alpha = 0.14f), containerShape)
+                .padding(4.dp)
+                .testTag("setting_back_tap_tolerance_selector"),
+        ) {
+            options.forEach { (option, label) ->
+                val isSelected = selectedTolerance == option
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) accentColor.copy(alpha = 0.22f) else Color.Transparent,
+                    animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+                    label = "tolerance_bg_${option.key}",
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) accentColor.copy(alpha = 0.55f) else Color.Transparent,
+                    animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+                    label = "tolerance_border_${option.key}",
+                )
+                val labelColor by animateColorAsState(
+                    targetValue = if (isSelected) accentColor else mutedColor,
+                    animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+                    label = "tolerance_text_${option.key}",
+                )
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(segmentShape)
+                        .background(bgColor)
+                        .border(1.dp, borderColor, segmentShape)
+                        .semantics { selected = isSelected }
+                        .clickable(
+                            role = Role.RadioButton,
+                            onClick = { onSelectTolerance(option) },
+                        )
+                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                        .testTag("setting_back_tap_tolerance_${option.key}"),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }
@@ -597,320 +814,10 @@ private fun BackTapGestureActionBlock(
 }
 
 @Composable
-private fun BackTapCalibrationTestArea(
-    threshold: Float,
-    waitForTripleTap: Boolean,
-    isActive: Boolean,
-    accentColor: Color,
-) {
-    val context = LocalContext.current
-    var liveZ by remember { mutableFloatStateOf(0f) }
-    var lastSpikeZ by remember { mutableFloatStateOf(0f) }
-    var spikeFlashTick by remember { mutableIntStateOf(0) }
-    var doubleTapFlashTick by remember { mutableIntStateOf(0) }
-    var tripleTapFlashTick by remember { mutableIntStateOf(0) }
-    var rejectionFlashTick by remember { mutableIntStateOf(0) }
-    var isSpikeLit by remember { mutableStateOf(false) }
-    var isDoubleTapLit by remember { mutableStateOf(false) }
-    var isTripleTapLit by remember { mutableStateOf(false) }
-    var lastRejectionReason by remember { mutableStateOf<String?>(null) }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    val sampleThrottle = remember {
-        object {
-            var lastUiUpdateMs: Long = 0L
-            var lastPublishedZ: Float = 0f
-            var lastPingElapsedMs: Long = 0L
-        }
-    }
-
-    val detector = remember(context) {
-        BackTapDetector(
-            context = context,
-            initialThreshold = threshold,
-            initialWaitForTripleTap = waitForTripleTap,
-            onZSample = { absZ, exceeded, rejectionReason ->
-                val now = SystemClock.elapsedRealtime()
-                if (exceeded) {
-                    sampleThrottle.lastUiUpdateMs = now
-                    sampleThrottle.lastPublishedZ = absZ
-                    val shouldPing = now - sampleThrottle.lastPingElapsedMs >= CALIBRATION_PING_DEBOUNCE_MS
-                    if (shouldPing) {
-                        sampleThrottle.lastPingElapsedMs = now
-                        BackTapHaptics.triggerCalibrationPing(context)
-                    }
-                    mainHandler.post {
-                        lastRejectionReason = null
-                        liveZ = absZ
-                        lastSpikeZ = absZ
-                        if (shouldPing) {
-                            spikeFlashTick += 1
-                        }
-                    }
-                } else if (rejectionReason != null) {
-                    sampleThrottle.lastUiUpdateMs = now
-                    sampleThrottle.lastPublishedZ = absZ
-                    mainHandler.post {
-                        isSpikeLit = false
-                        lastRejectionReason = rejectionReason
-                        rejectionFlashTick += 1
-                        liveZ = absZ
-                    }
-                } else if (now - sampleThrottle.lastUiUpdateMs >= CALIBRATION_LIVE_Z_THROTTLE_MS &&
-                    absZ != sampleThrottle.lastPublishedZ &&
-                    (absZ == 0f || abs(absZ - sampleThrottle.lastPublishedZ) >= 0.01f)
-                ) {
-                    sampleThrottle.lastUiUpdateMs = now
-                    sampleThrottle.lastPublishedZ = absZ
-                    mainHandler.post {
-                        liveZ = absZ
-                    }
-                }
-            },
-            onDoubleTap = {
-                BackTapHaptics.triggerActionPulse(context)
-                lastRejectionReason = null
-                isTripleTapLit = false
-                doubleTapFlashTick += 1
-            },
-            onTripleTap = {
-                BackTapHaptics.triggerActionPulse(context)
-                lastRejectionReason = null
-                isDoubleTapLit = false
-                tripleTapFlashTick += 1
-            },
-        )
-    }
-
-    LaunchedEffect(threshold) {
-        detector.tapThreshold = threshold
-    }
-
-    LaunchedEffect(waitForTripleTap) {
-        detector.waitForTripleTap = waitForTripleTap
-    }
-
-    DisposableEffect(isActive, detector) {
-        if (isActive) {
-            VeilNotificationListener.setBackTapCalibrationActive(true)
-            detector.start()
-        } else {
-            detector.stop()
-            mainHandler.removeCallbacksAndMessages(null)
-            lastRejectionReason = null
-            VeilNotificationListener.setBackTapCalibrationActive(false)
-        }
-        onDispose {
-            detector.stop()
-            mainHandler.removeCallbacksAndMessages(null)
-            lastRejectionReason = null
-            VeilNotificationListener.setBackTapCalibrationActive(false)
-        }
-    }
-
-    LaunchedEffect(spikeFlashTick) {
-        if (spikeFlashTick > 0) {
-            isSpikeLit = true
-            delay(380L)
-            isSpikeLit = false
-        }
-    }
-
-    LaunchedEffect(rejectionFlashTick) {
-        if (rejectionFlashTick > 0) {
-            delay(900L)
-            lastRejectionReason = null
-        }
-    }
-
-    LaunchedEffect(doubleTapFlashTick) {
-        if (doubleTapFlashTick > 0) {
-            isDoubleTapLit = true
-            delay(950L)
-            isDoubleTapLit = false
-        }
-    }
-
-    LaunchedEffect(tripleTapFlashTick) {
-        if (tripleTapFlashTick > 0) {
-            isTripleTapLit = true
-            delay(950L)
-            isTripleTapLit = false
-        }
-    }
-
-    val veilTheme = LocalVeilTheme.current
-    val gestureSuccessAccent = Color(0xFF4ADE80)
-    val rejectionWarningAccent = Color(0xFFF59E0B)
-    val isGestureSuccessLit = isTripleTapLit || isDoubleTapLit
-    val isRejectionLit = lastRejectionReason != null && !isGestureSuccessLit && !isSpikeLit
-    val activeHighlightColor = when {
-        isGestureSuccessLit -> gestureSuccessAccent
-        isSpikeLit -> accentColor
-        isRejectionLit -> rejectionWarningAccent
-        else -> Color.Transparent
-    }
-    val borderColor by animateColorAsState(
-        targetValue = activeHighlightColor,
-        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-        label = "back_tap_test_border",
-    )
-    val animatedMeterFractionState = animateFloatAsState(
-        targetValue = (liveZ / METER_MAX_MPS2).coerceIn(0f, 1f),
-        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-        label = "back_tap_z_meter",
-    )
-
-    val adaptiveContrast = LocalAdaptiveContrast.current
-    val sensorAvailable = detector.isSensorAvailable
-    val meterCd = stringResource(R.string.cd_back_tap_test_meter)
-    val testAreaShape = RoundedCornerShape(16.dp)
-
-    VeilCard(
-        tier = VeilSurfaceTier.ELEVATED,
-        shape = testAreaShape,
-        wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
-        isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (isSpikeLit || isGestureSuccessLit || isRejectionLit) {
-                    Modifier.border(1.5.dp, borderColor, testAreaShape)
-                } else {
-                    Modifier
-                },
-            )
-            .testTag("setting_back_tap_test_area"),
-    ) {
-        val cardContentColor = LocalContentColor.current
-        val cardMutedColor = cardContentColor.copy(alpha = 0.72f)
-        val isDarkInk = cardContentColor.luminance() < 0.5f
-        val canvasTrackColor = cardContentColor.copy(alpha = if (isDarkInk) 0.14f else 0.10f)
-        val canvasMarkerColor = cardContentColor.copy(alpha = 0.92f)
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    !sensorAvailable -> cardMutedColor.copy(alpha = 0.4f)
-                                    isGestureSuccessLit -> gestureSuccessAccent
-                                    isSpikeLit -> accentColor
-                                    isRejectionLit -> rejectionWarningAccent
-                                    else -> accentColor.copy(alpha = 0.45f)
-                                },
-                            ),
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_back_tap_test_area_title),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = cardContentColor,
-                    )
-                }
-
-                Text(
-                    text = stringResource(
-                        R.string.settings_back_tap_test_peak_readout,
-                        if (isSpikeLit) lastSpikeZ else liveZ,
-                    ),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = when {
-                        isGestureSuccessLit -> gestureSuccessAccent
-                        isSpikeLit -> accentColor
-                        else -> cardMutedColor
-                    },
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .semantics { contentDescription = meterCd },
-            ) {
-                val trackRadius = CornerRadius(size.height / 2f, size.height / 2f)
-                drawRoundRect(
-                    color = canvasTrackColor,
-                    cornerRadius = trackRadius,
-                )
-
-                val fillWidth = (size.width * animatedMeterFractionState.value).coerceAtLeast(0f)
-                if (fillWidth > 0f) {
-                    val fillBrush = Brush.horizontalGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = 0.45f),
-                            if (isGestureSuccessLit) gestureSuccessAccent else accentColor,
-                        ),
-                        startX = 0f,
-                        endX = fillWidth.coerceAtLeast(1f),
-                    )
-                    drawRoundRect(
-                        brush = fillBrush,
-                        size = Size(fillWidth, size.height),
-                        cornerRadius = trackRadius,
-                    )
-                }
-
-                // Crisp threshold marker line at threshold / METER_MAX_MPS2
-                val markerX = (size.width * (threshold / METER_MAX_MPS2).coerceIn(0f, 1f))
-                    .coerceIn(2f, size.width - 2f)
-                drawLine(
-                    color = canvasMarkerColor,
-                    start = Offset(markerX, 0f),
-                    end = Offset(markerX, size.height),
-                    strokeWidth = 2.5.dp.toPx(),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            val statusText = when {
-                !sensorAvailable -> stringResource(R.string.settings_back_tap_test_sensor_unavailable)
-                isTripleTapLit -> stringResource(R.string.settings_back_tap_test_triple_tap_detected)
-                isDoubleTapLit -> stringResource(R.string.settings_back_tap_test_double_tap_detected)
-                isSpikeLit -> stringResource(R.string.settings_back_tap_test_spike_detected, lastSpikeZ)
-                lastRejectionReason != null -> stringResource(
-                    R.string.settings_back_tap_test_rejected,
-                    lastRejectionReason.orEmpty(),
-                )
-                else -> stringResource(R.string.settings_back_tap_test_area_hint, threshold)
-            }
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.bodySmall,
-                color = when {
-                    isGestureSuccessLit -> gestureSuccessAccent
-                    isSpikeLit -> accentColor
-                    isRejectionLit -> rejectionWarningAccent
-                    else -> cardMutedColor
-                },
-                modifier = Modifier.testTag("setting_back_tap_test_status"),
-            )
-    }
-}
-
-@Composable
 private fun BackTapSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    accentColor: Color,
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
 ) {

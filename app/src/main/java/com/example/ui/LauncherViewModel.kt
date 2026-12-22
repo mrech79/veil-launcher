@@ -4375,8 +4375,16 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setBackTapEnabled(enabled) }
     }
 
-    fun setBackTapThreshold(threshold: Float) {
-        viewModelScope.launch { prefsRepository.setBackTapThreshold(threshold) }
+    fun setBackTapTolerance(toleranceKey: String) {
+        viewModelScope.launch { prefsRepository.setBackTapTolerance(toleranceKey) }
+    }
+
+    fun setBackTapDoubleProfile(profile: com.example.model.BackTapCalibrationProfile?) {
+        viewModelScope.launch { prefsRepository.setBackTapDoubleProfile(profile) }
+    }
+
+    fun setBackTapTripleProfile(profile: com.example.model.BackTapCalibrationProfile?) {
+        viewModelScope.launch { prefsRepository.setBackTapTripleProfile(profile) }
     }
 
     fun setBackTapDoubleAction(action: String) {

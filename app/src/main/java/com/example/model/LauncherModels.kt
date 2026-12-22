@@ -773,14 +773,94 @@ object BackTapAction {
     )
 }
 
+enum class BackTapTolerance(
+    val key: String,
+    val peakFloorFactor: Float,
+    val timingMarginFraction: Float,
+    val pulseWidthMarginFactor: Float,
+    val quietGapMarginFactor: Float,
+    val jerkFloorFactor: Float,
+    val gyroCeilingRadPerSec: Float,
+    val zDominanceRatio: Float,
+) {
+    STRICT(
+        key = "strict",
+        peakFloorFactor = 0.88f,
+        timingMarginFraction = 0.15f,
+        pulseWidthMarginFactor = 1.25f,
+        quietGapMarginFactor = 0.85f,
+        jerkFloorFactor = 0.85f,
+        gyroCeilingRadPerSec = 2.2f,
+        zDominanceRatio = 1.15f,
+    ),
+    BALANCED(
+        key = "balanced",
+        peakFloorFactor = 0.78f,
+        timingMarginFraction = 0.25f,
+        pulseWidthMarginFactor = 1.45f,
+        quietGapMarginFactor = 0.70f,
+        jerkFloorFactor = 0.72f,
+        gyroCeilingRadPerSec = 2.9f,
+        zDominanceRatio = 1.05f,
+    ),
+    RELAXED(
+        key = "relaxed",
+        peakFloorFactor = 0.68f,
+        timingMarginFraction = 0.35f,
+        pulseWidthMarginFactor = 1.70f,
+        quietGapMarginFactor = 0.55f,
+        jerkFloorFactor = 0.58f,
+        gyroCeilingRadPerSec = 3.5f,
+        zDominanceRatio = 0.92f,
+    );
+
+    companion object {
+        val allKeys: List<String> = entries.map { it.key }
+
+        fun fromKey(key: String?): BackTapTolerance =
+            entries.firstOrNull { it.key == key } ?: BALANCED
+    }
+}
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class BackTapCalibrationProfile(
+    val tapCount: Int,
+    val tapPeaksMps2: List<Float>,
+    val avgPeakMps2: Float,
+    val minPeakMps2: Float,
+    val avgIntervalMs: Float,
+    val avgPulseWidthMs: Float,
+    val avgQuietGapMs: Float,
+    val avgJerkMps3: Float,
+    val calibratedAtMs: Long = 0L,
+) {
+    fun isValidFor(expectedTapCount: Int): Boolean {
+        return tapCount == expectedTapCount &&
+            tapPeaksMps2.size == expectedTapCount &&
+            tapPeaksMps2.all { it.isFinite() && it > 0.5f && it <= 60f } &&
+            avgPeakMps2.isFinite() && avgPeakMps2 > 0.5f &&
+            minPeakMps2.isFinite() && minPeakMps2 > 0.5f &&
+            avgIntervalMs.isFinite() && avgIntervalMs in 80f..700f &&
+            avgPulseWidthMs.isFinite() && avgPulseWidthMs in 8f..200f &&
+            avgQuietGapMs.isFinite() && avgQuietGapMs in 5f..600f &&
+            avgJerkMps3.isFinite() && avgJerkMps3 > 10f
+    }
+}
+
 object BackTapDefaults {
     const val DEFAULT_ENABLED = false
-    const val DEFAULT_THRESHOLD = 2.8f
-    const val MIN_THRESHOLD = 1.5f
-    const val MAX_THRESHOLD = 8.0f
+    const val DEFAULT_TOLERANCE = "balanced"
     const val DEFAULT_HAPTIC_ENABLED = true
     const val DEFAULT_DOUBLE_ACTION = BackTapAction.TOGGLE_FLASHLIGHT
     const val DEFAULT_TRIPLE_ACTION = BackTapAction.NONE
+
+    // Safe built-in fallback baseline when a gesture has not been calibrated yet
+    const val DEFAULT_PEAK_BASELINE_MPS2 = 3.6f
+    const val DEFAULT_INTERVAL_MS = 260f
+    const val DEFAULT_PULSE_WIDTH_MS = 85f
+    const val DEFAULT_QUIET_GAP_MS = 28f
+    const val DEFAULT_JERK_MPS3 = 115f
 }
 
 object ContactBubbleFilterMode {
@@ -1028,7 +1108,9 @@ data class LauncherPreferences(
     val wallpaperHubState: WallpaperHubState = WallpaperHubState(),
     val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
     val backTapEnabled: Boolean = BackTapDefaults.DEFAULT_ENABLED,
-    val backTapThreshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
+    val backTapTolerance: String = BackTapDefaults.DEFAULT_TOLERANCE,
+    val backTapDoubleProfile: BackTapCalibrationProfile? = null,
+    val backTapTripleProfile: BackTapCalibrationProfile? = null,
     val backTapDoubleAction: String = BackTapDefaults.DEFAULT_DOUBLE_ACTION,
     val backTapDoubleAppPackage: String? = null,
     val backTapTripleAction: String = BackTapDefaults.DEFAULT_TRIPLE_ACTION,
@@ -1152,7 +1234,9 @@ data class LauncherBackupSnapshot(
     val wallpaperHubState: WallpaperHubState = WallpaperHubState(),
     val homeDoubleTapAction: String = HomeDoubleTapAction.LOCK_SCREEN,
     val backTapEnabled: Boolean = BackTapDefaults.DEFAULT_ENABLED,
-    val backTapThreshold: Float = BackTapDefaults.DEFAULT_THRESHOLD,
+    val backTapTolerance: String = BackTapDefaults.DEFAULT_TOLERANCE,
+    val backTapDoubleProfile: BackTapCalibrationProfile? = null,
+    val backTapTripleProfile: BackTapCalibrationProfile? = null,
     val backTapDoubleAction: String = BackTapDefaults.DEFAULT_DOUBLE_ACTION,
     val backTapDoubleAppPackage: String? = null,
     val backTapTripleAction: String = BackTapDefaults.DEFAULT_TRIPLE_ACTION,

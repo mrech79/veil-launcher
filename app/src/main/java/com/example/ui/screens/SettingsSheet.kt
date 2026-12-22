@@ -166,6 +166,8 @@ import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
 import com.example.model.BackTapAction
+import com.example.model.BackTapCalibrationProfile
+import com.example.model.BackTapTolerance
 import com.example.model.ContactBubbleFilterMode
 import com.example.model.EdgePanelDefaults
 import com.example.model.FolderIconKey
@@ -181,6 +183,7 @@ import com.example.model.VeilOrbSpecialActions
 import java.text.NumberFormat
 import java.util.Locale
 import com.example.ui.components.ActionButtonSettingsContent
+import com.example.ui.components.BackTapCalibrationDialog
 import com.example.ui.components.BackTapSettingsContent
 import com.example.ui.components.FolderVectorGlyph
 import com.example.ui.components.MonochromeAppIcon
@@ -221,6 +224,8 @@ private sealed interface SettingsSubDialog {
     data object PickSelectedContacts : SettingsSubDialog
     data object PickBackTapDoubleApp : SettingsSubDialog
     data object PickBackTapTripleApp : SettingsSubDialog
+    data object RegisterBackTapDouble : SettingsSubDialog
+    data object RegisterBackTapTriple : SettingsSubDialog
 }
 
 data class PendingFolderWidgetReplace(
@@ -297,7 +302,9 @@ fun SettingsBottomSheet(
     onSetEdgePanelApps: (List<String>) -> Unit = {},
     onSetHomeDoubleTapAction: (String) -> Unit = {},
     onSetBackTapEnabled: (Boolean) -> Unit = {},
-    onSetBackTapThreshold: (Float) -> Unit = {},
+    onSetBackTapTolerance: (String) -> Unit = {},
+    onSetBackTapDoubleProfile: (BackTapCalibrationProfile?) -> Unit = {},
+    onSetBackTapTripleProfile: (BackTapCalibrationProfile?) -> Unit = {},
     onSetBackTapDoubleAction: (String) -> Unit = {},
     onSetBackTapDoubleAppPackage: (String?) -> Unit = {},
     onSetBackTapTripleAction: (String) -> Unit = {},
@@ -769,12 +776,14 @@ fun SettingsBottomSheet(
     // Group 3.5 labels: Back Tap Gesture
     val backTapGroupTitle = stringResource(R.string.settings_group_back_tap)
     val backTapEnabledTitle = stringResource(R.string.settings_back_tap_enabled_title)
-    val backTapThresholdTitle = stringResource(R.string.settings_back_tap_threshold_title)
+    val backTapCalibrationTitle = stringResource(R.string.settings_back_tap_calibration_title)
+    val backTapToleranceTitle = stringResource(R.string.settings_back_tap_tolerance_title)
     val backTapMatch = matchesFilter(
         trimmedQuery,
         backTapGroupTitle,
         backTapEnabledTitle,
-        backTapThresholdTitle,
+        backTapCalibrationTitle,
+        backTapToleranceTitle,
         "back tap",
         "back-tap",
         "quick tap",
@@ -783,8 +792,11 @@ fun SettingsBottomSheet(
         "triple-tap",
         "gesture",
         "gestures",
-        "sensitivity",
-        "threshold",
+        "register",
+        "tolerance",
+        "strict",
+        "balanced",
+        "relaxed",
         "calibrate",
         "calibration",
         "case",
@@ -1479,6 +1491,14 @@ fun SettingsBottomSheet(
                 // 3.5) Back Tap Gesture
                 if (showGroupBackTap) {
                     val isExpanded = isSearching || SettingsGroupId.BACK_TAP in expandedGroups
+                    val resolvedTolerance = BackTapTolerance.fromKey(state.preferences.backTapTolerance)
+                    val toleranceLabel = stringResource(
+                        when (resolvedTolerance) {
+                            BackTapTolerance.STRICT -> R.string.settings_back_tap_tolerance_strict
+                            BackTapTolerance.BALANCED -> R.string.settings_back_tap_tolerance_balanced
+                            BackTapTolerance.RELAXED -> R.string.settings_back_tap_tolerance_relaxed
+                        },
+                    )
                     val doubleLabel = backTapSummaryActionLabel(
                         action = state.preferences.backTapDoubleAction,
                         appPackage = state.preferences.backTapDoubleAppPackage,
@@ -1492,7 +1512,7 @@ fun SettingsBottomSheet(
                     val backTapSummary = if (state.preferences.backTapEnabled) {
                         stringResource(
                             R.string.settings_back_tap_summary_on,
-                            state.preferences.backTapThreshold,
+                            toleranceLabel,
                             doubleLabel,
                             tripleLabel,
                         )
@@ -1510,19 +1530,24 @@ fun SettingsBottomSheet(
                     ) {
                         BackTapSettingsContent(
                             enabled = state.preferences.backTapEnabled,
-                            threshold = state.preferences.backTapThreshold,
+                            tolerance = resolvedTolerance,
+                            doubleProfile = state.preferences.backTapDoubleProfile,
+                            tripleProfile = state.preferences.backTapTripleProfile,
                             doubleAction = state.preferences.backTapDoubleAction,
                             doubleAppPackage = state.preferences.backTapDoubleAppPackage,
                             tripleAction = state.preferences.backTapTripleAction,
                             tripleAppPackage = state.preferences.backTapTripleAppPackage,
                             hapticEnabled = state.preferences.backTapHapticEnabled,
                             hasNotificationListenerAccess = state.hasNotificationListenerAccess,
-                            isCalibrationVisible = state.isSettingsOpen && isExpanded,
                             allApps = allApps,
                             useMonochromeIcons = state.preferences.useMonochromeIcons,
                             appPackIcons = state.appPackIcons,
                             onSetEnabled = onSetBackTapEnabled,
-                            onSetThreshold = onSetBackTapThreshold,
+                            onSetTolerance = { selected -> onSetBackTapTolerance(selected.key) },
+                            onRegisterDoubleTap = { subDialog = SettingsSubDialog.RegisterBackTapDouble },
+                            onResetDoubleTapProfile = { onSetBackTapDoubleProfile(null) },
+                            onRegisterTripleTap = { subDialog = SettingsSubDialog.RegisterBackTapTriple },
+                            onResetTripleTapProfile = { onSetBackTapTripleProfile(null) },
                             onSetDoubleAction = onSetBackTapDoubleAction,
                             onPickDoubleApp = { subDialog = SettingsSubDialog.PickBackTapDoubleApp },
                             onSetTripleAction = onSetBackTapTripleAction,
@@ -2591,6 +2616,22 @@ fun SettingsBottomSheet(
                     }
                     subDialog = null
                 },
+            )
+        }
+        SettingsSubDialog.RegisterBackTapDouble -> {
+            BackTapCalibrationDialog(
+                targetTapCount = 2,
+                tolerance = BackTapTolerance.fromKey(state.preferences.backTapTolerance),
+                onSaveProfile = onSetBackTapDoubleProfile,
+                onDismiss = { subDialog = null },
+            )
+        }
+        SettingsSubDialog.RegisterBackTapTriple -> {
+            BackTapCalibrationDialog(
+                targetTapCount = 3,
+                tolerance = BackTapTolerance.fromKey(state.preferences.backTapTolerance),
+                onSaveProfile = onSetBackTapTripleProfile,
+                onDismiss = { subDialog = null },
             )
         }
         null -> Unit
