@@ -1633,44 +1633,6 @@ fun HomeScreen(
                     )
                 }
 
-                // 4) Empty home hint when nothing is placed besides optional header
-                val hasFavoritesOrFolders = state.favoriteApps.isNotEmpty() || desktopFolders.isNotEmpty()
-                if (!hasFavoritesOrFolders && !hasBuiltInHeader && state.preferences.headerWidgets.isEmpty()) {
-                    Column(
-                        horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 460.dp)
-                            .align(Alignment.CenterStart),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.empty_home_title),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = resolveSmartDesktopFontWeight(
-                                    VeilSilver,
-                                    MaterialTheme.typography.titleMedium.fontWeight,
-                                ),
-                                shadow = resolveSmartDesktopTextShadow(VeilSilver),
-                            ),
-                            color = VeilSilver,
-                            textAlign = if (isRightAligned) TextAlign.End else TextAlign.Start,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.empty_home_hint),
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = resolveSmartDesktopFontWeight(
-                                    VeilMutedSilver,
-                                    MaterialTheme.typography.bodyMedium.fontWeight,
-                                ),
-                                shadow = resolveSmartDesktopTextShadow(VeilMutedSilver),
-                            ),
-                            color = VeilMutedSilver,
-                            textAlign = if (isRightAligned) TextAlign.End else TextAlign.Start,
-                        )
-                    }
-                }
-
                 val unreadMessages = state.unreadMessagesByBadgeKey
                 val showFullPreview = state.preferences.notificationPreviewPrivacy == NotificationPreviewPrivacy.FULL
 
