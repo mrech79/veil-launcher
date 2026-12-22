@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatAlignLeft
 import androidx.compose.material.icons.outlined.FormatAlignRight
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.rounded.Close
@@ -60,6 +61,7 @@ import com.example.R
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
+import com.example.model.ClockTimeColorMode
 import com.example.model.ClockWidgetDefaults
 import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
@@ -89,6 +91,7 @@ private data class ResolvedWidgetStyleState(
     val secondaryFontFamily: String,
     val textAlignment: String,
     val fontScale: Float,
+    val clockTimeColorMode: String,
 )
 
 private fun defaultBackgroundModeFor(
@@ -122,6 +125,7 @@ private fun resolveTargetWidgetStyleState(
             ClockWidgetDefaults.MIN_FONT_SCALE,
             ClockWidgetDefaults.MAX_FONT_SCALE,
         ),
+        clockTimeColorMode = ClockTimeColorMode.normalize(prefs.clockTimeColorMode),
     )
 
     is WidgetSettingsTarget.BuiltInHeaderStackPage -> {
@@ -140,6 +144,7 @@ private fun resolveTargetWidgetStyleState(
                 ClockWidgetDefaults.MIN_FONT_SCALE,
                 ClockWidgetDefaults.MAX_FONT_SCALE,
             ),
+            clockTimeColorMode = ClockTimeColorMode.normalize(page.clockTimeColorMode ?: prefs.clockTimeColorMode),
         )
     }
 
@@ -172,6 +177,9 @@ private fun resolveTargetWidgetStyleState(
                 ?: prefs.clockTextAlignment,
             fontScale = (page.fontScale ?: slot.fontScale ?: ClockWidgetDefaults.DEFAULT_FONT_SCALE)
                 .coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE),
+            clockTimeColorMode = ClockTimeColorMode.normalize(
+                page.clockTimeColorMode ?: slot.clockTimeColorMode ?: prefs.clockTimeColorMode,
+            ),
         )
     }
 
@@ -205,6 +213,9 @@ private fun resolveTargetWidgetStyleState(
                 ?: prefs.clockTextAlignment,
             fontScale = (page.fontScale ?: slot.fontScale ?: ClockWidgetDefaults.DEFAULT_FONT_SCALE)
                 .coerceIn(ClockWidgetDefaults.MIN_FONT_SCALE, ClockWidgetDefaults.MAX_FONT_SCALE),
+            clockTimeColorMode = ClockTimeColorMode.normalize(
+                page.clockTimeColorMode ?: slot.clockTimeColorMode ?: prefs.clockTimeColorMode,
+            ),
         )
     }
 }
@@ -226,6 +237,7 @@ private fun widgetTitleFor(builtInId: String, clockStyleId: String): String = wh
         ClockStyleId.FLIP_FORECAST_CARD -> stringResource(R.string.clock_style_flip_forecast)
         ClockStyleId.CONVEX_FLIP_GLASS_CARD -> stringResource(R.string.clock_style_convex_flip_glass)
         ClockStyleId.STACKED_SOFT -> stringResource(R.string.clock_style_stacked_soft)
+        ClockStyleId.STACKED_OVERLAP -> stringResource(R.string.clock_style_stacked_overlap)
         ClockStyleId.CURSIVE -> stringResource(R.string.clock_style_cursive)
         ClockStyleId.BOLD_BLOCK -> stringResource(R.string.clock_style_bold_block)
         ClockStyleId.HANDWRITTEN -> stringResource(R.string.clock_style_handwritten)
@@ -246,6 +258,7 @@ fun VeilWidgetSettingsSheet(
         secondaryFontFamily: String?,
         textAlignment: String?,
         fontScale: Float?,
+        clockTimeColorMode: String?,
     ) -> Unit,
     onSetShowWeatherCityName: (Boolean) -> Unit = {},
     onSetShowWeatherTopScrim: (Boolean) -> Unit = {},
@@ -300,6 +313,8 @@ fun VeilWidgetSettingsSheet(
         val supportsPrimaryFont = isClockWidget ||
             activeStyle.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
             isCompactHeroWidget
+        val isStackedOverlapClockStyle = isClockWidget &&
+            activeStyle.clockStyleId == ClockStyleId.STACKED_OVERLAP
         val supportsTextAlignment = (isClockWidget && !isGlassClockStyle) ||
             activeStyle.builtInId == BuiltInWidgetId.WEATHER
 
@@ -460,6 +475,7 @@ fun VeilWidgetSettingsSheet(
                                     textAlignment = activeStyle.textAlignment,
                                     previewScale = if (isClockWidget) 0.72f else 0.86f,
                                     fontScale = activeStyle.fontScale,
+                                    clockTimeColorMode = activeStyle.clockTimeColorMode,
                                 )
                             }
 
@@ -468,7 +484,18 @@ fun VeilWidgetSettingsSheet(
                                 WidgetBackgroundStyleSelector(
                                     selectedMode = activeStyle.backgroundMode,
                                     onSelectMode = { mode ->
-                                        onUpdateStyle(activeTarget, null, mode, null, null, null, null, null)
+                                        onUpdateStyle(activeTarget, null, mode, null, null, null, null, null, null)
+                                    },
+                                )
+                            }
+
+                            if (isStackedOverlapClockStyle) {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                ClockTimeColorModeSelector(
+                                    selectedMode = activeStyle.clockTimeColorMode,
+                                    accentColor = accentColor,
+                                    onSelectMode = { mode ->
+                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, mode)
                                     },
                                 )
                             }
@@ -518,7 +545,7 @@ fun VeilWidgetSettingsSheet(
                                         onValueChange = { raw ->
                                             val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
                                                 .coerceIn(0f, 1f)
-                                            onUpdateStyle(activeTarget, null, null, snapped, null, null, null, null)
+                                            onUpdateStyle(activeTarget, null, null, snapped, null, null, null, null, null)
                                         },
                                         valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
                                         steps = 19,
@@ -541,7 +568,7 @@ fun VeilWidgetSettingsSheet(
                                     selectedAlignment = activeStyle.textAlignment,
                                     accentColor = accentColor,
                                     onSelectAlignment = { alignment ->
-                                        onUpdateStyle(activeTarget, null, null, null, null, null, alignment, null)
+                                        onUpdateStyle(activeTarget, null, null, null, null, null, alignment, null, null)
                                     },
                                 )
                             }
@@ -789,6 +816,87 @@ private fun WidgetTextAlignmentSelector(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) accentColor else mutedColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) accentColor else contentColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClockTimeColorModeSelector(
+    selectedMode: String,
+    accentColor: Color,
+    onSelectMode: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val containerTintColor = contentColor.copy(alpha = 0.08f)
+    val options = listOf(
+        Triple(
+            ClockTimeColorMode.DEFAULT,
+            stringResource(R.string.clock_time_color_mode_default),
+            Icons.Outlined.Palette,
+        ),
+        Triple(
+            ClockTimeColorMode.DYNAMIC,
+            stringResource(R.string.clock_time_color_mode_dynamic),
+            Icons.Outlined.Wallpaper,
+        ),
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.clock_time_color_mode_label),
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor,
+        )
+        Text(
+            text = stringResource(R.string.clock_time_color_mode_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = mutedColor,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            options.forEach { (mode, label, icon) ->
+                val selected = selectedMode == mode
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) accentColor.copy(alpha = 0.20f) else containerTintColor,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) accentColor else hairlineStrongColor,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectMode(mode) }
+                        .testTag("clock_time_color_mode_$mode"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                     ) {
                         Icon(
                             imageVector = icon,

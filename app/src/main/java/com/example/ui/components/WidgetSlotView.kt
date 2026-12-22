@@ -103,6 +103,7 @@ import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
+import com.example.model.ClockTimeColorMode
 import com.example.model.ClockWidgetDefaults
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
@@ -172,6 +173,7 @@ fun WidgetSlotView(
     ordinalDateText: String = shortDateText,
     nextAlarmText: String? = null,
     clockStyleId: String = ClockStyleId.MINIMAL,
+    clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
@@ -577,6 +579,7 @@ fun WidgetSlotView(
                                 ordinalDateText = ordinalDateText,
                                 nextAlarmText = nextAlarmText,
                                 clockStyleId = clockStyleId,
+                                clockTimeColorMode = slot.clockTimeColorMode ?: clockTimeColorMode,
                                 clockPrimaryFontFamily = clockPrimaryFontFamily,
                                 clockSecondaryFontFamily = clockSecondaryFontFamily,
                                 clockTextAlignment = clockTextAlignment,
@@ -622,6 +625,7 @@ fun WidgetSlotView(
                             ordinalDateText = ordinalDateText,
                             nextAlarmText = nextAlarmText,
                             clockStyleId = clockStyleId,
+                            clockTimeColorMode = slot.clockTimeColorMode ?: clockTimeColorMode,
                             clockPrimaryFontFamily = clockPrimaryFontFamily,
                             clockSecondaryFontFamily = clockSecondaryFontFamily,
                             clockTextAlignment = clockTextAlignment,
@@ -1131,6 +1135,7 @@ fun SingleWidgetPageContent(
     ordinalDateText: String = shortDateText,
     nextAlarmText: String? = null,
     clockStyleId: String = ClockStyleId.MINIMAL,
+    clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
@@ -1192,6 +1197,7 @@ fun SingleWidgetPageContent(
             ordinalDateText = ordinalDateText,
             nextAlarmText = nextAlarmText,
             clockStyleId = page.clockStyleId ?: clockStyleId,
+            clockTimeColorMode = page.clockTimeColorMode ?: clockTimeColorMode,
             clockPrimaryFontFamily = page.primaryFontFamily ?: clockPrimaryFontFamily,
             clockSecondaryFontFamily = page.secondaryFontFamily ?: clockSecondaryFontFamily,
             clockTextAlignment = page.textAlignment ?: clockTextAlignment,
@@ -1366,6 +1372,7 @@ private fun BuiltInMinimalWidgetCard(
     ordinalDateText: String = shortDateText,
     nextAlarmText: String?,
     clockStyleId: String,
+    clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     clockPrimaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockSecondaryFontFamily: String = ClockFontFamilyId.PRESET,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
@@ -1438,6 +1445,8 @@ private fun BuiltInMinimalWidgetCard(
     val isForecastCardStyle = clockStyleId == ClockStyleId.ANALOG_FORECAST_CARD ||
         clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
         clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
+    val isSelfContainedClockStyle = isForecastCardStyle ||
+        clockStyleId == ClockStyleId.STACKED_OVERLAP
     val isCompactHeroWidget = builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
         builtInId == BuiltInWidgetId.COMPACT_DAY_HERO ||
         builtInId == BuiltInWidgetId.COMPACT_TIME_HERO
@@ -1499,6 +1508,7 @@ private fun BuiltInMinimalWidgetCard(
                 BuiltInWidgetId.CLOCK -> {
                     StyledClockContent(
                         clockStyleId = clockStyleId,
+                        clockTimeColorMode = clockTimeColorMode,
                         timeText = timeText,
                         dateText = dateText,
                         weekdayShortText = weekdayShortText,
@@ -1768,6 +1778,7 @@ private fun BuiltInMinimalWidgetCard(
                     ) {
                         StyledClockContent(
                             clockStyleId = clockStyleId,
+                            clockTimeColorMode = clockTimeColorMode,
                             timeText = timeText,
                             dateText = dateText,
                             weekdayShortText = weekdayShortText,
@@ -1802,7 +1813,7 @@ private fun BuiltInMinimalWidgetCard(
                             isOverWallpaper = !compact,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        if (!isForecastCardStyle) {
+                        if (!isSelfContainedClockStyle) {
                             Spacer(modifier = Modifier.height(6.dp))
                             WeatherInlineSummaryRow(
                                 weatherState = weatherState,

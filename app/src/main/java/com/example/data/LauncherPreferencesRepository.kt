@@ -20,6 +20,7 @@ import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
 import com.example.ui.theme.GlobalFontFamilyId
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
+import com.example.model.ClockTimeColorMode
 import com.example.model.ClockWidgetDefaults
 import com.example.model.ContactBubbleFilterMode
 import com.example.model.CustomAppIconOverride
@@ -116,6 +117,7 @@ class LauncherPreferencesRepository(
         val SHOW_BUILTIN_CLOCK = booleanPreferencesKey("show_builtin_clock")
         val SHOW_BUILTIN_WEATHER = booleanPreferencesKey("show_builtin_weather")
         val CLOCK_STYLE_ID = stringPreferencesKey("clock_style_id")
+        val CLOCK_TIME_COLOR_MODE = stringPreferencesKey("clock_time_color_mode")
         val SHOW_CLOCK_ALARM = booleanPreferencesKey("show_clock_alarm")
         val SHOW_CLOCK_BATTERY = booleanPreferencesKey("show_clock_battery")
         val HEADER_TOP_OFFSET_DP = floatPreferencesKey("header_top_offset_dp")
@@ -245,16 +247,27 @@ class LauncherPreferencesRepository(
             runCatching { widgetListAdapter.fromJson(json) }.getOrNull()
         }.orEmpty().map { slot ->
             val normalizedStyle = ClockStyleId.normalizeOptionalStyleId(slot.clockStyleId)
+            val normalizedColorMode = slot.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) }
             val normalizedStack = slot.stackedItems.map { page ->
-                page.copy(clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId))
+                page.copy(
+                    clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
+                    clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
+                )
             }
-            slot.copy(clockStyleId = normalizedStyle, stackedItems = normalizedStack)
+            slot.copy(
+                clockStyleId = normalizedStyle,
+                clockTimeColorMode = normalizedColorMode,
+                stackedItems = normalizedStack,
+            )
         }
 
         val builtInStack = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let { json ->
             runCatching { stackedPageListAdapter.fromJson(json) }.getOrNull()
         }.orEmpty().map { page ->
-            page.copy(clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId))
+            page.copy(
+                clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
+                clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
+            )
         }
 
         val customAppLabels = prefs[Keys.CUSTOM_APP_LABELS_JSON]?.let { json ->
@@ -276,6 +289,7 @@ class LauncherPreferencesRepository(
         val rawClockStyle = prefs[Keys.CLOCK_STYLE_ID]
         val wasLegacyGhostBlock = rawClockStyle == ClockStyleId.LEGACY_GHOST_BLOCK
         val clockStyle = ClockStyleId.resolveActiveStyleId(rawClockStyle)
+        val clockTimeColorMode = ClockTimeColorMode.normalize(prefs[Keys.CLOCK_TIME_COLOR_MODE])
         val rawClockDarkTranslucent = prefs[Keys.CLOCK_DARK_TRANSLUCENT] ?: wasLegacyGhostBlock
         val storedWidgetAppearanceMode = prefs[Keys.WIDGET_APPEARANCE_MODE]
             ?.takeIf { it in WidgetAppearanceMode.allModes }
@@ -348,6 +362,7 @@ class LauncherPreferencesRepository(
             showBuiltInClock = prefs[Keys.SHOW_BUILTIN_CLOCK] ?: true,
             showBuiltInWeather = prefs[Keys.SHOW_BUILTIN_WEATHER] ?: true,
             clockStyleId = clockStyle,
+            clockTimeColorMode = clockTimeColorMode,
             showClockAlarm = prefs[Keys.SHOW_CLOCK_ALARM] ?: true,
             showClockBattery = prefs[Keys.SHOW_CLOCK_BATTERY] ?: true,
             headerTopOffsetDp = (prefs[Keys.HEADER_TOP_OFFSET_DP] ?: 0f).coerceIn(-160f, 960f),
@@ -646,6 +661,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.SHOW_BUILTIN_CLOCK] = true
             prefs[Keys.SHOW_BUILTIN_WEATHER] = true
             prefs[Keys.CLOCK_STYLE_ID] = ClockStyleId.STACKED_SOFT
+            prefs[Keys.CLOCK_TIME_COLOR_MODE] = ClockTimeColorMode.DEFAULT
             prefs[Keys.SHOW_CLOCK_ALARM] = true
             prefs[Keys.SHOW_CLOCK_BATTERY] = true
             prefs[Keys.BUILTIN_HEADER_STACKABLE] = true
@@ -686,6 +702,7 @@ class LauncherPreferencesRepository(
             showBuiltInClock = current.showBuiltInClock,
             showBuiltInWeather = current.showBuiltInWeather,
             clockStyleId = current.clockStyleId,
+            clockTimeColorMode = current.clockTimeColorMode,
             showClockAlarm = current.showClockAlarm,
             showClockBattery = current.showClockBattery,
             headerTopOffsetDp = current.headerTopOffsetDp,
@@ -818,13 +835,20 @@ class LauncherPreferencesRepository(
             val normalizedHeaderWidgets = parsed.headerWidgets.map { slot ->
                 slot.copy(
                     clockStyleId = ClockStyleId.normalizeOptionalStyleId(slot.clockStyleId),
+                    clockTimeColorMode = slot.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
                     stackedItems = slot.stackedItems.map { page ->
-                        page.copy(clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId))
+                        page.copy(
+                            clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
+                            clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
+                        )
                     },
                 )
             }
             val normalizedBuiltInStack = parsed.builtInHeaderStackedPages.map { page ->
-                page.copy(clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId))
+                page.copy(
+                    clockStyleId = ClockStyleId.normalizeOptionalStyleId(page.clockStyleId),
+                    clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
+                )
             }
             prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(normalizedHeaderWidgets)
             prefs[Keys.BUILTIN_HEADER_STACK_JSON] = stackedPageListAdapter.toJson(normalizedBuiltInStack)
@@ -833,6 +857,7 @@ class LauncherPreferencesRepository(
             prefs[Keys.SHOW_BUILTIN_WEATHER] = parsed.showBuiltInWeather
             val importedLegacyGhost = parsed.clockStyleId == ClockStyleId.LEGACY_GHOST_BLOCK
             prefs[Keys.CLOCK_STYLE_ID] = ClockStyleId.resolveActiveStyleId(parsed.clockStyleId)
+            prefs[Keys.CLOCK_TIME_COLOR_MODE] = ClockTimeColorMode.normalize(parsed.clockTimeColorMode)
             prefs[Keys.SHOW_CLOCK_ALARM] = parsed.showClockAlarm
             prefs[Keys.SHOW_CLOCK_BATTERY] = parsed.showClockBattery
             prefs[Keys.HEADER_TOP_OFFSET_DP] = parsed.headerTopOffsetDp.coerceIn(-160f, 960f)
@@ -1111,6 +1136,13 @@ class LauncherPreferencesRepository(
         }
     }
 
+    suspend fun setClockTimeColorMode(mode: String) {
+        val safe = ClockTimeColorMode.normalize(mode)
+        context.launcherDataStore.edit {
+            it[Keys.CLOCK_TIME_COLOR_MODE] = safe
+        }
+    }
+
     suspend fun setGlobalFontFamily(fontFamily: String) {
         val safe = fontFamily.takeIf { it in GlobalFontFamilyId.allNames }
             ?: GlobalFontFamilyId.GOOGLE_SANS
@@ -1250,6 +1282,7 @@ class LauncherPreferencesRepository(
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
         fontScale: Float? = null,
+        clockTimeColorMode: String? = null,
     ): StackedWidgetPage {
         val safeStyle = clockStyleId?.let { ClockStyleId.resolveActiveStyleId(it) }
         val safeBg = backgroundMode?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
@@ -1270,6 +1303,7 @@ class LauncherPreferencesRepository(
                 ClockWidgetDefaults.MAX_FONT_SCALE,
             )
         }
+        val safeColorMode = clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) }
         return page.copy(
             clockStyleId = safeStyle ?: page.clockStyleId,
             backgroundMode = safeBg ?: page.backgroundMode,
@@ -1278,6 +1312,7 @@ class LauncherPreferencesRepository(
             secondaryFontFamily = safeSecondary ?: page.secondaryFontFamily,
             textAlignment = safeAlign ?: page.textAlignment,
             fontScale = safeFontScale ?: page.fontScale,
+            clockTimeColorMode = safeColorMode ?: page.clockTimeColorMode,
         )
     }
 
@@ -1291,6 +1326,7 @@ class LauncherPreferencesRepository(
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
         fontScale: Float? = null,
+        clockTimeColorMode: String? = null,
     ): WidgetSlotConfig {
         val pages = slot.resolvedPages()
         val targetIndex = if (pageId != null) {
@@ -1309,6 +1345,7 @@ class LauncherPreferencesRepository(
                     secondaryFontFamily = secondaryFontFamily,
                     textAlignment = textAlignment,
                     fontScale = fontScale,
+                    clockTimeColorMode = clockTimeColorMode,
                 )
             } else {
                 p
@@ -1323,6 +1360,7 @@ class LauncherPreferencesRepository(
             secondaryFontFamily = head.secondaryFontFamily,
             textAlignment = head.textAlignment,
             fontScale = head.fontScale,
+            clockTimeColorMode = head.clockTimeColorMode,
             stackedItems = if (slot.stackedItems.isNotEmpty()) updatedPages else emptyList(),
         )
     }
@@ -1337,6 +1375,7 @@ class LauncherPreferencesRepository(
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
         fontScale: Float? = null,
+        clockTimeColorMode: String? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
@@ -1353,6 +1392,7 @@ class LauncherPreferencesRepository(
                         secondaryFontFamily = secondaryFontFamily,
                         textAlignment = textAlignment,
                         fontScale = fontScale,
+                        clockTimeColorMode = clockTimeColorMode,
                     )
                 } else {
                     slot
@@ -1371,6 +1411,7 @@ class LauncherPreferencesRepository(
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
         fontScale: Float? = null,
+        clockTimeColorMode: String? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let {
@@ -1386,6 +1427,7 @@ class LauncherPreferencesRepository(
                         secondaryFontFamily = secondaryFontFamily,
                         textAlignment = textAlignment,
                         fontScale = fontScale,
+                        clockTimeColorMode = clockTimeColorMode,
                     )
                 } else {
                     page
@@ -1405,6 +1447,7 @@ class LauncherPreferencesRepository(
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
         fontScale: Float? = null,
+        clockTimeColorMode: String? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.FOLDERS_JSON]?.let {
@@ -1423,6 +1466,7 @@ class LauncherPreferencesRepository(
                             secondaryFontFamily = secondaryFontFamily,
                             textAlignment = textAlignment,
                             fontScale = fontScale,
+                            clockTimeColorMode = clockTimeColorMode,
                         ),
                     )
                 } else {

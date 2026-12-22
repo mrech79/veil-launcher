@@ -1053,6 +1053,7 @@ fun HomeScreen(
         val openClockStyles = remember {
             setOf(
                 ClockStyleId.STACKED_SOFT,
+                ClockStyleId.STACKED_OVERLAP,
                 ClockStyleId.CURSIVE,
                 ClockStyleId.BOLD_BLOCK,
                 ClockStyleId.HANDWRITTEN,
@@ -1488,6 +1489,7 @@ fun HomeScreen(
                     ordinalDateText = state.ordinalDateText,
                     nextAlarmText = state.nextAlarmText,
                     clockStyleId = state.preferences.clockStyleId,
+                    clockTimeColorMode = state.preferences.clockTimeColorMode,
                     clockPrimaryFontFamily = state.preferences.clockPrimaryFontFamily,
                     clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
                     clockTextAlignment = state.preferences.clockTextAlignment,
@@ -1551,6 +1553,7 @@ fun HomeScreen(
                         ordinalDateText = state.ordinalDateText,
                         nextAlarmText = state.nextAlarmText,
                         clockStyleId = state.preferences.clockStyleId,
+                        clockTimeColorMode = state.preferences.clockTimeColorMode,
                         clockPrimaryFontFamily = state.preferences.clockPrimaryFontFamily,
                         clockSecondaryFontFamily = state.preferences.clockSecondaryFontFamily,
                         clockTextAlignment = state.preferences.clockTextAlignment,

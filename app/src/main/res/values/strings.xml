@@ -182,10 +182,15 @@
     <string name="clock_style_flip_forecast">Flip Forecast</string>
     <string name="clock_style_convex_flip_glass">Convex Flip Glass</string>
     <string name="clock_style_stacked_soft">Stacked Silver</string>
+    <string name="clock_style_stacked_overlap">Stacked Overlap</string>
     <string name="clock_style_cursive">Cursive Script</string>
     <string name="clock_style_bold_block">Bold Block</string>
     <string name="clock_style_handwritten">Brush Script</string>
     <string name="clock_style_minimal">Clean Minimal</string>
+    <string name="clock_time_color_mode_label">Time color mode</string>
+    <string name="clock_time_color_mode_desc">Keep the default blue/dark pair or adapt from your wallpaper with high overlap contrast</string>
+    <string name="clock_time_color_mode_default">Default</string>
+    <string name="clock_time_color_mode_dynamic">Dynamic</string>
     <string name="clock_setting_glass_opacity">Glass Opacity</string>
     <string name="clock_open_system_alarms">Open Clock &amp; Alarms</string>
     <string name="cd_active_alarm">Next active alarm</string>

@@ -129,6 +129,7 @@ import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
+import com.example.model.ClockTimeColorMode
 import com.example.model.ClockWidgetDefaults
 import com.example.model.StackedWidgetPage
 import com.example.model.WeatherState
@@ -367,6 +368,7 @@ fun BuiltInHeaderCard(
     ordinalDateText: String = shortDateText,
     nextAlarmText: String?,
     clockStyleId: String,
+    clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     clockPrimaryFontFamily: String,
     clockSecondaryFontFamily: String,
     clockTextAlignment: String,
@@ -746,6 +748,9 @@ fun BuiltInHeaderCard(
                         clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
                         clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
                     )
+                val isSelfContainedClockStyle = isForecastCardStyle || (
+                    showBuiltInClock && clockStyleId == ClockStyleId.STACKED_OVERLAP
+                    )
                 val headerScrimColor = Color.Transparent
                 Column(
                     horizontalAlignment = alignedHorizontal,
@@ -765,6 +770,7 @@ fun BuiltInHeaderCard(
                     if (showBuiltInClock) {
                         StyledClockContent(
                             clockStyleId = clockStyleId,
+                            clockTimeColorMode = clockTimeColorMode,
                             timeText = timeText,
                             dateText = dateText,
                             weekdayShortText = weekdayShortText,
@@ -808,7 +814,7 @@ fun BuiltInHeaderCard(
                         )
                     }
 
-                    if (showBuiltInWeather && !isForecastCardStyle) {
+                    if (showBuiltInWeather && !isSelfContainedClockStyle) {
                         if (showBuiltInClock) {
                             Spacer(modifier = Modifier.height(8.dp))
                         }
@@ -941,6 +947,7 @@ fun BuiltInHeaderCard(
                             ordinalDateText = ordinalDateText,
                             nextAlarmText = nextAlarmText,
                             clockStyleId = clockStyleId,
+                            clockTimeColorMode = clockTimeColorMode,
                             clockPrimaryFontFamily = clockPrimaryFontFamily,
                             clockSecondaryFontFamily = clockSecondaryFontFamily,
                             clockTextAlignment = clockTextAlignment,
@@ -1334,6 +1341,7 @@ fun BuiltInHeaderCard(
 @Composable
 fun StyledClockContent(
     clockStyleId: String,
+    clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     timeText: String,
     dateText: String,
     weekdayShortText: String,
@@ -1608,6 +1616,30 @@ fun StyledClockContent(
                             .padding(horizontal = (6f * secondaryScale).dp, vertical = (1f * secondaryScale).dp),
                     )
                 }
+            }
+
+            ClockStyleId.STACKED_OVERLAP -> {
+                StackedOverlapClockWidget(
+                    timeText = timeText,
+                    weekdayFullText = safeWeekdayFull,
+                    ordinalDateText = safeOrdinalDate,
+                    shortDateText = safeShortDate,
+                    dateText = dateText,
+                    showBattery = showBattery,
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
+                    scale = scale,
+                    clockTextAlignment = clockTextAlignment,
+                    timeColorMode = clockTimeColorMode,
+                    dateInkColor = matchedOpenColor,
+                    adaptiveAccentColor = clockTokens.adaptiveAccentColor,
+                    sampledWallpaperLuminance = clockTokens.sampledWallpaperLuminance,
+                    textShadow = effectiveShadow,
+                    dropShadowEnabled = clockTokens.isTransparentBacked,
+                    accentDropShadowColor = clockTokens.accentDropShadowColor,
+                    forceLightPreviewInk = forceLightPreviewInk,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             ClockStyleId.CURSIVE -> {

@@ -78,6 +78,7 @@ import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
+import com.example.model.ClockTimeColorMode
 import com.example.model.ClockWidgetDefaults
 import com.example.model.DailyWeatherForecast
 import com.example.model.WeatherState
@@ -188,6 +189,12 @@ fun VeilWidgetsGalleryDialog(
                 builtInId = BuiltInWidgetId.CLOCK_WEATHER,
                 clockStyleId = ClockStyleId.STACKED_SOFT,
                 titleRes = R.string.clock_style_stacked_soft,
+            ),
+            VeilGalleryWidgetItem(
+                key = "clock_${ClockStyleId.STACKED_OVERLAP}",
+                builtInId = BuiltInWidgetId.CLOCK_WEATHER,
+                clockStyleId = ClockStyleId.STACKED_OVERLAP,
+                titleRes = R.string.clock_style_stacked_overlap,
             ),
             VeilGalleryWidgetItem(
                 key = "clock_${ClockStyleId.CURSIVE}",
@@ -674,6 +681,7 @@ internal fun VeilWidgetLivePreviewContent(
     textAlignment: String,
     previewScale: Float,
     fontScale: Float = ClockWidgetDefaults.DEFAULT_FONT_SCALE,
+    clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
 ) {
     val clampedFontScale = LocalGlobalFontScale.current
     val effectiveScale = previewScale * clampedFontScale
@@ -943,6 +951,7 @@ internal fun VeilWidgetLivePreviewContent(
             BuiltInWidgetId.CLOCK -> {
                 StyledClockContent(
                     clockStyleId = clockStyleId,
+                    clockTimeColorMode = clockTimeColorMode,
                     timeText = previewData.timeText,
                     dateText = previewData.dateText,
                     weekdayShortText = previewData.weekdayShortText,
@@ -979,6 +988,7 @@ internal fun VeilWidgetLivePreviewContent(
                 // BuiltInWidgetId.CLOCK_WEATHER
                 StyledClockContent(
                     clockStyleId = clockStyleId,
+                    clockTimeColorMode = clockTimeColorMode,
                     timeText = previewData.timeText,
                     dateText = previewData.dateText,
                     weekdayShortText = previewData.weekdayShortText,

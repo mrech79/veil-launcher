@@ -3512,6 +3512,10 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setShowWeatherTopScrim(show) }
     }
 
+    fun setClockTimeColorMode(mode: String) {
+        viewModelScope.launch { prefsRepository.setClockTimeColorMode(mode) }
+    }
+
     fun updateEditingWidgetStyle(
         target: WidgetSettingsTarget,
         clockStyleId: String? = null,
@@ -3521,6 +3525,7 @@ class LauncherViewModel(
         secondaryFontFamily: String? = null,
         textAlignment: String? = null,
         fontScale: Float? = null,
+        clockTimeColorMode: String? = null,
     ) {
         viewModelScope.launch {
             when (target) {
@@ -3551,6 +3556,9 @@ class LauncherViewModel(
                     if (fontScale != null) {
                         prefsRepository.setHeaderFontScale(fontScale)
                     }
+                    if (clockTimeColorMode != null) {
+                        prefsRepository.setClockTimeColorMode(clockTimeColorMode)
+                    }
                 }
 
                 is WidgetSettingsTarget.BuiltInHeaderStackPage -> {
@@ -3563,6 +3571,7 @@ class LauncherViewModel(
                         secondaryFontFamily = secondaryFontFamily,
                         textAlignment = textAlignment,
                         fontScale = fontScale,
+                        clockTimeColorMode = clockTimeColorMode,
                     )
                 }
 
@@ -3577,6 +3586,7 @@ class LauncherViewModel(
                         secondaryFontFamily = secondaryFontFamily,
                         textAlignment = textAlignment,
                         fontScale = fontScale,
+                        clockTimeColorMode = clockTimeColorMode,
                     )
                 }
 
@@ -3591,6 +3601,7 @@ class LauncherViewModel(
                         secondaryFontFamily = secondaryFontFamily,
                         textAlignment = textAlignment,
                         fontScale = fontScale,
+                        clockTimeColorMode = clockTimeColorMode,
                     )
                 }
             }

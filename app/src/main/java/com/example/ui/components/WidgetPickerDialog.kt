@@ -114,6 +114,7 @@ fun WidgetPickerDialog(
             "flip",
             "convex",
             "stacked",
+            "overlap",
             "silver",
             "cursive",
             "bold",

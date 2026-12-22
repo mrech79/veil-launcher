@@ -78,6 +78,7 @@ data class StackedWidgetPage(
     val secondaryFontFamily: String? = null,
     val textAlignment: String? = null,
     val fontScale: Float? = null,
+    val clockTimeColorMode: String? = null,
 )
 
 @Immutable
@@ -96,6 +97,7 @@ data class WidgetSlotConfig(
     val secondaryFontFamily: String? = null,
     val textAlignment: String? = null,
     val fontScale: Float? = null,
+    val clockTimeColorMode: String? = null,
     val stackedItems: List<StackedWidgetPage> = emptyList(),
     val isStackable: Boolean = false,
     val widthFraction: Float = 1.0f,
@@ -124,6 +126,7 @@ data class WidgetSlotConfig(
         secondaryFontFamily = secondaryFontFamily,
         textAlignment = textAlignment,
         fontScale = fontScale,
+        clockTimeColorMode = clockTimeColorMode,
     )
 
     fun resolvedPages(): List<StackedWidgetPage> {
@@ -178,6 +181,7 @@ data class WidgetSlotConfig(
             secondaryFontFamily = head.secondaryFontFamily,
             textAlignment = head.textAlignment,
             fontScale = head.fontScale,
+            clockTimeColorMode = head.clockTimeColorMode,
             stackedItems = remaining,
             isStackable = isStackable && remaining.size > 1 || isStackable,
         )
@@ -217,6 +221,7 @@ object ClockStyleId {
     const val FLIP_FORECAST_CARD = "flip_forecast_card"
     const val CONVEX_FLIP_GLASS_CARD = "convex_flip_glass_card"
     const val STACKED_SOFT = "stacked_soft"
+    const val STACKED_OVERLAP = "stacked_overlap"
     const val CURSIVE = "cursive"
     const val BOLD_BLOCK = "bold_block"
     const val HANDWRITTEN = "handwritten"
@@ -237,6 +242,7 @@ object ClockStyleId {
         FLIP_FORECAST_CARD,
         CONVEX_FLIP_GLASS_CARD,
         STACKED_SOFT,
+        STACKED_OVERLAP,
         CURSIVE,
         BOLD_BLOCK,
         HANDWRITTEN,
@@ -255,6 +261,18 @@ object ClockStyleId {
         LEGACY_GHOST_BLOCK -> BOLD_BLOCK
         COMPACT_FLIP_GLASS_CARD -> FLIP_FORECAST_CARD
         else -> rawId.takeIf { it in allIds } ?: STACKED_SOFT
+    }
+}
+
+object ClockTimeColorMode {
+    const val DEFAULT = "default"
+    const val DYNAMIC = "dynamic"
+
+    val allModes = listOf(DEFAULT, DYNAMIC)
+
+    fun normalize(rawMode: String?): String = when (rawMode) {
+        DYNAMIC -> DYNAMIC
+        else -> DEFAULT
     }
 }
 
@@ -1082,6 +1100,7 @@ data class LauncherPreferences(
     val showBuiltInClock: Boolean = true,
     val showBuiltInWeather: Boolean = true,
     val clockStyleId: String = ClockStyleId.STACKED_SOFT,
+    val clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     val showClockAlarm: Boolean = true,
     val showClockBattery: Boolean = true,
     val headerTopOffsetDp: Float = 0f,
@@ -1208,6 +1227,7 @@ data class LauncherBackupSnapshot(
     val showBuiltInClock: Boolean = true,
     val showBuiltInWeather: Boolean = true,
     val clockStyleId: String = ClockStyleId.STACKED_SOFT,
+    val clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     val showClockAlarm: Boolean = true,
     val showClockBattery: Boolean = true,
     val headerTopOffsetDp: Float = 0f,
