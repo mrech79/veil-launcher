@@ -248,6 +248,12 @@ fun VeilWidgetsGalleryDialog(
                 fullSpan = true,
             ),
             VeilGalleryWidgetItem(
+                key = "builtin_${BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST}",
+                builtInId = BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST,
+                titleRes = R.string.widget_builtin_vertical_three_day_forecast,
+                fullSpan = true,
+            ),
+            VeilGalleryWidgetItem(
                 key = "builtin_${BuiltInWidgetId.WEATHER}",
                 builtInId = BuiltInWidgetId.WEATHER,
                 titleRes = R.string.widget_builtin_weather,
@@ -526,12 +532,22 @@ fun VeilWidgetsGalleryDialog(
                                             clockStyleId = item.clockStyleId ?: ClockStyleId.MINIMAL,
                                             previewData = previewData,
                                             previewWeather = previewWeather,
-                                            backgroundMode = WeatherWidgetBackgroundMode.GLASS,
+                                            backgroundMode = if (item.builtInId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST) {
+                                                WeatherWidgetBackgroundMode.TRANSPARENT
+                                            } else {
+                                                WeatherWidgetBackgroundMode.GLASS
+                                            },
                                             glassOpacity = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
                                             primaryFontFamily = ClockFontFamilyId.PRESET,
                                             secondaryFontFamily = ClockFontFamilyId.PRESET,
                                             textAlignment = ClockTextAlignment.CENTER,
-                                            previewScale = if (item.fullSpan) 0.78f else 0.56f,
+                                            previewScale = if (item.builtInId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST) {
+                                                0.90f
+                                            } else if (item.fullSpan) {
+                                                0.78f
+                                            } else {
+                                                0.56f
+                                            },
                                         )
                                     }
                                 }
@@ -779,6 +795,22 @@ internal fun VeilWidgetLivePreviewContent(
                     onOpenWeatherApp = {},
                     interactive = false,
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> {
+                VerticalThreeDayForecastWidget(
+                    weatherState = previewWeather,
+                    useFahrenheit = previewData.useFahrenheit,
+                    secondaryFont = secondaryFont,
+                    scale = effectiveScale.coerceIn(0.55f, 1.25f),
+                    glassOpacity = glassOpacity,
+                    backgroundMode = backgroundMode,
+                    compact = false,
+                    forceDarkPreviewCard = true,
+                    onOpenWeatherApp = {},
+                    interactive = false,
+                    modifier = Modifier.widthIn(max = 180.dp),
                 )
             }
 

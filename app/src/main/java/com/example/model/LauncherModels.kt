@@ -135,6 +135,7 @@ data class WidgetSlotConfig(
             if (page.type == TYPE_BUILTIN) {
                 when (page.builtInId) {
                     BuiltInWidgetId.FOUR_DAY_FORECAST -> maxOf(page.minHeightDp, 118)
+                    BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> maxOf(page.minHeightDp, 120)
                     BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> maxOf(page.minHeightDp, 224)
                     BuiltInWidgetId.COMPACT_WEATHER_HERO -> maxOf(page.minHeightDp, 148)
                     BuiltInWidgetId.COMPACT_DAY_HERO -> maxOf(page.minHeightDp, 144)
@@ -187,6 +188,7 @@ object BuiltInWidgetId {
     const val WEATHER = "weather"
     const val CLOCK_WEATHER = "clock_weather"
     const val FOUR_DAY_FORECAST = "four_day_forecast"
+    const val VERTICAL_THREE_DAY_FORECAST = "vertical_three_day_forecast"
     const val WEATHER_FOUR_DAY_FORECAST = "weather_four_day_forecast"
     const val COMPACT_WEATHER_HERO = "compact_weather_hero"
     const val COMPACT_DAY_HERO = "compact_day_hero"
@@ -197,6 +199,7 @@ object BuiltInWidgetId {
         CLOCK_WEATHER,
         WEATHER_FOUR_DAY_FORECAST,
         FOUR_DAY_FORECAST,
+        VERTICAL_THREE_DAY_FORECAST,
         COMPACT_WEATHER_HERO,
         COMPACT_DAY_HERO,
         COMPACT_TIME_HERO,

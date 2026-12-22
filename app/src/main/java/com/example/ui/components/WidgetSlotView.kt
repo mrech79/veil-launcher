@@ -1135,6 +1135,7 @@ fun SingleWidgetPageContent(
     } else {
         val pageBuiltInId = page.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
         val resolvedBackgroundMode = page.backgroundMode ?: when (pageBuiltInId) {
+            BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> WeatherWidgetBackgroundMode.TRANSPARENT
             BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST,
             BuiltInWidgetId.COMPACT_WEATHER_HERO,
             BuiltInWidgetId.COMPACT_DAY_HERO,
@@ -1408,6 +1409,7 @@ private fun BuiltInMinimalWidgetCard(
     val isFullBleedGlassCard = !compact && (
         isForecastCardStyle ||
             builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST ||
+            builtInId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST ||
             builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
             isCompactHeroWidget
         )
@@ -1498,6 +1500,21 @@ private fun BuiltInMinimalWidgetCard(
                         glassOpacity = clockGlassOpacity,
                         backgroundMode = backgroundMode,
                         compact = compact,
+                        onOpenWeatherApp = onOpenWeatherApp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> {
+                    VerticalThreeDayForecastWidget(
+                        weatherState = weatherState,
+                        useFahrenheit = useFahrenheit,
+                        secondaryFont = secondaryFont,
+                        scale = scale,
+                        glassOpacity = clockGlassOpacity,
+                        backgroundMode = backgroundMode,
+                        compact = compact,
+                        onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
                         modifier = Modifier.fillMaxWidth(),
                     )

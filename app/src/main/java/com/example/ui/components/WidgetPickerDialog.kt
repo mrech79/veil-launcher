@@ -106,6 +106,8 @@ fun WidgetPickerDialog(
             "weather",
             "forecast",
             "4-day",
+            "3-day",
+            "vertical",
             "battery",
             "date",
             "analog",

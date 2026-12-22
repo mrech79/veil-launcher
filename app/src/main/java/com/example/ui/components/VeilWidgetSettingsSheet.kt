@@ -95,6 +95,7 @@ private fun defaultBackgroundModeFor(
     builtInId: String,
     prefs: LauncherPreferences,
 ): String = when (builtInId) {
+    BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> WeatherWidgetBackgroundMode.TRANSPARENT
     BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST,
     BuiltInWidgetId.COMPACT_WEATHER_HERO,
     BuiltInWidgetId.COMPACT_DAY_HERO,
@@ -210,6 +211,7 @@ private fun resolveTargetWidgetStyleState(
 private fun widgetTitleFor(builtInId: String, clockStyleId: String): String = when (builtInId) {
     BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> stringResource(R.string.widget_builtin_weather_four_day)
     BuiltInWidgetId.FOUR_DAY_FORECAST -> stringResource(R.string.widget_builtin_four_day_forecast)
+    BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> stringResource(R.string.widget_builtin_vertical_three_day_forecast)
     BuiltInWidgetId.COMPACT_WEATHER_HERO -> stringResource(R.string.widget_builtin_weather_focus)
     BuiltInWidgetId.COMPACT_DAY_HERO -> stringResource(R.string.widget_builtin_day_focus)
     BuiltInWidgetId.COMPACT_TIME_HERO -> stringResource(R.string.widget_builtin_time_focus)
@@ -286,6 +288,7 @@ fun VeilWidgetSettingsSheet(
         val supportsGlassMode = isGlassClockStyle ||
             activeStyle.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
             activeStyle.builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST ||
+            activeStyle.builtInId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST ||
             isCompactHeroWidget
         val supportsGlassOpacity = supportsGlassMode &&
             activeStyle.backgroundMode == WeatherWidgetBackgroundMode.GLASS
