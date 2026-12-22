@@ -647,10 +647,10 @@ class EdgePanelOverlayService :
     }
 
     private fun buildCollapsedLayoutParams(prefs: LauncherPreferences): WindowManager.LayoutParams {
-        val widthDp = (prefs.edgePanelHandleWidthDp.coerceIn(
+        val widthDp = prefs.edgePanelHandleWidthDp.coerceIn(
             EdgePanelDefaults.MIN_HANDLE_WIDTH_DP,
             EdgePanelDefaults.MAX_HANDLE_WIDTH_DP,
-        ) + 16f).coerceAtLeast(28f)
+        )
         val heightFraction = prefs.edgePanelHandleHeightFraction.coerceIn(
             EdgePanelDefaults.MIN_HANDLE_HEIGHT_FRACTION,
             EdgePanelDefaults.MAX_HANDLE_HEIGHT_FRACTION,
@@ -662,7 +662,7 @@ class EdgePanelOverlayService :
 
         val (topInsetPx, usableHeightPx) = computeVerticalBounds()
         val handleWidthPx = dpToPx(widthDp)
-        val handleHeightPx = (usableHeightPx * heightFraction).roundToInt().coerceAtLeast(dpToPx(48f))
+        val handleHeightPx = (usableHeightPx * heightFraction).roundToInt().coerceAtLeast(1)
         val maxTopRelativePx = (usableHeightPx - handleHeightPx).coerceAtLeast(0)
         val topRelativePx = ((usableHeightPx * offsetYFraction) - (handleHeightPx / 2f))
             .roundToInt()
@@ -673,6 +673,7 @@ class EdgePanelOverlayService :
             handleHeightPx,
             overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {

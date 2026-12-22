@@ -197,8 +197,6 @@ fun EdgePanelTriggerHandle(
         val handleHeightPx = containerHeightPx * clampedHeightFraction
         val topOffsetPx = ((containerHeightPx * clampedOffsetYFraction) - (handleHeightPx / 2f))
             .coerceIn(0f, (containerHeightPx - handleHeightPx).coerceAtLeast(0f))
-        val touchStripWidthDp = (clampedWidthDp + 16f).coerceAtLeast(28f).dp
-
         EdgePanelTriggerPillBox(
             handleWidthDp = clampedWidthDp,
             animatedAlpha = idleFadeAlpha,
@@ -210,7 +208,7 @@ fun EdgePanelTriggerHandle(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .offset { IntOffset(x = 0, y = topOffsetPx.roundToInt()) }
-                .width(touchStripWidthDp)
+                .width(clampedWidthDp.dp)
                 .height(handleHeightDp)
                 .systemGestureExclusion()
                 .onGloballyPositioned { coords -> onBoundsChanged(coords.boundsInRoot()) },
