@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatAlignLeft
 import androidx.compose.material.icons.outlined.FormatAlignRight
@@ -60,6 +61,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.model.AnalogClockColorMode
+import com.example.model.AnalogClockStyleId
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockOverlapLayout
 import com.example.model.ClockStyleId
@@ -100,12 +103,16 @@ private data class ResolvedWidgetStyleState(
     val weatherFocusForecastMode: String = WeatherFocusForecastMode.OFF,
     val weatherFocusShowUvPrecip: Boolean = false,
     val weatherFocusShowFooter: Boolean = true,
+    val analogClockStyle: String = AnalogClockStyleId.MINIMAL_DOTS,
+    val analogClockColorMode: String = AnalogClockColorMode.AUTO,
+    val analogClockShowSecondHand: Boolean = false,
 )
 
 private fun defaultBackgroundModeFor(
     builtInId: String,
     prefs: LauncherPreferences,
 ): String = when (builtInId) {
+    BuiltInWidgetId.ANALOG_CLOCK,
     BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST,
     BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER,
     -> WeatherWidgetBackgroundMode.TRANSPARENT
@@ -159,6 +166,9 @@ private fun resolveTargetWidgetStyleState(
             weatherFocusForecastMode = WeatherFocusForecastMode.normalize(page.weatherFocusForecastMode),
             weatherFocusShowUvPrecip = page.weatherFocusShowUvPrecip ?: false,
             weatherFocusShowFooter = page.weatherFocusShowFooter ?: true,
+            analogClockStyle = AnalogClockStyleId.normalize(page.analogClockStyle),
+            analogClockColorMode = AnalogClockColorMode.normalize(page.analogClockColorMode),
+            analogClockShowSecondHand = page.analogClockShowSecondHand ?: false,
         )
     }
 
@@ -203,6 +213,9 @@ private fun resolveTargetWidgetStyleState(
             ),
             weatherFocusShowUvPrecip = page.weatherFocusShowUvPrecip ?: slot.weatherFocusShowUvPrecip ?: false,
             weatherFocusShowFooter = page.weatherFocusShowFooter ?: slot.weatherFocusShowFooter ?: true,
+            analogClockStyle = AnalogClockStyleId.normalize(page.analogClockStyle ?: slot.analogClockStyle),
+            analogClockColorMode = AnalogClockColorMode.normalize(page.analogClockColorMode ?: slot.analogClockColorMode),
+            analogClockShowSecondHand = page.analogClockShowSecondHand ?: slot.analogClockShowSecondHand ?: false,
         )
     }
 
@@ -248,6 +261,9 @@ private fun resolveTargetWidgetStyleState(
             ),
             weatherFocusShowUvPrecip = page.weatherFocusShowUvPrecip ?: slot.weatherFocusShowUvPrecip ?: false,
             weatherFocusShowFooter = page.weatherFocusShowFooter ?: slot.weatherFocusShowFooter ?: true,
+            analogClockStyle = AnalogClockStyleId.normalize(page.analogClockStyle ?: slot.analogClockStyle),
+            analogClockColorMode = AnalogClockColorMode.normalize(page.analogClockColorMode ?: slot.analogClockColorMode),
+            analogClockShowSecondHand = page.analogClockShowSecondHand ?: slot.analogClockShowSecondHand ?: false,
         )
     }
 }
@@ -263,6 +279,7 @@ private fun widgetTitleFor(builtInId: String, clockStyleId: String): String = wh
     BuiltInWidgetId.COMPACT_TIME_HERO -> stringResource(R.string.widget_builtin_time_focus)
     BuiltInWidgetId.WEATHER -> stringResource(R.string.widget_builtin_weather)
     BuiltInWidgetId.BATTERY_DATE -> stringResource(R.string.widget_builtin_battery_date)
+    BuiltInWidgetId.ANALOG_CLOCK -> stringResource(R.string.widget_builtin_analog_clock)
     BuiltInWidgetId.CLOCK -> stringResource(R.string.widget_builtin_clock)
     else -> when (ClockStyleId.resolveActiveStyleId(clockStyleId)) {
         ClockStyleId.ANALOG_FORECAST_CARD -> stringResource(R.string.clock_style_analog_forecast)
@@ -295,6 +312,9 @@ fun VeilWidgetSettingsSheet(
         weatherFocusForecastMode: String?,
         weatherFocusShowUvPrecip: Boolean?,
         weatherFocusShowFooter: Boolean?,
+        analogClockStyle: String?,
+        analogClockColorMode: String?,
+        analogClockShowSecondHand: Boolean?,
     ) -> Unit,
     onSetShowWeatherCityName: (Boolean) -> Unit = {},
     onSetShowWeatherTopScrim: (Boolean) -> Unit = {},
@@ -328,6 +348,7 @@ fun VeilWidgetSettingsSheet(
             onDismiss()
         }
 
+        val isAnalogClockWidget = activeStyle.builtInId == BuiltInWidgetId.ANALOG_CLOCK
         val isClockWidget = activeStyle.builtInId == BuiltInWidgetId.CLOCK_WEATHER ||
             activeStyle.builtInId == BuiltInWidgetId.CLOCK
         val isGlassClockStyle = isClockWidget && (
@@ -517,29 +538,39 @@ fun VeilWidgetSettingsSheet(
                                     weatherFocusForecastMode = activeStyle.weatherFocusForecastMode,
                                     weatherFocusShowUvPrecip = activeStyle.weatherFocusShowUvPrecip,
                                     weatherFocusShowFooter = activeStyle.weatherFocusShowFooter,
+                                    analogClockStyle = activeStyle.analogClockStyle,
+                                    analogClockColorMode = activeStyle.analogClockColorMode,
+                                    analogClockShowSecondHand = activeStyle.analogClockShowSecondHand,
+                                    allowAnalogLiveTick = isAnalogClockWidget,
                                 )
                             }
 
-                            if (supportsGlassMode) {
+                            if (isAnalogClockWidget) {
                                 Spacer(modifier = Modifier.height(16.dp))
-                                WidgetBackgroundStyleSelector(
-                                    selectedMode = activeStyle.backgroundMode,
-                                    onSelectMode = { mode ->
-                                        onUpdateStyle(activeTarget, null, mode, null, null, null, null, null, null, null, null, null, null)
+                                AnalogClockStyleSelector(
+                                    selectedStyle = activeStyle.analogClockStyle,
+                                    colorMode = activeStyle.analogClockColorMode,
+                                    showSecondHand = activeStyle.analogClockShowSecondHand,
+                                    accentColor = accentColor,
+                                    onSelectStyle = { styleId ->
+                                        onUpdateStyle(
+                                            activeTarget, null, null, null, null, null, null, null, null, null,
+                                            null, null, null, styleId, null, null,
+                                        )
                                     },
                                 )
-                            }
-
-                            if (isWeatherFocusWidget) {
                                 HorizontalDivider(
                                     color = hairlineColor,
                                     modifier = Modifier.padding(vertical = 14.dp),
                                 )
-                                WeatherFocusForecastModeSelector(
-                                    selectedMode = activeStyle.weatherFocusForecastMode,
+                                AnalogClockColorModeSelector(
+                                    selectedMode = activeStyle.analogClockColorMode,
                                     accentColor = accentColor,
                                     onSelectMode = { mode ->
-                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, null, null, mode, null, null)
+                                        onUpdateStyle(
+                                            activeTarget, null, null, null, null, null, null, null, null, null,
+                                            null, null, null, null, mode, null,
+                                        )
                                     },
                                 )
                                 HorizontalDivider(
@@ -555,7 +586,81 @@ fun VeilWidgetSettingsSheet(
                                         .clickable {
                                             onUpdateStyle(
                                                 activeTarget, null, null, null, null, null, null, null, null, null,
-                                                null, !activeStyle.weatherFocusShowUvPrecip, null,
+                                                null, null, null, null, null, !activeStyle.analogClockShowSecondHand,
+                                            )
+                                        }
+                                        .padding(vertical = 6.dp)
+                                        .testTag("analog_clock_second_hand_toggle"),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.analog_clock_show_second_hand_label),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = contentColor,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.analog_clock_show_second_hand_desc),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = mutedColor,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    VeilSwitch(
+                                        checked = activeStyle.analogClockShowSecondHand,
+                                        onCheckedChange = { checked ->
+                                            onUpdateStyle(
+                                                activeTarget, null, null, null, null, null, null, null, null, null,
+                                                null, null, null, null, null, checked,
+                                            )
+                                        },
+                                        wallpaperLuminance = wallpaperLuminance,
+                                        isAdaptiveNightActive = isNightActive,
+                                    )
+                                }
+                            }
+
+                            if (supportsGlassMode) {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                WidgetBackgroundStyleSelector(
+                                    selectedMode = activeStyle.backgroundMode,
+                                    onSelectMode = { mode ->
+                                        onUpdateStyle(
+                                            activeTarget, null, mode, null, null, null, null, null, null, null,
+                                            null, null, null, null, null, null,
+                                        )
+                                    },
+                                )
+                            }
+
+                            if (isWeatherFocusWidget) {
+                                HorizontalDivider(
+                                    color = hairlineColor,
+                                    modifier = Modifier.padding(vertical = 14.dp),
+                                )
+                                WeatherFocusForecastModeSelector(
+                                    selectedMode = activeStyle.weatherFocusForecastMode,
+                                    accentColor = accentColor,
+                                    onSelectMode = { mode ->
+                                        onUpdateStyle(
+                                            activeTarget, null, null, null, null, null, null, null, null, null,
+                                            mode, null, null, null, null, null,
+                                        )
+                                    },
+                                )
+                                HorizontalDivider(
+                                    color = hairlineColor,
+                                    modifier = Modifier.padding(vertical = 14.dp),
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 56.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onUpdateStyle(
+                                                activeTarget, null, null, null, null, null, null, null, null, null,
+                                                null, !activeStyle.weatherFocusShowUvPrecip, null, null, null, null,
                                             )
                                         }
                                         .padding(vertical = 6.dp)
@@ -579,7 +684,7 @@ fun VeilWidgetSettingsSheet(
                                         onCheckedChange = { checked ->
                                             onUpdateStyle(
                                                 activeTarget, null, null, null, null, null, null, null, null, null,
-                                                null, checked, null,
+                                                null, checked, null, null, null, null,
                                             )
                                         },
                                         wallpaperLuminance = wallpaperLuminance,
@@ -599,7 +704,7 @@ fun VeilWidgetSettingsSheet(
                                         .clickable {
                                             onUpdateStyle(
                                                 activeTarget, null, null, null, null, null, null, null, null, null,
-                                                null, null, !activeStyle.weatherFocusShowFooter,
+                                                null, null, !activeStyle.weatherFocusShowFooter, null, null, null,
                                             )
                                         }
                                         .padding(vertical = 6.dp)
@@ -623,7 +728,7 @@ fun VeilWidgetSettingsSheet(
                                         onCheckedChange = { checked ->
                                             onUpdateStyle(
                                                 activeTarget, null, null, null, null, null, null, null, null, null,
-                                                null, null, checked,
+                                                null, null, checked, null, null, null,
                                             )
                                         },
                                         wallpaperLuminance = wallpaperLuminance,
@@ -638,7 +743,10 @@ fun VeilWidgetSettingsSheet(
                                     selectedLayout = activeStyle.clockOverlapLayout,
                                     accentColor = accentColor,
                                     onSelectLayout = { layout ->
-                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, null, layout, null, null, null)
+                                        onUpdateStyle(
+                                            activeTarget, null, null, null, null, null, null, null, null, layout,
+                                            null, null, null, null, null, null,
+                                        )
                                     },
                                 )
                                 Spacer(modifier = Modifier.height(16.dp))
@@ -646,7 +754,10 @@ fun VeilWidgetSettingsSheet(
                                     selectedMode = activeStyle.clockTimeColorMode,
                                     accentColor = accentColor,
                                     onSelectMode = { mode ->
-                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, mode, null, null, null, null)
+                                        onUpdateStyle(
+                                            activeTarget, null, null, null, null, null, null, null, mode, null,
+                                            null, null, null, null, null, null,
+                                        )
                                     },
                                 )
                             }
@@ -696,7 +807,10 @@ fun VeilWidgetSettingsSheet(
                                         onValueChange = { raw ->
                                             val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
                                                 .coerceIn(0f, 1f)
-                                            onUpdateStyle(activeTarget, null, null, snapped, null, null, null, null, null, null, null, null, null)
+                                            onUpdateStyle(
+                                                activeTarget, null, null, snapped, null, null, null, null, null, null,
+                                                null, null, null, null, null, null,
+                                            )
                                         },
                                         valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
                                         steps = 19,
@@ -719,16 +833,19 @@ fun VeilWidgetSettingsSheet(
                                     selectedAlignment = activeStyle.textAlignment,
                                     accentColor = accentColor,
                                     onSelectAlignment = { alignment ->
-                                        onUpdateStyle(activeTarget, null, null, null, null, null, alignment, null, null, null, null, null, null)
+                                        onUpdateStyle(
+                                            activeTarget, null, null, null, null, null, alignment, null, null, null,
+                                            null, null, null, null, null, null,
+                                        )
                                     },
                                 )
                             }
 
-
-                            HorizontalDivider(
-                                color = hairlineColor,
-                                modifier = Modifier.padding(vertical = 14.dp),
-                            )
+                            if (!isAnalogClockWidget) {
+                                HorizontalDivider(
+                                    color = hairlineColor,
+                                    modifier = Modifier.padding(vertical = 14.dp),
+                                )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
@@ -797,6 +914,7 @@ fun VeilWidgetSettingsSheet(
                                     wallpaperLuminance = wallpaperLuminance,
                                     isAdaptiveNightActive = isNightActive,
                                 )
+                            }
                             }
                         }
 
@@ -1215,3 +1333,168 @@ private fun WeatherFocusForecastModeSelector(
         }
     }
 }
+
+@Composable
+private fun AnalogClockStyleSelector(
+    selectedStyle: String,
+    colorMode: String,
+    showSecondHand: Boolean,
+    accentColor: Color,
+    onSelectStyle: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val options = listOf(
+        AnalogClockStyleId.MINIMAL_DOTS to stringResource(R.string.analog_clock_style_minimal_dots),
+        AnalogClockStyleId.OUTLINE_TICKS to stringResource(R.string.analog_clock_style_outline_ticks),
+        AnalogClockStyleId.TAPERED_CLASSIC to stringResource(R.string.analog_clock_style_tapered_classic),
+        AnalogClockStyleId.SLIM_MINIMAL to stringResource(R.string.analog_clock_style_slim_minimal),
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.analog_clock_style_label),
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor,
+        )
+        Text(
+            text = stringResource(R.string.analog_clock_style_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = mutedColor,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        options.chunked(2).forEachIndexed { rowIndex, rowItems ->
+            if (rowIndex > 0) Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                rowItems.forEach { (styleId, label) ->
+                    val selected = selectedStyle == styleId
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) accentColor.copy(alpha = 0.18f) else VeilDarkGlassDeep.copy(alpha = 0.65f),
+                        border = BorderStroke(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) accentColor else hairlineStrongColor,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 96.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectStyle(styleId) }
+                            .testTag("analog_clock_style_option_$styleId"),
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                        ) {
+                            AnalogClockWidget(
+                                styleId = styleId,
+                                colorMode = colorMode,
+                                showSecondHand = showSecondHand,
+                                forceLightPreviewInk = true,
+                                interactive = false,
+                                allowLiveTick = false,
+                                modifier = Modifier.size(48.dp),
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) accentColor else contentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnalogClockColorModeSelector(
+    selectedMode: String,
+    accentColor: Color,
+    onSelectMode: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contentColor = LocalContentColor.current
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val containerTintColor = contentColor.copy(alpha = 0.08f)
+    val options = listOf(
+        Triple(
+            AnalogClockColorMode.AUTO,
+            stringResource(R.string.analog_clock_color_mode_auto),
+            Icons.Outlined.AccessTime,
+        ),
+        Triple(
+            AnalogClockColorMode.DYNAMIC,
+            stringResource(R.string.analog_clock_color_mode_dynamic),
+            Icons.Outlined.Palette,
+        ),
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.analog_clock_color_mode_label),
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor,
+        )
+        Text(
+            text = stringResource(R.string.analog_clock_color_mode_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = mutedColor,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            options.forEach { (mode, label, icon) ->
+                val selected = selectedMode == mode
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) accentColor.copy(alpha = 0.20f) else containerTintColor,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) accentColor else hairlineStrongColor,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectMode(mode) }
+                        .testTag("analog_clock_color_mode_$mode"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) accentColor else mutedColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) accentColor else contentColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

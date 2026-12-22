@@ -75,13 +75,17 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ContactsRepository
 import com.example.data.SystemWidgetProviderUi
+import com.example.model.AnalogClockColorMode
+import com.example.model.AnalogClockStyleId
 import com.example.model.AppFolder
 import com.example.model.AppItem
+import com.example.model.BuiltInWidgetId
 import com.example.model.DeviceContact
 import com.example.model.FolderIconKey
 import com.example.model.FolderQuickSlot
 import com.example.model.IconPackInfo
 import com.example.model.UnifiedVeilColorScale
+import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetSlotConfig
 import com.example.model.normalizeQuickSlots
 import com.example.ui.components.ContactAvatarCircle
@@ -1109,12 +1113,18 @@ fun FolderEditorDialog(
                         clockStyleId = clockStyleId,
                     )
                 } else {
+                    val isAnalogClock = builtInId == BuiltInWidgetId.ANALOG_CLOCK
                     val newSlot = WidgetSlotConfig(
                         id = "fw_${UUID.randomUUID()}",
                         type = WidgetSlotConfig.TYPE_BUILTIN,
                         builtInId = builtInId,
                         label = label,
+                        minHeightDp = if (isAnalogClock) 168 else 96,
                         clockStyleId = clockStyleId,
+                        backgroundMode = if (isAnalogClock) WeatherWidgetBackgroundMode.TRANSPARENT else null,
+                        analogClockStyle = if (isAnalogClock) AnalogClockStyleId.MINIMAL_DOTS else null,
+                        analogClockColorMode = if (isAnalogClock) AnalogClockColorMode.AUTO else null,
+                        analogClockShowSecondHand = if (isAnalogClock) false else null,
                     )
                     topWidget = topWidget?.withAddedPage(
                         newSlot.toRootPage(),
@@ -1153,12 +1163,18 @@ fun FolderEditorDialog(
                 pendingDraftReplace = null
                 if (draftReplace.builtInId != null) {
                     onClearHomeWidgetConflicts(draftReplace.builtInId, null)
+                    val isAnalogClock = draftReplace.builtInId == BuiltInWidgetId.ANALOG_CLOCK
                     topWidget = WidgetSlotConfig(
                         id = "fw_${UUID.randomUUID()}",
                         type = WidgetSlotConfig.TYPE_BUILTIN,
                         builtInId = draftReplace.builtInId,
                         label = draftReplace.builtInLabel.orEmpty(),
+                        minHeightDp = if (isAnalogClock) 168 else 96,
                         clockStyleId = draftReplace.clockStyleId,
+                        backgroundMode = if (isAnalogClock) WeatherWidgetBackgroundMode.TRANSPARENT else null,
+                        analogClockStyle = if (isAnalogClock) AnalogClockStyleId.MINIMAL_DOTS else null,
+                        analogClockColorMode = if (isAnalogClock) AnalogClockColorMode.AUTO else null,
+                        analogClockShowSecondHand = if (isAnalogClock) false else null,
                     )
                 } else if (draftReplace.provider != null) {
                     onClearHomeWidgetConflicts(null, draftReplace.provider.provider)

@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AnalogClockColorMode
+import com.example.model.AnalogClockStyleId
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.ClockFontFamilyId
@@ -269,6 +271,8 @@ class LauncherPreferencesRepository(
                     clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
                     clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
                     weatherFocusForecastMode = page.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
+                    analogClockStyle = page.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
+                    analogClockColorMode = page.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
                 )
             }
             slot.copy(
@@ -276,6 +280,8 @@ class LauncherPreferencesRepository(
                 clockTimeColorMode = normalizedColorMode,
                 clockOverlapLayout = normalizedOverlapLayout,
                 weatherFocusForecastMode = normalizedForecastMode,
+                analogClockStyle = slot.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
+                analogClockColorMode = slot.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
                 stackedItems = normalizedStack,
             )
         }
@@ -289,6 +295,8 @@ class LauncherPreferencesRepository(
                 clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
                 clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
                 weatherFocusForecastMode = page.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
+                analogClockStyle = page.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
+                analogClockColorMode = page.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
             )
         }
 
@@ -874,6 +882,8 @@ class LauncherPreferencesRepository(
                     clockTimeColorMode = slot.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
                     clockOverlapLayout = slot.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
                     weatherFocusForecastMode = slot.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
+                    analogClockStyle = slot.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
+                    analogClockColorMode = slot.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
                     stackedItems = slot.stackedItems.map { rawPage ->
                         val page = rawPage.migrateLegacyWeatherWidget()
                         page.copy(
@@ -881,6 +891,8 @@ class LauncherPreferencesRepository(
                             clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
                             clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
                             weatherFocusForecastMode = page.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
+                            analogClockStyle = page.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
+                            analogClockColorMode = page.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
                         )
                     },
                 )
@@ -892,6 +904,8 @@ class LauncherPreferencesRepository(
                     clockTimeColorMode = page.clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) },
                     clockOverlapLayout = page.clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) },
                     weatherFocusForecastMode = page.weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
+                    analogClockStyle = page.analogClockStyle?.let { AnalogClockStyleId.normalize(it) },
+                    analogClockColorMode = page.analogClockColorMode?.let { AnalogClockColorMode.normalize(it) },
                 )
             }
             prefs[Keys.HEADER_WIDGETS_JSON] = widgetListAdapter.toJson(normalizedHeaderWidgets)
@@ -1352,6 +1366,9 @@ class LauncherPreferencesRepository(
         weatherFocusForecastMode: String? = null,
         weatherFocusShowUvPrecip: Boolean? = null,
         weatherFocusShowFooter: Boolean? = null,
+        analogClockStyle: String? = null,
+        analogClockColorMode: String? = null,
+        analogClockShowSecondHand: Boolean? = null,
     ): StackedWidgetPage {
         val safeStyle = clockStyleId?.let { ClockStyleId.resolveActiveStyleId(it) }
         val safeBg = backgroundMode?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
@@ -1375,6 +1392,8 @@ class LauncherPreferencesRepository(
         val safeColorMode = clockTimeColorMode?.let { ClockTimeColorMode.normalize(it) }
         val safeOverlapLayout = clockOverlapLayout?.let { ClockOverlapLayout.normalize(it) }
         val safeForecastMode = weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) }
+        val safeAnalogStyle = analogClockStyle?.let { AnalogClockStyleId.normalize(it) }
+        val safeAnalogColorMode = analogClockColorMode?.let { AnalogClockColorMode.normalize(it) }
         return page.migrateLegacyWeatherWidget().copy(
             clockStyleId = safeStyle ?: page.clockStyleId,
             backgroundMode = safeBg ?: page.backgroundMode,
@@ -1388,6 +1407,9 @@ class LauncherPreferencesRepository(
             weatherFocusForecastMode = safeForecastMode ?: page.weatherFocusForecastMode,
             weatherFocusShowUvPrecip = weatherFocusShowUvPrecip ?: page.weatherFocusShowUvPrecip,
             weatherFocusShowFooter = weatherFocusShowFooter ?: page.weatherFocusShowFooter,
+            analogClockStyle = safeAnalogStyle ?: page.analogClockStyle,
+            analogClockColorMode = safeAnalogColorMode ?: page.analogClockColorMode,
+            analogClockShowSecondHand = analogClockShowSecondHand ?: page.analogClockShowSecondHand,
         )
     }
 
@@ -1406,6 +1428,9 @@ class LauncherPreferencesRepository(
         weatherFocusForecastMode: String? = null,
         weatherFocusShowUvPrecip: Boolean? = null,
         weatherFocusShowFooter: Boolean? = null,
+        analogClockStyle: String? = null,
+        analogClockColorMode: String? = null,
+        analogClockShowSecondHand: Boolean? = null,
     ): WidgetSlotConfig {
         val migratedSlot = slot.migrateLegacyWeatherWidget()
         val pages = migratedSlot.resolvedPages()
@@ -1430,6 +1455,9 @@ class LauncherPreferencesRepository(
                     weatherFocusForecastMode = weatherFocusForecastMode,
                     weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
                     weatherFocusShowFooter = weatherFocusShowFooter,
+                    analogClockStyle = analogClockStyle,
+                    analogClockColorMode = analogClockColorMode,
+                    analogClockShowSecondHand = analogClockShowSecondHand,
                 )
             } else {
                 p
@@ -1450,6 +1478,9 @@ class LauncherPreferencesRepository(
             weatherFocusForecastMode = head.weatherFocusForecastMode,
             weatherFocusShowUvPrecip = head.weatherFocusShowUvPrecip,
             weatherFocusShowFooter = head.weatherFocusShowFooter,
+            analogClockStyle = head.analogClockStyle,
+            analogClockColorMode = head.analogClockColorMode,
+            analogClockShowSecondHand = head.analogClockShowSecondHand,
             customHeightDp = if (weatherFocusForecastMode != null || weatherFocusShowFooter != null || weatherFocusShowUvPrecip != null) {
                 null
             } else {
@@ -1474,6 +1505,9 @@ class LauncherPreferencesRepository(
         weatherFocusForecastMode: String? = null,
         weatherFocusShowUvPrecip: Boolean? = null,
         weatherFocusShowFooter: Boolean? = null,
+        analogClockStyle: String? = null,
+        analogClockColorMode: String? = null,
+        analogClockShowSecondHand: Boolean? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.HEADER_WIDGETS_JSON]?.let {
@@ -1495,6 +1529,9 @@ class LauncherPreferencesRepository(
                         weatherFocusForecastMode = weatherFocusForecastMode,
                         weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
                         weatherFocusShowFooter = weatherFocusShowFooter,
+                        analogClockStyle = analogClockStyle,
+                        analogClockColorMode = analogClockColorMode,
+                        analogClockShowSecondHand = analogClockShowSecondHand,
                     )
                 } else {
                     slot
@@ -1518,6 +1555,9 @@ class LauncherPreferencesRepository(
         weatherFocusForecastMode: String? = null,
         weatherFocusShowUvPrecip: Boolean? = null,
         weatherFocusShowFooter: Boolean? = null,
+        analogClockStyle: String? = null,
+        analogClockColorMode: String? = null,
+        analogClockShowSecondHand: Boolean? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.BUILTIN_HEADER_STACK_JSON]?.let {
@@ -1538,6 +1578,9 @@ class LauncherPreferencesRepository(
                         weatherFocusForecastMode = weatherFocusForecastMode,
                         weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
                         weatherFocusShowFooter = weatherFocusShowFooter,
+                        analogClockStyle = analogClockStyle,
+                        analogClockColorMode = analogClockColorMode,
+                        analogClockShowSecondHand = analogClockShowSecondHand,
                     )
                 } else {
                     page
@@ -1562,6 +1605,9 @@ class LauncherPreferencesRepository(
         weatherFocusForecastMode: String? = null,
         weatherFocusShowUvPrecip: Boolean? = null,
         weatherFocusShowFooter: Boolean? = null,
+        analogClockStyle: String? = null,
+        analogClockColorMode: String? = null,
+        analogClockShowSecondHand: Boolean? = null,
     ) {
         context.launcherDataStore.edit { prefs ->
             val current = prefs[Keys.FOLDERS_JSON]?.let {
@@ -1585,6 +1631,9 @@ class LauncherPreferencesRepository(
                             weatherFocusForecastMode = weatherFocusForecastMode,
                             weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
                             weatherFocusShowFooter = weatherFocusShowFooter,
+                            analogClockStyle = analogClockStyle,
+                            analogClockColorMode = analogClockColorMode,
+                            analogClockShowSecondHand = analogClockShowSecondHand,
                         ),
                     )
                 } else {

@@ -69,6 +69,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.HealthConnectRepository
 import com.example.data.SpotifyAppRemoteController
 import com.example.data.SystemWidgetProviderUi
+import com.example.model.AnalogClockColorMode
+import com.example.model.AnalogClockStyleId
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
@@ -80,6 +82,7 @@ import com.example.model.HomeDoubleTapAction
 import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
 import com.example.model.SeasonalWallpaperConfig
+import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
 import com.example.service.BackTapDetector
@@ -1580,9 +1583,8 @@ class MainActivity : ComponentActivity() {
                     previewData = veilWidgetPreviewData,
                     onSelectBuiltIn = { builtInId, label, clockStyleId ->
                         viewModel.addPageToBuiltInHeader(
-                            WidgetSlotConfig(
+                            createBuiltInSlot(
                                 id = "bihs_${UUID.randomUUID()}",
-                                type = WidgetSlotConfig.TYPE_BUILTIN,
                                 builtInId = builtInId,
                                 label = label,
                                 clockStyleId = clockStyleId,
@@ -1610,9 +1612,8 @@ class MainActivity : ComponentActivity() {
                     onSelectBuiltIn = { builtInId, label, clockStyleId ->
                         viewModel.addPageToHeaderWidget(
                             target.widgetId,
-                            WidgetSlotConfig(
+                            createBuiltInSlot(
                                 id = "ws_${UUID.randomUUID()}",
-                                type = WidgetSlotConfig.TYPE_BUILTIN,
                                 builtInId = builtInId,
                                 label = label,
                                 clockStyleId = clockStyleId,
@@ -1655,9 +1656,8 @@ class MainActivity : ComponentActivity() {
                         } else {
                             viewModel.addPageToFolderWidget(
                                 target.folderId,
-                                WidgetSlotConfig(
+                                createBuiltInSlot(
                                     id = "fws_${UUID.randomUUID()}",
-                                    type = WidgetSlotConfig.TYPE_BUILTIN,
                                     builtInId = builtInId,
                                     label = label,
                                     clockStyleId = clockStyleId,
@@ -1707,9 +1707,8 @@ class MainActivity : ComponentActivity() {
                         } else {
                             viewModel.setFolderTopWidget(
                                 target.folderId,
-                                WidgetSlotConfig(
+                                createBuiltInSlot(
                                     id = "fw_${UUID.randomUUID()}",
-                                    type = WidgetSlotConfig.TYPE_BUILTIN,
                                     builtInId = builtInId,
                                     label = label,
                                     clockStyleId = clockStyleId,
@@ -1751,9 +1750,8 @@ class MainActivity : ComponentActivity() {
                     onSelectBuiltIn = { builtInId, label, clockStyleId ->
                         viewModel.replaceHomeConflictsAndSetFolderWidget(
                             folderId = target.folderId,
-                            newWidget = WidgetSlotConfig(
+                            newWidget = createBuiltInSlot(
                                 id = "fw_${UUID.randomUUID()}",
-                                type = WidgetSlotConfig.TYPE_BUILTIN,
                                 builtInId = builtInId,
                                 label = label,
                                 clockStyleId = clockStyleId,
@@ -1837,9 +1835,8 @@ class MainActivity : ComponentActivity() {
                     if (pendingReplace.builtInId != null) {
                         viewModel.replaceHomeConflictsAndSetFolderWidget(
                             folderId = pendingReplace.folderId,
-                            newWidget = WidgetSlotConfig(
+                            newWidget = createBuiltInSlot(
                                 id = "fw_${UUID.randomUUID()}",
-                                type = WidgetSlotConfig.TYPE_BUILTIN,
                                 builtInId = pendingReplace.builtInId,
                                 label = pendingReplace.builtInLabel.orEmpty(),
                                 clockStyleId = pendingReplace.clockStyleId,
@@ -2421,5 +2418,27 @@ internal fun WakeUpAlarmPermissionDialog(
         }
     }
 }
+
+private fun createBuiltInSlot(
+    id: String,
+    builtInId: String,
+    label: String,
+    clockStyleId: String?,
+): WidgetSlotConfig {
+    val isAnalogClock = builtInId == BuiltInWidgetId.ANALOG_CLOCK
+    return WidgetSlotConfig(
+        id = id,
+        type = WidgetSlotConfig.TYPE_BUILTIN,
+        builtInId = builtInId,
+        label = label,
+        minHeightDp = if (isAnalogClock) 168 else 96,
+        clockStyleId = clockStyleId,
+        backgroundMode = if (isAnalogClock) WeatherWidgetBackgroundMode.TRANSPARENT else null,
+        analogClockStyle = if (isAnalogClock) AnalogClockStyleId.MINIMAL_DOTS else null,
+        analogClockColorMode = if (isAnalogClock) AnalogClockColorMode.AUTO else null,
+        analogClockShowSecondHand = if (isAnalogClock) false else null,
+    )
+}
+
 
 

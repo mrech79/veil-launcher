@@ -74,6 +74,8 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import com.example.R
+import com.example.model.AnalogClockColorMode
+import com.example.model.AnalogClockStyleId
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockOverlapLayout
@@ -187,6 +189,11 @@ fun VeilWidgetsGalleryDialog(
                 builtInId = BuiltInWidgetId.CLOCK_WEATHER,
                 clockStyleId = ClockStyleId.CONVEX_FLIP_GLASS_CARD,
                 titleRes = R.string.clock_style_convex_flip_glass,
+            ),
+            VeilGalleryWidgetItem(
+                key = "builtin_${BuiltInWidgetId.ANALOG_CLOCK}",
+                builtInId = BuiltInWidgetId.ANALOG_CLOCK,
+                titleRes = R.string.widget_builtin_analog_clock,
             ),
             VeilGalleryWidgetItem(
                 key = "clock_${ClockStyleId.STACKED_SOFT}",
@@ -499,7 +506,11 @@ fun VeilWidgetsGalleryDialog(
                                             clockStyleId = item.clockStyleId ?: ClockStyleId.STACKED_SOFT,
                                             previewData = previewData,
                                             previewWeather = previewWeather,
-                                            backgroundMode = WeatherWidgetBackgroundMode.GLASS,
+                                            backgroundMode = if (item.builtInId == BuiltInWidgetId.ANALOG_CLOCK) {
+                                                WeatherWidgetBackgroundMode.TRANSPARENT
+                                            } else {
+                                                WeatherWidgetBackgroundMode.GLASS
+                                            },
                                             glassOpacity = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
                                             primaryFontFamily = ClockFontFamilyId.PRESET,
                                             secondaryFontFamily = ClockFontFamilyId.PRESET,
@@ -678,6 +689,10 @@ internal fun VeilWidgetLivePreviewContent(
     weatherFocusForecastMode: String = WeatherFocusForecastMode.OFF,
     weatherFocusShowUvPrecip: Boolean = false,
     weatherFocusShowFooter: Boolean = true,
+    analogClockStyle: String = AnalogClockStyleId.MINIMAL_DOTS,
+    analogClockColorMode: String = AnalogClockColorMode.AUTO,
+    analogClockShowSecondHand: Boolean = false,
+    allowAnalogLiveTick: Boolean = false,
 ) {
     val clampedFontScale = LocalGlobalFontScale.current
     val effectiveScale = previewScale * clampedFontScale
@@ -690,6 +705,19 @@ internal fun VeilWidgetLivePreviewContent(
         LocalMasterAccentColor provides null,
     ) {
         when (builtInId) {
+            BuiltInWidgetId.ANALOG_CLOCK -> {
+                val dialSize = (180f * previewScale).coerceIn(82f, 168f).dp
+                AnalogClockWidget(
+                    styleId = analogClockStyle,
+                    colorMode = analogClockColorMode,
+                    showSecondHand = analogClockShowSecondHand,
+                    forceLightPreviewInk = true,
+                    interactive = false,
+                    allowLiveTick = allowAnalogLiveTick,
+                    modifier = Modifier.size(dialSize),
+                )
+            }
+
             BuiltInWidgetId.COMPACT_WEATHER_HERO -> {
                 CompactWeatherHeroWidget(
                     weatherState = previewWeather,

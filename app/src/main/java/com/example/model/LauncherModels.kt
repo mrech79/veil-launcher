@@ -83,6 +83,9 @@ data class StackedWidgetPage(
     val weatherFocusForecastMode: String? = null,
     val weatherFocusShowUvPrecip: Boolean? = null,
     val weatherFocusShowFooter: Boolean? = null,
+    val analogClockStyle: String? = null,
+    val analogClockColorMode: String? = null,
+    val analogClockShowSecondHand: Boolean? = null,
 ) {
     /**
      * Migrates legacy redundant weather widgets (`current_three_day_weather` and
@@ -131,6 +134,9 @@ data class WidgetSlotConfig(
     val weatherFocusForecastMode: String? = null,
     val weatherFocusShowUvPrecip: Boolean? = null,
     val weatherFocusShowFooter: Boolean? = null,
+    val analogClockStyle: String? = null,
+    val analogClockColorMode: String? = null,
+    val analogClockShowSecondHand: Boolean? = null,
     val stackedItems: List<StackedWidgetPage> = emptyList(),
     val isStackable: Boolean = false,
     val widthFraction: Float = 1.0f,
@@ -164,6 +170,9 @@ data class WidgetSlotConfig(
         weatherFocusForecastMode = weatherFocusForecastMode,
         weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
         weatherFocusShowFooter = weatherFocusShowFooter,
+        analogClockStyle = analogClockStyle,
+        analogClockColorMode = analogClockColorMode,
+        analogClockShowSecondHand = analogClockShowSecondHand,
     )
 
     fun resolvedPages(): List<StackedWidgetPage> {
@@ -194,6 +203,7 @@ data class WidgetSlotConfig(
                     }
                     BuiltInWidgetId.COMPACT_DAY_HERO -> maxOf(page.minHeightDp, 144)
                     BuiltInWidgetId.COMPACT_TIME_HERO -> maxOf(page.minHeightDp, 142)
+                    BuiltInWidgetId.ANALOG_CLOCK -> maxOf(page.minHeightDp, 168)
                     else -> page.minHeightDp
                 }
             } else {
@@ -236,6 +246,9 @@ data class WidgetSlotConfig(
             weatherFocusForecastMode = head.weatherFocusForecastMode,
             weatherFocusShowUvPrecip = head.weatherFocusShowUvPrecip,
             weatherFocusShowFooter = head.weatherFocusShowFooter,
+            analogClockStyle = head.analogClockStyle,
+            analogClockColorMode = head.analogClockColorMode,
+            analogClockShowSecondHand = head.analogClockShowSecondHand,
             stackedItems = remaining,
             isStackable = isStackable && remaining.size > 1 || isStackable,
         )
@@ -280,6 +293,7 @@ object BuiltInWidgetId {
     const val COMPACT_WEATHER_HERO = "compact_weather_hero"
     const val COMPACT_DAY_HERO = "compact_day_hero"
     const val COMPACT_TIME_HERO = "compact_time_hero"
+    const val ANALOG_CLOCK = "analog_clock"
     const val BATTERY_DATE = "battery_date"
 
     val allIds = listOf(
@@ -289,10 +303,44 @@ object BuiltInWidgetId {
         COMPACT_WEATHER_HERO,
         COMPACT_DAY_HERO,
         COMPACT_TIME_HERO,
+        ANALOG_CLOCK,
         CLOCK,
         WEATHER,
         BATTERY_DATE,
     )
+}
+
+object AnalogClockStyleId {
+    const val MINIMAL_DOTS = "minimal_dots"
+    const val OUTLINE_TICKS = "outline_ticks"
+    const val TAPERED_CLASSIC = "tapered_classic"
+    const val SLIM_MINIMAL = "slim_minimal"
+
+    val allIds = listOf(
+        MINIMAL_DOTS,
+        OUTLINE_TICKS,
+        TAPERED_CLASSIC,
+        SLIM_MINIMAL,
+    )
+
+    fun normalize(rawId: String?): String = when (rawId) {
+        OUTLINE_TICKS -> OUTLINE_TICKS
+        TAPERED_CLASSIC -> TAPERED_CLASSIC
+        SLIM_MINIMAL -> SLIM_MINIMAL
+        else -> MINIMAL_DOTS
+    }
+}
+
+object AnalogClockColorMode {
+    const val AUTO = "auto"
+    const val DYNAMIC = "dynamic"
+
+    val allModes = listOf(AUTO, DYNAMIC)
+
+    fun normalize(rawMode: String?): String = when (rawMode) {
+        DYNAMIC -> DYNAMIC
+        else -> AUTO
+    }
 }
 
 object WeatherFocusForecastMode {

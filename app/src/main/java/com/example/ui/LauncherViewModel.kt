@@ -3534,6 +3534,9 @@ class LauncherViewModel(
         weatherFocusForecastMode: String? = null,
         weatherFocusShowUvPrecip: Boolean? = null,
         weatherFocusShowFooter: Boolean? = null,
+        analogClockStyle: String? = null,
+        analogClockColorMode: String? = null,
+        analogClockShowSecondHand: Boolean? = null,
     ) {
         viewModelScope.launch {
             when (target) {
@@ -3587,6 +3590,9 @@ class LauncherViewModel(
                         weatherFocusForecastMode = weatherFocusForecastMode,
                         weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
                         weatherFocusShowFooter = weatherFocusShowFooter,
+                        analogClockStyle = analogClockStyle,
+                        analogClockColorMode = analogClockColorMode,
+                        analogClockShowSecondHand = analogClockShowSecondHand,
                     )
                 }
 
@@ -3606,6 +3612,9 @@ class LauncherViewModel(
                         weatherFocusForecastMode = weatherFocusForecastMode,
                         weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
                         weatherFocusShowFooter = weatherFocusShowFooter,
+                        analogClockStyle = analogClockStyle,
+                        analogClockColorMode = analogClockColorMode,
+                        analogClockShowSecondHand = analogClockShowSecondHand,
                     )
                 }
 
@@ -3625,6 +3634,9 @@ class LauncherViewModel(
                         weatherFocusForecastMode = weatherFocusForecastMode,
                         weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
                         weatherFocusShowFooter = weatherFocusShowFooter,
+                        analogClockStyle = analogClockStyle,
+                        analogClockColorMode = analogClockColorMode,
+                        analogClockShowSecondHand = analogClockShowSecondHand,
                     )
                 }
             }
@@ -3713,13 +3725,18 @@ class LauncherViewModel(
             } else {
                 null
             }
+            val isAnalogClock = builtInId == BuiltInWidgetId.ANALOG_CLOCK
             prefsRepository.addHeaderWidget(
                 WidgetSlotConfig(
                     id = "w_${UUID.randomUUID()}",
                     type = WidgetSlotConfig.TYPE_BUILTIN,
                     builtInId = builtInId,
                     label = label,
+                    minHeightDp = if (isAnalogClock) 168 else 96,
                     clockStyleId = resolvedStyleId,
+                    analogClockStyle = if (isAnalogClock) com.example.model.AnalogClockStyleId.MINIMAL_DOTS else null,
+                    analogClockColorMode = if (isAnalogClock) com.example.model.AnalogClockColorMode.AUTO else null,
+                    analogClockShowSecondHand = if (isAnalogClock) false else null,
                     offsetXdp = offsetXdp,
                     offsetYdp = defaultY,
                 ),

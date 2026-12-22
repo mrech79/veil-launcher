@@ -99,6 +99,8 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.LauncherWidgetHost
+import com.example.model.AnalogClockColorMode
+import com.example.model.AnalogClockStyleId
 import com.example.model.BuiltInWidgetId
 import com.example.model.ClockFontFamilyId
 import com.example.model.ClockOverlapLayout
@@ -1182,6 +1184,7 @@ fun SingleWidgetPageContent(
     } else {
         val pageBuiltInId = page.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
         val resolvedBackgroundMode = page.backgroundMode ?: when (pageBuiltInId) {
+            BuiltInWidgetId.ANALOG_CLOCK,
             BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST,
             BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER,
             -> WeatherWidgetBackgroundMode.TRANSPARENT
@@ -1233,6 +1236,10 @@ fun SingleWidgetPageContent(
                 -> page.weatherFocusShowFooter ?: false
                 else -> page.weatherFocusShowFooter ?: true
             },
+            analogClockStyle = AnalogClockStyleId.normalize(page.analogClockStyle),
+            analogClockColorMode = AnalogClockColorMode.normalize(page.analogClockColorMode),
+            analogClockShowSecondHand = page.analogClockShowSecondHand ?: false,
+            suppressChildTouches = suppressChildTouches,
             fontScale = resolvedFontScale,
             clockPrimaryFontScale = clockPrimaryFontScale,
             clockSecondaryFontScale = clockSecondaryFontScale,
@@ -1412,6 +1419,10 @@ private fun BuiltInMinimalWidgetCard(
     weatherFocusForecastMode: String = WeatherFocusForecastMode.OFF,
     weatherFocusShowUvPrecip: Boolean = false,
     weatherFocusShowFooter: Boolean = true,
+    analogClockStyle: String = AnalogClockStyleId.MINIMAL_DOTS,
+    analogClockColorMode: String = AnalogClockColorMode.AUTO,
+    analogClockShowSecondHand: Boolean = false,
+    suppressChildTouches: Boolean = false,
     fontScale: Float,
     clockPrimaryFontScale: Float = 1.0f,
     clockSecondaryFontScale: Float = 1.0f,
@@ -1481,6 +1492,7 @@ private fun BuiltInMinimalWidgetCard(
         isWeatherFocusThreeDay
     val isFullBleedGlassCard = !compact && (
         isForecastCardStyle ||
+            builtInId == BuiltInWidgetId.ANALOG_CLOCK ||
             builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST ||
             isVerticalForecastWidget ||
             builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
@@ -1532,6 +1544,24 @@ private fun BuiltInMinimalWidgetCard(
                 ),
         ) {
             when (builtInId) {
+                BuiltInWidgetId.ANALOG_CLOCK -> {
+                    AnalogClockWidget(
+                        styleId = analogClockStyle,
+                        colorMode = analogClockColorMode,
+                        showSecondHand = analogClockShowSecondHand,
+                        boundsInScreen = widgetBoundsInRoot,
+                        interactive = !suppressChildTouches,
+                        allowLiveTick = true,
+                        modifier = if (explicitHeightDp != null) {
+                            Modifier.fillMaxWidth().height(explicitHeightDp.dp)
+                        } else if (compact) {
+                            Modifier.fillMaxWidth().height(128.dp)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        },
+                    )
+                }
+
                 BuiltInWidgetId.CLOCK -> {
                     StyledClockContent(
                         clockStyleId = clockStyleId,

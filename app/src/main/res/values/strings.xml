@@ -927,4 +927,21 @@
     <string name="radial_menu_slide_up_shortcuts">Slide ↑ for Shortcuts</string>
     <string name="radial_menu_level2_scrub_hint">Slide ←→ · ↓ Back</string>
     <string name="radial_menu_level2_alerts_hint">Slide ↑ Alerts · ↓ Back</string>
+
+    <string name="widget_builtin_analog_clock">Analog Clock</string>
+    <string name="widget_builtin_analog_clock_desc">Transparent analog clock with 4 styles and auto contrast</string>
+    <string name="analog_clock_style_label">Style</string>
+    <string name="analog_clock_style_desc">Choose a transparent clock dial design</string>
+    <string name="analog_clock_style_minimal_dots">Minimal Dots</string>
+    <string name="analog_clock_style_outline_ticks">Outline Ticks</string>
+    <string name="analog_clock_style_tapered_classic">Tapered Classic</string>
+    <string name="analog_clock_style_slim_minimal">Slim Minimal</string>
+    <string name="analog_clock_color_mode_label">Color Mode</string>
+    <string name="analog_clock_color_mode_desc">Auto-switch for wallpaper luminance or adapt to wallpaper accent tones</string>
+    <string name="analog_clock_color_mode_auto">Auto</string>
+    <string name="analog_clock_color_mode_dynamic">Dynamic</string>
+    <string name="analog_clock_show_second_hand_label">Show Second Hand</string>
+    <string name="analog_clock_show_second_hand_desc">Display a thin second hand while the home screen is visible</string>
+    <string name="cd_analog_clock_widget">Analog clock, %1$s. Tap to open Clock app.</string>
+    <string name="error_open_clock_app">No Clock app found on device</string>
 </resources>
