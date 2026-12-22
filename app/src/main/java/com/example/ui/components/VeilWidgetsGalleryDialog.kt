@@ -82,6 +82,7 @@ import com.example.model.ClockTextAlignment
 import com.example.model.ClockTimeColorMode
 import com.example.model.ClockWidgetDefaults
 import com.example.model.DailyWeatherForecast
+import com.example.model.WeatherFocusForecastMode
 import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
@@ -139,12 +140,14 @@ internal fun resolvePreviewWeatherState(weatherState: WeatherState): WeatherStat
         weatherCode = 2,
         summary = "Partly Cloudy",
         isDay = true,
+        precipitationProbabilityPercent = 10,
+        uvIndex = 5.0,
         cityName = "San Francisco",
         dailyForecasts = listOf(
-            DailyWeatherForecast(weatherCode = 2, temperatureMaxC = 23.0, temperatureMinC = 14.0, precipitationProbabilityPercent = 10),
-            DailyWeatherForecast(weatherCode = 0, temperatureMaxC = 25.0, temperatureMinC = 15.0, precipitationProbabilityPercent = 0),
-            DailyWeatherForecast(weatherCode = 61, temperatureMaxC = 19.0, temperatureMinC = 13.0, precipitationProbabilityPercent = 65),
-            DailyWeatherForecast(weatherCode = 1, temperatureMaxC = 22.0, temperatureMinC = 14.0, precipitationProbabilityPercent = 15),
+            DailyWeatherForecast(weatherCode = 2, temperatureMaxC = 23.0, temperatureMinC = 14.0, precipitationProbabilityPercent = 10, uvIndexMax = 5.0),
+            DailyWeatherForecast(weatherCode = 0, temperatureMaxC = 25.0, temperatureMinC = 15.0, precipitationProbabilityPercent = 0, uvIndexMax = 6.0),
+            DailyWeatherForecast(weatherCode = 61, temperatureMaxC = 19.0, temperatureMinC = 13.0, precipitationProbabilityPercent = 65, uvIndexMax = 3.0),
+            DailyWeatherForecast(weatherCode = 1, temperatureMaxC = 22.0, temperatureMinC = 14.0, precipitationProbabilityPercent = 15, uvIndexMax = 5.0),
         ),
     )
 }
@@ -245,21 +248,9 @@ fun VeilWidgetsGalleryDialog(
                 fullSpan = true,
             ),
             VeilGalleryWidgetItem(
-                key = "builtin_${BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST}",
-                builtInId = BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST,
-                titleRes = R.string.widget_builtin_weather_four_day,
-                fullSpan = true,
-            ),
-            VeilGalleryWidgetItem(
                 key = "builtin_${BuiltInWidgetId.FOUR_DAY_FORECAST}",
                 builtInId = BuiltInWidgetId.FOUR_DAY_FORECAST,
                 titleRes = R.string.widget_builtin_four_day_forecast,
-                fullSpan = true,
-            ),
-            VeilGalleryWidgetItem(
-                key = "builtin_${BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER}",
-                builtInId = BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER,
-                titleRes = R.string.widget_builtin_current_three_day_weather,
                 fullSpan = true,
             ),
             VeilGalleryWidgetItem(
@@ -684,6 +675,9 @@ internal fun VeilWidgetLivePreviewContent(
     fontScale: Float = ClockWidgetDefaults.DEFAULT_FONT_SCALE,
     clockTimeColorMode: String = ClockTimeColorMode.DEFAULT,
     clockOverlapLayout: String = ClockOverlapLayout.VERTICAL,
+    weatherFocusForecastMode: String = WeatherFocusForecastMode.OFF,
+    weatherFocusShowUvPrecip: Boolean = false,
+    weatherFocusShowFooter: Boolean = true,
 ) {
     val clampedFontScale = LocalGlobalFontScale.current
     val effectiveScale = previewScale * clampedFontScale
@@ -712,6 +706,9 @@ internal fun VeilWidgetLivePreviewContent(
                     glassOpacity = glassOpacity,
                     backgroundMode = backgroundMode,
                     showCityName = previewData.showWeatherCityName,
+                    forecastMode = weatherFocusForecastMode,
+                    showUvPrecip = weatherFocusShowUvPrecip,
+                    showFooter = weatherFocusShowFooter,
                     compact = false,
                     forceDarkPreviewCard = true,
                     onRequestWeatherPermission = {},
@@ -774,16 +771,24 @@ internal fun VeilWidgetLivePreviewContent(
             }
 
             BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> {
-                WeatherAndFourDayForecastWidget(
+                CompactWeatherHeroWidget(
                     weatherState = previewWeather,
                     useFahrenheit = previewData.useFahrenheit,
+                    timeText = previewData.timeText,
                     dateText = previewData.dateText,
+                    weekdayShortText = previewData.weekdayShortText,
+                    shortDateText = previewData.shortDateText,
+                    batteryPercent = previewData.batteryPercent,
+                    isCharging = previewData.isCharging,
                     primaryFont = primaryFont,
                     secondaryFont = secondaryFont,
                     scale = effectiveScale.coerceIn(0.55f, 1.25f),
                     glassOpacity = glassOpacity,
                     backgroundMode = backgroundMode,
                     showCityName = previewData.showWeatherCityName,
+                    forecastMode = WeatherFocusForecastMode.FOUR_DAY,
+                    showUvPrecip = weatherFocusShowUvPrecip,
+                    showFooter = false,
                     compact = false,
                     forceDarkPreviewCard = true,
                     onRequestWeatherPermission = {},
@@ -826,14 +831,24 @@ internal fun VeilWidgetLivePreviewContent(
             }
 
             BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER -> {
-                CurrentAndThreeDayWeatherWidget(
+                CompactWeatherHeroWidget(
                     weatherState = previewWeather,
                     useFahrenheit = previewData.useFahrenheit,
+                    timeText = previewData.timeText,
+                    dateText = previewData.dateText,
+                    weekdayShortText = previewData.weekdayShortText,
+                    shortDateText = previewData.shortDateText,
+                    batteryPercent = previewData.batteryPercent,
+                    isCharging = previewData.isCharging,
                     primaryFont = primaryFont,
                     secondaryFont = secondaryFont,
                     scale = effectiveScale.coerceIn(0.55f, 1.25f),
                     glassOpacity = glassOpacity,
                     backgroundMode = backgroundMode,
+                    showCityName = previewData.showWeatherCityName,
+                    forecastMode = WeatherFocusForecastMode.THREE_DAY,
+                    showUvPrecip = weatherFocusShowUvPrecip,
+                    showFooter = false,
                     compact = false,
                     forceDarkPreviewCard = true,
                     onRequestWeatherPermission = {},

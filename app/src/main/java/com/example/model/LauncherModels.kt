@@ -80,7 +80,35 @@ data class StackedWidgetPage(
     val fontScale: Float? = null,
     val clockTimeColorMode: String? = null,
     val clockOverlapLayout: String? = null,
-)
+    val weatherFocusForecastMode: String? = null,
+    val weatherFocusShowUvPrecip: Boolean? = null,
+    val weatherFocusShowFooter: Boolean? = null,
+) {
+    /**
+     * Migrates legacy redundant weather widgets (`current_three_day_weather` and
+     * `weather_four_day_forecast`) into unified **Weather Focus** with the matching
+     * forecast mode and footer/background defaults preserved.
+     */
+    fun migrateLegacyWeatherWidget(): StackedWidgetPage = when (builtInId) {
+        BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER -> copy(
+            builtInId = BuiltInWidgetId.COMPACT_WEATHER_HERO,
+            backgroundMode = backgroundMode ?: WeatherWidgetBackgroundMode.TRANSPARENT,
+            weatherFocusForecastMode = WeatherFocusForecastMode.THREE_DAY,
+            weatherFocusShowUvPrecip = weatherFocusShowUvPrecip ?: false,
+            weatherFocusShowFooter = weatherFocusShowFooter ?: false,
+        )
+        BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> copy(
+            builtInId = BuiltInWidgetId.COMPACT_WEATHER_HERO,
+            weatherFocusForecastMode = WeatherFocusForecastMode.FOUR_DAY,
+            weatherFocusShowUvPrecip = weatherFocusShowUvPrecip ?: false,
+            weatherFocusShowFooter = weatherFocusShowFooter ?: false,
+        )
+        BuiltInWidgetId.COMPACT_WEATHER_HERO -> copy(
+            weatherFocusForecastMode = weatherFocusForecastMode?.let { WeatherFocusForecastMode.normalize(it) },
+        )
+        else -> this
+    }
+}
 
 @Immutable
 @JsonClass(generateAdapter = true)
@@ -100,6 +128,9 @@ data class WidgetSlotConfig(
     val fontScale: Float? = null,
     val clockTimeColorMode: String? = null,
     val clockOverlapLayout: String? = null,
+    val weatherFocusForecastMode: String? = null,
+    val weatherFocusShowUvPrecip: Boolean? = null,
+    val weatherFocusShowFooter: Boolean? = null,
     val stackedItems: List<StackedWidgetPage> = emptyList(),
     val isStackable: Boolean = false,
     val widthFraction: Float = 1.0f,
@@ -130,6 +161,9 @@ data class WidgetSlotConfig(
         fontScale = fontScale,
         clockTimeColorMode = clockTimeColorMode,
         clockOverlapLayout = clockOverlapLayout,
+        weatherFocusForecastMode = weatherFocusForecastMode,
+        weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
+        weatherFocusShowFooter = weatherFocusShowFooter,
     )
 
     fun resolvedPages(): List<StackedWidgetPage> {
@@ -144,7 +178,20 @@ data class WidgetSlotConfig(
                     BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> maxOf(page.minHeightDp, 120)
                     BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER -> maxOf(page.minHeightDp, 128)
                     BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> maxOf(page.minHeightDp, 224)
-                    BuiltInWidgetId.COMPACT_WEATHER_HERO -> maxOf(page.minHeightDp, 148)
+                    BuiltInWidgetId.COMPACT_WEATHER_HERO -> {
+                        val mode = WeatherFocusForecastMode.normalize(
+                            page.weatherFocusForecastMode ?: weatherFocusForecastMode,
+                        )
+                        val showFooter = page.weatherFocusShowFooter ?: weatherFocusShowFooter ?: true
+                        val showUvPrecip = page.weatherFocusShowUvPrecip ?: weatherFocusShowUvPrecip ?: false
+                        val uvBonus = if (showUvPrecip) 18 else 0
+                        val target = when (mode) {
+                            WeatherFocusForecastMode.THREE_DAY -> if (showFooter) 162 else 128
+                            WeatherFocusForecastMode.FOUR_DAY -> if (showFooter) 256 else 224
+                            else -> if (showFooter) 148 else 112
+                        } + uvBonus
+                        maxOf(page.minHeightDp, target)
+                    }
                     BuiltInWidgetId.COMPACT_DAY_HERO -> maxOf(page.minHeightDp, 144)
                     BuiltInWidgetId.COMPACT_TIME_HERO -> maxOf(page.minHeightDp, 142)
                     else -> page.minHeightDp
@@ -186,9 +233,38 @@ data class WidgetSlotConfig(
             fontScale = head.fontScale,
             clockTimeColorMode = head.clockTimeColorMode,
             clockOverlapLayout = head.clockOverlapLayout,
+            weatherFocusForecastMode = head.weatherFocusForecastMode,
+            weatherFocusShowUvPrecip = head.weatherFocusShowUvPrecip,
+            weatherFocusShowFooter = head.weatherFocusShowFooter,
             stackedItems = remaining,
             isStackable = isStackable && remaining.size > 1 || isStackable,
         )
+    }
+
+    /**
+     * Migrates legacy redundant weather widgets (`current_three_day_weather` and
+     * `weather_four_day_forecast`) into unified **Weather Focus** with the matching
+     * forecast mode and footer/background defaults preserved.
+     */
+    fun migrateLegacyWeatherWidget(): WidgetSlotConfig {
+        val migratedRootPage = toRootPage().migrateLegacyWeatherWidget()
+        val migratedStack = stackedItems.map { it.migrateLegacyWeatherWidget() }
+        val head = migratedStack.firstOrNull() ?: migratedRootPage
+        return if (
+            migratedRootPage == toRootPage() &&
+            migratedStack == stackedItems
+        ) {
+            this
+        } else {
+            copy(
+                builtInId = head.builtInId,
+                backgroundMode = head.backgroundMode,
+                weatherFocusForecastMode = head.weatherFocusForecastMode,
+                weatherFocusShowUvPrecip = head.weatherFocusShowUvPrecip,
+                weatherFocusShowFooter = head.weatherFocusShowFooter,
+                stackedItems = migratedStack,
+            )
+        }
     }
 }
 
@@ -198,6 +274,7 @@ object BuiltInWidgetId {
     const val CLOCK_WEATHER = "clock_weather"
     const val FOUR_DAY_FORECAST = "four_day_forecast"
     const val VERTICAL_THREE_DAY_FORECAST = "vertical_three_day_forecast"
+    // Legacy / consolidated IDs retained for seamless migration into COMPACT_WEATHER_HERO
     const val CURRENT_THREE_DAY_WEATHER = "current_three_day_weather"
     const val WEATHER_FOUR_DAY_FORECAST = "weather_four_day_forecast"
     const val COMPACT_WEATHER_HERO = "compact_weather_hero"
@@ -207,9 +284,7 @@ object BuiltInWidgetId {
 
     val allIds = listOf(
         CLOCK_WEATHER,
-        WEATHER_FOUR_DAY_FORECAST,
         FOUR_DAY_FORECAST,
-        CURRENT_THREE_DAY_WEATHER,
         VERTICAL_THREE_DAY_FORECAST,
         COMPACT_WEATHER_HERO,
         COMPACT_DAY_HERO,
@@ -218,6 +293,20 @@ object BuiltInWidgetId {
         WEATHER,
         BATTERY_DATE,
     )
+}
+
+object WeatherFocusForecastMode {
+    const val OFF = "off"
+    const val THREE_DAY = "three_day"
+    const val FOUR_DAY = "four_day"
+
+    val allModes = listOf(OFF, THREE_DAY, FOUR_DAY)
+
+    fun normalize(rawMode: String?): String = when (rawMode) {
+        THREE_DAY -> THREE_DAY
+        FOUR_DAY -> FOUR_DAY
+        else -> OFF
+    }
 }
 
 object ClockStyleId {

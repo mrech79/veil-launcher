@@ -68,6 +68,7 @@ import com.example.model.ClockTimeColorMode
 import com.example.model.ClockWidgetDefaults
 import com.example.model.LauncherPreferences
 import com.example.model.LauncherUiState
+import com.example.model.WeatherFocusForecastMode
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetSettingsTarget
 import com.example.ui.theme.LocalAdaptiveContrast
@@ -96,6 +97,9 @@ private data class ResolvedWidgetStyleState(
     val fontScale: Float,
     val clockTimeColorMode: String,
     val clockOverlapLayout: String,
+    val weatherFocusForecastMode: String = WeatherFocusForecastMode.OFF,
+    val weatherFocusShowUvPrecip: Boolean = false,
+    val weatherFocusShowFooter: Boolean = true,
 )
 
 private fun defaultBackgroundModeFor(
@@ -134,8 +138,9 @@ private fun resolveTargetWidgetStyleState(
     )
 
     is WidgetSettingsTarget.BuiltInHeaderStackPage -> {
-        val page = prefs.builtInHeaderStackedPages.firstOrNull { it.id == target.pageId }
+        val rawPage = prefs.builtInHeaderStackedPages.firstOrNull { it.id == target.pageId }
             ?: return null
+        val page = rawPage.migrateLegacyWeatherWidget()
         val builtInId = page.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
         ResolvedWidgetStyleState(
             builtInId = builtInId,
@@ -151,17 +156,21 @@ private fun resolveTargetWidgetStyleState(
             ),
             clockTimeColorMode = ClockTimeColorMode.normalize(page.clockTimeColorMode ?: prefs.clockTimeColorMode),
             clockOverlapLayout = ClockOverlapLayout.normalize(page.clockOverlapLayout ?: prefs.clockOverlapLayout),
+            weatherFocusForecastMode = WeatherFocusForecastMode.normalize(page.weatherFocusForecastMode),
+            weatherFocusShowUvPrecip = page.weatherFocusShowUvPrecip ?: false,
+            weatherFocusShowFooter = page.weatherFocusShowFooter ?: true,
         )
     }
 
     is WidgetSettingsTarget.HeaderWidget -> {
-        val slot = prefs.headerWidgets.firstOrNull { it.id == target.slotId } ?: return null
+        val rawSlot = prefs.headerWidgets.firstOrNull { it.id == target.slotId } ?: return null
+        val slot = rawSlot.migrateLegacyWeatherWidget()
         val pages = slot.resolvedPages()
         val page = if (target.pageId != null) {
             pages.firstOrNull { it.id == target.pageId } ?: pages.firstOrNull()
         } else {
             pages.firstOrNull()
-        } ?: return null
+        }?.migrateLegacyWeatherWidget() ?: return null
         val builtInId = page.builtInId ?: slot.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
         ResolvedWidgetStyleState(
             builtInId = builtInId,
@@ -189,18 +198,24 @@ private fun resolveTargetWidgetStyleState(
             clockOverlapLayout = ClockOverlapLayout.normalize(
                 page.clockOverlapLayout ?: slot.clockOverlapLayout ?: prefs.clockOverlapLayout,
             ),
+            weatherFocusForecastMode = WeatherFocusForecastMode.normalize(
+                page.weatherFocusForecastMode ?: slot.weatherFocusForecastMode,
+            ),
+            weatherFocusShowUvPrecip = page.weatherFocusShowUvPrecip ?: slot.weatherFocusShowUvPrecip ?: false,
+            weatherFocusShowFooter = page.weatherFocusShowFooter ?: slot.weatherFocusShowFooter ?: true,
         )
     }
 
     is WidgetSettingsTarget.FolderWidget -> {
         val folder = prefs.folders.firstOrNull { it.id == target.folderId } ?: return null
-        val slot = folder.topWidget ?: return null
+        val rawSlot = folder.topWidget ?: return null
+        val slot = rawSlot.migrateLegacyWeatherWidget()
         val pages = slot.resolvedPages()
         val page = if (target.pageId != null) {
             pages.firstOrNull { it.id == target.pageId } ?: pages.firstOrNull()
         } else {
             pages.firstOrNull()
-        } ?: return null
+        }?.migrateLegacyWeatherWidget() ?: return null
         val builtInId = page.builtInId ?: slot.builtInId ?: BuiltInWidgetId.CLOCK_WEATHER
         ResolvedWidgetStyleState(
             builtInId = builtInId,
@@ -228,6 +243,11 @@ private fun resolveTargetWidgetStyleState(
             clockOverlapLayout = ClockOverlapLayout.normalize(
                 page.clockOverlapLayout ?: slot.clockOverlapLayout ?: prefs.clockOverlapLayout,
             ),
+            weatherFocusForecastMode = WeatherFocusForecastMode.normalize(
+                page.weatherFocusForecastMode ?: slot.weatherFocusForecastMode,
+            ),
+            weatherFocusShowUvPrecip = page.weatherFocusShowUvPrecip ?: slot.weatherFocusShowUvPrecip ?: false,
+            weatherFocusShowFooter = page.weatherFocusShowFooter ?: slot.weatherFocusShowFooter ?: true,
         )
     }
 }
@@ -272,6 +292,9 @@ fun VeilWidgetSettingsSheet(
         fontScale: Float?,
         clockTimeColorMode: String?,
         clockOverlapLayout: String?,
+        weatherFocusForecastMode: String?,
+        weatherFocusShowUvPrecip: Boolean?,
+        weatherFocusShowFooter: Boolean?,
     ) -> Unit,
     onSetShowWeatherCityName: (Boolean) -> Unit = {},
     onSetShowWeatherTopScrim: (Boolean) -> Unit = {},
@@ -312,7 +335,8 @@ fun VeilWidgetSettingsSheet(
                 activeStyle.clockStyleId == ClockStyleId.FLIP_FORECAST_CARD ||
                 activeStyle.clockStyleId == ClockStyleId.CONVEX_FLIP_GLASS_CARD
             )
-        val isCompactHeroWidget = activeStyle.builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
+        val isWeatherFocusWidget = activeStyle.builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO
+        val isCompactHeroWidget = isWeatherFocusWidget ||
             activeStyle.builtInId == BuiltInWidgetId.COMPACT_DAY_HERO ||
             activeStyle.builtInId == BuiltInWidgetId.COMPACT_TIME_HERO
         val supportsGlassMode = isGlassClockStyle ||
@@ -490,6 +514,9 @@ fun VeilWidgetSettingsSheet(
                                     fontScale = activeStyle.fontScale,
                                     clockTimeColorMode = activeStyle.clockTimeColorMode,
                                     clockOverlapLayout = activeStyle.clockOverlapLayout,
+                                    weatherFocusForecastMode = activeStyle.weatherFocusForecastMode,
+                                    weatherFocusShowUvPrecip = activeStyle.weatherFocusShowUvPrecip,
+                                    weatherFocusShowFooter = activeStyle.weatherFocusShowFooter,
                                 )
                             }
 
@@ -498,9 +525,111 @@ fun VeilWidgetSettingsSheet(
                                 WidgetBackgroundStyleSelector(
                                     selectedMode = activeStyle.backgroundMode,
                                     onSelectMode = { mode ->
-                                        onUpdateStyle(activeTarget, null, mode, null, null, null, null, null, null, null)
+                                        onUpdateStyle(activeTarget, null, mode, null, null, null, null, null, null, null, null, null, null)
                                     },
                                 )
+                            }
+
+                            if (isWeatherFocusWidget) {
+                                HorizontalDivider(
+                                    color = hairlineColor,
+                                    modifier = Modifier.padding(vertical = 14.dp),
+                                )
+                                WeatherFocusForecastModeSelector(
+                                    selectedMode = activeStyle.weatherFocusForecastMode,
+                                    accentColor = accentColor,
+                                    onSelectMode = { mode ->
+                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, null, null, mode, null, null)
+                                    },
+                                )
+                                HorizontalDivider(
+                                    color = hairlineColor,
+                                    modifier = Modifier.padding(vertical = 14.dp),
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 56.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onUpdateStyle(
+                                                activeTarget, null, null, null, null, null, null, null, null, null,
+                                                null, !activeStyle.weatherFocusShowUvPrecip, null,
+                                            )
+                                        }
+                                        .padding(vertical = 6.dp)
+                                        .testTag("weather_focus_uv_precip_toggle"),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.weather_focus_uv_precip_label),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = contentColor,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.weather_focus_uv_precip_desc),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = mutedColor,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    VeilSwitch(
+                                        checked = activeStyle.weatherFocusShowUvPrecip,
+                                        onCheckedChange = { checked ->
+                                            onUpdateStyle(
+                                                activeTarget, null, null, null, null, null, null, null, null, null,
+                                                null, checked, null,
+                                            )
+                                        },
+                                        wallpaperLuminance = wallpaperLuminance,
+                                        isAdaptiveNightActive = isNightActive,
+                                    )
+                                }
+                                HorizontalDivider(
+                                    color = hairlineColor,
+                                    modifier = Modifier.padding(vertical = 14.dp),
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 56.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onUpdateStyle(
+                                                activeTarget, null, null, null, null, null, null, null, null, null,
+                                                null, null, !activeStyle.weatherFocusShowFooter,
+                                            )
+                                        }
+                                        .padding(vertical = 6.dp)
+                                        .testTag("weather_focus_footer_toggle"),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.weather_focus_footer_label),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = contentColor,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.weather_focus_footer_desc),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = mutedColor,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    VeilSwitch(
+                                        checked = activeStyle.weatherFocusShowFooter,
+                                        onCheckedChange = { checked ->
+                                            onUpdateStyle(
+                                                activeTarget, null, null, null, null, null, null, null, null, null,
+                                                null, null, checked,
+                                            )
+                                        },
+                                        wallpaperLuminance = wallpaperLuminance,
+                                        isAdaptiveNightActive = isNightActive,
+                                    )
+                                }
                             }
 
                             if (isStackedOverlapClockStyle) {
@@ -509,7 +638,7 @@ fun VeilWidgetSettingsSheet(
                                     selectedLayout = activeStyle.clockOverlapLayout,
                                     accentColor = accentColor,
                                     onSelectLayout = { layout ->
-                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, null, layout)
+                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, null, layout, null, null, null)
                                     },
                                 )
                                 Spacer(modifier = Modifier.height(16.dp))
@@ -517,7 +646,7 @@ fun VeilWidgetSettingsSheet(
                                     selectedMode = activeStyle.clockTimeColorMode,
                                     accentColor = accentColor,
                                     onSelectMode = { mode ->
-                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, mode, null)
+                                        onUpdateStyle(activeTarget, null, null, null, null, null, null, null, mode, null, null, null, null)
                                     },
                                 )
                             }
@@ -567,7 +696,7 @@ fun VeilWidgetSettingsSheet(
                                         onValueChange = { raw ->
                                             val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
                                                 .coerceIn(0f, 1f)
-                                            onUpdateStyle(activeTarget, null, null, snapped, null, null, null, null, null, null)
+                                            onUpdateStyle(activeTarget, null, null, snapped, null, null, null, null, null, null, null, null, null)
                                         },
                                         valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
                                         steps = 19,
@@ -590,7 +719,7 @@ fun VeilWidgetSettingsSheet(
                                     selectedAlignment = activeStyle.textAlignment,
                                     accentColor = accentColor,
                                     onSelectAlignment = { alignment ->
-                                        onUpdateStyle(activeTarget, null, null, null, null, null, alignment, null, null, null)
+                                        onUpdateStyle(activeTarget, null, null, null, null, null, alignment, null, null, null, null, null, null)
                                     },
                                 )
                             }
@@ -1008,6 +1137,72 @@ private fun ClockOverlapLayoutSelector(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) accentColor else contentColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeatherFocusForecastModeSelector(
+    selectedMode: String,
+    accentColor: Color,
+    onSelectMode: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contentColor = LocalContentColor.current
+    val hairlineStrongColor = contentColor.copy(alpha = 0.26f)
+    val containerTintColor = contentColor.copy(alpha = 0.08f)
+    val mutedColor = contentColor.copy(alpha = 0.72f)
+    val options = listOf(
+        WeatherFocusForecastMode.OFF to stringResource(R.string.weather_focus_forecast_off),
+        WeatherFocusForecastMode.THREE_DAY to stringResource(R.string.weather_focus_forecast_three_day),
+        WeatherFocusForecastMode.FOUR_DAY to stringResource(R.string.weather_focus_forecast_four_day),
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.weather_focus_forecast_mode_label),
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor,
+        )
+        Text(
+            text = stringResource(R.string.weather_focus_forecast_mode_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = mutedColor,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            options.forEach { (mode, label) ->
+                val selected = selectedMode == mode
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) accentColor.copy(alpha = 0.20f) else containerTintColor,
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) accentColor else hairlineStrongColor,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectMode(mode) }
+                        .testTag("weather_focus_forecast_mode_$mode"),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelMedium,

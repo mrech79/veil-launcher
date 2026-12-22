@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.ClockWidgetDefaults
+import com.example.model.WeatherFocusForecastMode
 import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
@@ -107,11 +110,16 @@ private fun CompactHeroWidgetSurface(
     testTag: String,
     onClick: () -> Unit,
     interactive: Boolean = true,
+    assignedHeightDp: Dp? = null,
+    baselineWidthDp: Float = 352f,
+    baselineHeightDp: Float = 132f,
+    tightWidthThresholdDp: Dp = 230.dp,
     modifier: Modifier = Modifier,
     content: @Composable (
         tokens: VeilWidgetAdaptiveTokens,
         isTight: Boolean,
         safeScale: Float,
+        hasExactAssignedHeight: Boolean,
         maxWidth: Dp,
     ) -> Unit,
 ) {
@@ -219,8 +227,10 @@ private fun CompactHeroWidgetSurface(
     }
 
     BoxWithConstraints(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxWidth()
+            .then(if (assignedHeightDp != null) Modifier.height(assignedHeightDp) else Modifier)
             .onGloballyPositioned { coords ->
                 widgetBoundsInRoot = coords.boundsInRoot()
             }
@@ -229,20 +239,22 @@ private fun CompactHeroWidgetSurface(
             .semantics { contentDescription = cardActionDescription }
             .testTag(testTag),
     ) {
-        val isTight = compact || maxWidth < 230.dp
+        val isTight = compact || maxWidth < tightWidthThresholdDp
+        val hasExactAssignedHeight = assignedHeightDp != null ||
+            (constraints.hasBoundedHeight && constraints.minHeight == constraints.maxHeight && constraints.maxHeight > 0)
         val responsiveScale = if (compact) {
             safeScale
         } else {
             computeResponsiveWidgetScale(
                 maxWidth = maxWidth,
-                maxHeight = maxHeight,
-                hasBoundedHeight = constraints.hasBoundedHeight,
-                baselineWidthDp = 352f,
-                baselineHeightDp = 132f,
+                maxHeight = assignedHeightDp ?: maxHeight,
+                hasBoundedHeight = hasExactAssignedHeight,
+                baselineWidthDp = baselineWidthDp,
+                baselineHeightDp = baselineHeightDp,
                 userFontScale = scale,
             )
         }
-        content(tokens, isTight, responsiveScale, maxWidth)
+        content(tokens, isTight, responsiveScale, hasExactAssignedHeight, maxWidth)
     }
 }
 
@@ -498,10 +510,11 @@ private fun CompactWeatherBottomBar(
 }
 
 /**
- * 1. Compact Weather Hero ("Weather Focus"):
- * - Large bold current temperature on the left and prominent volumetric weather icon on the right.
- * - Secondary info: Condition + location ("Clear • St. Augustine") and compact High/Low ("↑ H 58°  ↓ L 43°").
- * - Bottom status line: "Sun, Dec 20 • 10:14 AM • [battery] 75%".
+ * 1. Unified Weather Focus widget:
+ * - Forecast Mode: Off (compact current weather), 3-Day (side-by-side), or 4-Day (stacked).
+ * - Optional UV & Precipitation row directly below the ↑ H / ↓ L line.
+ * - Optional bottom status row ("Tue, Dec 22 • 3:18 PM • [battery] 49%") with divider; when hidden,
+ *   the divider and its vertical spacing are completely omitted.
  */
 @Composable
 fun CompactWeatherHeroWidget(
@@ -519,6 +532,10 @@ fun CompactWeatherHeroWidget(
     glassOpacity: Float = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY,
     backgroundMode: String = WeatherWidgetBackgroundMode.GLASS,
     showCityName: Boolean = false,
+    forecastMode: String = WeatherFocusForecastMode.OFF,
+    showUvPrecip: Boolean = false,
+    showFooter: Boolean = true,
+    assignedHeightDp: Dp? = null,
     compact: Boolean = false,
     forceDarkPreviewCard: Boolean = false,
     onRequestWeatherPermission: () -> Unit,
@@ -526,6 +543,7 @@ fun CompactWeatherHeroWidget(
     interactive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val resolvedForecastMode = WeatherFocusForecastMode.normalize(forecastMode)
     val timeWithPeriod = rememberTimeWithMeridiem(timeText)
     val loaded = weatherState as? WeatherState.Loaded
     val todayForecast = loaded?.dailyForecasts?.firstOrNull()
@@ -558,6 +576,19 @@ fun CompactWeatherHeroWidget(
         else -> stringResource(R.string.widget_builtin_weather_focus)
     }
 
+    val uvExtraHeight = if (showUvPrecip) 18f else 0f
+    val baselineWidthDp = when (resolvedForecastMode) {
+        WeatherFocusForecastMode.THREE_DAY -> 352f
+        WeatherFocusForecastMode.FOUR_DAY -> 352f
+        else -> 310f
+    }
+    val baselineHeightDp = when (resolvedForecastMode) {
+        WeatherFocusForecastMode.THREE_DAY -> (if (showFooter) 158f else 126f) + uvExtraHeight
+        WeatherFocusForecastMode.FOUR_DAY -> (if (showFooter) 244f else 210f) + uvExtraHeight
+        else -> (if (showFooter) 132f else 98f) + uvExtraHeight
+    }
+    val tightThresholdDp = if (resolvedForecastMode == WeatherFocusForecastMode.THREE_DAY) 300.dp else 230.dp
+
     CompactHeroWidgetSurface(
         scale = scale,
         glassOpacity = glassOpacity,
@@ -573,15 +604,27 @@ fun CompactWeatherHeroWidget(
             }
         },
         interactive = interactive,
+        assignedHeightDp = assignedHeightDp,
+        baselineWidthDp = baselineWidthDp,
+        baselineHeightDp = baselineHeightDp,
+        tightWidthThresholdDp = tightThresholdDp,
         modifier = modifier,
-    ) { tokens, isTight, safeScale, _ ->
+    ) { tokens, isTight, safeScale, hasExactAssignedHeight, _ ->
         val globalWeight = LocalGlobalFontWeight.current
-        val padScale = safeScale.coerceIn(0.68f, 1.32f)
-        val outerHPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
-        val outerVPad = if (isTight) (10f * padScale).dp else (15f * padScale).dp
+        val padScale = safeScale.coerceIn(0.66f, 1.32f)
+        val outerHPad = when (resolvedForecastMode) {
+            WeatherFocusForecastMode.THREE_DAY -> if (isTight) (10f * padScale).dp else (14f * padScale).dp
+            else -> if (isTight) (12f * padScale).dp else (18f * padScale).dp
+        }
+        val outerVPad = when (resolvedForecastMode) {
+            WeatherFocusForecastMode.THREE_DAY -> if (isTight) (6f * padScale).dp else (9f * padScale).dp
+            WeatherFocusForecastMode.FOUR_DAY -> if (isTight) (10f * padScale).dp else (15f * padScale).dp
+            else -> if (isTight) (9f * padScale).dp else (13f * padScale).dp
+        }
         val heroTempSp = (if (isTight) 34f else 52f) * safeScale
         val conditionSp = (if (isTight) 11f else 14f) * safeScale
         val highLowSp = (if (isTight) 10f else 12.5f) * safeScale
+        val uvPrecipSp = (if (isTight) 9.5f else 11.5f) * safeScale
         val statusSp = (if (isTight) 9.5f else 12f) * safeScale
         val heroIconSize = if (isTight) {
             (52f * safeScale.coerceIn(0.70f, 1.25f)).dp
@@ -634,155 +677,225 @@ fun CompactWeatherHeroWidget(
             }
         }
 
+        val outerColumnHeightModifier = if (
+            resolvedForecastMode == WeatherFocusForecastMode.THREE_DAY && hasExactAssignedHeight
+        ) {
+            Modifier.fillMaxHeight()
+        } else {
+            Modifier.height(IntrinsicSize.Min)
+        }
+
         Column(
+            verticalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
+                .then(outerColumnHeightModifier)
                 .padding(horizontal = outerHPad, vertical = outerVPad),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("weather_focus_hero_row"),
-            ) {
-                Column(
+            when (resolvedForecastMode) {
+                WeatherFocusForecastMode.THREE_DAY -> {
+                    WeatherFocusThreeDaySection(
+                        weatherState = weatherState,
+                        useFahrenheit = useFahrenheit,
+                        currentTempStr = currentTempStr,
+                        conditionLocationAnnotated = conditionLocationAnnotated,
+                        highStr = highStr,
+                        lowStr = lowStr,
+                        showUvPrecip = showUvPrecip,
+                        primaryFont = primaryFont,
+                        secondaryFont = secondaryFont,
+                        tokens = tokens,
+                        isTight = isTight,
+                        safeScale = safeScale,
+                        fillHeight = hasExactAssignedHeight && !showFooter,
+                        modifier = if (hasExactAssignedHeight && showFooter) {
+                            Modifier.weight(1f)
+                        } else {
+                            Modifier
+                        },
+                    )
+                }
+
+                WeatherFocusForecastMode.FOUR_DAY -> {
+                    WeatherFocusFourDaySection(
+                        weatherState = weatherState,
+                        useFahrenheit = useFahrenheit,
+                        dateText = dateText,
+                        conditionLabel = conditionLabel,
+                        cityLabel = cityLabel,
+                        showCityName = showCityName,
+                        highStr = highStr,
+                        lowStr = lowStr,
+                        showUvPrecip = showUvPrecip,
+                        primaryFont = primaryFont,
+                        secondaryFont = secondaryFont,
+                        tokens = tokens,
+                        isTight = isTight,
+                        safeScale = safeScale,
+                    )
+                }
+
+                else -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("weather_focus_hero_row"),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = ((if (isTight) 8f else 12f) * padScale).dp),
+                        ) {
+                            Text(
+                                text = currentTempStr,
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontFamily = primaryFont,
+                                    fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.Bold, globalWeight),
+                                    fontSize = heroTempSp.sp,
+                                    lineHeight = (heroTempSp * 1.08f).sp,
+                                    letterSpacing = (-1.5).sp,
+                                    shadow = tokens.primaryTextShadow,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                                color = tokens.primaryColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.testTag("weather_focus_temp"),
+                            )
+
+                            Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4f) * padScale).dp))
+
+                            Text(
+                                text = conditionLocationAnnotated,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = secondaryFont,
+                                    fontSize = conditionSp.sp,
+                                    lineHeight = (conditionSp * 1.24f).sp,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("weather_focus_condition_location"),
+                            )
+
+                            Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4.5f) * padScale).dp))
+
+                            Text(
+                                text = stringResource(R.string.weather_high_low_arrows, highStr, lowStr),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = secondaryFont,
+                                    fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.SemiBold, globalWeight),
+                                    fontSize = highLowSp.sp,
+                                    lineHeight = (highLowSp * 1.24f).sp,
+                                    shadow = tokens.secondaryTextShadow,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                                color = tokens.secondaryColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.testTag("weather_focus_high_low"),
+                            )
+
+                            if (showUvPrecip) {
+                                Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4f) * padScale).dp))
+                                WeatherFocusUvPrecipRow(
+                                    weatherState = weatherState,
+                                    secondaryFont = secondaryFont,
+                                    fontSizeSp = uvPrecipSp,
+                                    tokens = tokens,
+                                )
+                            }
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(heroIconSize),
+                        ) {
+                            VeilShadowedWeatherArtwork(
+                                weatherCode = loaded?.weatherCode ?: 2,
+                                isDay = loaded?.isDay ?: !tokens.isNightOverrideActive,
+                                dropShadowEnabled = tokens.isTransparentBacked,
+                                shadowColor = tokens.weatherArtworkShadowColor,
+                                blurRadius = tokens.dropShadowBlurDp,
+                                modifier = Modifier
+                                    .size(heroIconSize)
+                                    .testTag("weather_focus_hero_icon"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showFooter) {
+                Spacer(modifier = Modifier.height(((if (isTight) 8f else 11f) * padScale).dp))
+
+                VeilAdaptiveDividerLine(
+                    color = tokens.dividerColor,
+                    dropShadowEnabled = tokens.isTransparentBacked,
+                    shadowColor = tokens.dividerShadowColor,
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(end = ((if (isTight) 10f else 14f) * padScale).dp),
+                        .fillMaxWidth()
+                        .testTag("weather_focus_footer_divider"),
+                )
+
+                Spacer(modifier = Modifier.height(((if (isTight) 7f else 9f) * padScale).dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("weather_focus_status_line"),
                 ) {
                     Text(
-                        text = currentTempStr,
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontFamily = primaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.Bold, globalWeight),
-                            fontSize = heroTempSp.sp,
-                            lineHeight = (heroTempSp * 1.08f).sp,
-                            letterSpacing = (-1.5).sp,
+                        text = statusDateLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = secondaryFont,
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium, globalWeight),
+                            fontSize = statusSp.sp,
+                            lineHeight = (statusSp * 1.2f).sp,
+                            shadow = tokens.secondaryTextShadow,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        color = tokens.secondaryColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    CompactDotDivider(
+                        fontFamily = secondaryFont,
+                        fontSizeSp = statusSp,
+                        tokens = tokens,
+                    )
+                    Text(
+                        text = timeWithPeriod,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = secondaryFont,
+                            fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold, globalWeight),
+                            fontSize = statusSp.sp,
+                            lineHeight = (statusSp * 1.2f).sp,
                             shadow = tokens.primaryTextShadow,
                             platformStyle = PlatformTextStyle(includeFontPadding = false),
                         ),
                         color = tokens.primaryColor,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.testTag("weather_focus_temp"),
                     )
-
-                    Spacer(modifier = Modifier.height(((if (isTight) 2.5f else 4.5f) * padScale).dp))
-
-                    Text(
-                        text = conditionLocationAnnotated,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = secondaryFont,
-                            fontSize = conditionSp.sp,
-                            lineHeight = (conditionSp * 1.24f).sp,
-                            platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("weather_focus_condition_location"),
+                    CompactDotDivider(
+                        fontFamily = secondaryFont,
+                        fontSizeSp = statusSp,
+                        tokens = tokens,
                     )
-
-                    Spacer(modifier = Modifier.height(((if (isTight) 3f else 5f) * padScale).dp))
-
-                    Text(
-                        text = stringResource(R.string.weather_high_low_arrows, highStr, lowStr),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = secondaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.SemiBold, globalWeight),
-                            fontSize = highLowSp.sp,
-                            lineHeight = (highLowSp * 1.24f).sp,
-                            shadow = tokens.secondaryTextShadow,
-                            platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        ),
-                        color = tokens.secondaryColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.testTag("weather_focus_high_low"),
+                    CompactBatteryInlineSegment(
+                        batteryPercent = batteryPercent,
+                        isCharging = isCharging,
+                        fontFamily = secondaryFont,
+                        fontSizeSp = statusSp,
+                        tokens = tokens,
                     )
                 }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(heroIconSize),
-                ) {
-                    VeilShadowedWeatherArtwork(
-                        weatherCode = loaded?.weatherCode ?: 2,
-                        isDay = loaded?.isDay ?: !tokens.isNightOverrideActive,
-                        dropShadowEnabled = tokens.isTransparentBacked,
-                        shadowColor = tokens.weatherArtworkShadowColor,
-                        blurRadius = tokens.dropShadowBlurDp,
-                        modifier = Modifier
-                            .size(heroIconSize)
-                            .testTag("weather_focus_hero_icon"),
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(((if (isTight) 8f else 11f) * padScale).dp))
-
-            VeilAdaptiveDividerLine(
-                color = tokens.dividerColor,
-                dropShadowEnabled = tokens.isTransparentBacked,
-                shadowColor = tokens.dividerShadowColor,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(modifier = Modifier.height(((if (isTight) 7f else 9f) * padScale).dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("weather_focus_status_line"),
-            ) {
-                Text(
-                    text = statusDateLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.secondaryColor, FontWeight.Medium, globalWeight),
-                        fontSize = statusSp.sp,
-                        lineHeight = (statusSp * 1.2f).sp,
-                        shadow = tokens.secondaryTextShadow,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
-                    color = tokens.secondaryColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                CompactDotDivider(
-                    fontFamily = secondaryFont,
-                    fontSizeSp = statusSp,
-                    tokens = tokens,
-                )
-                Text(
-                    text = timeWithPeriod,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold, globalWeight),
-                        fontSize = statusSp.sp,
-                        lineHeight = (statusSp * 1.2f).sp,
-                        shadow = tokens.primaryTextShadow,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
-                    color = tokens.primaryColor,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                CompactDotDivider(
-                    fontFamily = secondaryFont,
-                    fontSizeSp = statusSp,
-                    tokens = tokens,
-                )
-                CompactBatteryInlineSegment(
-                    batteryPercent = batteryPercent,
-                    isCharging = isCharging,
-                    fontFamily = secondaryFont,
-                    fontSizeSp = statusSp,
-                    tokens = tokens,
-                )
             }
         }
     }
@@ -845,7 +958,7 @@ fun CompactDayHeroWidget(
         onClick = onClockClick,
         interactive = interactive,
         modifier = modifier,
-    ) { tokens, isTight, safeScale, _ ->
+    ) { tokens, isTight, safeScale, _, _ ->
         val globalWeight = LocalGlobalFontWeight.current
         val padScale = safeScale.coerceIn(0.68f, 1.32f)
         val outerHPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
@@ -1013,7 +1126,7 @@ fun CompactTimeHeroWidget(
         onClick = onClockClick,
         interactive = interactive,
         modifier = modifier,
-    ) { tokens, isTight, safeScale, _ ->
+    ) { tokens, isTight, safeScale, _, _ ->
         val globalWeight = LocalGlobalFontWeight.current
         val padScale = safeScale.coerceIn(0.68f, 1.32f)
         val outerHPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp

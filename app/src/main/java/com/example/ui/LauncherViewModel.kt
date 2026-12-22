@@ -3531,6 +3531,9 @@ class LauncherViewModel(
         fontScale: Float? = null,
         clockTimeColorMode: String? = null,
         clockOverlapLayout: String? = null,
+        weatherFocusForecastMode: String? = null,
+        weatherFocusShowUvPrecip: Boolean? = null,
+        weatherFocusShowFooter: Boolean? = null,
     ) {
         viewModelScope.launch {
             when (target) {
@@ -3581,6 +3584,9 @@ class LauncherViewModel(
                         fontScale = fontScale,
                         clockTimeColorMode = clockTimeColorMode,
                         clockOverlapLayout = clockOverlapLayout,
+                        weatherFocusForecastMode = weatherFocusForecastMode,
+                        weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
+                        weatherFocusShowFooter = weatherFocusShowFooter,
                     )
                 }
 
@@ -3597,6 +3603,9 @@ class LauncherViewModel(
                         fontScale = fontScale,
                         clockTimeColorMode = clockTimeColorMode,
                         clockOverlapLayout = clockOverlapLayout,
+                        weatherFocusForecastMode = weatherFocusForecastMode,
+                        weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
+                        weatherFocusShowFooter = weatherFocusShowFooter,
                     )
                 }
 
@@ -3613,6 +3622,9 @@ class LauncherViewModel(
                         fontScale = fontScale,
                         clockTimeColorMode = clockTimeColorMode,
                         clockOverlapLayout = clockOverlapLayout,
+                        weatherFocusForecastMode = weatherFocusForecastMode,
+                        weatherFocusShowUvPrecip = weatherFocusShowUvPrecip,
+                        weatherFocusShowFooter = weatherFocusShowFooter,
                     )
                 }
             }

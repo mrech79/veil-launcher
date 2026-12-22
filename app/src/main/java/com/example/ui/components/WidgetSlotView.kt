@@ -108,6 +108,7 @@ import com.example.model.ClockTimeColorMode
 import com.example.model.ClockWidgetDefaults
 import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
+import com.example.model.WeatherFocusForecastMode
 import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
@@ -1220,6 +1221,18 @@ fun SingleWidgetPageContent(
             weatherState = weatherState,
             useFahrenheit = useFahrenheit,
             showWeatherCityName = showWeatherCityName,
+            weatherFocusForecastMode = when (pageBuiltInId) {
+                BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER -> WeatherFocusForecastMode.THREE_DAY
+                BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> WeatherFocusForecastMode.FOUR_DAY
+                else -> WeatherFocusForecastMode.normalize(page.weatherFocusForecastMode)
+            },
+            weatherFocusShowUvPrecip = page.weatherFocusShowUvPrecip ?: false,
+            weatherFocusShowFooter = when (pageBuiltInId) {
+                BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER,
+                BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST,
+                -> page.weatherFocusShowFooter ?: false
+                else -> page.weatherFocusShowFooter ?: true
+            },
             fontScale = resolvedFontScale,
             clockPrimaryFontScale = clockPrimaryFontScale,
             clockSecondaryFontScale = clockSecondaryFontScale,
@@ -1396,6 +1409,9 @@ private fun BuiltInMinimalWidgetCard(
     weatherState: WeatherState,
     useFahrenheit: Boolean,
     showWeatherCityName: Boolean = false,
+    weatherFocusForecastMode: String = WeatherFocusForecastMode.OFF,
+    weatherFocusShowUvPrecip: Boolean = false,
+    weatherFocusShowFooter: Boolean = true,
     fontScale: Float,
     clockPrimaryFontScale: Float = 1.0f,
     clockSecondaryFontScale: Float = 1.0f,
@@ -1457,8 +1473,12 @@ private fun BuiltInMinimalWidgetCard(
     val isCompactHeroWidget = builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
         builtInId == BuiltInWidgetId.COMPACT_DAY_HERO ||
         builtInId == BuiltInWidgetId.COMPACT_TIME_HERO
+    val isWeatherFocusThreeDay = (
+        builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO &&
+            WeatherFocusForecastMode.normalize(weatherFocusForecastMode) == WeatherFocusForecastMode.THREE_DAY
+        ) || builtInId == BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER
     val isVerticalForecastWidget = builtInId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST ||
-        builtInId == BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER
+        isWeatherFocusThreeDay
     val isFullBleedGlassCard = !compact && (
         isForecastCardStyle ||
             builtInId == BuiltInWidgetId.FOUR_DAY_FORECAST ||
@@ -1473,7 +1493,7 @@ private fun BuiltInMinimalWidgetCard(
         .fillMaxWidth()
         .then(
             if (explicitHeightDp != null) {
-                if ((isForecastCardStyle || builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST || isCompactHeroWidget) && !compact) {
+                if ((isForecastCardStyle || builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST || (isCompactHeroWidget && !isWeatherFocusThreeDay)) && !compact) {
                     Modifier.heightIn(min = explicitHeightDp.dp)
                 } else {
                     Modifier.height(explicitHeightDp.dp)
@@ -1585,33 +1605,51 @@ private fun BuiltInMinimalWidgetCard(
                 }
 
                 BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER -> {
-                    CurrentAndThreeDayWeatherWidget(
+                    CompactWeatherHeroWidget(
                         weatherState = weatherState,
                         useFahrenheit = useFahrenheit,
-                        primaryFont = primaryFont,
-                        secondaryFont = secondaryFont,
-                        scale = scale,
-                        glassOpacity = clockGlassOpacity,
-                        backgroundMode = backgroundMode,
-                        compact = compact,
-                        onRequestWeatherPermission = onRequestWeatherPermission,
-                        onOpenWeatherApp = onOpenWeatherApp,
-                        assignedHeightDp = explicitHeightDp?.takeIf { !compact }?.dp,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> {
-                    WeatherAndFourDayForecastWidget(
-                        weatherState = weatherState,
-                        useFahrenheit = useFahrenheit,
+                        timeText = timeText,
                         dateText = dateText,
+                        weekdayShortText = weekdayShortText,
+                        shortDateText = shortDateText,
+                        batteryPercent = batteryPercent,
+                        isCharging = isCharging,
                         primaryFont = primaryFont,
                         secondaryFont = secondaryFont,
                         scale = scale,
                         glassOpacity = clockGlassOpacity,
                         backgroundMode = backgroundMode,
                         showCityName = showWeatherCityName,
+                        forecastMode = WeatherFocusForecastMode.THREE_DAY,
+                        showUvPrecip = weatherFocusShowUvPrecip,
+                        showFooter = false,
+                        assignedHeightDp = explicitHeightDp?.takeIf { !compact }?.dp,
+                        compact = compact,
+                        onRequestWeatherPermission = onRequestWeatherPermission,
+                        onOpenWeatherApp = onOpenWeatherApp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST -> {
+                    CompactWeatherHeroWidget(
+                        weatherState = weatherState,
+                        useFahrenheit = useFahrenheit,
+                        timeText = timeText,
+                        dateText = dateText,
+                        weekdayShortText = weekdayShortText,
+                        shortDateText = shortDateText,
+                        batteryPercent = batteryPercent,
+                        isCharging = isCharging,
+                        primaryFont = primaryFont,
+                        secondaryFont = secondaryFont,
+                        scale = scale,
+                        glassOpacity = clockGlassOpacity,
+                        backgroundMode = backgroundMode,
+                        showCityName = showWeatherCityName,
+                        forecastMode = WeatherFocusForecastMode.FOUR_DAY,
+                        showUvPrecip = weatherFocusShowUvPrecip,
+                        showFooter = false,
                         compact = compact,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
@@ -1635,6 +1673,16 @@ private fun BuiltInMinimalWidgetCard(
                         glassOpacity = clockGlassOpacity,
                         backgroundMode = backgroundMode,
                         showCityName = showWeatherCityName,
+                        forecastMode = weatherFocusForecastMode,
+                        showUvPrecip = weatherFocusShowUvPrecip,
+                        showFooter = weatherFocusShowFooter,
+                        assignedHeightDp = if (
+                            WeatherFocusForecastMode.normalize(weatherFocusForecastMode) == WeatherFocusForecastMode.THREE_DAY
+                        ) {
+                            explicitHeightDp?.takeIf { !compact }?.dp
+                        } else {
+                            null
+                        },
                         compact = compact,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,

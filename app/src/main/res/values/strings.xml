@@ -118,6 +118,16 @@
     <string name="widget_show_city_name_desc">Display city or location name across weather widgets</string>
     <string name="widget_show_top_scrim_label">Subtle top scrim</string>
     <string name="widget_show_top_scrim_desc">Soft top gradient behind transparent home widgets</string>
+    <string name="weather_focus_forecast_mode_label">Forecast Mode</string>
+    <string name="weather_focus_forecast_mode_desc">Show a side-by-side 3-day or stacked 4-day forecast</string>
+    <string name="weather_focus_forecast_off">Off</string>
+    <string name="weather_focus_forecast_three_day">3-Day</string>
+    <string name="weather_focus_forecast_four_day">4-Day</string>
+    <string name="weather_focus_uv_precip_label">Show UV &amp; Precipitation</string>
+    <string name="weather_focus_uv_precip_desc">Show UV index and rain chance below the high/low line</string>
+    <string name="weather_focus_footer_label">Show Date / Time / Battery</string>
+    <string name="weather_focus_footer_desc">Show the bottom date, time, and battery row with divider</string>
+    <string name="weather_focus_uv_label">UV %1$s</string>
     <string name="widget_builtin_battery_date">Date &amp; Battery</string>
     <string name="widget_builtin_battery_date_desc">Compact status line</string>
     <string name="widget_unavailable_placeholder">Widget unavailable</string>
