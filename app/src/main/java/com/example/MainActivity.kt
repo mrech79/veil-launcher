@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.speech.RecognizerIntent
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -81,6 +82,7 @@ import com.example.model.LauncherUiState
 import com.example.model.SeasonalWallpaperConfig
 import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
+import com.example.service.BackTapDetector
 import com.example.service.EdgePanelOverlayService
 import com.example.service.VeilAccessibilityService
 import com.example.service.VeilNotificationListener
@@ -191,6 +193,13 @@ class MainActivity : ComponentActivity() {
                 externalLauncherConflictProvider = pending.provider
             }
         }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            BackTapDetector.recordScreenTouch(SystemClock.elapsedRealtime())
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onStart() {

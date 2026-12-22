@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -102,6 +103,7 @@ class BackTapSignalProcessor(
         const val PULSE_DECAY_SETTLE_NS = 15_000_000L
         const val TRIPLE_TAP_CONFIRM_GRACE_MS = 80L
         const val COOLDOWN_MS = 800L
+        const val SCREEN_TOUCH_SUPPRESSION_WINDOW_MS = 120L
 
         private const val GYRO_BUFFER_CAPACITY = 64
         private const val MOTION_BUCKET_COUNT = 24
@@ -184,6 +186,9 @@ class BackTapSignalProcessor(
 
     @Volatile
     var gyroscopeEnabled: Boolean = initialGyroscopeEnabled
+
+    @Volatile
+    var lastScreenTouchMs: Long = -1L
 
     // Rolling gyroscope ring buffer (zero per-sample allocations)
     private val gyroTimestampsNs = LongArray(GYRO_BUFFER_CAPACITY)
@@ -549,6 +554,14 @@ class BackTapSignalProcessor(
                         }
                     } else if ((timestampNs - pulseDecayStartNs) >= PULSE_DECAY_SETTLE_NS) {
                         val pulseWidthNs = (pulseDecayStartNs - pulseBaseStartNs).coerceAtLeast(0L)
+                        val touchMs = lastScreenTouchMs
+                        val spikeTimestampMs = pulsePeakNs / 1_000_000L
+                        val screenTouchDeltaMs = if (touchMs >= 0L) {
+                            abs(spikeTimestampMs - touchMs)
+                        } else {
+                            Long.MAX_VALUE
+                        }
+                        val passesScreenTouch = screenTouchDeltaMs > SCREEN_TOUCH_SUPPRESSION_WINDOW_MS
                         val isWalkingMotion = evaluateMotionLockout(
                             nowNs = timestampNs,
                             pulseStartNs = pulseBaseStartNs,
@@ -572,7 +585,7 @@ class BackTapSignalProcessor(
                             spec = tripleSpec,
                         )
 
-                        if (passesMotion && passesGyro && passesZRatio && (matchesDoubleSpike || matchesTripleSpike)) {
+                        if (passesScreenTouch && passesMotion && passesGyro && passesZRatio && (matchesDoubleSpike || matchesTripleSpike)) {
                             confirmedTapPeakMag = pulsePeakMag
                             confirmedTapPeakNs = pulsePeakNs
                             confirmedTapDecayNs = pulseDecayStartNs
@@ -587,6 +600,7 @@ class BackTapSignalProcessor(
                                 doubleSpec.minPeakMps2
                             }
                             val rejectReason = when {
+                                !passesScreenTouch -> "Blocked by screen tap (${screenTouchDeltaMs}ms)"
                                 !passesGyro -> "Blocked by gyro"
                                 !passesMotion -> "Blocked by motion"
                                 !passesPeak -> "Too soft"
@@ -1177,6 +1191,16 @@ class BackTapDetector(
 
     companion object {
         const val SENSOR_SAMPLING_PERIOD_US = 5_000
+
+        @Volatile
+        var lastScreenTouchMs: Long = -1L
+            private set
+
+        fun recordScreenTouch(timestampMs: Long = SystemClock.elapsedRealtime()) {
+            if (timestampMs >= 0L) {
+                lastScreenTouchMs = timestampMs
+            }
+        }
     }
 
     private val sensorManager: SensorManager? =
@@ -1447,6 +1471,10 @@ class BackTapDetector(
         var waitWindowMs = 500L
 
         synchronized(stateLock) {
+            val latestTouchMs = Companion.lastScreenTouchMs
+            if (latestTouchMs > signalProcessor.lastScreenTouchMs) {
+                signalProcessor.lastScreenTouchMs = latestTouchMs
+            }
             result = if (isRawAccelerometer) {
                 signalProcessor.onRawAccelerometerSample(timestampNs, ax, ay, az)
             } else {

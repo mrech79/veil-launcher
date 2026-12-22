@@ -1,5 +1,6 @@
 package com.example.service
 
+import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
@@ -15,6 +16,7 @@ import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.PixelFormat
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Icon
 import android.hardware.camera2.CameraCharacteristics
@@ -27,11 +29,16 @@ import android.os.Looper
 import android.os.Parcelable
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import android.os.UserManager
 import android.provider.Settings
 import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1348,6 +1355,8 @@ class VeilNotificationListener : NotificationListenerService() {
     private var backTapScope: CoroutineScope? = null
     private var backTapPrefsJob: Job? = null
     private var backTapDetector: BackTapDetector? = null
+    private var touchObserverWindowManager: WindowManager? = null
+    private var touchObserverView: View? = null
     private var isScreenReceiverRegistered: Boolean = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pendingSelfReplyCancels = mutableMapOf<String, Runnable>()
@@ -1546,6 +1555,7 @@ class VeilNotificationListener : NotificationListenerService() {
 
         backTapDetector?.stop()
         backTapDetector = null
+        detachScreenTouchObserverOverlay()
         lastDoubleTapTelemetry = null
         lastTripleTapTelemetry = null
 
@@ -1568,6 +1578,7 @@ class VeilNotificationListener : NotificationListenerService() {
         }
         val shouldRun = backTapSettings.enabled && isScreenInteractive && !isBackTapCalibrationActive
         if (shouldRun) {
+            attachScreenTouchObserverOverlayIfPermitted()
             if (!detector.isRunning) {
                 detector.updateConfiguration(
                     doubleProfile = backTapSettings.doubleProfile,
@@ -1578,7 +1589,88 @@ class VeilNotificationListener : NotificationListenerService() {
             }
             detector.start()
         } else {
+            detachScreenTouchObserverOverlay()
             detector.stop()
+        }
+    }
+
+    private fun attachScreenTouchObserverOverlayIfPermitted() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { attachScreenTouchObserverOverlayIfPermitted() }
+            return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            detachScreenTouchObserverOverlay()
+            return
+        }
+        if (touchObserverView != null) return
+        val wm = touchObserverWindowManager
+            ?: (getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.also {
+                touchObserverWindowManager = it
+            }
+            ?: return
+        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val params = WindowManager.LayoutParams(
+            1,
+            1,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+            alpha = 0f
+        }
+        val observerView = TouchTimestampObserverView(applicationContext)
+        val added = runCatching {
+            wm.addView(observerView, params)
+            true
+        }.getOrDefault(false)
+        if (added) {
+            touchObserverView = observerView
+        }
+    }
+
+    private fun detachScreenTouchObserverOverlay() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { detachScreenTouchObserverOverlay() }
+            return
+        }
+        val view = touchObserverView ?: return
+        touchObserverView = null
+        val wm = touchObserverWindowManager
+            ?: (getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+        runCatching {
+            if (view.isAttachedToWindow) {
+                wm?.removeView(view)
+            }
+        }
+    }
+
+    private class TouchTimestampObserverView(context: Context) : View(context) {
+        init {
+            isClickable = false
+            isFocusable = false
+            isFocusableInTouchMode = false
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val action = event.actionMasked
+            if (action == MotionEvent.ACTION_OUTSIDE || action == MotionEvent.ACTION_DOWN) {
+                BackTapDetector.recordScreenTouch(SystemClock.elapsedRealtime())
+            }
+            return false
         }
     }
 
