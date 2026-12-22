@@ -1785,6 +1785,7 @@ class MainActivity : ComponentActivity() {
             state = state,
             onUpdateStyle = viewModel::updateEditingWidgetStyle,
             onSetShowWeatherCityName = viewModel::setShowWeatherCityName,
+            onSetShowWeatherTopScrim = viewModel::setShowWeatherTopScrim,
             onDismiss = viewModel::closeWidgetSettings,
         )
 

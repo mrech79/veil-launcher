@@ -49,13 +49,15 @@ import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VEIL_ACCENT_SHADOW_BLUR_DP
 import com.example.ui.theme.VeilLuminousSkyBlue
 import com.example.ui.theme.VeilSilver
+import com.example.ui.theme.WALLPAPER_TEXT_SHADOW_ALPHA
+import com.example.ui.theme.WALLPAPER_TEXT_SHADOW_BLUR_RADIUS
+import com.example.ui.theme.WallpaperTextShadow
 import com.example.ui.theme.rememberAdaptiveAccentAppearance
 import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.rememberEffectiveWallpaperLuminance
 import com.example.ui.theme.resolveAdaptiveAccentColor
 import com.example.ui.theme.resolveAdaptiveAccentDropShadowColor
 import com.example.ui.theme.resolveAdaptiveAccentTextShadow
-import com.example.ui.theme.resolveSmartDesktopTextShadow
 
 /**
  * Unified adaptive contrast and transparent drop-shadow tokens shared across all Veil widgets
@@ -125,25 +127,25 @@ fun rememberVeilWidgetAdaptiveTokens(
     val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
 
     val targetPrimary = when {
-        forceLightPreviewInk -> Color(0xFFF6F9FE)
-        isTransparent -> unifiedContrast.foregroundColor
+        forceLightPreviewInk -> Color.White
+        isTransparent -> if (isNightOverride) unifiedContrast.foregroundColor else Color.White
         isNightOverride -> Color.White
         else -> cardContentColor ?: Color(0xFFF6F9FE)
     }
     val targetSecondary = when {
-        forceLightPreviewInk -> Color(0xFFD8E4F2)
-        isTransparent -> unifiedContrast.secondaryForegroundColor
+        forceLightPreviewInk -> Color.White
+        isTransparent -> if (isNightOverride) unifiedContrast.secondaryForegroundColor else Color.White
         isNightOverride -> Color.White.copy(alpha = 0.88f)
         else -> targetPrimary.copy(alpha = 0.82f)
     }
     val targetMuted = when {
-        forceLightPreviewInk -> Color(0xFFF6F9FE).copy(alpha = 0.72f)
-        isTransparent -> targetPrimary.copy(alpha = 0.78f)
+        forceLightPreviewInk -> Color.White
+        isTransparent -> if (isNightOverride) targetPrimary.copy(alpha = 0.90f) else Color.White
         else -> targetPrimary.copy(alpha = 0.66f)
     }
     val targetDivider = when {
-        forceLightPreviewInk -> Color(0xFFF6F9FE).copy(alpha = 0.24f)
-        isTransparent -> targetPrimary.copy(alpha = 0.36f)
+        forceLightPreviewInk -> Color.White.copy(alpha = 0.28f)
+        isTransparent -> Color.White.copy(alpha = 0.36f)
         else -> targetPrimary.copy(alpha = 0.22f)
     }
     val targetIsLightInk = targetPrimary.luminance() > 0.45f
@@ -204,40 +206,11 @@ fun rememberVeilWidgetAdaptiveTokens(
     )
 
     val isLightInk = primaryColor.luminance() > 0.45f
-    val dropShadowBlurDp = 5.dp
-    val shadowBlurPx = with(density) { dropShadowBlurDp.toPx() }
-    val mutedShadowBlurPx = with(density) { 4.5.dp.toPx() }
-    val shadowOffsetYPx = with(density) { (if (isLightInk) 1.5f else 1.0f).dp.toPx() }
-    val textShadowBase = if (isLightInk) Color.Black else Color.White
-
+    val dropShadowBlurDp = WALLPAPER_TEXT_SHADOW_BLUR_RADIUS.dp
     val applyTransparentShadow = isTransparent
-    val primaryTextShadow = if (applyTransparentShadow) {
-        Shadow(
-            color = textShadowBase.copy(alpha = if (isLightInk) 0.70f else 0.64f),
-            offset = Offset(0f, shadowOffsetYPx),
-            blurRadius = shadowBlurPx,
-        )
-    } else {
-        resolveSmartDesktopTextShadow(primaryColor)
-    }
-    val secondaryTextShadow = if (applyTransparentShadow) {
-        Shadow(
-            color = textShadowBase.copy(alpha = if (isLightInk) 0.64f else 0.58f),
-            offset = Offset(0f, shadowOffsetYPx),
-            blurRadius = shadowBlurPx,
-        )
-    } else {
-        resolveSmartDesktopTextShadow(secondaryColor)
-    }
-    val mutedTextShadow = if (applyTransparentShadow) {
-        Shadow(
-            color = textShadowBase.copy(alpha = if (isLightInk) 0.58f else 0.52f),
-            offset = Offset(0f, shadowOffsetYPx),
-            blurRadius = mutedShadowBlurPx,
-        )
-    } else {
-        resolveSmartDesktopTextShadow(mutedColor)
-    }
+    val primaryTextShadow = if (applyTransparentShadow) WallpaperTextShadow else null
+    val secondaryTextShadow = if (applyTransparentShadow) WallpaperTextShadow else null
+    val mutedTextShadow = if (applyTransparentShadow) WallpaperTextShadow else null
     val accentTextShadow = resolveAdaptiveAccentTextShadow(
         accentColor = adaptiveAccentColor,
         backgroundLuminance = accentBgLuma,
@@ -246,11 +219,11 @@ fun rememberVeilWidgetAdaptiveTokens(
         isTransparent = applyTransparentShadow,
     )
 
-    val iconDropShadowColor = textShadowBase.copy(alpha = if (isLightInk) 0.64f else 0.58f)
+    val iconDropShadowColor = Color.Black.copy(alpha = WALLPAPER_TEXT_SHADOW_ALPHA)
     // Full-color volumetric weather artwork (sun/clouds/snow) is luminous, so a soft dark drop shadow
     // keeps icons crisp over both dark/overcast and bright wallpapers.
-    val weatherArtworkShadowColor = Color.Black.copy(alpha = if (isLightInk) 0.58f else 0.36f)
-    val dividerShadowColor = textShadowBase.copy(alpha = if (isLightInk) 0.34f else 0.30f)
+    val weatherArtworkShadowColor = Color.Black.copy(alpha = WALLPAPER_TEXT_SHADOW_ALPHA)
+    val dividerShadowColor = Color.Black.copy(alpha = 0.34f)
 
     return VeilWidgetAdaptiveTokens(
         primaryColor = primaryColor,

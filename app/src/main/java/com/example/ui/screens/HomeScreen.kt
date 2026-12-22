@@ -141,6 +141,8 @@ import com.example.data.LauncherWidgetHost
 import com.example.model.AppFolder
 import com.example.model.AppItem
 import com.example.model.AppsLoadState
+import com.example.model.BuiltInWidgetId
+import com.example.model.ClockStyleId
 import com.example.model.ContactBubbleThread
 import com.example.model.FolderNotificationItem
 import com.example.model.HomeDoubleTapAction
@@ -153,6 +155,7 @@ import com.example.model.StackedWidgetPage
 import com.example.model.UnifiedVeilColorScale
 import com.example.model.WallpaperKind
 import com.example.model.WeatherState
+import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
 import com.example.ui.components.ActionButtonHapticController
@@ -1019,6 +1022,79 @@ fun HomeScreen(
             )
         }
         val activeBlurDp = folderBgBlurDp.value
+        val prefsForScrim = state.preferences
+        val openClockStyles = remember {
+            setOf(
+                ClockStyleId.STACKED_SOFT,
+                ClockStyleId.CURSIVE,
+                ClockStyleId.BOLD_BLOCK,
+                ClockStyleId.HANDWRITTEN,
+                ClockStyleId.MINIMAL,
+            )
+        }
+        val transparentTopWidgetIds = remember(prefsForScrim, openClockStyles) {
+            buildSet {
+                val builtInHasContent = prefsForScrim.showBuiltInClock ||
+                    prefsForScrim.showBuiltInWeather ||
+                    prefsForScrim.builtInHeaderStackedPages.isNotEmpty()
+                if (builtInHasContent) {
+                    val activeClockStyle = ClockStyleId.resolveActiveStyleId(prefsForScrim.clockStyleId)
+                    val primaryBuiltInTransparent = activeClockStyle in openClockStyles ||
+                        prefsForScrim.builtInHeaderBackgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
+                    val stackPageTransparent = prefsForScrim.builtInHeaderStackedPages.any { page ->
+                        val pageId = page.builtInId
+                        val mode = page.backgroundMode
+                        when {
+                            mode == WeatherWidgetBackgroundMode.TRANSPARENT -> true
+                            mode != null -> false
+                            pageId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> true
+                            pageId == BuiltInWidgetId.WEATHER || pageId == BuiltInWidgetId.BATTERY_DATE -> true
+                            pageId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
+                                pageId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
+                                pageId == BuiltInWidgetId.COMPACT_DAY_HERO ||
+                                pageId == BuiltInWidgetId.COMPACT_TIME_HERO ->
+                                prefsForScrim.weatherFourDayBackgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
+                            pageId == BuiltInWidgetId.CLOCK_WEATHER || pageId == BuiltInWidgetId.CLOCK ->
+                                ClockStyleId.resolveActiveStyleId(page.clockStyleId ?: prefsForScrim.clockStyleId) in openClockStyles
+                            else -> false
+                        }
+                    }
+                    if (primaryBuiltInTransparent || stackPageTransparent) {
+                        add(BUILTIN_HEADER_WIDGET_KEY)
+                    }
+                }
+                prefsForScrim.headerWidgets.forEach { slot ->
+                    val slotTransparent = slot.resolvedPages().any { page ->
+                        val pageId = page.builtInId ?: slot.builtInId
+                        val mode = page.backgroundMode ?: slot.backgroundMode
+                        when {
+                            mode == WeatherWidgetBackgroundMode.TRANSPARENT -> true
+                            mode != null -> false
+                            pageId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST -> true
+                            pageId == BuiltInWidgetId.WEATHER || pageId == BuiltInWidgetId.BATTERY_DATE -> true
+                            pageId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
+                                pageId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
+                                pageId == BuiltInWidgetId.COMPACT_DAY_HERO ||
+                                pageId == BuiltInWidgetId.COMPACT_TIME_HERO ->
+                                prefsForScrim.weatherFourDayBackgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
+                            pageId == BuiltInWidgetId.CLOCK_WEATHER || pageId == BuiltInWidgetId.CLOCK ->
+                                ClockStyleId.resolveActiveStyleId(
+                                    page.clockStyleId ?: slot.clockStyleId ?: prefsForScrim.clockStyleId,
+                                ) in openClockStyles
+                            else -> false
+                        }
+                    }
+                    if (slotTransparent && slot.offsetYdp <= 340f) {
+                        add("header_${slot.id}")
+                    }
+                }
+            }
+        }
+        val topScrimAlpha by animateFloatAsState(
+            targetValue = if (prefsForScrim.showWeatherTopScrim && transparentTopWidgetIds.isNotEmpty()) 1f else 0f,
+            animationSpec = tween(durationMillis = 250),
+            label = "weather_top_scrim_alpha",
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1033,6 +1109,34 @@ fun HomeScreen(
                     },
                 ),
         ) {
+            if (topScrimAlpha > 0.001f) {
+                val topInsetDp = with(density) {
+                    WindowInsets.safeDrawing.getTop(density).toDp().value
+                }
+                val widgetBottomDp = transparentTopWidgetIds
+                    .mapNotNull { id -> restingBoundsByItem[id]?.bottom }
+                    .maxOrNull()
+                    ?.let { topInsetDp + it }
+                    ?: (topInsetDp + prefsForScrim.headerTopOffsetDp.coerceAtLeast(0f) + 168f)
+                val scrimHeightDp = (widgetBottomDp + 56f).coerceIn(180f, 360f).dp
+                val peakAlpha = 0.18f * topScrimAlpha
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(scrimHeightDp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            brush = Brush.verticalGradient(
+                                0.00f to Color.Black.copy(alpha = peakAlpha),
+                                0.28f to Color.Black.copy(alpha = peakAlpha * 0.78f),
+                                0.58f to Color.Black.copy(alpha = peakAlpha * 0.34f),
+                                0.82f to Color.Black.copy(alpha = peakAlpha * 0.10f),
+                                1.00f to Color.Transparent,
+                            ),
+                        )
+                        .testTag("weather_top_scrim_layer"),
+                )
+            }
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()

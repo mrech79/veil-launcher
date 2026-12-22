@@ -314,7 +314,7 @@ fun WeatherAndFourDayForecastWidget(
                         SpanStyle(
                             fontSize = unitFontSp.sp,
                             fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold),
-                            color = primaryInk.copy(alpha = 0.82f),
+                            color = primaryInk,
                             shadow = primaryShadow,
                         ),
                     ) {
@@ -391,7 +391,7 @@ fun WeatherAndFourDayForecastWidget(
                             shadow = primaryShadow,
                             platformStyle = PlatformTextStyle(includeFontPadding = false),
                         ),
-                        color = primaryInk.copy(alpha = 0.94f),
+                        color = primaryInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("weather_four_day_condition"),
@@ -444,7 +444,7 @@ fun WeatherAndFourDayForecastWidget(
                     ) {
                         TemperaturePillBadge(
                             text = stringResource(R.string.weather_high_badge, highTempValue),
-                            textColor = primaryInk.copy(alpha = 0.94f),
+                            textColor = primaryInk,
                             backgroundColor = pillBackground,
                             borderColor = pillBorder,
                             fontFamily = secondaryFont,

@@ -91,6 +91,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -153,6 +154,7 @@ import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
+import com.example.ui.theme.WallpaperTextShadow
 import com.example.ui.theme.resolveMenuAdaptiveTint
 import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
@@ -310,9 +312,20 @@ fun FloatingGlassActionMenuPopup(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(12.dp))
+                            val menuTextShadow = if (
+                                menuVisuals.baseColor.alpha < 0.55f &&
+                                menuVisuals.scrimColor.alpha < 0.25f &&
+                                labelColor.luminance() > 0.45f
+                            ) {
+                                WallpaperTextShadow
+                            } else {
+                                null
+                            }
                             Text(
                                 text = action.label,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    shadow = menuTextShadow,
+                                ),
                                 color = labelColor,
                                 softWrap = true,
                                 maxLines = 2,
@@ -429,13 +442,7 @@ fun BuiltInHeaderCard(
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
-    val textShadow = remember {
-        Shadow(
-            color = Color.Black.copy(alpha = 0.62f),
-            offset = Offset(0f, 2f),
-            blurRadius = 10f,
-        )
-    }
+    val textShadow = WallpaperTextShadow
     val clockPalette = remember(
         clockDarkTranslucent,
         widgetAppearanceMode,
@@ -1391,11 +1398,7 @@ fun StyledClockContent(
     )
     val matchedOpenColor = clockTokens.primaryColor
     val effectiveShadow = when {
-        forceLightPreviewInk -> Shadow(
-            color = Color.Black.copy(alpha = 0.55f),
-            offset = Offset(0f, 1.5f),
-            blurRadius = 6f,
-        )
+        forceLightPreviewInk -> WallpaperTextShadow
         useAdaptiveOverWallpaper -> clockTokens.primaryTextShadow
         textShadow != null -> clockTokens.primaryTextShadow
         else -> null
@@ -1505,11 +1508,7 @@ fun StyledClockContent(
                 var statusBarHeightPx by remember { mutableFloatStateOf(0f) }
                 val cutPaddingPx = with(density) { (2f * secondaryScale).dp.toPx() }
                 val primaryFont = resolveClockFontFamily(clockPrimaryFontFamily, OutfitFontFamily)
-                val stackedColor = when {
-                    forceLightPreviewInk -> Color(0xFFF6F9FE)
-                    !clockDarkTranslucent -> matchedOpenColor.copy(alpha = 0.88f)
-                    else -> matchedOpenColor
-                }
+                val stackedColor = if (forceLightPreviewInk) Color.White else matchedOpenColor
 
                 Box(
                     contentAlignment = boxContentAlign,
@@ -1540,7 +1539,7 @@ fun StyledClockContent(
                             text = safeWeekday.uppercase(),
                             style = MaterialTheme.typography.displayLarge.copy(
                                 fontFamily = primaryFont,
-                                fontWeight = FontWeight.Light,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = (65f * primaryScale).sp,
                                 lineHeight = (67f * primaryScale).sp,
                                 letterSpacing = (10f * primaryScale).sp,
@@ -1710,7 +1709,7 @@ fun StyledClockContent(
                     text = timeText,
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = primaryFont,
-                        fontWeight = FontWeight.Light,
+                        fontWeight = FontWeight.Medium,
                         fontSize = (36f * primaryScale).sp,
                         lineHeight = (39f * primaryScale).sp,
                         shadow = effectiveShadow,
@@ -1763,7 +1762,7 @@ internal fun ClockStatusRow(
     itemSpacingDp: Float = 8f,
     fontSizeScale: Float = 1f,
     foregroundColor: Color = VeilSilver,
-    secondaryColor: Color = foregroundColor.copy(alpha = 0.78f),
+    secondaryColor: Color = foregroundColor,
     adaptiveAccentColor: Color = LocalVeilAccent.current,
     sampledWallpaperLuminance: Float = LocalAdaptiveContrast.current.wallpaperLuminance,
     dropShadowEnabled: Boolean = false,
@@ -1772,22 +1771,14 @@ internal fun ClockStatusRow(
     forceLightPreviewInk: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val resolvedForegroundColor = if (forceLightPreviewInk) Color(0xFFEAF0FA) else foregroundColor
+    val resolvedForegroundColor = if (forceLightPreviewInk) Color.White else foregroundColor
     val resolvedAccentColor = if (forceLightPreviewInk) com.example.ui.theme.VeilLuminousSkyBlue else adaptiveAccentColor
     val resolvedBatteryLuma = if (forceLightPreviewInk) 0.18f else sampledWallpaperLuminance
-    val resolvedDotColor = if (forceLightPreviewInk) {
-        Color(0xFFEAF0FA).copy(alpha = 0.72f)
-    } else {
-        secondaryColor.copy(alpha = (secondaryColor.alpha * 0.85f).coerceIn(0f, 1f))
-    }
+    val resolvedDotColor = if (forceLightPreviewInk) Color.White else secondaryColor
     val effectiveScale = scale * fontSizeScale
     val metaStyle = MaterialTheme.typography.labelMedium.copy(
         fontFamily = fontFamily,
-        fontWeight = if (textShadow != null) {
-            resolveSmartDesktopFontWeight(resolvedForegroundColor, FontWeight.Medium)
-        } else {
-            FontWeight.Medium
-        },
+        fontWeight = resolveSmartDesktopFontWeight(resolvedForegroundColor, FontWeight.Medium),
         fontSize = (12.5f * effectiveScale).sp,
         lineHeight = (15.5f * effectiveScale).sp,
         letterSpacing = if (uppercase) (1.0f * effectiveScale).sp else 0.2.sp,

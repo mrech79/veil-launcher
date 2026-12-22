@@ -569,7 +569,7 @@ fun BedtimeSpotifyRadialOverlay(
                     .coerceAtLeast(minY)
 
                 val titleShadow = resolveSmartDesktopTextShadow(Color.White)
-                val captionColor = Color.White.copy(alpha = 0.92f)
+                val captionColor = Color.White
                 val captionShadow = resolveSmartDesktopTextShadow(captionColor)
 
                 Column(

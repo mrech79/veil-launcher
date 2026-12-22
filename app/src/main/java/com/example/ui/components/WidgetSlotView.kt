@@ -1796,7 +1796,7 @@ private fun WeatherInlineSummaryRow(
     secondaryFont: androidx.compose.ui.text.font.FontFamily = PlusJakartaFontFamily,
     clockTextAlignment: String = ClockTextAlignment.LEFT,
     foregroundColor: Color = VeilSilver,
-    secondaryColor: Color = foregroundColor.copy(alpha = 0.80f),
+    secondaryColor: Color = foregroundColor,
     permissionTint: Color = foregroundColor,
     textShadow: Shadow?,
     secondaryTextShadow: Shadow? = textShadow,
@@ -1884,7 +1884,7 @@ private fun WeatherInlineSummaryRow(
                     contentDescription = stringResource(R.string.cd_weather_icon),
                     tint = permissionTint,
                     iconSize = (14f * scale).dp,
-                    dropShadowEnabled = true,
+                    dropShadowEnabled = dropShadowEnabled,
                     shadowColor = accentDropShadowColor,
                 )
                 Spacer(modifier = Modifier.width(3.dp))

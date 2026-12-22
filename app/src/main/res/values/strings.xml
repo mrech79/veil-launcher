@@ -116,6 +116,8 @@
     <string name="widget_font_size_desc">Scale all widget text proportionally</string>
     <string name="widget_show_city_name_label">Show city name</string>
     <string name="widget_show_city_name_desc">Display city or location name across weather widgets</string>
+    <string name="widget_show_top_scrim_label">Subtle top scrim</string>
+    <string name="widget_show_top_scrim_desc">Soft top gradient behind transparent home widgets</string>
     <string name="widget_builtin_battery_date">Date &amp; Battery</string>
     <string name="widget_builtin_battery_date_desc">Compact status line</string>
     <string name="widget_unavailable_placeholder">Widget unavailable</string>

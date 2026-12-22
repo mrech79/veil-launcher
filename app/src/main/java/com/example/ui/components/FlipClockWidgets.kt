@@ -472,7 +472,7 @@ fun FlipForecastClockWidget(
         }
         val windStyle = MaterialTheme.typography.labelMedium.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
+            fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium),
             shadow = stripSecondaryTextShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -700,7 +700,7 @@ Box(
                                                     text = stringResource(R.string.weather_tap_enable),
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFamily = secondaryFont,
-                                                        fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
+                                                        fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium),
                                                         fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                         shadow = stripSecondaryTextShadow,
                                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -729,7 +729,7 @@ Box(
                                                 text = stringResource(R.string.weather_loading),
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontFamily = secondaryFont,
-                                                    fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
+                                                    fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium),
                                                     fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                     shadow = stripSecondaryTextShadow,
                                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -746,7 +746,7 @@ Box(
                                                 text = stringResource(R.string.weather_unavailable),
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontFamily = secondaryFont,
-                                                    fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Normal),
+                                                    fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium),
                                                     fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                     shadow = stripSecondaryTextShadow,
                                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -1035,7 +1035,7 @@ fun FlipFourDayForecastWidget(
                     text = shortWeatherConditionLabel(dayCode),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(forecastTextSecondary, FontWeight.Normal),
+                        fontWeight = resolveSmartDesktopFontWeight(forecastTextSecondary, FontWeight.Medium),
                         fontSize = condSp.sp,
                         lineHeight = (condSp * 1.22f).sp,
                         shadow = forecastSecondaryShadow,

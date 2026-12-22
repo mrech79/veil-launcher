@@ -88,6 +88,7 @@ import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilMenuDismissController
+import com.example.ui.theme.WallpaperTextShadow
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
@@ -674,11 +675,7 @@ internal fun VeilWidgetLivePreviewContent(
     val effectiveScale = previewScale * clampedFontScale
     val primaryFont = resolveClockFontFamily(primaryFontFamily, OutfitFontFamily)
     val secondaryFont = resolveClockFontFamily(secondaryFontFamily, PlusJakartaFontFamily)
-    val previewShadow = Shadow(
-        color = Color.Black.copy(alpha = 0.50f),
-        offset = Offset(0f, 1.5f),
-        blurRadius = 5f,
-    )
+    val previewShadow = WallpaperTextShadow
 
     CompositionLocalProvider(
         LocalIsLightWallpaper provides false,
@@ -858,6 +855,7 @@ internal fun VeilWidgetLivePreviewContent(
                             text = previewWeather.summary,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = secondaryFont,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = summarySp.sp,
                                 lineHeight = (summarySp * 1.24f).sp,
                                 shadow = previewShadow,

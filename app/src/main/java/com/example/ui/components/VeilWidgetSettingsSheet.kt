@@ -245,6 +245,7 @@ fun VeilWidgetSettingsSheet(
         fontScale: Float?,
     ) -> Unit,
     onSetShowWeatherCityName: (Boolean) -> Unit = {},
+    onSetShowWeatherTopScrim: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val accentColor = LocalVeilAccent.current
@@ -681,6 +682,43 @@ fun VeilWidgetSettingsSheet(
                                 VeilSwitch(
                                     checked = state.preferences.showWeatherCityName,
                                     onCheckedChange = onSetShowWeatherCityName,
+                                    wallpaperLuminance = wallpaperLuminance,
+                                    isAdaptiveNightActive = isNightActive,
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = hairlineColor,
+                                modifier = Modifier.padding(vertical = 14.dp),
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onSetShowWeatherTopScrim(!state.preferences.showWeatherTopScrim)
+                                    }
+                                    .padding(vertical = 6.dp)
+                                    .testTag("widget_show_top_scrim_toggle"),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.widget_show_top_scrim_label),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = contentColor,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.widget_show_top_scrim_desc),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = mutedColor,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                VeilSwitch(
+                                    checked = state.preferences.showWeatherTopScrim,
+                                    onCheckedChange = onSetShowWeatherTopScrim,
                                     wallpaperLuminance = wallpaperLuminance,
                                     isAdaptiveNightActive = isNightActive,
                                 )

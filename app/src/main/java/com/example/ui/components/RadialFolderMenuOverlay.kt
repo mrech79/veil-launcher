@@ -2879,7 +2879,7 @@ fun RadialFolderMenuOverlay(
                             topSafeY
                         }
                         val titleShadow = resolveSmartDesktopTextShadow(Color.White)
-                        val captionColor = Color.White.copy(alpha = 0.92f)
+                        val captionColor = Color.White
                         val captionShadow = resolveSmartDesktopTextShadow(captionColor)
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -2973,7 +2973,7 @@ fun RadialFolderMenuOverlay(
                     }
 
                     val titleShadow = resolveSmartDesktopTextShadow(Color.White)
-                    val captionColor = Color.White.copy(alpha = 0.92f)
+                    val captionColor = Color.White
                     val captionShadow = resolveSmartDesktopTextShadow(captionColor)
 
                     Column(

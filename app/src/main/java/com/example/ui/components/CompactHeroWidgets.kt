@@ -360,7 +360,7 @@ private fun CompactWeatherBottomBar(
                     withStyle(
                         SpanStyle(
                             fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold),
-                            color = tokens.primaryColor.copy(alpha = 0.94f),
+                            color = tokens.primaryColor,
                             shadow = tokens.primaryTextShadow,
                         ),
                     ) {
@@ -437,7 +437,7 @@ private fun CompactWeatherBottomBar(
                     contentDescription = stringResource(R.string.cd_weather_icon),
                     tint = tokens.adaptiveAccentColor,
                     iconSize = (fontSizeSp * 1.25f).dp,
-                    dropShadowEnabled = true,
+                    dropShadowEnabled = tokens.isTransparentBacked,
                     shadowColor = tokens.accentDropShadowColor,
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -587,7 +587,7 @@ fun CompactWeatherHeroWidget(
                 withStyle(
                     SpanStyle(
                         fontWeight = resolveSmartDesktopFontWeight(tokens.primaryColor, FontWeight.SemiBold),
-                        color = tokens.primaryColor.copy(alpha = 0.95f),
+                        color = tokens.primaryColor,
                         shadow = tokens.primaryTextShadow,
                     ),
                 ) {
@@ -749,7 +749,7 @@ fun CompactWeatherHeroWidget(
                         shadow = tokens.primaryTextShadow,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                     ),
-                    color = tokens.primaryColor.copy(alpha = 0.94f),
+                    color = tokens.primaryColor,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -879,7 +879,7 @@ fun CompactDayHeroWidget(
                         shadow = tokens.primaryTextShadow,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                     ),
-                    color = tokens.primaryColor.copy(alpha = 0.94f),
+                    color = tokens.primaryColor,
                     maxLines = 1,
                     softWrap = false,
                 )

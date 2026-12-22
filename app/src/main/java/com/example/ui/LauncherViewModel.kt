@@ -3490,6 +3490,10 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.setShowWeatherCityName(show) }
     }
 
+    fun setShowWeatherTopScrim(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowWeatherTopScrim(show) }
+    }
+
     fun updateEditingWidgetStyle(
         target: WidgetSettingsTarget,
         clockStyleId: String? = null,

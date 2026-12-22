@@ -125,22 +125,33 @@ data class AdaptiveElementAppearance(
     fun toTextShadow(density: Density): Shadow? = resolveSmartDesktopTextShadow(foregroundColor)
 }
 
-val SmartDesktopLightTextShadow: Shadow = Shadow(
-    color = Color.Black.copy(alpha = 0.65f),
-    offset = Offset(0f, 1.5f),
-    blurRadius = 3.5f,
+// Canonical Pixel-lock-screen-style wallpaper text shadow shared across all transparent UI
+const val WALLPAPER_TEXT_SHADOW_ALPHA = 0.60f
+const val WALLPAPER_TEXT_SHADOW_OFFSET_Y = 1.5f
+const val WALLPAPER_TEXT_SHADOW_BLUR_RADIUS = 5.0f
+
+val WallpaperTextShadow: Shadow = Shadow(
+    color = Color.Black.copy(alpha = WALLPAPER_TEXT_SHADOW_ALPHA),
+    offset = Offset(0f, WALLPAPER_TEXT_SHADOW_OFFSET_Y),
+    blurRadius = WALLPAPER_TEXT_SHADOW_BLUR_RADIUS,
 )
 
+val SmartDesktopLightTextShadow: Shadow = WallpaperTextShadow
+
 fun resolveSmartDesktopTextShadow(textColor: Color): Shadow? =
-    if (textColor.luminance() > 0.5f) SmartDesktopLightTextShadow else null
+    if (textColor.luminance() > 0.45f) WallpaperTextShadow else null
 
 fun resolveSmartDesktopFontWeight(
     textColor: Color,
     baseWeight: FontWeight? = FontWeight.Normal,
 ): FontWeight {
     val resolved = baseWeight ?: FontWeight.Normal
-    return if (textColor.luminance() > 0.5f && resolved.weight < FontWeight.SemiBold.weight) {
-        FontWeight.SemiBold
+    return if (textColor.luminance() > 0.45f) {
+        when {
+            resolved.weight <= FontWeight.Light.weight -> FontWeight.Medium
+            resolved.weight < FontWeight.SemiBold.weight -> FontWeight.SemiBold
+            else -> resolved
+        }
     } else {
         resolved
     }
@@ -161,11 +172,11 @@ val LocalMasterAccentColor = compositionLocalOf<Color?> { null }
 val veilAccent: Color
     @Composable get() = LocalVeilAccent.current
 
-// Global locked drop-shadow parameters for luminous electric sky-blue/cyan accent text
-const val VEIL_ACCENT_SHADOW_ALPHA_MIN = 0.66f
-const val VEIL_ACCENT_SHADOW_ALPHA_STRONG = 0.70f
-const val VEIL_ACCENT_SHADOW_BLUR_DP = 7.0f
-const val VEIL_ACCENT_SHADOW_OFFSET_Y_DP = 1.5f
+// Global locked drop-shadow parameters aligned with WallpaperTextShadow
+const val VEIL_ACCENT_SHADOW_ALPHA_MIN = 0.58f
+const val VEIL_ACCENT_SHADOW_ALPHA_STRONG = 0.64f
+const val VEIL_ACCENT_SHADOW_BLUR_DP = WALLPAPER_TEXT_SHADOW_BLUR_RADIUS
+const val VEIL_ACCENT_SHADOW_OFFSET_Y_DP = WALLPAPER_TEXT_SHADOW_OFFSET_Y
 
 fun resolveAdaptiveAccentFontWeight(
     baseWeight: FontWeight? = FontWeight.SemiBold,
@@ -337,8 +348,9 @@ fun resolveAdaptiveAccentDropShadowColor(
 }
 
 /**
- * Globally locked prominent, tight dark drop shadow behind all blue accent text:
- * deep black at 66%–70% opacity, 7dp blur/radius (within 6dp–8dp), and 1.5dp downward offset.
+ * Globally locked tight dark drop shadow behind blue accent text on transparent surfaces:
+ * dark charcoal/black at ~58%–64% opacity, 5px blur, and 1.5px downward offset.
+ * Returns a transparent no-op shadow when rendered inside solid/opaque cards.
  */
 fun resolveAdaptiveAccentTextShadow(
     accentColor: Color,
@@ -347,6 +359,9 @@ fun resolveAdaptiveAccentTextShadow(
     density: Density,
     isTransparent: Boolean = true,
 ): Shadow {
+    if (!isTransparent) {
+        return Shadow(color = Color.Transparent, offset = Offset.Zero, blurRadius = 0f)
+    }
     val bgLuma = backgroundLuminance.coerceIn(0f, 1f)
     val shadowColor = resolveAdaptiveAccentDropShadowColor(
         backgroundLuminance = bgLuma,
@@ -354,8 +369,8 @@ fun resolveAdaptiveAccentTextShadow(
     )
     return Shadow(
         color = shadowColor,
-        offset = Offset(0f, with(density) { VEIL_ACCENT_SHADOW_OFFSET_Y_DP.dp.toPx() }),
-        blurRadius = with(density) { VEIL_ACCENT_SHADOW_BLUR_DP.dp.toPx() },
+        offset = Offset(0f, WALLPAPER_TEXT_SHADOW_OFFSET_Y),
+        blurRadius = WALLPAPER_TEXT_SHADOW_BLUR_RADIUS,
     )
 }
 
@@ -605,11 +620,11 @@ fun resolveAdaptiveElementAppearance(
         return AdaptiveElementAppearance(
             foregroundColor = resolvedColor,
             haloColor = if (isDarkFg) {
-                Color.White.copy(alpha = 0.33f)
+                Color.Transparent
             } else {
-                Color.Black.copy(alpha = if (overrideActive) 0.85f else 0.33f)
+                Color.Black.copy(alpha = if (overrideActive) 0.85f else WALLPAPER_TEXT_SHADOW_ALPHA)
             },
-            haloRadiusDp = if (!isDarkFg && overrideActive) 1.4f else 1.5f,
+            haloRadiusDp = if (!isDarkFg && overrideActive) 1.4f else WALLPAPER_TEXT_SHADOW_BLUR_RADIUS,
             isLightForeground = !isDarkFg,
         )
     }
@@ -625,23 +640,13 @@ fun resolveAdaptiveElementAppearance(
         )
     }
 
-    val threshold = adaptive.luminanceThreshold
-    val useLightForeground = bgLuma <= threshold
-    return if (useLightForeground) {
-        AdaptiveElementAppearance(
-            foregroundColor = Color.White,
-            haloColor = Color.Black.copy(alpha = 0.60f),
-            haloRadiusDp = 5.0f,
-            isLightForeground = true,
-        )
-    } else {
-        AdaptiveElementAppearance(
-            foregroundColor = AdaptiveDayCharcoal,
-            haloColor = Color.White.copy(alpha = 0.58f),
-            haloRadiusDp = 5.0f,
-            isLightForeground = false,
-        )
-    }
+    // Daytime wallpaper-facing rule: always crisp 100% opaque white ink with single tight dark drop shadow
+    return AdaptiveElementAppearance(
+        foregroundColor = Color.White,
+        haloColor = Color.Black.copy(alpha = WALLPAPER_TEXT_SHADOW_ALPHA),
+        haloRadiusDp = WALLPAPER_TEXT_SHADOW_BLUR_RADIUS,
+        isLightForeground = true,
+    )
 }
 
 @Composable
@@ -714,32 +719,24 @@ fun resolveUnifiedAdaptiveContrast(
     adaptive: AdaptiveContrastState,
     regionLuminance: Float = adaptive.wallpaperLuminance,
 ): UnifiedAdaptiveContrastAppearance {
-    val luma = regionLuminance.coerceIn(0f, 1f)
-    return when {
-        adaptive.isOverrideActive -> UnifiedAdaptiveContrastAppearance(
+    return if (adaptive.isOverrideActive) {
+        UnifiedAdaptiveContrastAppearance(
             foregroundColor = Color.White,
             secondaryForegroundColor = Color.White.copy(alpha = 0.90f),
             containerScrimColor = Color.Transparent,
             textShadowColor = Color.Black.copy(alpha = 0.74f),
-            textShadowBlurDp = 5.0f,
+            textShadowBlurDp = WALLPAPER_TEXT_SHADOW_BLUR_RADIUS,
             isDarkForeground = false,
             isNightOverrideActive = true,
         )
-        luma > ADAPTIVE_LIGHT_WALLPAPER_THRESHOLD -> UnifiedAdaptiveContrastAppearance(
-            foregroundColor = AdaptiveDayCharcoal,
-            secondaryForegroundColor = AdaptiveDayCharcoal.copy(alpha = 0.80f),
-            containerScrimColor = Color.Transparent,
-            textShadowColor = Color.White.copy(alpha = 0.62f),
-            textShadowBlurDp = 5.0f,
-            isDarkForeground = true,
-            isNightOverrideActive = false,
-        )
-        else -> UnifiedAdaptiveContrastAppearance(
+    } else {
+        // Single daytime wallpaper-facing rule: 100% opaque crisp white ink + tight dark drop shadow
+        UnifiedAdaptiveContrastAppearance(
             foregroundColor = Color.White,
-            secondaryForegroundColor = Color.White.copy(alpha = 0.88f),
+            secondaryForegroundColor = Color.White,
             containerScrimColor = Color.Transparent,
-            textShadowColor = Color.Black.copy(alpha = 0.66f),
-            textShadowBlurDp = 5.0f,
+            textShadowColor = Color.Black.copy(alpha = WALLPAPER_TEXT_SHADOW_ALPHA),
+            textShadowBlurDp = WALLPAPER_TEXT_SHADOW_BLUR_RADIUS,
             isDarkForeground = false,
             isNightOverrideActive = false,
         )

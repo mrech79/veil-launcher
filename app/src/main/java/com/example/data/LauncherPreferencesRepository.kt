@@ -166,6 +166,7 @@ class LauncherPreferencesRepository(
         val BUILTIN_HEADER_BACKGROUND_MODE = stringPreferencesKey("builtin_header_background_mode")
         val WEATHER_FOUR_DAY_BACKGROUND_MODE = stringPreferencesKey("weather_four_day_background_mode")
         val SHOW_WEATHER_CITY_NAME = booleanPreferencesKey("show_weather_city_name")
+        val SHOW_WEATHER_TOP_SCRIM = booleanPreferencesKey("show_weather_top_scrim")
         val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
         val DYNAMIC_WALLPAPER_ACCENT = booleanPreferencesKey("dynamic_wallpaper_accent")
@@ -398,6 +399,7 @@ class LauncherPreferencesRepository(
                 ?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
                 ?: WeatherWidgetBackgroundMode.GLASS,
             showWeatherCityName = prefs[Keys.SHOW_WEATHER_CITY_NAME] ?: false,
+            showWeatherTopScrim = prefs[Keys.SHOW_WEATHER_TOP_SCRIM] ?: true,
             useFahrenheit = true,
             showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
             notificationPreviewPrivacy = privacyMode,
@@ -721,6 +723,7 @@ class LauncherPreferencesRepository(
             builtInHeaderBackgroundMode = current.builtInHeaderBackgroundMode,
             weatherFourDayBackgroundMode = current.weatherFourDayBackgroundMode,
             showWeatherCityName = current.showWeatherCityName,
+            showWeatherTopScrim = current.showWeatherTopScrim,
             useFahrenheit = current.useFahrenheit,
             showNotificationDots = current.showNotificationDots,
             notificationPreviewPrivacy = current.notificationPreviewPrivacy,
@@ -899,6 +902,7 @@ class LauncherPreferencesRepository(
                 .takeIf { it in WeatherWidgetBackgroundMode.allModes }
                 ?: WeatherWidgetBackgroundMode.GLASS
             prefs[Keys.SHOW_WEATHER_CITY_NAME] = parsed.showWeatherCityName
+            prefs[Keys.SHOW_WEATHER_TOP_SCRIM] = parsed.showWeatherTopScrim
             prefs[Keys.SHOW_NOTIFICATION_DOTS] = parsed.showNotificationDots
             prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY] = parsed.notificationPreviewPrivacy
                 .takeIf { it in NotificationPreviewPrivacy.allModes }
@@ -1160,6 +1164,12 @@ class LauncherPreferencesRepository(
     suspend fun setShowWeatherCityName(show: Boolean) {
         context.launcherDataStore.edit {
             it[Keys.SHOW_WEATHER_CITY_NAME] = show
+        }
+    }
+
+    suspend fun setShowWeatherTopScrim(show: Boolean) {
+        context.launcherDataStore.edit {
+            it[Keys.SHOW_WEATHER_TOP_SCRIM] = show
         }
     }
 
