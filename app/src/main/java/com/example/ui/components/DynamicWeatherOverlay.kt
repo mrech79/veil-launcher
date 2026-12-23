@@ -45,7 +45,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.wallpaper.AdaptiveCloudShaderSet
 import com.example.wallpaper.GlassPaneRainFallback
 import com.example.wallpaper.OrganicCloudSpec
 import com.example.wallpaper.StormLightningEngine
@@ -53,6 +52,7 @@ import com.example.wallpaper.StormLightningRules
 import com.example.wallpaper.StormNightAttenuation
 import com.example.wallpaper.TopLuminanceWeatherProfile
 import com.example.wallpaper.TopLuminanceWeatherRules
+import com.example.wallpaper.VolumetricCloudRenderer
 import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.cos
@@ -764,17 +764,6 @@ private fun DrawScope.drawOvercast(
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // Top-luminance-adaptive upper-sky atmospheric tint fading smoothly into the sky.
-        drawFullVerticalGradient(
-            nativeCanvas = native,
-            width = w,
-            height = h,
-            shader = res.getOvercastWashShader(weatherProfile.cloudTintBrightness),
-            paint = res.shaderPaint,
-            matrix = res.matrix,
-            alpha = masterAlpha * weatherProfile.cloudWashOpacityScale,
-        )
-
         // Soft warm dawn/dusk amber sky glow behind the organic cloud wisps.
         if (effectiveTwilight > 0.001f) {
             drawDirectionalDawnDuskAmber(
@@ -785,41 +774,19 @@ private fun DrawScope.drawOvercast(
                 sunriseWeight = timeWeights.sunrise,
                 sunsetWeight = timeWeights.sunset,
                 effectiveAlpha = effectiveTwilight,
-                skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.65f,
+                skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.60f,
                 res = res,
             )
         }
 
-        // Faint muted sun glow peeking behind upper wisps (fades down on dark wallpapers & night).
-        val sunVisibility = 1f - timeWeights.night * 0.78f
-        val sunBreath = (0.085f + 0.022f * sin((2.0 * PI * t / 11.5)).toFloat()) *
-            sunVisibility * weatherProfile.cloudOpacityScale
-        val sunRadius = min(w, h) * 0.42f
-        drawRadialEllipse(
-            nativeCanvas = native,
-            cx = w * 0.68f,
-            cy = h * 0.18f,
-            rx = sunRadius * 1.15f,
-            ry = min(sunRadius * 0.92f, h * 0.24f),
-            angleDeg = 0f,
-            shader = res.mutedSunShader,
-            paint = res.shaderPaint,
-            matrix = res.matrix,
-            alpha = sunBreath * masterAlpha,
-        )
-
-        // Organic, varied-scale drifting cloud wisps and puffs feathered smoothly into the upper sky.
-        drawOrganicCloudDeck(
-            nativeCanvas = native,
+        // Defined, organic upper-sky drifting cloud wisps & soft billows (top ~25–30%).
+        res.volumetricCloudRenderer.drawCloudy(
+            canvas = native,
             width = w,
             height = h,
-            t = t,
-            formations = res.organicCloudFormations,
-            shaders = res.getCloudShaders(weatherProfile.cloudTintBrightness),
-            res = res,
+            elapsedSec = t.toFloat(),
+            weatherProfile = weatherProfile,
             masterAlpha = masterAlpha,
-            densityScale = weatherProfile.cloudDensityScale,
-            opacityScale = weatherProfile.cloudOpacityScale,
         )
 
         // Soft warm dawn/dusk amber glaze across upper wisps during twilight.
@@ -832,7 +799,7 @@ private fun DrawScope.drawOvercast(
                 sunriseWeight = timeWeights.sunrise,
                 sunsetWeight = timeWeights.sunset,
                 effectiveAlpha = effectiveTwilight,
-                skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.40f,
+                skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.36f,
                 res = res,
             )
         }
@@ -977,49 +944,18 @@ private fun DrawScope.drawPreStormOvercast(
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
 
-        // 1. Top-luminance-scaled brooding canopy wash with softer extended bottom gradient feather.
-        drawFullVerticalGradient(
-            nativeCanvas = native,
+        // Brooding dark slate-gray & charcoal canopy with silver-gray highlight edges
+        // covering top ~35–40% and feathering smoothly before mid-screen.
+        res.volumetricCloudRenderer.drawOvercast(
+            canvas = native,
             width = w,
             height = h,
-            shader = res.getPreStormWashShader(weatherProfile.overcastTintBrightness),
-            paint = res.shaderPaint,
-            matrix = res.matrix,
-            alpha = masterAlpha * weatherProfile.overcastOpacityScale,
-        )
-
-        // 2. Subtle diffused slate horizon break beneath the upper canopy.
-        val breakBreath = 0.88f + 0.12f * sin((2.0 * PI * t / 14.0)).toFloat()
-        drawWithCloudFeatherMask(native, w, h, res) {
-            drawRadialEllipse(
-                nativeCanvas = native,
-                cx = w * 0.50f,
-                cy = h * 0.42f,
-                rx = w * 1.05f,
-                ry = h * 0.10f,
-                angleDeg = 0f,
-                shader = res.preStormHorizonBreakShader,
-                paint = res.shaderPaint,
-                matrix = res.matrix,
-                alpha = 0.18f * breakBreath * masterAlpha * weatherProfile.overcastOpacityScale,
-            )
-        }
-
-        // 3. Organic, varied-scale overcast cloud canopy scaled down cleanly on dark wallpapers.
-        drawOrganicCloudDeck(
-            nativeCanvas = native,
-            width = w,
-            height = h,
-            t = t,
-            formations = res.overcastCanopyFormations,
-            shaders = res.getOvercastShaders(weatherProfile.overcastTintBrightness),
-            res = res,
+            elapsedSec = t.toFloat(),
+            weatherProfile = weatherProfile,
             masterAlpha = masterAlpha,
-            densityScale = weatherProfile.overcastDensityScale,
-            opacityScale = weatherProfile.overcastOpacityScale,
         )
 
-        // 4. Soft warm dawn/dusk amber glow blending into upper sky clouds during twilight.
+        // Soft warm dawn/dusk amber glow blending into upper sky clouds during twilight.
         if (effectiveTwilight > 0.001f) {
             drawDirectionalDawnDuskAmber(
                 nativeCanvas = native,
@@ -1397,100 +1333,6 @@ private inline fun drawWithDuskBlendMask(
         nativeCanvas.drawRect(0f, 0f, width, maskBottom, res.horizonMaskPaint)
     } finally {
         nativeCanvas.restoreToCount(saveCount)
-    }
-}
-
-private fun drawOrganicCloudDeck(
-    nativeCanvas: android.graphics.Canvas,
-    width: Float,
-    height: Float,
-    t: Double,
-    formations: List<OrganicCloudSpec>,
-    shaders: AdaptiveCloudShaderSet,
-    res: WeatherOverlayResources,
-    masterAlpha: Float,
-    densityScale: Float,
-    opacityScale: Float,
-    lightningBoost: Float = 0f,
-) {
-    if (masterAlpha <= 0.001f || opacityScale <= 0.001f) return
-    val paint = res.shaderPaint
-    val matrix = res.matrix
-    drawWithCloudFeatherMask(nativeCanvas, width, height, res) {
-        for (i in formations.indices) {
-            val cloud = formations[i]
-            val densityWeight = TopLuminanceWeatherRules.computeDensityWeight(
-                densityRank = cloud.densityRank,
-                densityScale = densityScale,
-            )
-            if (densityWeight <= 0.01f) continue
-
-            val baseRx = width * cloud.widthNorm
-            val baseRy = height * cloud.heightNorm
-            val spanX = width + baseRx * 2.5f
-            val uX = wrap01(cloud.phaseX + cloud.speedX * t)
-            val cx = -baseRx * 1.25f + uX * spanX
-            val bobY = sin((2.0 * PI * t / cloud.bobPeriodSec) + cloud.bobPhase).toFloat() * height * 0.006f
-            val maxCenterY = (height * SKY_CLOUD_MAX_Y_NORM - baseRy * 0.90f).coerceAtLeast(0f)
-            val cy = (height * cloud.yNorm + bobY).coerceAtMost(maxCenterY)
-            val cloudAlpha = (cloud.alpha * masterAlpha * opacityScale * densityWeight).coerceIn(0f, 0.92f)
-            if (cloudAlpha <= 0.004f) continue
-
-            val layerIdx = cloud.layerIndex.coerceIn(0, shaders.bodyShaders.lastIndex)
-            val bodyShader = if (cloud.isWisp) shaders.wispShaders[layerIdx] else shaders.bodyShaders[layerIdx]
-            val highlightShader = if (cloud.isWisp) shaders.wispShaders[layerIdx] else shaders.highlightShaders[layerIdx]
-            val shadowShader = shaders.shadowShaders[layerIdx]
-
-            // Subtle feathered underside shadow for volumetric puffs only (wisps remain airy).
-            if (!cloud.isWisp) {
-                drawRadialEllipse(
-                    nativeCanvas = nativeCanvas,
-                    cx = cx,
-                    cy = cy + baseRy * 0.24f,
-                    rx = baseRx * 0.86f,
-                    ry = baseRy * 0.50f,
-                    angleDeg = cloud.angleDeg,
-                    shader = shadowShader,
-                    paint = paint,
-                    matrix = matrix,
-                    alpha = cloudAlpha * 0.42f,
-                )
-            }
-
-            for (j in cloud.lobes.indices) {
-                val lobe = cloud.lobes[j]
-                val lx = cx + baseRx * lobe.dxNorm
-                val ly = cy + baseRy * lobe.dyNorm
-                val lrx = baseRx * lobe.rxScale
-                val lry = baseRy * lobe.ryScale
-                drawRadialEllipse(
-                    nativeCanvas = nativeCanvas,
-                    cx = lx,
-                    cy = ly,
-                    rx = lrx,
-                    ry = lry,
-                    angleDeg = cloud.angleDeg + lobe.angleOffsetDeg,
-                    shader = if (lobe.isHighlight) highlightShader else bodyShader,
-                    paint = paint,
-                    matrix = matrix,
-                    alpha = (cloudAlpha * lobe.alphaScale).coerceAtMost(0.90f),
-                )
-                if (lightningBoost > 0.01f && lobe.isHighlight) {
-                    drawRadialEllipse(
-                        nativeCanvas = nativeCanvas,
-                        cx = lx,
-                        cy = ly - lry * 0.12f,
-                        rx = lrx * 0.95f,
-                        ry = lry * 0.85f,
-                        angleDeg = cloud.angleDeg + lobe.angleOffsetDeg,
-                        shader = highlightShader,
-                        paint = paint,
-                        matrix = matrix,
-                        alpha = (lightningBoost * 0.52f * masterAlpha).coerceAtMost(0.42f),
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -1917,9 +1759,9 @@ private class WeatherOverlayResources {
         floatArrayOf(
             0f,
             TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_START,
-            0.35f,
-            0.44f,
-            0.51f,
+            0.28f,
+            0.34f,
+            0.385f,
             TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END,
         ),
         Shader.TileMode.CLAMP,
@@ -2031,79 +1873,8 @@ private class WeatherOverlayResources {
         Shader.TileMode.CLAMP,
     )
 
-    // Tint-bucket-cached adaptive cloud & overcast shaders (zero per-frame shader allocations).
-    private val adaptiveCloudShaderCache = arrayOfNulls<AdaptiveCloudShaderSet>(TopLuminanceWeatherRules.TINT_BUCKET_COUNT)
-    private val adaptiveOvercastShaderCache = arrayOfNulls<AdaptiveCloudShaderSet>(TopLuminanceWeatherRules.TINT_BUCKET_COUNT)
-    private val overcastWashShaderCache = arrayOfNulls<LinearGradient>(TopLuminanceWeatherRules.TINT_BUCKET_COUNT)
-    private val preStormWashShaderCache = arrayOfNulls<LinearGradient>(TopLuminanceWeatherRules.TINT_BUCKET_COUNT)
-
-    fun getCloudShaders(tintBrightness: Float): AdaptiveCloudShaderSet {
-        val bucket = TopLuminanceWeatherRules.quantizeTintBucket(tintBrightness)
-        return adaptiveCloudShaderCache[bucket] ?: TopLuminanceWeatherRules.buildAdaptiveCloudShaders(
-            TopLuminanceWeatherRules.bucketToTintFraction(bucket),
-        ).also { adaptiveCloudShaderCache[bucket] = it }
-    }
-
-    fun getOvercastShaders(tintBrightness: Float): AdaptiveCloudShaderSet {
-        val bucket = TopLuminanceWeatherRules.quantizeTintBucket(tintBrightness)
-        return adaptiveOvercastShaderCache[bucket] ?: TopLuminanceWeatherRules.buildAdaptiveOvercastShaders(
-            TopLuminanceWeatherRules.bucketToTintFraction(bucket),
-        ).also { adaptiveOvercastShaderCache[bucket] = it }
-    }
-
-    fun getOvercastWashShader(tintBrightness: Float): LinearGradient {
-        val bucket = TopLuminanceWeatherRules.quantizeTintBucket(tintBrightness)
-        return overcastWashShaderCache[bucket] ?: run {
-            val t = TopLuminanceWeatherRules.bucketToTintFraction(bucket)
-            val topRgb = TopLuminanceWeatherRules.lerpRgb(0xFF1A2434.toInt(), 0xFF64778E.toInt(), t) and 0x00FFFFFF
-            val midRgb = TopLuminanceWeatherRules.lerpRgb(0xFF1F2B3D.toInt(), 0xFF788BA2.toInt(), t) and 0x00FFFFFF
-            val lowRgb = TopLuminanceWeatherRules.lerpRgb(0xFF1B2636.toInt(), 0xFF6A7C92.toInt(), t) and 0x00FFFFFF
-            LinearGradient(
-                0f, 0f, 0f, 1f,
-                intArrayOf(
-                    (0x22 shl 24) or topRgb,
-                    (0x13 shl 24) or midRgb,
-                    (0x06 shl 24) or lowRgb,
-                    lowRgb,
-                    lowRgb,
-                ),
-                floatArrayOf(0f, 0.24f, 0.42f, TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END, 1f),
-                Shader.TileMode.CLAMP,
-            ).also { overcastWashShaderCache[bucket] = it }
-        }
-    }
-
-    fun getPreStormWashShader(tintBrightness: Float): LinearGradient {
-        val bucket = TopLuminanceWeatherRules.quantizeTintBucket(tintBrightness)
-        return preStormWashShaderCache[bucket] ?: run {
-            val t = TopLuminanceWeatherRules.bucketToTintFraction(bucket)
-            val c0 = TopLuminanceWeatherRules.lerpRgb(0xFF0A0E14.toInt(), 0xFF141B24.toInt(), t) and 0x00FFFFFF
-            val c1 = TopLuminanceWeatherRules.lerpRgb(0xFF101620.toInt(), 0xFF1F2834.toInt(), t) and 0x00FFFFFF
-            val c2 = TopLuminanceWeatherRules.lerpRgb(0xFF161E2B.toInt(), 0xFF2B3542.toInt(), t) and 0x00FFFFFF
-            val c3 = TopLuminanceWeatherRules.lerpRgb(0xFF1C2634.toInt(), 0xFF394654.toInt(), t) and 0x00FFFFFF
-            LinearGradient(
-                0f, 0f, 0f, 1f,
-                intArrayOf(
-                    (0x88 shl 24) or c0,
-                    (0x64 shl 24) or c1,
-                    (0x3E shl 24) or c2,
-                    (0x1E shl 24) or c3,
-                    (0x0A shl 24) or c3,
-                    c2,
-                    c2,
-                ),
-                floatArrayOf(0f, 0.16f, 0.30f, 0.44f, 0.55f, TopLuminanceWeatherRules.OVERCAST_CANOPY_FADE_END, 1f),
-                Shader.TileMode.CLAMP,
-            ).also { preStormWashShaderCache[bucket] = it }
-        }
-    }
-
-    val mutedSunShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0xFFECE6D8.toInt(), 0x80DCD8CE.toInt(), 0x00D0D3D8),
-        floatArrayOf(0f, 0.45f, 1f),
-        Shader.TileMode.CLAMP,
-    )
+    // Shared volumetric AGSL + fallback renderer for Cloudy and Overcast upper-sky overlays.
+    val volumetricCloudRenderer = VolumetricCloudRenderer(cloudySeed = 1109, overcastSeed = 4407)
 
     // FOG shaders — upper-sky atmospheric mist fading cleanly to 0% by the horizon so lower photo stays sharp
     val fogWashShader = LinearGradient(
@@ -2122,13 +1893,6 @@ private class WeatherOverlayResources {
     // Fallback glass-pane rain / storm renderer & behind-glass branching lightning (API < 33 or pure system wallpaper).
     val glassPaneRainFallback = GlassPaneRainFallback()
     val stormLightningEngine = StormLightningEngine()
-
-    val preStormHorizonBreakShader = RadialGradient(
-        0f, 0f, 1f,
-        intArrayOf(0xA4A7B5C2.toInt(), 0x607E8D9B, 0x1A5C6A78, 0x004A5765),
-        floatArrayOf(0f, 0.42f, 0.75f, 1f),
-        Shader.TileMode.CLAMP,
-    )
 
     // DUSK_DAWN shaders — widened vertical indigo-to-amber blend across 0..78% height without harsh mid-screen banding
     val duskDawnSkyShader = LinearGradient(
@@ -2359,14 +2123,6 @@ private class WeatherOverlayResources {
             )
         }
     }
-
-    // Organic, varied-scale drifting cloud wisps and puffs (replaces legacy 3 horizontal stripes).
-    val organicCloudFormations: List<OrganicCloudSpec> =
-        TopLuminanceWeatherRules.buildOrganicClouds(seed = 1109, isOvercastCanopy = false)
-
-    // Organic brooding overcast & storm canopy formations.
-    val overcastCanopyFormations: List<OrganicCloudSpec> =
-        TopLuminanceWeatherRules.buildOrganicClouds(seed = 4407, isOvercastCanopy = true)
 
     // Organic twilight wisps for Dusk.
     val duskWispFormations: List<OrganicCloudSpec> =

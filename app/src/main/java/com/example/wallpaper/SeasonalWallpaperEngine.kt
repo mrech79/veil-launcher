@@ -142,10 +142,7 @@ class SeasonalWallpaperEngine {
     private var cachedTopLumaGenerationId: Int = 0
     private var cachedTopLumaBitmapDims: Long = 0L
     private var cachedTopLumaBackdropPreset: String? = null
-    private var cachedCloudTintBucket: Int = -1
-    private var cachedCloudShaders: AdaptiveCloudShaderSet? = null
-    private var cachedOvercastTintBucket: Int = -1
-    private var cachedOvercastShaders: AdaptiveCloudShaderSet? = null
+    private val volumetricCloudRenderer = VolumetricCloudRenderer(cloudySeed = 9103, overcastSeed = 9507)
     private val adaptiveNightDimmingPass = AdaptiveNightDimmingCanvasPass()
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -202,26 +199,6 @@ class SeasonalWallpaperEngine {
             0x00FFFFFF,
         ),
         floatArrayOf(0f, SKY_HORIZON_FADE_START, 0.42f, 0.48f, SKY_HORIZON_FADE_END),
-        Shader.TileMode.CLAMP,
-    )
-    private val cloudFeatherMaskShader = LinearGradient(
-        0f, 0f, 0f, 1f,
-        intArrayOf(
-            0xFFFFFFFF.toInt(),
-            0xFFFFFFFF.toInt(),
-            0xB8FFFFFF.toInt(),
-            0x4CFFFFFF,
-            0x12FFFFFF,
-            0x00FFFFFF,
-        ),
-        floatArrayOf(
-            0f,
-            TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_START,
-            0.36f,
-            0.45f,
-            0.51f,
-            TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END,
-        ),
         Shader.TileMode.CLAMP,
     )
     private val duskBlendMaskShader = LinearGradient(
@@ -300,12 +277,6 @@ class SeasonalWallpaperEngine {
         SunRaySpec(0.30f, 0.23f, 0.086f, 0.68f, 35f, 5.8f, 6.6f, 6.0f, 0.050f, 4.2f, 0.08f, 0.19f, 5.4f),
         SunRaySpec(0.66f, 0.20f, 0.070f, 0.64f, 27f, 3.9f, 4.5f, 4.2f, 0.060f, 5.0f, 0.07f, 0.19f, 3.6f),
     )
-
-    private val organicCloudFormations: List<OrganicCloudSpec> =
-        TopLuminanceWeatherRules.buildOrganicClouds(seed = 9103, isOvercastCanopy = false)
-
-    private val overcastCanopyFormations: List<OrganicCloudSpec> =
-        TopLuminanceWeatherRules.buildOrganicClouds(seed = 9507, isOvercastCanopy = true)
 
     private val duskWispFormations: List<OrganicCloudSpec> =
         TopLuminanceWeatherRules.buildOrganicDuskWisps(seed = 9829)
@@ -583,10 +554,7 @@ class SeasonalWallpaperEngine {
         cachedSkyShader = null
         cachedMoonShader = null
         cachedHazeShader = null
-        cachedCloudShaders = null
-        cachedOvercastShaders = null
-        cachedCloudTintBucket = -1
-        cachedOvercastTintBucket = -1
+        volumetricCloudRenderer.release()
         adaptiveNightDimmingPass.release()
         nativeGlassPaneRainPass.release()
     }
@@ -1098,29 +1066,6 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalAtmospherePreset.CLOUDY_OVERCAST -> {
-                // Top-luminance adaptive upper-sky veil + organic varied-scale drifting cloud wisps/puffs.
-                val fadeBottom = h * TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END
-                val washRgbTop = TopLuminanceWeatherRules.lerpRgb(0xFF1D2736.toInt(), 0xFF8CA0B8.toInt(), weatherProfile.cloudTintBrightness)
-                val washRgbMid = TopLuminanceWeatherRules.lerpRgb(0xFF1A2331.toInt(), 0xFF8296AE.toInt(), weatherProfile.cloudTintBrightness)
-                val washRgbLow = TopLuminanceWeatherRules.lerpRgb(0xFF161F2B.toInt(), 0xFF768AA2.toInt(), weatherProfile.cloudTintBrightness)
-                val washScale = weatherProfile.cloudWashOpacityScale
-                fillPaint.shader = LinearGradient(
-                    0f,
-                    0f,
-                    0f,
-                    fadeBottom,
-                    intArrayOf(
-                        Color.argb(((if (hasCustomPhoto) 46 else 30) * washScale).roundToInt().coerceIn(0, 255), Color.red(washRgbTop), Color.green(washRgbTop), Color.blue(washRgbTop)),
-                        Color.argb(((if (hasCustomPhoto) 24 else 16) * washScale).roundToInt().coerceIn(0, 255), Color.red(washRgbMid), Color.green(washRgbMid), Color.blue(washRgbMid)),
-                        Color.argb(((if (hasCustomPhoto) 8 else 5) * washScale).roundToInt().coerceIn(0, 255), Color.red(washRgbLow), Color.green(washRgbLow), Color.blue(washRgbLow)),
-                        Color.argb(0, Color.red(washRgbLow), Color.green(washRgbLow), Color.blue(washRgbLow)),
-                    ),
-                    floatArrayOf(0f, 0.44f, 0.76f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawRect(0f, 0f, w, fadeBottom, fillPaint)
-                fillPaint.shader = null
-
                 // Soft warm dawn/dusk amber glow blended gently behind upper-sky clouds.
                 val overcastTwilightScale = if (liveTwilight.total > 0.001f) {
                     computeDuskDawnProgressionScale(
@@ -1144,15 +1089,14 @@ class SeasonalWallpaperEngine {
                     )
                 }
 
-                drawOrganicCloudDeck(
+                // Defined, organic upper-sky drifting cloud wisps & soft billows (top ~25–30%).
+                volumetricCloudRenderer.drawCloudy(
                     canvas = canvas,
-                    w = w,
-                    h = h,
+                    width = w,
+                    height = h,
                     elapsedSec = elapsedSec,
-                    formations = organicCloudFormations,
-                    shaders = getOrBuildCloudShaders(weatherProfile.cloudTintBrightness),
-                    densityScale = weatherProfile.cloudDensityScale,
-                    alphaScale = (if (hasCustomPhoto) 0.90f else 0.82f) * weatherProfile.cloudOpacityScale,
+                    weatherProfile = weatherProfile,
+                    masterAlpha = if (hasCustomPhoto) 1f else 0.94f,
                 )
 
                 if (overcastTwilightScale > 0.001f) {
@@ -1164,51 +1108,22 @@ class SeasonalWallpaperEngine {
                         dawnWeight = liveTwilight.dawn,
                         duskWeight = liveTwilight.dusk,
                         duskScale = overcastTwilightScale,
-                        skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.38f,
+                        skyStrengthScale = OVERCAST_TWILIGHT_AMBER_SCALE * 0.34f,
                         hasCustomPhoto = hasCustomPhoto,
                     )
                 }
             }
 
             SeasonalAtmospherePreset.OVERCAST_PRE_STORM -> {
-                // Top-luminance adaptive overcast canopy with softer, deeper bottom gradient feather
-                // so dark wallpapers are never smothered by a solid top-half blanket.
-                val fadeBottom = h * TopLuminanceWeatherRules.OVERCAST_CANOPY_FADE_END
-                val oScale = weatherProfile.overcastOpacityScale
-                val oTint = weatherProfile.overcastTintBrightness
-                val topRgb = TopLuminanceWeatherRules.lerpRgb(0xFF0E131B.toInt(), 0xFF1C2430.toInt(), oTint)
-                val upperRgb = TopLuminanceWeatherRules.lerpRgb(0xFF141B25.toInt(), 0xFF283342.toInt(), oTint)
-                val midRgb = TopLuminanceWeatherRules.lerpRgb(0xFF1B2330.toInt(), 0xFF394657.toInt(), oTint)
-                val lowRgb = TopLuminanceWeatherRules.lerpRgb(0xFF222C3A.toInt(), 0xFF536375.toInt(), oTint)
-                val basePeak = if (hasCustomPhoto) 136f else 112f
-                fillPaint.shader = LinearGradient(
-                    0f,
-                    0f,
-                    0f,
-                    fadeBottom,
-                    intArrayOf(
-                        Color.argb((basePeak * oScale).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb)),
-                        Color.argb((basePeak * 0.70f * oScale).roundToInt().coerceIn(0, 255), Color.red(upperRgb), Color.green(upperRgb), Color.blue(upperRgb)),
-                        Color.argb((basePeak * 0.38f * oScale).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
-                        Color.argb((basePeak * 0.15f * oScale).roundToInt().coerceIn(0, 255), Color.red(lowRgb), Color.green(lowRgb), Color.blue(lowRgb)),
-                        Color.argb((basePeak * 0.04f * oScale).roundToInt().coerceIn(0, 255), Color.red(lowRgb), Color.green(lowRgb), Color.blue(lowRgb)),
-                        Color.argb(0, Color.red(lowRgb), Color.green(lowRgb), Color.blue(lowRgb)),
-                    ),
-                    floatArrayOf(0f, 0.22f, 0.44f, 0.66f, 0.85f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawRect(0f, 0f, w, fadeBottom, fillPaint)
-                fillPaint.shader = null
-
-                drawOrganicCloudDeck(
+                // Brooding dark slate-gray & charcoal canopy with silver-gray highlight edges
+                // covering top ~35–40% and feathering smoothly before mid-screen.
+                volumetricCloudRenderer.drawOvercast(
                     canvas = canvas,
-                    w = w,
-                    h = h,
+                    width = w,
+                    height = h,
                     elapsedSec = elapsedSec,
-                    formations = overcastCanopyFormations,
-                    shaders = getOrBuildOvercastShaders(oTint),
-                    densityScale = weatherProfile.overcastDensityScale,
-                    alphaScale = (if (hasCustomPhoto) 0.78f else 0.70f) * oScale,
+                    weatherProfile = weatherProfile,
+                    masterAlpha = if (hasCustomPhoto) 1f else 0.96f,
                 )
 
                 if (liveTwilight.total > 0.001f) {
@@ -1966,30 +1881,6 @@ class SeasonalWallpaperEngine {
         )
     }
 
-    private fun getOrBuildCloudShaders(tintBrightness: Float): AdaptiveCloudShaderSet {
-        val bucket = TopLuminanceWeatherRules.quantizeTintBucket(tintBrightness)
-        val existing = cachedCloudShaders
-        if (existing != null && cachedCloudTintBucket == bucket) return existing
-        val built = TopLuminanceWeatherRules.buildAdaptiveCloudShaders(
-            TopLuminanceWeatherRules.bucketToTintFraction(bucket),
-        )
-        cachedCloudTintBucket = bucket
-        cachedCloudShaders = built
-        return built
-    }
-
-    private fun getOrBuildOvercastShaders(tintBrightness: Float): AdaptiveCloudShaderSet {
-        val bucket = TopLuminanceWeatherRules.quantizeTintBucket(tintBrightness)
-        val existing = cachedOvercastShaders
-        if (existing != null && cachedOvercastTintBucket == bucket) return existing
-        val built = TopLuminanceWeatherRules.buildAdaptiveOvercastShaders(
-            TopLuminanceWeatherRules.bucketToTintFraction(bucket),
-        )
-        cachedOvercastTintBucket = bucket
-        cachedOvercastShaders = built
-        return built
-    }
-
     private inline fun drawWithHorizonFadeMask(
         canvas: Canvas,
         w: Float,
@@ -2004,26 +1895,6 @@ class SeasonalWallpaperEngine {
             shaderMatrix.setScale(1f, h)
             horizonMaskShader.setLocalMatrix(shaderMatrix)
             horizonMaskPaint.shader = horizonMaskShader
-            canvas.drawRect(0f, 0f, w, maskBottom, horizonMaskPaint)
-        } finally {
-            canvas.restoreToCount(saveCount)
-        }
-    }
-
-    private inline fun drawWithCloudFeatherMask(
-        canvas: Canvas,
-        w: Float,
-        h: Float,
-        drawContent: () -> Unit,
-    ) {
-        val maskBottom = (h * TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END).coerceAtLeast(1f)
-        val saveCount = canvas.saveLayer(0f, 0f, w, maskBottom, null)
-        try {
-            drawContent()
-            shaderMatrix.reset()
-            shaderMatrix.setScale(1f, h)
-            cloudFeatherMaskShader.setLocalMatrix(shaderMatrix)
-            horizonMaskPaint.shader = cloudFeatherMaskShader
             canvas.drawRect(0f, 0f, w, maskBottom, horizonMaskPaint)
         } finally {
             canvas.restoreToCount(saveCount)
@@ -2161,91 +2032,6 @@ class SeasonalWallpaperEngine {
             }
         }
     }
-
-    private fun drawOrganicCloudDeck(
-        canvas: Canvas,
-        w: Float,
-        h: Float,
-        elapsedSec: Float,
-        formations: List<OrganicCloudSpec>,
-        shaders: AdaptiveCloudShaderSet,
-        densityScale: Float,
-        alphaScale: Float,
-        lightningBoost: Float = 0f,
-    ) {
-        if (alphaScale <= 0.005f || densityScale <= 0.01f) return
-        drawWithCloudFeatherMask(canvas, w, h) {
-            for (i in formations.indices) {
-                val cloud = formations[i]
-                val densityWeight = TopLuminanceWeatherRules.computeDensityWeight(
-                    densityRank = cloud.densityRank,
-                    densityScale = densityScale,
-                )
-                if (densityWeight <= 0.01f) continue
-
-                val baseRx = w * cloud.widthNorm
-                val baseRy = h * cloud.heightNorm
-                val spanX = w + baseRx * 2.6f
-                val uX = wrapUnit((cloud.phaseX + cloud.speedX * elapsedSec).toFloat())
-                val cx = -baseRx * 1.3f + uX * spanX
-                val bobY = sin((2f * PI.toFloat() * elapsedSec / cloud.bobPeriodSec.toFloat()) + cloud.bobPhase.toFloat()) * h * 0.006f
-                val maxCenterY = (h * SKY_CLOUD_MAX_Y_NORM - baseRy * 0.72f).coerceAtLeast(0f)
-                val cy = (h * cloud.yNorm + bobY).coerceAtMost(maxCenterY)
-                val cloudAlpha = (cloud.alpha * alphaScale * densityWeight).coerceIn(0f, 0.92f)
-                if (cloudAlpha <= 0.004f) continue
-
-                val idx = cloud.layerIndex.coerceIn(0, shaders.bodyShaders.lastIndex)
-                val bodyShader = if (cloud.isWisp) shaders.wispShaders[idx] else shaders.bodyShaders[idx]
-                val highlightShader = if (cloud.isWisp) shaders.wispShaders[idx] else shaders.highlightShaders[idx]
-                val shadowShader = shaders.shadowShaders[idx]
-
-                // Gentle feathered underside shadow for puffs only (wisps stay airy and translucent).
-                if (!cloud.isWisp) {
-                    drawUnitShaderEllipse(
-                        canvas = canvas,
-                        cx = cx,
-                        cy = cy + baseRy * 0.24f,
-                        rx = baseRx * 0.86f,
-                        ry = baseRy * 0.50f,
-                        angleDeg = cloud.angleDeg,
-                        shader = shadowShader,
-                        alpha = cloudAlpha * 0.42f,
-                    )
-                }
-
-                for (j in cloud.lobes.indices) {
-                    val lobe = cloud.lobes[j]
-                    val lx = cx + baseRx * lobe.dxNorm
-                    val ly = cy + baseRy * lobe.dyNorm
-                    val lrx = baseRx * lobe.rxScale
-                    val lry = baseRy * lobe.ryScale
-                    drawUnitShaderEllipse(
-                        canvas = canvas,
-                        cx = lx,
-                        cy = ly,
-                        rx = lrx,
-                        ry = lry,
-                        angleDeg = cloud.angleDeg + lobe.angleOffsetDeg,
-                        shader = if (lobe.isHighlight) highlightShader else bodyShader,
-                        alpha = (cloudAlpha * lobe.alphaScale).coerceAtMost(0.88f),
-                    )
-                    if (lightningBoost > 0.01f && lobe.isHighlight) {
-                        drawUnitShaderEllipse(
-                            canvas = canvas,
-                            cx = lx,
-                            cy = ly - lry * 0.12f,
-                            rx = lrx * 0.95f,
-                            ry = lry * 0.85f,
-                            angleDeg = cloud.angleDeg + lobe.angleOffsetDeg,
-                            shader = highlightShader,
-                            alpha = (lightningBoost * 0.52f).coerceAtMost(0.42f),
-                        )
-                    }
-                }
-            }
-        }
-    }
-
 
     private fun drawUnitShaderEllipse(
         canvas: Canvas,

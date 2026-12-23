@@ -88,10 +88,10 @@ object TopLuminanceWeatherRules {
     const val BRIGHT_SKY_LUMINANCE_CEIL = 0.70f
     const val TINT_BUCKET_COUNT = 16
 
-    /** Wider, softer vertical fade bounds shared by refined Overcast & Dusk rules. */
-    const val CLOUD_FEATHER_FADE_START = 0.26f
-    const val CLOUD_FEATHER_FADE_END = 0.56f
-    const val OVERCAST_CANOPY_FADE_END = 0.64f
+    /** Soft vertical fade bounds keeping Cloudy (~25–30%) and Overcast (~35–40%) above mid-screen. */
+    const val CLOUD_FEATHER_FADE_START = 0.22f
+    const val CLOUD_FEATHER_FADE_END = 0.42f
+    const val OVERCAST_CANOPY_FADE_END = 0.48f
     const val DUSK_VERTICAL_BLEND_END = 0.78f
 
     fun evaluate(topLuminance: Float): TopLuminanceWeatherProfile {
@@ -100,12 +100,12 @@ object TopLuminanceWeatherRules {
         return TopLuminanceWeatherProfile(
             topLuminance = luma,
             skyBrightnessFactor = skyBright,
-            cloudDensityScale = lerp(0.40f, 1.00f, skyBright),
-            cloudOpacityScale = lerp(0.28f, 1.00f, skyBright),
-            cloudWashOpacityScale = lerp(0.22f, 1.00f, skyBright),
+            cloudDensityScale = lerp(0.68f, 1.00f, skyBright),
+            cloudOpacityScale = lerp(0.64f, 1.00f, skyBright),
+            cloudWashOpacityScale = lerp(0.18f, 0.55f, skyBright),
             cloudTintBrightness = skyBright,
-            overcastDensityScale = lerp(0.40f, 1.00f, skyBright),
-            overcastOpacityScale = lerp(0.28f, 1.00f, skyBright),
+            overcastDensityScale = lerp(0.84f, 1.00f, skyBright),
+            overcastOpacityScale = lerp(0.80f, 1.00f, skyBright),
             overcastTintBrightness = skyBright,
             fogOpacityScale = lerp(0.84f, 1.00f, skyBright),
             fogTintBrightness = lerp(0.88f, 1.00f, skyBright),
@@ -155,8 +155,8 @@ object TopLuminanceWeatherRules {
     }
 
     /**
-     * Ultra-feathered radial shader for organic cloud puffs so overlapping lobes melt smoothly
-     * into the upper sky without hard oval edges or horizontal stripe artifacts.
+     * Sculpted feathered radial shader for organic cloud puffs with clearer internal contour
+     * definition while still melting cleanly into the upper sky without hard oval edges.
      */
     fun makeFeatheredPuffRadial(rgb: Int): RadialGradient {
         val base = rgb and 0x00FFFFFF
@@ -165,19 +165,19 @@ object TopLuminanceWeatherRules {
             0f,
             1f,
             intArrayOf(
-                (0xE0 shl 24) or base,
-                (0xA4 shl 24) or base,
-                (0x46 shl 24) or base,
-                (0x10 shl 24) or base,
+                (0xF2 shl 24) or base,
+                (0xC4 shl 24) or base,
+                (0x62 shl 24) or base,
+                (0x18 shl 24) or base,
                 base,
             ),
-            floatArrayOf(0f, 0.34f, 0.66f, 0.86f, 1f),
+            floatArrayOf(0f, 0.40f, 0.70f, 0.88f, 1f),
             Shader.TileMode.CLAMP,
         )
     }
 
     /**
-     * Ultra-soft radial shader for airy sky wisps and delicate cloud veils.
+     * Feathered radial shader for airy sky wisps and contoured cloud tendrils.
      */
     fun makeFeatheredWispRadial(rgb: Int): RadialGradient {
         val base = rgb and 0x00FFFFFF
@@ -186,19 +186,19 @@ object TopLuminanceWeatherRules {
             0f,
             1f,
             intArrayOf(
-                (0xCC shl 24) or base,
-                (0x78 shl 24) or base,
-                (0x2A shl 24) or base,
-                (0x08 shl 24) or base,
+                (0xDC shl 24) or base,
+                (0x90 shl 24) or base,
+                (0x38 shl 24) or base,
+                (0x0C shl 24) or base,
                 base,
             ),
-            floatArrayOf(0f, 0.30f, 0.62f, 0.84f, 1f),
+            floatArrayOf(0f, 0.34f, 0.66f, 0.86f, 1f),
             Shader.TileMode.CLAMP,
         )
     }
 
     /**
-     * Soft shadowed underside radial shader for subtle volumetric cloud depth.
+     * Sculpted shadowed underside radial shader for volumetric cloud belly depth.
      */
     fun makeFeatheredShadowRadial(rgb: Int): RadialGradient {
         val base = rgb and 0x00FFFFFF
@@ -207,41 +207,41 @@ object TopLuminanceWeatherRules {
             0f,
             1f,
             intArrayOf(
-                (0xB8 shl 24) or base,
-                (0x6C shl 24) or base,
-                (0x22 shl 24) or base,
+                (0xDC shl 24) or base,
+                (0x8C shl 24) or base,
+                (0x32 shl 24) or base,
                 base,
             ),
-            floatArrayOf(0f, 0.36f, 0.68f, 1f),
+            floatArrayOf(0f, 0.42f, 0.72f, 1f),
             Shader.TileMode.CLAMP,
         )
     }
 
     /**
      * Builds tint-adaptive Clouds shader sets (body, highlight, shadow, wisp) interpolated between
-     * dark night-slate and bright daylight cumulus tones.
+     * moody moonlit night-slate and bright daylight cumulus tones with clear contour definition.
      */
     fun buildAdaptiveCloudShaders(tintBrightness: Float): AdaptiveCloudShaderSet {
         val t = tintBrightness.coerceIn(0f, 1f)
         val body = arrayOf(
-            makeFeatheredPuffRadial(lerpRgb(0xFF2C384A.toInt(), 0xFFB8C7D8.toInt(), t)),
-            makeFeatheredPuffRadial(lerpRgb(0xFF243040.toInt(), 0xFFA2B4C8.toInt(), t)),
-            makeFeatheredPuffRadial(lerpRgb(0xFF1D2736.toInt(), 0xFF8CA0B6.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF475568.toInt(), 0xFFC2D0DF.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF3A475A.toInt(), 0xFFACBDD0.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF2E3A4C.toInt(), 0xFF96A9BF.toInt(), t)),
         )
         val highlight = arrayOf(
-            makeFeatheredPuffRadial(lerpRgb(0xFF47586E.toInt(), 0xFFEDF4FB.toInt(), t)),
-            makeFeatheredPuffRadial(lerpRgb(0xFF3C4C61.toInt(), 0xFFDAE6F2.toInt(), t)),
-            makeFeatheredPuffRadial(lerpRgb(0xFF324154.toInt(), 0xFFC5D5E4.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF8C9EB3.toInt(), 0xFFF2F7FC.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF77899F.toInt(), 0xFFE1ECF6.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF63758C.toInt(), 0xFFCEDCEB.toInt(), t)),
         )
         val shadow = arrayOf(
-            makeFeatheredShadowRadial(lerpRgb(0xFF17202D.toInt(), 0xFF7D90A6.toInt(), t)),
-            makeFeatheredShadowRadial(lerpRgb(0xFF121A26.toInt(), 0xFF667A92.toInt(), t)),
-            makeFeatheredShadowRadial(lerpRgb(0xFF0E141E.toInt(), 0xFF53667D.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF1C2532.toInt(), 0xFF7A8DA3.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF161E2A.toInt(), 0xFF657890.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF111822.toInt(), 0xFF52647A.toInt(), t)),
         )
         val wisp = arrayOf(
-            makeFeatheredWispRadial(lerpRgb(0xFF3B4B60.toInt(), 0xFFE3ECF5.toInt(), t)),
-            makeFeatheredWispRadial(lerpRgb(0xFF303F52.toInt(), 0xFFCEDCEB.toInt(), t)),
-            makeFeatheredWispRadial(lerpRgb(0xFF273446.toInt(), 0xFFB7C8DA.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF728399.toInt(), 0xFFE8F0F8.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF5D6E84.toInt(), 0xFFD4E1EE.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF495A70.toInt(), 0xFFBECEE0.toInt(), t)),
         )
         return AdaptiveCloudShaderSet(
             bodyShaders = body,
@@ -252,30 +252,30 @@ object TopLuminanceWeatherRules {
     }
 
     /**
-     * Builds tint-adaptive Overcast / Pre-Storm brooding cloud shader sets that stay restrained
-     * and dark-tinted on dark wallpapers while retaining depth on bright skies.
+     * Builds tint-adaptive Overcast brooding cloud shader sets featuring dense charcoal & dark
+     * slate-gray billows accented by subtle silver-gray highlight edges on both dark and light skies.
      */
     fun buildAdaptiveOvercastShaders(tintBrightness: Float): AdaptiveCloudShaderSet {
         val t = tintBrightness.coerceIn(0f, 1f)
         val body = arrayOf(
-            makeFeatheredPuffRadial(lerpRgb(0xFF171E28.toInt(), 0xFF3B4756.toInt(), t)),
-            makeFeatheredPuffRadial(lerpRgb(0xFF121821.toInt(), 0xFF2E3947.toInt(), t)),
-            makeFeatheredPuffRadial(lerpRgb(0xFF0D1219.toInt(), 0xFF222B37.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF232B36.toInt(), 0xFF3B4655.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF1B222C.toInt(), 0xFF2F3947.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF141A22.toInt(), 0xFF232C38.toInt(), t)),
         )
         val highlight = arrayOf(
-            makeFeatheredPuffRadial(lerpRgb(0xFF283342.toInt(), 0xFF5C6C7F.toInt(), t)),
-            makeFeatheredPuffRadial(lerpRgb(0xFF202A37.toInt(), 0xFF4C5B6E.toInt(), t)),
-            makeFeatheredPuffRadial(lerpRgb(0xFF19212C.toInt(), 0xFF3B4859.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF83909F.toInt(), 0xFFAAB7C5.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF6C7988.toInt(), 0xFF93A1B0.toInt(), t)),
+            makeFeatheredPuffRadial(lerpRgb(0xFF566373.toInt(), 0xFF7B8998.toInt(), t)),
         )
         val shadow = arrayOf(
-            makeFeatheredShadowRadial(lerpRgb(0xFF0A0E14.toInt(), 0xFF1A222D.toInt(), t)),
-            makeFeatheredShadowRadial(lerpRgb(0xFF080B10.toInt(), 0xFF141B24.toInt(), t)),
-            makeFeatheredShadowRadial(lerpRgb(0xFF06090D.toInt(), 0xFF0E141C.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF0D1117.toInt(), 0xFF1A212B.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF0A0E13.toInt(), 0xFF141A23.toInt(), t)),
+            makeFeatheredShadowRadial(lerpRgb(0xFF080B10.toInt(), 0xFF0F141C.toInt(), t)),
         )
         val wisp = arrayOf(
-            makeFeatheredWispRadial(lerpRgb(0xFF202A36.toInt(), 0xFF4F5E70.toInt(), t)),
-            makeFeatheredWispRadial(lerpRgb(0xFF18202B.toInt(), 0xFF3E4B5B.toInt(), t)),
-            makeFeatheredWispRadial(lerpRgb(0xFF121821.toInt(), 0xFF2F3B4A.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF3E4958.toInt(), 0xFF5A6778.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF2E3845.toInt(), 0xFF475363.toInt(), t)),
+            makeFeatheredWispRadial(lerpRgb(0xFF212934.toInt(), 0xFF36414F.toInt(), t)),
         )
         return AdaptiveCloudShaderSet(
             bodyShaders = body,
@@ -295,16 +295,16 @@ object TopLuminanceWeatherRules {
         isOvercastCanopy: Boolean,
     ): List<OrganicCloudSpec> = buildList {
         val rng = Random(seed)
-        val count = if (isOvercastCanopy) 16 else 15
+        val count = if (isOvercastCanopy) 22 else 15
         val goldenRatio = 0.61803398875f
 
         for (idx in 0 until count) {
             // Quasi-random golden-ratio vertical scatter breaks up any horizontal row banding.
             val yFrac = ((idx * goldenRatio + 0.13f + rng.nextFloat() * 0.11f) % 1f)
             val yNorm = if (isOvercastCanopy) {
-                0.025f + yFrac * 0.34f
+                0.015f + yFrac * 0.31f
             } else {
-                0.035f + yFrac * 0.35f
+                0.025f + yFrac * 0.22f
             }
 
             // Mix 3 varied-scale archetypes: airy wisps, organic billowy puffs, and small drifting tufts.
@@ -314,62 +314,62 @@ object TopLuminanceWeatherRules {
 
             val widthNorm = when {
                 isWisp -> if (isOvercastCanopy) {
-                    0.26f + rng.nextFloat() * 0.18f
+                    0.30f + rng.nextFloat() * 0.20f
                 } else {
                     0.22f + rng.nextFloat() * 0.16f
                 }
                 isSmallTuft -> if (isOvercastCanopy) {
-                    0.14f + rng.nextFloat() * 0.10f
+                    0.18f + rng.nextFloat() * 0.12f
                 } else {
                     0.11f + rng.nextFloat() * 0.08f
                 }
                 else -> if (isOvercastCanopy) {
-                    0.22f + rng.nextFloat() * 0.16f
+                    0.28f + rng.nextFloat() * 0.18f
                 } else {
-                    0.16f + rng.nextFloat() * 0.15f
+                    0.17f + rng.nextFloat() * 0.14f
                 }
             }
 
             val heightNorm = when {
                 isWisp -> if (isOvercastCanopy) {
-                    0.038f + rng.nextFloat() * 0.024f
+                    0.052f + rng.nextFloat() * 0.030f
                 } else {
-                    0.028f + rng.nextFloat() * 0.020f
+                    0.030f + rng.nextFloat() * 0.020f
                 }
                 isSmallTuft -> if (isOvercastCanopy) {
-                    0.044f + rng.nextFloat() * 0.024f
+                    0.058f + rng.nextFloat() * 0.028f
                 } else {
-                    0.034f + rng.nextFloat() * 0.022f
+                    0.036f + rng.nextFloat() * 0.022f
                 }
                 else -> if (isOvercastCanopy) {
-                    0.060f + rng.nextFloat() * 0.036f
+                    0.076f + rng.nextFloat() * 0.042f
                 } else {
-                    0.050f + rng.nextFloat() * 0.038f
+                    0.052f + rng.nextFloat() * 0.034f
                 }
             }
 
             val speedBase = when {
                 isWisp -> 0.008 + rng.nextDouble() * 0.008
-                isSmallTuft -> 0.020 + rng.nextDouble() * 0.015
-                else -> 0.013 + rng.nextDouble() * 0.013
+                isSmallTuft -> 0.018 + rng.nextDouble() * 0.013
+                else -> 0.012 + rng.nextDouble() * 0.012
             }
-            val speedX = if (isOvercastCanopy) speedBase * 1.25 else speedBase
+            val speedX = if (isOvercastCanopy) speedBase * 1.20 else speedBase
 
             val alpha = when {
                 isWisp -> if (isOvercastCanopy) {
-                    0.34f + rng.nextFloat() * 0.16f
+                    0.56f + rng.nextFloat() * 0.18f
                 } else {
-                    0.24f + rng.nextFloat() * 0.14f
+                    0.38f + rng.nextFloat() * 0.16f
                 }
                 isSmallTuft -> if (isOvercastCanopy) {
-                    0.38f + rng.nextFloat() * 0.16f
+                    0.62f + rng.nextFloat() * 0.18f
                 } else {
-                    0.28f + rng.nextFloat() * 0.14f
+                    0.44f + rng.nextFloat() * 0.16f
                 }
                 else -> if (isOvercastCanopy) {
-                    0.48f + rng.nextFloat() * 0.18f
+                    0.74f + rng.nextFloat() * 0.18f
                 } else {
-                    0.36f + rng.nextFloat() * 0.16f
+                    0.54f + rng.nextFloat() * 0.18f
                 }
             }
 
