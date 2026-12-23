@@ -40,7 +40,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
@@ -50,15 +49,20 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Android 13+ (API 33+) AGSL [RuntimeShader] glass-pane rain & storm effect applied via
+ * Android 13+ (API 33+) AGSL [RuntimeShader] glass-pane rain & storm droplet effect applied via
  * [RenderEffect.createRuntimeShaderEffect] strictly to the wallpaper background layer.
  *
- * Parameterized via a single shader program (no shader duplication):
- * - `storminess = 0.0`: calm glass-pane rain with resting micro-beads & slow gravity-sliding trails.
- * - `storminess = 1.0`: heavier storm intensity with higher droplet density, faster gravity-sliding
- *   trails, livelier wind wobble, darker `topLuminance`-scaled stormy ambient tint, and brief
- *   directional specular/Fresnel edge highlights synchronized with behind-glass branching lightning
- *   (`lightningFlash`, `lightningOrigin`) while optically refracting the bolt itself.
+ * Single parameterized shader program driving both Rain (`storminess = 0.0`) and Storm
+ * (`storminess = 1.0`) with zero shader duplication:
+ * - Optically refracts the underlying wallpaper + clouds + falling rain streaks (zero flat gray
+ *   circles or opaque bubbles).
+ * - Realistic 3D glass lighting: bright curved specular meniscus along the bottom rim, subtle dark
+ *   inner shadow along the top rim, delicate Fresnel edge sheen, and crisp upper-left glint.
+ * - Layer 1: Varied static/micro condensation beads resting across the screen glass.
+ * - Layer 2: Prominent 3D teardrop-shaped drops sliding slowly downward along glass-anchored
+ *   organic wavy paths, leaving a faint fading refractive wet trail behind them.
+ * - Storm mode increases droplet density & slide speed and briefly brightens droplet rim highlights
+ *   in lockstep with internal in-cloud sheet lightning (`lightningFlash`, `lightningOrigin`).
  */
 object GlassPaneRainShader {
 
@@ -67,7 +71,7 @@ object GlassPaneRainShader {
 
     /**
      * Single parameterized AGSL shader source driving both Rain (`storminess = 0`) and
-     * Storm (`storminess = 1`) over [content] (wallpaper + optional behind-glass lightning).
+     * Storm (`storminess = 1`) over [content] (wallpaper + storm clouds/flash + falling rain).
      */
     const val AGSL_SOURCE: String = """
         uniform shader content;
@@ -93,7 +97,7 @@ object GlassPaneRainShader {
             return fract((p3.xx + p3.yz) * p3.zy);
         }
 
-        // Layer 1: Static & micro condensation beads resting across the glass pane.
+        // Layer 1: Static & micro water beads resting across the glass pane.
         // Returns float3(normalX, normalY, mask).
         float3 evalStaticBeads(
             float2 uv,
@@ -114,20 +118,20 @@ object GlassPaneRainShader {
                 return float3(0.0);
             }
 
-            // Gentle, very slow condensation breathing so beads feel alive without flickering.
-            float cycle = fract(t * (0.014 + rnd.x * 0.012) + pick * 11.7);
-            float breath = 0.72 + 0.28 * sin(cycle * 6.2831853);
+            // Gentle, very slow condensation breathing so resting beads feel organic.
+            float cycle = fract(t * (0.012 + rnd.x * 0.010) + pick * 11.7);
+            float breath = 0.78 + 0.22 * sin(cycle * 6.2831853);
 
-            float2 center = (rnd - 0.5) * 0.50;
+            float2 center = (rnd - 0.5) * 0.48;
             float2 d = local - center;
-            // Subtle gravity sag on resting beads.
-            d.y *= 0.91;
-            d.x *= 1.0 + clamp(d.y * 0.45, -0.10, 0.12);
+            // Subtle gravity sag on plump resting drops.
+            d.y *= 0.92;
+            d.x *= 1.0 + clamp(d.y * 0.42, -0.09, 0.11);
 
             float sizeRand = fract(rnd.x * 7.13 + rnd.y * 3.71);
-            float r = mix(minRadius, maxRadius, sizeRand) * (0.86 + 0.14 * breath);
+            float r = mix(minRadius, maxRadius, sizeRand) * (0.88 + 0.12 * breath);
             float dist = length(d);
-            float edge = max(0.016, r * 0.18);
+            float edge = max(0.014, r * 0.16);
             float mask = smoothstep(r, r - edge, dist);
             if (mask <= 0.001) {
                 return float3(0.0);
@@ -137,20 +141,20 @@ object GlassPaneRainShader {
             return float3(n.x, n.y, mask);
         }
 
-        // Glass-anchored organic horizontal wobble path for a sliding droplet cell,
-        // parameterized for more aggressive wind-gust wobble during heavy storms.
-        float wobblePathX(float localY, float2 cellSeed, float storm, float t) {
-            float baseX = (cellSeed.x - 0.5) * mix(0.34, 0.28, storm);
+        // Glass-anchored organic sinuous path for a sliding teardrop (strictly pinned to the glass,
+        // never wiggling sideways as time advances so the wet wake stays stationary on the pane).
+        float wobblePathX(float localY, float2 cellSeed, float storm) {
+            float baseX = (cellSeed.x - 0.5) * mix(0.30, 0.26, storm);
             float phaseY = localY + 0.5;
-            float ampScale = mix(1.0, 1.46, storm);
-            float w1 = sin(phaseY * mix(7.22566, 8.85, storm) + cellSeed.y * 6.2831853) * (0.13 * ampScale);
-            float w2 = sin(phaseY * mix(16.33628, 20.42, storm) + cellSeed.x * 11.31) * (0.042 * ampScale);
-            float windGust = storm * (0.072 + 0.032 * sin(t * 1.15 + cellSeed.y * 3.1)) * (phaseY - 0.5);
-            return clamp(baseX + w1 + w2 + windGust, -0.44, 0.44);
+            float ampScale = mix(1.0, 1.18, storm);
+            float w1 = sin(phaseY * 6.45 + cellSeed.y * 6.2831853) * (0.145 * ampScale);
+            float w2 = sin(phaseY * 14.2 + cellSeed.x * 11.31) * (0.048 * ampScale);
+            float w3 = cos(phaseY * 3.3 + (cellSeed.x + cellSeed.y) * 5.7) * (0.055 * ampScale);
+            return clamp(baseX + w1 + w2 + w3, -0.43, 0.43);
         }
 
-        // Layer 2: Gravity-sliding teardrops with stick-slip motion, fading wet trail,
-        // and tiny residual micro-beads left clinging along the wet track.
+        // Layer 2: Prominent 3D sliding teardrops with organic wavy paths, faint fading wet trails,
+        // and tiny residual micro-beads clinging along the wake.
         // Returns float4(normalX, normalY, dropMask, trailMask).
         float4 evalSlidingLayer(
             float2 uv,
@@ -173,37 +177,37 @@ object GlassPaneRainShader {
                 return float4(0.0);
             }
 
-            // Realistic downward gravity pace, accelerated during storms.
-            float speed = (0.048 + cellSeed.y * 0.036) * speedScale;
+            // Natural slow downward slide in Rain, noticeably faster during Storm.
+            float speed = (0.044 + cellSeed.y * 0.032) * speedScale;
             float p = fract(t * speed + cellSeed.x * 9.73 + cellSeed.y * 4.17);
-            float appear = smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.84, 1.0, p));
+            float appear = smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.85, 1.0, p));
             if (appear <= 0.001) {
                 return float4(0.0);
             }
 
-            // Stick-slip hesitation + smooth gravity glide downward (increasing Y in screen coords).
-            float rawSlide = smoothstep(0.04, 0.92, p);
-            float hesitationAmp = mix(0.036, 0.048, storm);
+            // Organic stick-slip hesitation + smooth gravity glide downward.
+            float rawSlide = smoothstep(0.04, 0.93, p);
+            float hesitationAmp = mix(0.032, 0.040, storm);
             float hesitation = sin(rawSlide * 18.849555 + cellSeed.y * 6.2831853)
                 * hesitationAmp * rawSlide * (1.0 - rawSlide);
             float slip = clamp(rawSlide + hesitation, 0.0, 1.0);
-            float dropY = mix(-0.41, 0.41, slip);
-            float dropX = wobblePathX(dropY, cellSeed, storm, t);
+            float dropY = mix(-0.42, 0.42, slip);
+            float dropX = wobblePathX(dropY, cellSeed, storm);
 
-            // Convert cell-space delta into aspect-true glass units so teardrops stay round/organic.
+            // Aspect-true glass units so teardrops keep crisp organic 3D proportions.
             float2 deltaIso = float2((local.x - dropX) / gridSize.x, (local.y - dropY) / gridSize.y);
-            float dropR = baseRadius * (0.82 + 0.34 * fract(cellSeed.x * 5.17 + cellSeed.y * 2.93));
+            float dropR = baseRadius * (0.84 + 0.34 * fract(cellSeed.x * 5.17 + cellSeed.y * 2.93));
 
-            // Teardrop silhouette: slightly tapered upper crown, heavier rounded bottom belly.
-            float yRel = clamp(deltaIso.y / max(dropR, 0.001), -1.5, 1.5);
-            float widthTaper = mix(0.76, 1.09, smoothstep(-1.05, 0.65, yRel));
-            float elongation = mix(0.78, 0.72, storm);
+            // Sculptural 3D teardrop silhouette: slender tapered upper neck, heavy bulbous lower belly.
+            float yRel = clamp(deltaIso.y / max(dropR, 0.001), -1.7, 1.5);
+            float widthTaper = mix(0.62, 1.12, smoothstep(-1.25, 0.58, yRel));
+            float elongation = mix(0.72, 0.67, storm);
             float2 shaped = float2(deltaIso.x / widthTaper, deltaIso.y * elongation);
             float distDrop = length(shaped);
-            float dropMask = smoothstep(dropR, dropR * 0.80, distDrop) * appear;
+            float dropMask = smoothstep(dropR, dropR * 0.82, distDrop) * appear;
             float2 dropNormal = (shaped / max(dropR, 0.001)) * dropMask;
 
-            // Faint wet trail left above the sliding drop along the exact glass-fixed wobble path.
+            // Faint fading wet trail following the exact glass-anchored wavy track behind the drop.
             float distAbove = dropY - local.y;
             float trailMask = 0.0;
             float2 trailNormal = float2(0.0);
@@ -211,34 +215,35 @@ object GlassPaneRainShader {
             float2 residualNormal = float2(0.0);
 
             if (distAbove > 0.0) {
-                float trackX = wobblePathX(local.y, cellSeed, storm, t);
+                float trackX = wobblePathX(local.y, cellSeed, storm);
                 float dxTrackIso = (local.x - trackX) / gridSize.x;
 
-                float startFade = smoothstep(-0.43, -0.35, local.y);
-                float headJoin = smoothstep(0.0, 0.022, distAbove);
-                float decayRate = mix(3.6, 2.55, storm);
-                float trailLimit = mix(0.72, 0.84, storm);
+                float startFade = smoothstep(-0.44, -0.35, local.y);
+                float headJoin = smoothstep(0.0, 0.018, distAbove);
+                float decayRate = mix(2.75, 2.05, storm);
+                float trailLimit = mix(0.76, 0.86, storm);
                 float trailDecay = exp(-distAbove * decayRate) * smoothstep(trailLimit, 0.0, distAbove);
-                float trailHalfW = dropR * (mix(0.24, 0.28, storm) + 0.24 * exp(-distAbove * 5.2));
-                float rawTrail = smoothstep(trailHalfW, trailHalfW * 0.14, abs(dxTrackIso));
+                // Smoothly tapers from the teardrop neck into a thin glistening wet ribbon.
+                float trailHalfW = dropR * (mix(0.22, 0.25, storm) + 0.30 * exp(-distAbove * 5.8));
+                float rawTrail = smoothstep(trailHalfW, trailHalfW * 0.16, abs(dxTrackIso));
 
                 trailMask = rawTrail * startFade * headJoin * trailDecay * appear;
-                trailNormal = float2(dxTrackIso / max(trailHalfW, 0.001), 0.0) * trailMask * 0.32;
+                trailNormal = float2(dxTrackIso / max(trailHalfW, 0.001), 0.12) * trailMask * 0.38;
 
-                // Tiny residual micro-beads clinging along the wet wake behind the drop.
-                float slotCoord = (local.y + 0.5) * 11.0;
+                // Occasional tiny residual micro-beads clinging along the wet wake.
+                float slotCoord = (local.y + 0.5) * 10.5;
                 float slotId = floor(slotCoord);
                 float slotRnd = hash12(float2(slotId + cell.x * 13.7, cell.y * 7.3 + seedOffset));
-                float beadChance = mix(0.58, 0.72, storm);
-                if (slotRnd < beadChance && distAbove > (dropR * gridSize.y * 1.45)) {
-                    float beadY = (slotId + 0.5 + (slotRnd - 0.29) * 0.45) / 11.0 - 0.5;
-                    float beadX = wobblePathX(beadY, cellSeed, storm, t);
+                float beadChance = mix(0.48, 0.64, storm);
+                if (slotRnd < beadChance && distAbove > (dropR * gridSize.y * 1.55)) {
+                    float beadY = (slotId + 0.5 + (slotRnd - 0.26) * 0.42) / 10.5 - 0.5;
+                    float beadX = wobblePathX(beadY, cellSeed, storm);
                     float2 bDelta = float2((local.x - beadX) / gridSize.x, (local.y - beadY) / gridSize.y);
-                    float bR = dropR * (0.24 + 0.14 * fract(slotRnd * 9.31));
+                    float bR = dropR * (0.20 + 0.14 * fract(slotRnd * 9.31));
                     float bDist = length(float2(bDelta.x, bDelta.y * 0.90));
                     float bMask = smoothstep(bR, bR * 0.72, bDist) * startFade * trailDecay * appear;
                     residualMask = bMask;
-                    residualNormal = (bDelta / max(bR, 0.001)) * bMask * 0.78;
+                    residualNormal = (bDelta / max(bR, 0.001)) * bMask * 0.82;
                 }
             }
 
@@ -250,17 +255,15 @@ object GlassPaneRainShader {
             return float4(combinedNormal.x, combinedNormal.y, combinedDropMask, cleanTrail);
         }
 
-        // Darker stormy slate-indigo ambient tint scaled gracefully by topLuminance so daytime
-        // wallpapers feel authentically stormy without crushing dark night wallpapers to black.
+        // Subtle cool stormy atmospheric grade during Storm that breathes during in-cloud flashes.
         float3 applyStormAmbientTint(float3 rgb, float baseAlpha, float yNorm, float topLuma, float stormWeight) {
             if (stormWeight <= 0.001) return rgb;
-            float lumaScale = mix(0.28, 1.0, smoothstep(0.06, 0.82, clamp(topLuma, 0.0, 1.0)));
-            float skyProfile = mix(1.0, 0.56, smoothstep(0.06, 0.84, yNorm));
+            float lumaScale = mix(0.24, 1.0, smoothstep(0.06, 0.82, clamp(topLuma, 0.0, 1.0)));
+            float skyProfile = mix(0.88, 0.52, smoothstep(0.08, 0.86, yNorm));
             float grade = clamp(stormWeight * lumaScale * skyProfile, 0.0, 1.0);
-            float3 stormMult = mix(float3(1.0), float3(0.56, 0.65, 0.78), grade * 0.64);
+            float3 stormMult = mix(float3(1.0), float3(0.68, 0.76, 0.86), grade * 0.48);
             float3 cooled = rgb * stormMult;
-            // Subtle cool slate-blue upper atmosphere veil (premultiplied-safe).
-            float3 stormVeil = float3(0.032, 0.052, 0.088) * baseAlpha * grade * 0.42;
+            float3 stormVeil = float3(0.020, 0.036, 0.064) * baseAlpha * grade * 0.28;
             return clamp(cooled + stormVeil, 0.0, baseAlpha);
         }
 
@@ -280,8 +283,7 @@ object GlassPaneRainShader {
             float baseAlpha = float(baseSample.a);
             float stormWeight = storm * effIntensity;
 
-            // Storm ambient darkening eases slightly during a lightning flash so sky illumination breathes.
-            float effectiveStormTint = stormWeight * (1.0 - flash * 0.42);
+            float effectiveStormTint = stormWeight * (1.0 - flash * 0.45);
             float3 gradedBaseRgb = applyStormAmbientTint(
                 float3(baseSample.rgb),
                 baseAlpha,
@@ -290,169 +292,191 @@ object GlassPaneRainShader {
                 effectiveStormTint
             );
 
-            // 1. Static & micro beading droplets across the glass pane (denser during storms).
-            float medGrid = mix(11.5, 13.8, storm);
-            float microGrid = mix(23.0, 27.5, storm);
-            float3 medBeads = evalStaticBeads(
+            // 1. Static & micro resting water beads across the screen glass (denser in Storm).
+            float3 accentBeads = evalStaticBeads(
+                uv + float2(0.19, 0.43),
+                mix(5.2, 6.0, storm),
+                time,
+                7.1,
+                mix(0.18, 0.28, storm),
+                0.15,
+                0.24
+            );
+            float3 smallBeads = evalStaticBeads(
                 uv,
-                medGrid,
+                mix(12.2, 14.8, storm),
                 time,
                 17.3,
-                mix(0.48, 0.72, storm),
-                mix(0.11, 0.125, storm),
-                mix(0.22, 0.255, storm)
+                mix(0.46, 0.70, storm),
+                mix(0.10, 0.115, storm),
+                mix(0.21, 0.245, storm)
             );
             float3 microBeads = evalStaticBeads(
                 uv + float2(0.37, 0.19),
-                microGrid,
+                mix(24.0, 29.0, storm),
                 time,
                 61.9,
-                mix(0.46, 0.70, storm),
-                mix(0.08, 0.092, storm),
-                mix(0.18, 0.21, storm)
+                mix(0.44, 0.70, storm),
+                mix(0.08, 0.095, storm),
+                mix(0.17, 0.20, storm)
             );
 
-            float staticMask = max(medBeads.z, microBeads.z * 0.86);
-            float2 staticNormal = mix(microBeads.xy * 0.62, medBeads.xy, smoothstep(0.05, 0.40, medBeads.z));
+            float staticMask = max(accentBeads.z, max(smallBeads.z * 0.94, microBeads.z * 0.84));
+            float2 staticNormal = mix(microBeads.xy * 0.65, smallBeads.xy, smoothstep(0.05, 0.38, smallBeads.z));
+            staticNormal = mix(staticNormal, accentBeads.xy, smoothstep(0.05, 0.35, accentBeads.z));
 
-            // 2. Gravity-sliding teardrops + fading wet trails (faster & denser during storms).
-            float stormSpeedBoost = mix(1.0, 1.85, storm);
-            float4 slideLarge = evalSlidingLayer(
+            // 2. Prominent 3D sliding teardrops + faint fading wavy wet trails.
+            float stormSpeedBoost = mix(1.0, 1.78, storm);
+            float4 slideHero = evalSlidingLayer(
                 uv,
-                float2(mix(4.6, 5.7, storm), mix(0.92, 1.08, storm)),
+                float2(mix(3.9, 4.9, storm), mix(0.82, 0.96, storm)),
                 float2(0.13, 0.07),
                 time,
                 103.5,
-                0.88 * stormSpeedBoost,
-                mix(0.0235, 0.0245, storm),
-                mix(0.68, 0.90, storm),
+                0.86 * stormSpeedBoost,
+                mix(0.0285, 0.0295, storm),
+                mix(0.66, 0.90, storm),
                 storm
             );
             float4 slideMed = evalSlidingLayer(
                 uv,
-                float2(mix(7.4, 9.2, storm), mix(1.32, 1.54, storm)),
+                float2(mix(6.8, 8.6, storm), mix(1.24, 1.48, storm)),
                 float2(0.58, 0.41),
                 time,
                 211.7,
-                1.12 * stormSpeedBoost,
-                mix(0.0165, 0.0172, storm),
-                mix(0.56, 0.82, storm),
+                1.10 * stormSpeedBoost,
+                mix(0.0185, 0.0195, storm),
+                mix(0.54, 0.82, storm),
                 storm
             );
 
-            float slidingDropMask = max(slideLarge.z, slideMed.z);
-            float2 slidingNormal = mix(slideMed.xy, slideLarge.xy, smoothstep(0.05, 0.45, slideLarge.z));
-            float trailMask = max(slideLarge.w, slideMed.w * 0.86);
+            float slidingDropMask = max(slideHero.z, slideMed.z);
+            float2 slidingNormal = mix(slideMed.xy, slideHero.xy, smoothstep(0.05, 0.45, slideHero.z));
+            float trailMask = max(slideHero.w, slideMed.w * 0.86);
 
-            // Extra fast fine-rivulet sliding pass active only during Storm for heavy downpour feel.
+            // Additional faster sliding rivulets in Storm (same shader, parameterized by storminess).
             if (storm > 0.05) {
                 float4 slideStormFine = evalSlidingLayer(
                     uv,
-                    float2(11.4, 1.86),
+                    float2(10.6, 1.78),
                     float2(0.31, 0.79),
                     time,
                     337.1,
-                    1.42 * stormSpeedBoost,
-                    0.0125,
+                    1.38 * stormSpeedBoost,
+                    0.0135,
                     0.76 * storm,
                     storm
                 );
                 float fineDrop = slideStormFine.z * storm;
-                slidingNormal = mix(slidingNormal, slideStormFine.xy, smoothstep(0.04, 0.40, fineDrop) * (1.0 - slidingDropMask * 0.7));
+                slidingNormal = mix(
+                    slidingNormal,
+                    slideStormFine.xy,
+                    smoothstep(0.04, 0.40, fineDrop) * (1.0 - slidingDropMask * 0.7)
+                );
                 slidingDropMask = max(slidingDropMask, fineDrop);
-                trailMask = max(trailMask, slideStormFine.w * 0.78 * storm);
+                trailMask = max(trailMask, slideStormFine.w * 0.76 * storm);
             }
 
-            // Sliding drops absorb/clear static beads directly underneath their path.
-            float clearFactor = clamp(slidingDropMask + trailMask * 0.72, 0.0, 1.0);
+            // Sliding drops absorb/clear static beads directly along their track.
+            float clearFactor = clamp(slidingDropMask + trailMask * 0.74, 0.0, 1.0);
             float effectiveStatic = staticMask * (1.0 - clearFactor);
 
             float dropMask = max(slidingDropMask, effectiveStatic);
             float2 normal2D = mix(staticNormal, slidingNormal, smoothstep(0.02, 0.35, slidingDropMask));
             if (dropMask <= 0.001 && trailMask > 0.001) {
-                normal2D = mix(slideMed.xy, slideLarge.xy, smoothstep(0.05, 0.45, slideLarge.w));
+                normal2D = mix(slideMed.xy, slideHero.xy, smoothstep(0.05, 0.45, slideHero.w));
             }
 
-            float wetCoverage = clamp(max(dropMask, trailMask * 0.68) * effIntensity, 0.0, 1.0);
+            float wetCoverage = clamp(max(dropMask, trailMask * 0.72) * effIntensity, 0.0, 1.0);
             if (wetCoverage <= 0.001) {
                 return half4(half3(gradedBaseRgb), baseSample.a);
             }
 
-            // 3. 3D optical refraction of the underlying wallpaper + behind-glass lightning bolts.
-            float refractScalePx = minDim * mix(0.044, 0.049, storm) * effIntensity;
+            // 3. True 3D optical lens refraction of underlying wallpaper + clouds + falling rain.
+            float refractScalePx = minDim * mix(0.052, 0.058, storm) * effIntensity;
             float2 sampleCoord = fragCoord - normal2D * refractScalePx;
             sampleCoord = clamp(sampleCoord, float2(0.5), resolution - float2(0.5));
             half4 refracted = content.eval(sampleCoord);
 
-            // Subtle chromatic cool-glass micro-offset on larger drops for authentic wet optics.
-            float2 caOffset = normal2D * (minDim * 0.0024 * effIntensity * slidingDropMask);
+            // Subtle chromatic micro-dispersion on prominent drops for authentic glass optics.
+            float2 caOffset = normal2D * (minDim * 0.0026 * effIntensity * max(slidingDropMask, accentBeads.z));
             half blueShift = content.eval(clamp(sampleCoord - caOffset, float2(0.5), resolution - float2(0.5))).b;
             float3 rawDropRgb = float3(
                 float(refracted.r),
                 float(refracted.g),
-                mix(float(refracted.b), float(blueShift), 0.40)
+                mix(float(refracted.b), float(blueShift), 0.38)
             );
             float3 dropRgb = applyStormAmbientTint(rawDropRgb, baseAlpha, yNorm, topLuminance, effectiveStormTint);
 
-            // 4. Wallpaper-luminance adaptive lighting + brief directional lightning rim illumination.
+            // 4. Realistic 3D glass lighting:
+            //    - Subtle dark inner shadow along the TOP rim
+            //    - Bright curved specular meniscus along the BOTTOM rim
+            //    - Delicate Fresnel glass edge & crisp pinpoint sky reflection
             float localLuma = dot(gradedBaseRgb, float3(0.2126, 0.7152, 0.0722));
             float globalLuma = mix(clamp(topLuminance, 0.0, 1.0), clamp(overallBrightness, 0.0, 1.0), smoothstep(0.16, 0.64, yNorm));
-            float envLuma = mix(globalLuma, localLuma, 0.42);
+            float envLuma = mix(globalLuma, localLuma, 0.45);
 
-            // Reconstruct 3D unit surface normal on the droplet dome.
-            float nLenSq = clamp(dot(normal2D, normal2D), 0.0, 0.98);
-            float3 normal3D = normalize(float3(normal2D.x, normal2D.y, sqrt(max(0.02, 1.0 - nLenSq))));
+            float nLenSq = clamp(dot(normal2D, normal2D), 0.0, 0.985);
+            float rNorm = sqrt(nLenSq);
+            float3 normal3D = normalize(float3(normal2D.x, normal2D.y, sqrt(max(0.015, 1.0 - nLenSq))));
 
-            // Overhead-left key light matching natural sky illumination.
-            float3 lightDir = normalize(float3(-0.42, -0.58, 0.69));
+            // Overhead-left sky key light for realistic glass dome sheen.
+            float3 lightDir = normalize(float3(-0.36, -0.62, 0.70));
             float3 viewDir = float3(0.0, 0.0, 1.0);
             float3 halfVec = normalize(lightDir + viewDir);
 
-            // Crisp specular glint + soft Fresnel rim + lower-belly internal caustic focus.
-            float specTight = pow(max(dot(normal3D, halfVec), 0.0), 42.0);
-            float specBroad = pow(max(dot(normal3D, halfVec), 0.0), 10.0);
-            float fresnel = pow(1.0 - max(normal3D.z, 0.0), 2.6);
-            float lowerCaustic = smoothstep(0.10, 0.85, normal2D.y) * (1.0 - smoothstep(0.75, 1.0, sqrt(nLenSq)));
-            float undersideShadow = smoothstep(0.32, 0.94, normal2D.y) * smoothstep(0.22, 0.85, sqrt(nLenSq));
+            // Subtle dark inner shadow hugging the TOP rim (normal2D.y < 0 near outer rim).
+            float topInnerShadow = smoothstep(-0.08, -0.86, normal2D.y) * smoothstep(0.26, 0.92, rNorm);
+            float outerEdgeDef = smoothstep(0.76, 0.98, rNorm) * (0.45 + 0.55 * smoothstep(0.15, -0.75, normal2D.y));
 
-            // Scale specular and shadow subtly so night wallpapers stay calm & dark while bright skies stay crisp.
-            float specStrength = mix(0.24, 0.68, smoothstep(0.06, 0.78, envLuma));
-            float causticStrength = mix(0.08, 0.24, smoothstep(0.08, 0.80, envLuma));
-            float rimStrength = mix(0.10, 0.26, smoothstep(0.06, 0.75, envLuma));
-            float shadowStrength = mix(0.16, 0.28, smoothstep(0.08, 0.75, envLuma));
+            // Bright curved specular meniscus hugging the BOTTOM rim (normal2D.y > 0 near outer rim).
+            float bottomMeniscus = smoothstep(0.18, 0.92, normal2D.y)
+                * smoothstep(0.46, 0.86, rNorm)
+                * (1.0 - smoothstep(0.92, 1.0, rNorm));
+            float lowerCaustic = smoothstep(0.10, 0.80, normal2D.y)
+                * smoothstep(0.16, 0.72, rNorm)
+                * (1.0 - smoothstep(0.76, 0.98, rNorm));
 
-            float3 specTint = mix(float3(0.76, 0.86, 0.98), float3(0.98, 0.99, 1.0), smoothstep(0.12, 0.68, envLuma));
+            float specPinpoint = pow(max(dot(normal3D, halfVec), 0.0), 54.0);
+            float fresnel = pow(1.0 - max(normal3D.z, 0.0), 2.8);
 
-            // Subtle underside depth shadow inside lower droplet meniscus.
-            dropRgb *= (1.0 - undersideShadow * shadowStrength * dropMask);
-            // Internal light convergence caustic at bottom belly of droplet.
-            dropRgb += specTint * (lowerCaustic * causticStrength * dropMask);
-            // Crisp upper-left specular highlight + Fresnel glass edge glint.
-            dropRgb += specTint * ((specTight * 0.82 + specBroad * 0.18) * specStrength * dropMask);
-            dropRgb += specTint * (fresnel * rimStrength * dropMask);
+            // Scale lighting gracefully for dark night scenes vs bright daytime skies.
+            float meniscusStrength = mix(0.42, 0.84, smoothstep(0.04, 0.76, envLuma));
+            float causticStrength = mix(0.10, 0.24, smoothstep(0.06, 0.78, envLuma));
+            float specStrength = mix(0.28, 0.62, smoothstep(0.06, 0.78, envLuma));
+            float rimStrength = mix(0.11, 0.24, smoothstep(0.06, 0.75, envLuma));
+            float topShadowStrength = mix(0.32, 0.46, smoothstep(0.06, 0.75, envLuma));
 
-            // Subtle wet sheen along the fading trail behind sliding droplets.
-            float trailSheen = (0.045 + 0.065 * smoothstep(0.10, 0.75, envLuma)) * trailMask * (1.0 - dropMask);
-            dropRgb += specTint * trailSheen;
+            float3 glassTint = mix(float3(0.80, 0.89, 0.99), float3(0.98, 0.99, 1.0), smoothstep(0.10, 0.68, envLuma));
 
-            // 5. Behind-glass lightning flash: directional droplet edge highlights & crisp Fresnel rim flare.
+            // Apply subtle dark inner shadow along the top rim for immediate 3D dome volume.
+            dropRgb *= (1.0 - clamp(topInnerShadow * topShadowStrength + outerEdgeDef * 0.16, 0.0, 0.58) * dropMask);
+            // Apply soft internal lower-belly caustic + crisp bright curved bottom meniscus.
+            dropRgb += glassTint * (lowerCaustic * causticStrength * dropMask);
+            dropRgb += glassTint * (bottomMeniscus * meniscusStrength * dropMask);
+            // Apply pinpoint upper specular glint + delicate Fresnel rim.
+            dropRgb += glassTint * (specPinpoint * specStrength * dropMask);
+            dropRgb += glassTint * (fresnel * rimStrength * dropMask);
+
+            // Faint glistening wet trail edges behind sliding teardrops (refracted + subtle specular edges).
+            float trailEdge = smoothstep(0.25, 0.90, abs(normal2D.x) * 2.4) * trailMask * (1.0 - dropMask);
+            float trailSheen = (0.032 + 0.052 * smoothstep(0.08, 0.75, envLuma)) * trailMask * (1.0 - dropMask);
+            dropRgb += glassTint * (trailSheen + trailEdge * (0.075 + 0.065 * smoothstep(0.08, 0.75, envLuma)));
+
+            // 5. Synchronized in-cloud sheet flash: briefly brighten droplet bottom meniscus & glass rims.
             if (flash > 0.002) {
-                float2 toBolt = lightningOrigin - fragNorm;
-                float boltDist = length(toBolt);
-                float proximity = mix(0.45, 1.0, exp(-boltDist * 1.35));
-                float2 boltDir2D = toBolt / max(boltDist, 0.001);
-                float3 boltLightDir = normalize(float3(boltDir2D.x * 0.85, boltDir2D.y * 0.85, 0.58));
-                float3 boltHalf = normalize(boltLightDir + viewDir);
-
-                float nMag = max(sqrt(nLenSq), 0.001);
-                float edgeAlign = 0.42 + 0.58 * max(dot(normal2D / nMag, boltDir2D), 0.0);
-                float boltRim = pow(1.0 - max(normal3D.z, 0.0), 1.95) * edgeAlign;
-                float boltSpec = pow(max(dot(normal3D, boltHalf), 0.0), 26.0);
+                float2 toFlash = lightningOrigin - fragNorm;
+                float flashDist = length(toFlash);
+                float proximity = mix(0.42, 1.0, exp(-flashDist * 1.25));
+                float2 flashDir2D = toFlash / max(flashDist, 0.001);
+                float nMag = max(rNorm, 0.001);
+                float edgeAlign = 0.48 + 0.52 * max(dot(normal2D / nMag, flashDir2D), 0.0);
+                float flashRim = pow(1.0 - max(normal3D.z, 0.0), 2.1) * edgeAlign;
                 float3 flashTint = float3(0.84, 0.93, 1.0);
 
                 float flashAmp = flash * proximity * effIntensity;
-                dropRgb += flashTint * ((boltRim * 0.68 + boltSpec * 0.52) * flashAmp * dropMask);
-                dropRgb += flashTint * (trailMask * (1.0 - dropMask) * 0.18 * flashAmp);
+                dropRgb += flashTint * ((bottomMeniscus * 0.62 + flashRim * 0.58 + specPinpoint * 0.35) * flashAmp * dropMask);
+                dropRgb += flashTint * (trailMask * (1.0 - dropMask) * 0.14 * flashAmp);
             }
 
             float3 finalRgb = mix(gradedBaseRgb, clamp(dropRgb, 0.0, baseAlpha), wetCoverage);
@@ -465,23 +489,28 @@ object GlassPaneRainShader {
 }
 
 /**
- * Shared, draw-phase-only animation clock synchronizing the AGSL glass-pane rain shader with
- * the behind-glass [StormLightningEngine] so both read from ONE single pause-safe frame loop
- * without triggering per-frame Compose recompositions.
+ * Shared, draw-phase-only animation clock & renderer state synchronizing the behind-glass
+ * falling rain streaks, Storm Overcast clouds + in-cloud sheet lightning, and the AGSL glass-pane
+ * droplet shader from ONE single pause-safe frame loop without per-frame Compose recompositions.
  */
 class GlassPaneWeatherClockState internal constructor() {
     val elapsedSecState = mutableFloatStateOf(0f)
     val frameTickState = mutableIntStateOf(0)
+    val cloudFlashState = mutableFloatStateOf(0f)
     val dropletFlashState = mutableFloatStateOf(0f)
-    val lightningOriginXState = mutableFloatStateOf(0.5f)
-    val lightningOriginYState = mutableFloatStateOf(0.10f)
+    val lightningOriginXState = mutableFloatStateOf(0.52f)
+    val lightningOriginYState = mutableFloatStateOf(0.14f)
+    val secondaryOriginXState = mutableFloatStateOf(0.36f)
+    val secondaryOriginYState = mutableFloatStateOf(0.18f)
     val lightningEngine = StormLightningEngine()
+    val fallingRainRenderer = FallingRainLayerRenderer(seed = 7319)
+    val volumetricCloudRenderer = VolumetricCloudRenderer(cloudySeed = 9103, overcastSeed = 9507)
 }
 
 /**
- * Battery-safe animation clock for glass-pane rain + behind-glass storm lightning.
+ * Battery-safe animation clock for shared Rain & Storm wallpaper effects.
  *
- * Automatically pauses all rain & storm/lightning timers whenever:
+ * Automatically pauses ALL rain, droplet, and in-cloud lightning tickers whenever:
  * - [isPlaying] is `false` (e.g., app drawer or wallpaper sheets open, or weather inactive),
  * - the host [Lifecycle] drops below [Lifecycle.State.STARTED] (home screen not actively visible), or
  * - the device screen turns off (`ACTION_SCREEN_OFF` / `!PowerManager.isInteractive`).
@@ -535,9 +564,16 @@ fun rememberGlassPaneWeatherClock(
         }
     }
 
+    DisposableEffect(state) {
+        onDispose {
+            state.volumetricCloudRenderer.release()
+        }
+    }
+
     LaunchedEffect(stormIntensity <= 0.001f) {
         if (stormIntensity <= 0.001f) {
             state.lightningEngine.clearActiveStrike()
+            state.cloudFlashState.floatValue = 0f
             state.dropletFlashState.floatValue = 0f
             state.frameTickState.intValue += 1
         }
@@ -560,11 +596,15 @@ fun rememberGlassPaneWeatherClock(
                                 nightAttenuation = latestNightAttenuation,
                                 masterAlpha = currentStorm,
                             )
+                            state.cloudFlashState.floatValue = sample.cloudFlashIntensity
                             state.dropletFlashState.floatValue = sample.dropletFlashIntensity
                             state.lightningOriginXState.floatValue = sample.originXNorm
                             state.lightningOriginYState.floatValue = sample.originYNorm
-                        } else if (state.dropletFlashState.floatValue > 0f) {
+                            state.secondaryOriginXState.floatValue = sample.secondaryOriginXNorm
+                            state.secondaryOriginYState.floatValue = sample.secondaryOriginYNorm
+                        } else if (state.dropletFlashState.floatValue > 0f || state.cloudFlashState.floatValue > 0f) {
                             state.lightningEngine.clearActiveStrike()
+                            state.cloudFlashState.floatValue = 0f
                             state.dropletFlashState.floatValue = 0f
                         }
                         state.frameTickState.intValue += 1
@@ -592,26 +632,94 @@ fun rememberGlassPaneRainTime(isPlaying: Boolean): State<Float> {
 }
 
 /**
- * Renders the behind-glass branching lightning bolts and soft ambient sky flash inside the
- * wallpaper backdrop container BEFORE [Modifier.glassPaneRainEffect] refracts the glass layer.
+ * Renders the behind-glass **Rain** and **Storm** atmospheric layers strictly inside the wallpaper
+ * backdrop container BEFORE [Modifier.glassPaneRainEffect] refracts the glass-pane droplets:
+ * 1. **Storm Clouds & In-Cloud Sheet Lightning** (when [stormIntensity] > 0): soft localized
+ *    upper-sky sheet glow + brooding Overcast dark slate/charcoal upper cloud canopy (top ~35–40%)
+ *    illuminated internally by cool white-blue sheet flashes (zero jagged bolts).
+ * 2. **Shared Background Falling Rain Layer** (when [rainIntensity] > 0): crisp translucent
+ *    silver-white streaks angled ~12–15° top-right to bottom-left, moderate density in Rain and
+ *    denser/faster in Storm.
  */
 @Composable
-fun StormLightningBehindGlassCanvas(
+fun RainStormBehindGlassCanvas(
     clockState: GlassPaneWeatherClockState,
+    rainIntensity: Float,
     stormIntensity: Float,
+    topLuminance: Float,
+    overallBrightness: Float,
     modifier: Modifier = Modifier,
 ) {
-    if (stormIntensity <= 0.001f) return
+    val clampedRain = rainIntensity.coerceIn(0f, 1f)
+    val clampedStorm = stormIntensity.coerceIn(0f, 1f)
+    if (clampedRain <= 0.001f && clampedStorm <= 0.001f) return
+
+    val safeTopLuma = if (topLuminance.isFinite()) {
+        topLuminance.coerceIn(0f, 1f)
+    } else {
+        TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
+    }
+    val safeOverall = if (overallBrightness.isFinite()) {
+        overallBrightness.coerceIn(0f, 1f)
+    } else {
+        safeTopLuma
+    }
+    val weatherProfile = remember(safeTopLuma) {
+        TopLuminanceWeatherRules.evaluate(safeTopLuma)
+    }
+
     Canvas(modifier = modifier) {
         // Read frame tick strictly in the draw phase so updates never trigger recomposition.
         clockState.frameTickState.intValue
         if (size.width <= 1f || size.height <= 1f) return@Canvas
+        val elapsedSec = clockState.elapsedSecState.floatValue
+        val storminess = if (clampedRain > 0.001f) {
+            (clampedStorm / clampedRain).coerceIn(0f, 1f)
+        } else {
+            clampedStorm
+        }
+        val cloudFlash = clockState.cloudFlashState.floatValue
+        val dropletFlash = clockState.dropletFlashState.floatValue
+
         drawIntoCanvas { canvas ->
-            clockState.lightningEngine.drawBehindGlass(
-                canvas = canvas.nativeCanvas,
-                width = size.width,
-                height = size.height,
-            )
+            val native = canvas.nativeCanvas
+
+            // 1. Storm clouds (reusing Overcast dark slate/charcoal upper canopy) + in-cloud sheet flash.
+            if (clampedStorm > 0.001f) {
+                clockState.lightningEngine.drawBehindGlass(
+                    canvas = native,
+                    width = size.width,
+                    height = size.height,
+                )
+                clockState.volumetricCloudRenderer.drawOvercast(
+                    canvas = native,
+                    width = size.width,
+                    height = size.height,
+                    elapsedSec = elapsedSec,
+                    weatherProfile = weatherProfile,
+                    masterAlpha = clampedStorm,
+                    lightningFlash = cloudFlash,
+                    lightningOriginX = clockState.lightningOriginXState.floatValue,
+                    lightningOriginY = clockState.lightningOriginYState.floatValue,
+                    secondaryOriginX = clockState.secondaryOriginXState.floatValue,
+                    secondaryOriginY = clockState.secondaryOriginYState.floatValue,
+                )
+            }
+
+            // 2. Shared background falling rain streaks (refracted naturally by the glass droplets).
+            if (clampedRain > 0.001f) {
+                clockState.fallingRainRenderer.draw(
+                    canvas = native,
+                    width = size.width,
+                    height = size.height,
+                    elapsedSec = elapsedSec,
+                    masterAlpha = clampedRain,
+                    storminess = storminess,
+                    topLuminance = safeTopLuma,
+                    overallBrightness = safeOverall,
+                    lightningFlash = dropletFlash,
+                )
+            }
         }
     }
 }
@@ -619,7 +727,8 @@ fun StormLightningBehindGlassCanvas(
 /**
  * Applies the Android 13+ AGSL [RuntimeShader] glass-pane rain / storm [RenderEffect] strictly
  * to the wallpaper background layer this modifier is attached to, driven by a shared
- * [GlassPaneWeatherClockState] so behind-glass lightning and raindrop illumination stay in lockstep.
+ * [GlassPaneWeatherClockState] so behind-glass rain, storm clouds, sheet flashes, and raindrop
+ * illumination stay in lockstep.
  */
 fun Modifier.glassPaneRainEffect(
     clockState: GlassPaneWeatherClockState,
@@ -720,12 +829,6 @@ class NativeGlassPaneRainPass {
     private var renderNode: RenderNode? = null
     private var shaderInitFailed = false
 
-    /**
-     * Renders [drawBackdrop] (wallpaper + behind-glass lightning) through the AGSL glass-pane rain
-     * [RenderEffect] onto [targetCanvas] when running on API 33+ with a hardware-accelerated canvas.
-     *
-     * @return `true` if the AGSL shader pass rendered; `false` if the caller should run the fallback.
-     */
     fun renderIfSupported(
         targetCanvas: Canvas,
         widthPx: Int,
@@ -736,8 +839,8 @@ class NativeGlassPaneRainPass {
         overallBrightness: Float,
         storminess: Float = 0f,
         lightningFlash: Float = 0f,
-        lightningOriginX: Float = 0.5f,
-        lightningOriginY: Float = 0.10f,
+        lightningOriginX: Float = 0.52f,
+        lightningOriginY: Float = 0.14f,
         drawBackdrop: (Canvas) -> Unit,
     ): Boolean {
         val clampedIntensity = intensity.coerceIn(0f, 1f)
@@ -801,14 +904,13 @@ class NativeGlassPaneRainPass {
 }
 
 /**
- * Lightweight, luminance-adaptive fallback glass-pane rain / storm renderer used ONLY when AGSL
+ * Lightweight, luminance-adaptive fallback glass-pane droplet renderer used ONLY when AGSL
  * [RuntimeShader] / [RenderEffect] is unavailable (Android 7–12 / API 24–32, software bitmap
  * exports, or pure system wallpaper without a Compose backdrop buffer).
  *
- * Parameterized with [storminess], [lightningFlash], and `(lightningOriginX, lightningOriginY)` so
- * fallback Storm matches the AGSL aesthetic (heavier droplet density, faster sliding trails,
- * livelier wind wobble, darker `topLuminance`-scaled ambient tint, and flash-lit droplet rims)
- * with zero legacy falling rain streaks and zero opaque gray bubbles.
+ * Matches the AGSL 3D glass lighting (subtle dark inner shadow along the top rim, bright curved
+ * specular meniscus along the bottom rim, organic wavy fading trails, and flash-lit rims) with
+ * zero opaque gray circles or flat bubbles.
  */
 class GlassPaneRainFallback {
 
@@ -827,32 +929,34 @@ class GlassPaneRainFallback {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
     }
     private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val beadGradient = RadialGradient(
+    // Ultra-clear glass sheen (nearly transparent center, crisp optical meniscus near outer edge).
+    private val clearGlassGradient = RadialGradient(
         0f,
-        0f,
+        0.18f,
         1f,
         intArrayOf(
-            0x20FFFFFF,
-            0x14DCE9F8,
-            0x36EAF4FF,
+            0x06FFFFFF,
+            0x0ADCE9F8,
+            0x22EAF4FF,
             0x00DCE9F8,
         ),
-        floatArrayOf(0f, 0.58f, 0.88f, 1f),
+        floatArrayOf(0f, 0.62f, 0.90f, 1f),
         Shader.TileMode.CLAMP,
     )
     private val shaderMatrix = android.graphics.Matrix()
 
     private val beads: List<BeadSpec> = buildList {
-        // Indices 0..37: base rain (28 static + 10 sliding)
-        // Indices 38..61: extra storm droplets (14 static + 10 fast sliding)
-        for (i in 0 until 62) {
+        // Indices 0..37: base rain (27 static/micro + 11 sliding teardrops)
+        // Indices 38..65: extra storm droplets (16 static/micro + 12 faster sliding teardrops)
+        for (i in 0 until 66) {
             val stormOnly = i >= 38
-            val isSliding = if (!stormOnly) i >= 28 else i >= 52
+            val isSliding = if (!stormOnly) i >= 27 else i >= 54
             val h1 = hash01(i * 1973 + 17)
             val h2 = hash01(i * 4211 + 83)
             val h3 = hash01(i * 6827 + 41)
@@ -860,16 +964,16 @@ class GlassPaneRainFallback {
             add(
                 BeadSpec(
                     xNorm = 0.04f + 0.92f * h1,
-                    yNorm = if (isSliding) 0.03f + 0.44f * h2 else 0.04f + 0.92f * h2,
+                    yNorm = if (isSliding) 0.04f + 0.42f * h2 else 0.04f + 0.92f * h2,
                     radiusFraction = if (isSliding) {
-                        0.0085f + 0.0046f * h3
+                        0.0095f + 0.0058f * h3
                     } else {
-                        0.0032f + 0.0045f * h3
+                        0.0032f + 0.0055f * h3
                     },
-                    cycleSec = if (isSliding) 11f + 9f * h4 else 16f + 12f * h4,
+                    cycleSec = if (isSliding) 11.5f + 9f * h4 else 16f + 12f * h4,
                     phase = h1 * 0.7f + h4 * 0.3f,
                     isSliding = isSliding,
-                    slideSpanNorm = if (isSliding) 0.26f + 0.30f * h3 else 0f,
+                    slideSpanNorm = if (isSliding) 0.28f + 0.32f * h3 else 0f,
                     wobblePhase = h2 * (2f * PI.toFloat()),
                     stormOnly = stormOnly,
                 ),
@@ -878,8 +982,8 @@ class GlassPaneRainFallback {
     }
 
     /**
-     * Draws an optional darker stormy ambient wash (for fallback paths without the AGSL shader)
-     * strictly behind the branching lightning & glass droplets.
+     * Draws a subtle cool stormy ambient wash (for fallback paths without the AGSL shader)
+     * strictly behind the upper clouds, falling rain, and glass droplets.
      */
     fun drawStormAmbientWash(
         canvas: Canvas,
@@ -892,10 +996,10 @@ class GlassPaneRainFallback {
         val safeAlpha = alpha.coerceIn(0f, 1f)
         if (safeAlpha <= 0.001f || width <= 1f || height <= 1f) return
         val safeTop = if (topLuminance.isFinite()) topLuminance.coerceIn(0f, 1f) else TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
-        val lumaScale = lerp(0.30f, 1.0f, smoothstep(0.06f, 0.82f, safeTop))
-        val flashRelief = 1f - lightningFlash.coerceIn(0f, 1f) * 0.40f
-        val topWashAlpha = (safeAlpha * lumaScale * flashRelief * 0.42f * 255f).roundToInt().coerceIn(0, 255)
-        val bottomWashAlpha = (safeAlpha * lumaScale * flashRelief * 0.22f * 255f).roundToInt().coerceIn(0, 255)
+        val lumaScale = lerp(0.24f, 1.0f, smoothstep(0.06f, 0.82f, safeTop))
+        val flashRelief = 1f - lightningFlash.coerceIn(0f, 1f) * 0.42f
+        val topWashAlpha = (safeAlpha * lumaScale * flashRelief * 0.30f * 255f).roundToInt().coerceIn(0, 255)
+        val bottomWashAlpha = (safeAlpha * lumaScale * flashRelief * 0.16f * 255f).roundToInt().coerceIn(0, 255)
         if (topWashAlpha <= 1) return
 
         fillPaint.shader = android.graphics.LinearGradient(
@@ -924,8 +1028,8 @@ class GlassPaneRainFallback {
         overallBrightness: Float,
         storminess: Float = 0f,
         lightningFlash: Float = 0f,
-        lightningOriginX: Float = 0.5f,
-        lightningOriginY: Float = 0.10f,
+        lightningOriginX: Float = 0.52f,
+        lightningOriginY: Float = 0.14f,
     ) {
         val masterAlpha = alpha.coerceIn(0f, 1f)
         if (masterAlpha <= 0.001f || width <= 1f || height <= 1f) return
@@ -935,8 +1039,8 @@ class GlassPaneRainFallback {
         val minDim = min(width, height)
         val safeTop = if (topLuminance.isFinite()) topLuminance.coerceIn(0f, 1f) else TopLuminanceWeatherRules.DEFAULT_TOP_LUMINANCE
         val safeOverall = if (overallBrightness.isFinite()) overallBrightness.coerceIn(0f, 1f) else safeTop
-        val speedMult = lerp(1f, 1.82f, storm)
-        val wobbleMult = lerp(1f, 1.55f, storm)
+        val speedMult = lerp(1f, 1.76f, storm)
+        val wobbleAmp = minDim * lerp(0.0095f, 0.0115f, storm)
 
         for (i in beads.indices) {
             val b = beads[i]
@@ -954,13 +1058,13 @@ class GlassPaneRainFallback {
                     else -> 1f
                 }
             } else {
-                0.76f + 0.24f * sin(p * 2f * PI.toFloat())
+                0.78f + 0.22f * sin(p * 2f * PI.toFloat())
             }
             if (envAlpha <= 0.01f) continue
 
             val slideT = if (b.isSliding) {
-                val rawS = smoothstep(0.05f, 0.90f, p)
-                val slip = rawS + 0.032f * sin(rawS * 6f * PI.toFloat() + b.wobblePhase) * rawS * (1f - rawS)
+                val rawS = smoothstep(0.04f, 0.92f, p)
+                val slip = rawS + 0.030f * sin(rawS * 6f * PI.toFloat() + b.wobblePhase) * rawS * (1f - rawS)
                 slip.coerceIn(0f, 1f)
             } else {
                 0f
@@ -969,124 +1073,122 @@ class GlassPaneRainFallback {
             val baseX = b.xNorm * width
             val baseY = b.yNorm * height
             val slideDy = slideT * b.slideSpanNorm * height
-            val windSlantDx = if (b.isSliding && storm > 0.01f) {
-                slideDy * (0.065f + 0.025f * sin(elapsedSec * 1.15f)) * storm
-            } else {
-                0f
-            }
-            val wobbleDx = if (b.isSliding) {
-                sin(slideT * 5.2f * PI.toFloat() + b.wobblePhase) * minDim * 0.0085f * wobbleMult + windSlantDx
-            } else {
-                0f
-            }
-            val cx = baseX + wobbleDx
+            val cx = baseX + if (b.isSliding) fallbackWobbleX(slideT, b.wobblePhase, wobbleAmp) else 0f
             val cy = baseY + slideDy
-            val r = max(1.4f, minDim * b.radiusFraction)
+            val r = max(1.5f, minDim * b.radiusFraction)
             val yNorm = (cy / height).coerceIn(0f, 1f)
             val xNorm = (cx / width).coerceIn(0f, 1f)
             val localEnv = lerp(safeTop, safeOverall, smoothstep(0.16f, 0.64f, yNorm))
 
-            val boltProx = if (flash > 0.002f) {
+            val flashProx = if (flash > 0.002f) {
                 val dx = lightningOriginX - xNorm
                 val dy = lightningOriginY - yNorm
-                lerp(0.45f, 1.0f, exp(-sqrt(dx * dx + dy * dy) * 1.35f))
+                lerp(0.42f, 1.0f, exp(-sqrt(dx * dx + dy * dy) * 1.25f))
             } else {
                 0f
             }
-            val flashBoost = flash * boltProx
-            val specScale = (lerp(0.32f, 0.72f, smoothstep(0.06f, 0.78f, localEnv)) + flashBoost * 0.65f)
+            val flashBoost = flash * flashProx
+            val specScale = (lerp(0.36f, 0.78f, smoothstep(0.06f, 0.78f, localEnv)) + flashBoost * 0.62f)
                 .coerceAtMost(1.25f)
-            val shadowScale = lerp(0.14f, 0.24f, smoothstep(0.08f, 0.75f, localEnv))
+            val topShadowScale = lerp(0.24f, 0.36f, smoothstep(0.08f, 0.75f, localEnv))
             val dropAlpha = envAlpha * masterAlpha * beadStormAlpha
 
-            // Faint fading wet trail behind sliding drops.
+            // Faint fading wavy wet trail anchored to the exact slide path above the teardrop.
             if (b.isSliding && slideDy > r * 1.8f) {
-                val trailLen = min(slideDy, height * lerp(0.14f, 0.19f, storm))
-                val steps = 4
+                val trailSpanT = min(slideT, lerp(0.44f, 0.58f, storm))
+                val steps = 6
                 for (s in 0 until steps) {
                     val f0 = s / steps.toFloat()
                     val f1 = (s + 1) / steps.toFloat()
-                    val y0 = cy - r * 0.7f - trailLen * f0
-                    val y1 = cy - r * 0.7f - trailLen * f1
-                    val x0 = cx - sin(f0 * 2.4f + b.wobblePhase) * r * 0.28f - trailLen * f0 * 0.05f * storm
-                    val x1 = cx - sin(f1 * 2.4f + b.wobblePhase) * r * 0.28f - trailLen * f1 * 0.05f * storm
-                    val segFade = exp(-f0 * lerp(2.6f, 2.0f, storm))
+                    val t0 = (slideT - trailSpanT * f0).coerceAtLeast(0f)
+                    val t1 = (slideT - trailSpanT * f1).coerceAtLeast(0f)
+                    val y0 = baseY + t0 * b.slideSpanNorm * height - r * 0.65f
+                    val y1 = baseY + t1 * b.slideSpanNorm * height - r * 0.65f
+                    val x0 = baseX + fallbackWobbleX(t0, b.wobblePhase, wobbleAmp)
+                    val x1 = baseX + fallbackWobbleX(t1, b.wobblePhase, wobbleAmp)
+                    val segFade = exp(-f0 * lerp(2.5f, 1.9f, storm))
                     trailPaint.color = AndroidColor.argb(
-                        (dropAlpha * (specScale * 0.20f + flashBoost * 0.18f) * segFade * 255f)
+                        (dropAlpha * (specScale * 0.19f + flashBoost * 0.16f) * segFade * 255f)
                             .roundToInt()
                             .coerceIn(0, 255),
                         220,
                         236,
                         252,
                     )
-                    trailPaint.strokeWidth = max(0.9f, r * (0.36f - 0.16f * f0))
+                    trailPaint.strokeWidth = max(0.85f, r * (0.34f - 0.16f * f0))
                     canvas.drawLine(x0, y0, x1, y1, trailPaint)
                 }
             }
 
-            val rx = r * (if (b.isSliding) 0.94f else 1.0f)
-            val ry = r * (if (b.isSliding) lerp(1.24f, 1.34f, storm) else 1.06f)
+            val rx = r * (if (b.isSliding) 0.90f else 1.0f)
+            val ry = r * (if (b.isSliding) lerp(1.36f, 1.46f, storm) else 1.06f)
 
-            // Subtle underside contact shadow.
-            fillPaint.shader = null
-            fillPaint.color = AndroidColor.argb(
-                (dropAlpha * shadowScale * 255f).roundToInt().coerceIn(0, 255),
-                8,
-                14,
-                24,
-            )
-            canvas.drawOval(
-                cx - rx * 0.96f,
-                cy - ry * 0.72f + ry * 0.24f,
-                cx + rx * 0.96f,
-                cy + ry * 1.12f + ry * 0.16f,
-                fillPaint,
-            )
-
-            // Translucent glass meniscus body.
+            // Ultra-translucent clear glass body sheen (never an opaque gray bubble).
             shaderMatrix.reset()
             shaderMatrix.setScale(rx, ry)
             shaderMatrix.postTranslate(cx, cy)
-            beadGradient.setLocalMatrix(shaderMatrix)
-            fillPaint.shader = beadGradient
-            fillPaint.alpha = (dropAlpha * lerp(0.55f, 0.95f, specScale.coerceAtMost(1f)) * 255f)
+            clearGlassGradient.setLocalMatrix(shaderMatrix)
+            fillPaint.shader = clearGlassGradient
+            fillPaint.alpha = (dropAlpha * lerp(0.45f, 0.80f, specScale.coerceAtMost(1f)) * 255f)
                 .roundToInt()
                 .coerceIn(0, 255)
             canvas.drawOval(cx - rx, cy - ry, cx + rx, cy + ry, fillPaint)
             fillPaint.shader = null
 
-            // Delicate bright lower caustic rim (flares cleanly during lightning flashes).
+            // Subtle dark inner shadow along the TOP rim (gives 3D dome depth).
             rimPaint.color = AndroidColor.argb(
-                (dropAlpha * (specScale * 0.42f + flashBoost * 0.45f) * 255f).roundToInt().coerceIn(0, 255),
-                235,
-                245,
+                (dropAlpha * topShadowScale * 255f).roundToInt().coerceIn(0, 255),
+                8,
+                14,
+                24,
+            )
+            rimPaint.strokeWidth = max(0.9f, r * 0.22f)
+            canvas.drawArc(
+                cx - rx * 0.86f,
+                cy - ry * 0.86f,
+                cx + rx * 0.86f,
+                cy + ry * 0.86f,
+                205f,
+                130f,
+                false,
+                rimPaint,
+            )
+
+            // Bright curved specular meniscus along the BOTTOM rim (flares during in-cloud flashes).
+            rimPaint.color = AndroidColor.argb(
+                (dropAlpha * (specScale * 0.62f + flashBoost * 0.48f) * 255f).roundToInt().coerceIn(0, 255),
+                238,
+                247,
                 255,
             )
-            rimPaint.strokeWidth = max(0.8f, r * 0.16f)
+            rimPaint.strokeWidth = max(0.9f, r * 0.20f)
             canvas.drawArc(
                 cx - rx * 0.82f,
                 cy - ry * 0.82f,
                 cx + rx * 0.82f,
                 cy + ry * 0.82f,
-                28f,
-                124f,
+                24f,
+                132f,
                 false,
                 rimPaint,
             )
 
-            // Crisp upper-left specular glint.
+            // Crisp upper-left sky reflection pinpoint glint.
             fillPaint.color = AndroidColor.argb(
-                (dropAlpha * min(1f, specScale * 0.88f + flashBoost * 0.35f) * 255f)
+                (dropAlpha * min(1f, specScale * 0.82f + flashBoost * 0.35f) * 255f)
                     .roundToInt()
                     .coerceIn(0, 255),
                 255,
                 255,
                 255,
             )
-            val glintR = max(0.75f, min(rx, ry) * 0.23f)
-            canvas.drawCircle(cx - rx * 0.30f, cy - ry * 0.30f, glintR, fillPaint)
+            val glintR = max(0.7f, min(rx, ry) * 0.20f)
+            canvas.drawCircle(cx - rx * 0.28f, cy - ry * 0.28f, glintR, fillPaint)
         }
     }
+
+    private fun fallbackWobbleX(t: Float, phase: Float, amp: Float): Float =
+        (sin(t * 4.8f * PI.toFloat() + phase) * 0.72f + sin(t * 10.2f * PI.toFloat() + phase * 1.7f) * 0.28f) * amp
 
     private fun hash01(seed: Int): Float {
         var x = seed

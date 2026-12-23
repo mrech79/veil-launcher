@@ -45,6 +45,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.wallpaper.FallingRainLayerRenderer
 import com.example.wallpaper.GlassPaneRainFallback
 import com.example.wallpaper.OrganicCloudSpec
 import com.example.wallpaper.StormLightningEngine
@@ -430,7 +431,7 @@ private fun DrawScope.drawProfile(
         WeatherVisualProfile.HEAVY_STORM -> drawHeavyStorm(
             t = t,
             masterAlpha = masterAlpha,
-            topLuminance = weatherProfile.topLuminance,
+            weatherProfile = weatherProfile,
             overallWallpaperBrightness = overallWallpaperBrightness,
             rainShaderAppliedOnBackdrop = rainShaderAppliedOnBackdrop,
             res = resources,
@@ -902,17 +903,30 @@ private fun DrawScope.drawLightRain(
     rainShaderAppliedOnBackdrop: Boolean,
     res: WeatherOverlayResources,
 ) {
-    // When the Android 13+ AGSL RuntimeShader RenderEffect is active on the wallpaper background
-    // layer, do not stack any legacy rain streaks or overlay droplets on top.
+    // When the Android 13+ AGSL RuntimeShader RenderEffect + behind-glass rain layer are active
+    // on the wallpaper background layer, never stack duplicate rain or droplets on top.
     if (rainShaderAppliedOnBackdrop) return
 
-    // Lightweight glass-pane droplet fallback for API < 33 or pure system wallpaper mode.
+    // Fallback for API < 33 or pure system wallpaper: shared background falling rain streaks +
+    // glass-pane droplets with realistic bottom meniscus & top inner shadow.
     drawIntoCanvas { canvas ->
-        res.glassPaneRainFallback.drawOnNativeCanvas(
-            canvas = canvas.nativeCanvas,
+        val native = canvas.nativeCanvas
+        val elapsedSec = t.toFloat()
+        res.fallingRainRenderer.draw(
+            canvas = native,
             width = size.width,
             height = size.height,
-            elapsedSec = t.toFloat(),
+            elapsedSec = elapsedSec,
+            masterAlpha = masterAlpha,
+            storminess = 0f,
+            topLuminance = topLuminance,
+            overallBrightness = overallWallpaperBrightness,
+        )
+        res.glassPaneRainFallback.drawOnNativeCanvas(
+            canvas = native,
+            width = size.width,
+            height = size.height,
+            elapsedSec = elapsedSec,
             alpha = masterAlpha,
             topLuminance = topLuminance,
             overallBrightness = overallWallpaperBrightness,
@@ -1230,19 +1244,22 @@ private fun DrawScope.drawClearNight(
 private fun DrawScope.drawHeavyStorm(
     t: Double,
     masterAlpha: Float,
-    topLuminance: Float,
+    weatherProfile: TopLuminanceWeatherProfile,
     overallWallpaperBrightness: Float,
     rainShaderAppliedOnBackdrop: Boolean,
     res: WeatherOverlayResources,
 ) {
-    // When the Android 13+ AGSL RuntimeShader RenderEffect + behind-glass branching lightning
-    // are active on the wallpaper background layer, never stack any legacy storm clouds/streaks/droplets.
+    // When the Android 13+ AGSL RuntimeShader RenderEffect + behind-glass Storm clouds, sheet
+    // lightning, and falling rain are active on the wallpaper layer, never stack duplicate passes.
     if (rainShaderAppliedOnBackdrop) return
 
-    // Fallback for API < 33 or pure system wallpaper: darker stormy ambient tint scaled by
-    // topLuminance, behind-glass branching lightning, and parameterized glass-pane storm droplets.
+    // Fallback for API < 33 or pure system wallpaper: brooding Overcast upper cloud canopy with
+    // internal in-cloud sheet flashes (NO jagged bolts), heavier angled falling rain, and
+    // glass-pane storm droplets with synchronized rim highlights.
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
+        val elapsedSec = t.toFloat()
+        val topLuminance = weatherProfile.topLuminance
         val lightning = res.stormLightningEngine.currentSample
         res.glassPaneRainFallback.drawStormAmbientWash(
             canvas = native,
@@ -1257,11 +1274,35 @@ private fun DrawScope.drawHeavyStorm(
             width = size.width,
             height = size.height,
         )
+        res.volumetricCloudRenderer.drawOvercast(
+            canvas = native,
+            width = size.width,
+            height = size.height,
+            elapsedSec = elapsedSec,
+            weatherProfile = weatherProfile,
+            masterAlpha = masterAlpha,
+            lightningFlash = lightning.cloudFlashIntensity,
+            lightningOriginX = lightning.originXNorm,
+            lightningOriginY = lightning.originYNorm,
+            secondaryOriginX = lightning.secondaryOriginXNorm,
+            secondaryOriginY = lightning.secondaryOriginYNorm,
+        )
+        res.fallingRainRenderer.draw(
+            canvas = native,
+            width = size.width,
+            height = size.height,
+            elapsedSec = elapsedSec,
+            masterAlpha = masterAlpha,
+            storminess = 1f,
+            topLuminance = topLuminance,
+            overallBrightness = overallWallpaperBrightness,
+            lightningFlash = lightning.dropletFlashIntensity,
+        )
         res.glassPaneRainFallback.drawOnNativeCanvas(
             canvas = native,
             width = size.width,
             height = size.height,
-            elapsedSec = t.toFloat(),
+            elapsedSec = elapsedSec,
             alpha = masterAlpha,
             topLuminance = topLuminance,
             overallBrightness = overallWallpaperBrightness,
@@ -1890,7 +1931,8 @@ private class WeatherOverlayResources {
         makeFogShader(0xFFCED7E0.toInt()),
     )
 
-    // Fallback glass-pane rain / storm renderer & behind-glass branching lightning (API < 33 or pure system wallpaper).
+    // Fallback glass-pane rain / storm renderer, shared falling rain streaks, and in-cloud sheet lightning.
+    val fallingRainRenderer = FallingRainLayerRenderer(seed = 7319)
     val glassPaneRainFallback = GlassPaneRainFallback()
     val stormLightningEngine = StormLightningEngine()
 

@@ -284,6 +284,7 @@ class SeasonalWallpaperEngine {
     private val nativeGlassPaneRainPass = NativeGlassPaneRainPass()
     private val glassPaneRainFallback = GlassPaneRainFallback()
     private val stormLightningEngine = StormLightningEngine()
+    private val fallingRainRenderer = FallingRainLayerRenderer(seed = 7319)
     private var externalRainShaderActive = false
     private var stormNightAttenuation = StormNightAttenuation.FULL
 
@@ -723,10 +724,36 @@ class SeasonalWallpaperEngine {
             )
             updateAndDrawLayer(target, slots[0], w, h, clampedDt, elapsedSec, weatherProfile)
             updateAndDrawLayer(target, slots[1], w, h, clampedDt, elapsedSec, weatherProfile)
-            // Render behind-glass branching lightning & ambient sky flash BEFORE the glass-pane rain pass
-            // so raindrops optically refract the branching bolt and catch directional rim highlights.
+            // Render behind-glass Storm Overcast canopy + in-cloud sheet lightning and shared
+            // background falling rain BEFORE the glass-pane droplet shader refracts them.
             if (isStormPreset && !externalRainShaderActive) {
                 stormLightningEngine.drawBehindGlass(target, w, h)
+                volumetricCloudRenderer.drawOvercast(
+                    canvas = target,
+                    width = w,
+                    height = h,
+                    elapsedSec = elapsedSec,
+                    weatherProfile = weatherProfile,
+                    masterAlpha = if (hasCustomPhoto) 1f else 0.96f,
+                    lightningFlash = lightningSample.cloudFlashIntensity,
+                    lightningOriginX = lightningSample.originXNorm,
+                    lightningOriginY = lightningSample.originYNorm,
+                    secondaryOriginX = lightningSample.secondaryOriginXNorm,
+                    secondaryOriginY = lightningSample.secondaryOriginYNorm,
+                )
+            }
+            if (isGlassPaneRainActive && !externalRainShaderActive) {
+                fallingRainRenderer.draw(
+                    canvas = target,
+                    width = w,
+                    height = h,
+                    elapsedSec = elapsedSec,
+                    masterAlpha = 1f,
+                    storminess = storminess,
+                    topLuminance = effectiveTopLuminance,
+                    overallBrightness = effectiveOverallBrightness,
+                    lightningFlash = lightningSample.dropletFlashIntensity,
+                )
             }
         }
 
@@ -771,7 +798,31 @@ class SeasonalWallpaperEngine {
                         lightningFlash = lightningSample.dropletFlashIntensity,
                     )
                     stormLightningEngine.drawBehindGlass(canvas, w, h)
+                    volumetricCloudRenderer.drawOvercast(
+                        canvas = canvas,
+                        width = w,
+                        height = h,
+                        elapsedSec = elapsedSec,
+                        weatherProfile = weatherProfile,
+                        masterAlpha = if (hasCustomPhoto) 1f else 0.96f,
+                        lightningFlash = lightningSample.cloudFlashIntensity,
+                        lightningOriginX = lightningSample.originXNorm,
+                        lightningOriginY = lightningSample.originYNorm,
+                        secondaryOriginX = lightningSample.secondaryOriginXNorm,
+                        secondaryOriginY = lightningSample.secondaryOriginYNorm,
+                    )
                 }
+                fallingRainRenderer.draw(
+                    canvas = canvas,
+                    width = w,
+                    height = h,
+                    elapsedSec = elapsedSec,
+                    masterAlpha = 1f,
+                    storminess = storminess,
+                    topLuminance = effectiveTopLuminance,
+                    overallBrightness = effectiveOverallBrightness,
+                    lightningFlash = lightningSample.dropletFlashIntensity,
+                )
                 updateAndDrawLayer(canvas, slots[0], w, h, clampedDt, elapsedSec, weatherProfile)
                 updateAndDrawLayer(canvas, slots[1], w, h, clampedDt, elapsedSec, weatherProfile)
                 glassPaneRainFallback.drawOnNativeCanvas(
@@ -1318,31 +1369,14 @@ class SeasonalWallpaperEngine {
             }
 
             SeasonalAtmospherePreset.RAIN -> {
-                // Cool darkened rain-slate upper-sky tint scaled subtly by topLuminance.
-                val fadeBottom = h * SKY_HORIZON_FADE_END
-                val s = weatherProfile.generalSkyTintScale
-                fillPaint.shader = LinearGradient(
-                    0f,
-                    0f,
-                    0f,
-                    fadeBottom,
-                    intArrayOf(
-                        Color.argb(((if (hasCustomPhoto) 104 else 54) * s).roundToInt().coerceIn(0, 255), 18, 28, 46),
-                        Color.argb(((if (hasCustomPhoto) 54 else 28) * s).roundToInt().coerceIn(0, 255), 28, 42, 64),
-                        Color.argb(((if (hasCustomPhoto) 16 else 8) * s).roundToInt().coerceIn(0, 255), 22, 34, 52),
-                        Color.argb(0, 14, 24, 40),
-                    ),
-                    floatArrayOf(0f, 0.48f, 0.82f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawRect(0f, 0f, w, fadeBottom, fillPaint)
-                fillPaint.shader = null
+                // Rain is rendered cleanly by the shared FallingRainLayerRenderer + AGSL
+                // glass-pane droplet shader (no stacked legacy rain tint band).
             }
 
             SeasonalAtmospherePreset.THUNDERSTORM -> {
-                // Storm ambient tinting, behind-glass branching lightning, and heavy glass-pane rain
-                // are owned cleanly by the parameterized AGSL glass-pane rain shader + StormLightningEngine
-                // (zero stacked legacy storm clouds or overlays).
+                // Storm clouds (Overcast canopy + internal in-cloud sheet flash), shared falling
+                // rain streaks, and glass-pane storm droplets are owned cleanly by the unified
+                // behind-glass + AGSL glass-pane rain pipeline (zero jagged bolts or stacked rules).
             }
 
             SeasonalAtmospherePreset.SNOW -> {

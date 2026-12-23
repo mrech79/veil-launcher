@@ -217,7 +217,7 @@ import com.example.model.SeasonalDynamicWeatherMapper
 import com.example.wallpaper.AdaptiveNightDimming
 import com.example.wallpaper.AdaptiveNightDimmingOverlay
 import com.example.wallpaper.GlassPaneRainShader
-import com.example.wallpaper.StormLightningBehindGlassCanvas
+import com.example.wallpaper.RainStormBehindGlassCanvas
 import com.example.wallpaper.StormLightningRules
 import com.example.wallpaper.WallpaperSpecCanvas
 import com.example.wallpaper.glassPaneRainEffect
@@ -1086,10 +1086,13 @@ fun HomeScreen(
                     suppressInternalRainEffect = rainShaderIntensity > 0.001f && GlassPaneRainShader.isSupported(),
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (stormShaderIntensity > 0.001f && GlassPaneRainShader.isSupported()) {
-                    StormLightningBehindGlassCanvas(
+                if (rainShaderIntensity > 0.001f && GlassPaneRainShader.isSupported()) {
+                    RainStormBehindGlassCanvas(
                         clockState = backdropWeatherClock,
+                        rainIntensity = rainShaderIntensity,
                         stormIntensity = stormShaderIntensity,
+                        topLuminance = activeTopLuminance,
+                        overallBrightness = effectiveOverallBrightness,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

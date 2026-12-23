@@ -45,6 +45,9 @@ object VolumetricCloudShader {
         uniform float overcastMix;
         uniform float masterAlpha;
         uniform float seedOffset;
+        uniform float lightningFlash;
+        uniform float2 lightningOrigin;
+        uniform float2 secondaryLightningOrigin;
 
         // Trigonometric-free polynomial hash prevents half-precision banding on mobile GPUs.
         float hash12(float2 p) {
@@ -218,8 +221,35 @@ object VolumetricCloudShader {
             float cloudyOpacity = mix(0.68, 0.90, skyBright) * density * 0.85;
             float overcastBacking = 0.24 * env * smoothstep(0.14, 0.74, cFar) * mix(0.84, 0.96, skyBright);
             float overcastOpacity = clamp(mix(0.84, 0.97, skyBright) * density * 0.94 + overcastBacking * (1.0 - density * 0.65), 0.0, 0.95);
+            float baseOpacity = mix(cloudyOpacity, overcastOpacity, ov);
 
-            float outAlpha = clamp(mix(cloudyOpacity, overcastOpacity, ov) * alphaMaster, 0.0, 0.95);
+            // Internal in-cloud sheet lightning glow (Storm only): blooms from WITHIN the dark
+            // cloud canopy, lighting up cloud fissures, thin pockets, and surrounding billow rims
+            // with cool white-blue radiance (no jagged bolts).
+            float flash = clamp(lightningFlash, 0.0, 1.0) * ov;
+            float flashAlphaLift = 0.0;
+            if (flash > 0.002) {
+                float2 d1 = float2((uv.x - lightningOrigin.x) * aspect * 0.68, (uv.y - lightningOrigin.y) * 1.55);
+                float2 d2 = float2((uv.x - secondaryLightningOrigin.x) * aspect * 0.78, (uv.y - secondaryLightningOrigin.y) * 1.75);
+                float core1 = exp(-dot(d1, d1) * 11.5);
+                float core2 = exp(-dot(d2, d2) * 15.0) * 0.62;
+                float wideScatter = exp(-dot(d1, d1) * 2.35) + exp(-dot(d2, d2) * 3.1) * 0.45;
+
+                // Forward-scattered glow peaks in thinner crevices & cloud edges while dense bellies stay sculpted.
+                float creviceScatter = smoothstep(0.06, 0.58, density) * (1.18 - 0.54 * smoothstep(0.42, 0.95, density));
+                float edgeRimScatter = clamp(rimGleam * 0.85 + riftEdge * 1.15, 0.0, 1.0);
+                float internalCore = clamp((core1 + core2) * (0.58 + 0.78 * creviceScatter), 0.0, 1.35) * env;
+                float edgeLight = clamp(wideScatter * (0.28 * creviceScatter + 0.62 * edgeRimScatter), 0.0, 1.0) * env;
+
+                float3 sheetCoreColor = float3(0.88, 0.95, 1.0);
+                float3 sheetRimColor = float3(0.68, 0.82, 0.98);
+                rgb += sheetCoreColor * (internalCore * flash * 0.95);
+                rgb += sheetRimColor * (edgeLight * flash * 0.62);
+                // Slight localized cloud-bank glow lift in semi-transparent rifts during peak flash.
+                flashAlphaLift = (internalCore * 0.26 + wideScatter * env * 0.08) * flash;
+            }
+
+            float outAlpha = clamp((baseOpacity + flashAlphaLift) * alphaMaster, 0.0, 0.97);
             return half4(half3(clamp(rgb, 0.0, 1.0) * outAlpha), half(outAlpha));
         }
     """
@@ -272,7 +302,7 @@ class VolumetricCloudRenderer(
         floatArrayOf(0f, 0.18f, 0.27f, 0.34f, 0.39f, TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END),
         Shader.TileMode.CLAMP,
     )
-    private val overcastMaskShader = LinearGradient(
+    private val fallbackOvercastMaskShader = LinearGradient(
         0f, 0f, 0f, 1f,
         intArrayOf(
             0xFFFFFFFF.toInt(),
@@ -283,6 +313,17 @@ class VolumetricCloudRenderer(
             0x00FFFFFF,
         ),
         floatArrayOf(0f, 0.25f, 0.35f, 0.42f, 0.46f, TopLuminanceWeatherRules.OVERCAST_CANOPY_FADE_END),
+        Shader.TileMode.CLAMP,
+    )
+    private val fallbackSheetGlowShader = android.graphics.RadialGradient(
+        0f, 0f, 1f,
+        intArrayOf(
+            0xF0E6F3FF.toInt(),
+            0xAAADCEFA.toInt(),
+            0x407CA6E0,
+            0x006088C2,
+        ),
+        floatArrayOf(0f, 0.30f, 0.65f, 1f),
         Shader.TileMode.CLAMP,
     )
     private val fallbackCloudShaders = arrayOfNulls<AdaptiveCloudShaderSet>(TopLuminanceWeatherRules.TINT_BUCKET_COUNT)
@@ -319,6 +360,10 @@ class VolumetricCloudRenderer(
     /**
      * Draws the **Overcast** (brooding dark slate-gray & charcoal canopy with silver-gray
      * highlight edges, top ~35–40%, feathering smoothly before mid-screen) overlay.
+     *
+     * When [lightningFlash] > 0 (Storm mode), illuminates the cloud canopy internally with a
+     * cool white-blue in-cloud sheet glow blooming from `(lightningOriginX, lightningOriginY)`
+     * and `(secondaryOriginX, secondaryOriginY)`.
      */
     fun drawOvercast(
         canvas: Canvas,
@@ -327,6 +372,11 @@ class VolumetricCloudRenderer(
         elapsedSec: Float,
         weatherProfile: TopLuminanceWeatherProfile,
         masterAlpha: Float = 1f,
+        lightningFlash: Float = 0f,
+        lightningOriginX: Float = 0.5f,
+        lightningOriginY: Float = 0.14f,
+        secondaryOriginX: Float = 0.36f,
+        secondaryOriginY: Float = 0.18f,
     ) {
         drawInternal(
             canvas = canvas,
@@ -336,6 +386,11 @@ class VolumetricCloudRenderer(
             weatherProfile = weatherProfile,
             masterAlpha = masterAlpha,
             isOvercast = true,
+            lightningFlash = lightningFlash,
+            lightningOriginX = lightningOriginX,
+            lightningOriginY = lightningOriginY,
+            secondaryOriginX = secondaryOriginX,
+            secondaryOriginY = secondaryOriginY,
         )
     }
 
@@ -347,10 +402,16 @@ class VolumetricCloudRenderer(
         weatherProfile: TopLuminanceWeatherProfile,
         masterAlpha: Float,
         isOvercast: Boolean,
+        lightningFlash: Float = 0f,
+        lightningOriginX: Float = 0.5f,
+        lightningOriginY: Float = 0.14f,
+        secondaryOriginX: Float = 0.36f,
+        secondaryOriginY: Float = 0.18f,
     ) {
         val alpha = masterAlpha.coerceIn(0f, 1f)
         if (alpha <= 0.002f || width <= 1f || height <= 1f) return
         val safeTime = if (elapsedSec.isFinite()) (elapsedSec % 86_400f) else 0f
+        val safeFlash = if (isOvercast) lightningFlash.coerceIn(0f, 1f) else 0f
 
         if (renderAgslIfSupported(
                 canvas = canvas,
@@ -360,6 +421,11 @@ class VolumetricCloudRenderer(
                 topLuminance = weatherProfile.topLuminance,
                 masterAlpha = alpha,
                 isOvercast = isOvercast,
+                lightningFlash = safeFlash,
+                lightningOriginX = lightningOriginX.coerceIn(0f, 1f),
+                lightningOriginY = lightningOriginY.coerceIn(0f, 1f),
+                secondaryOriginX = secondaryOriginX.coerceIn(0f, 1f),
+                secondaryOriginY = secondaryOriginY.coerceIn(0f, 1f),
             )
         ) {
             return
@@ -373,6 +439,11 @@ class VolumetricCloudRenderer(
             weatherProfile = weatherProfile,
             masterAlpha = alpha,
             isOvercast = isOvercast,
+            lightningFlash = safeFlash,
+            lightningOriginX = lightningOriginX.coerceIn(0f, 1f),
+            lightningOriginY = lightningOriginY.coerceIn(0f, 1f),
+            secondaryOriginX = secondaryOriginX.coerceIn(0f, 1f),
+            secondaryOriginY = secondaryOriginY.coerceIn(0f, 1f),
         )
     }
 
@@ -384,6 +455,11 @@ class VolumetricCloudRenderer(
         topLuminance: Float,
         masterAlpha: Float,
         isOvercast: Boolean,
+        lightningFlash: Float,
+        lightningOriginX: Float,
+        lightningOriginY: Float,
+        secondaryOriginX: Float,
+        secondaryOriginY: Float,
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         if (!canvas.isHardwareAccelerated || shaderInitFailed) return false
@@ -412,6 +488,9 @@ class VolumetricCloudRenderer(
             shader.setFloatUniform("overcastMix", if (isOvercast) 1f else 0f)
             shader.setFloatUniform("masterAlpha", masterAlpha)
             shader.setFloatUniform("seedOffset", if (isOvercast) overcastSeedOffset else cloudySeedOffset)
+            shader.setFloatUniform("lightningFlash", lightningFlash)
+            shader.setFloatUniform("lightningOrigin", lightningOriginX, lightningOriginY)
+            shader.setFloatUniform("secondaryLightningOrigin", secondaryOriginX, secondaryOriginY)
             agslPaint.shader = shader
             canvas.drawRect(0f, 0f, width, bandHeight, agslPaint)
             agslPaint.shader = null
@@ -431,6 +510,11 @@ class VolumetricCloudRenderer(
         weatherProfile: TopLuminanceWeatherProfile,
         masterAlpha: Float,
         isOvercast: Boolean,
+        lightningFlash: Float,
+        lightningOriginX: Float,
+        lightningOriginY: Float,
+        secondaryOriginX: Float,
+        secondaryOriginY: Float,
     ) {
         val formations = if (isOvercast) fallbackOvercastFormations else fallbackCloudFormations
         val shaders = if (isOvercast) {
@@ -448,7 +532,7 @@ class VolumetricCloudRenderer(
             TopLuminanceWeatherRules.CLOUD_FEATHER_FADE_END
         }
         val maskBottom = (height * fadeEnd).coerceAtLeast(1f)
-        val maskShader = if (isOvercast) overcastMaskShader else cloudyMaskShader
+        val maskShader = if (isOvercast) fallbackOvercastMaskShader else cloudyMaskShader
         val maxCenterYNorm = if (isOvercast) 0.37f else 0.27f
 
         val saveCount = canvas.saveLayer(0f, 0f, width, maskBottom, null)
@@ -508,6 +592,31 @@ class VolumetricCloudRenderer(
                         alpha = (cloudAlpha * lobe.alphaScale).coerceAtMost(0.92f),
                     )
                 }
+            }
+
+            // Internal in-cloud sheet glow blooming within the overcast canopy during Storm flashes.
+            if (isOvercast && lightningFlash > 0.002f) {
+                val primaryAlpha = (lightningFlash * masterAlpha * 0.72f).coerceIn(0f, 0.80f)
+                drawFallbackEllipse(
+                    canvas = canvas,
+                    cx = width * lightningOriginX,
+                    cy = height * lightningOriginY,
+                    rx = width * 0.56f,
+                    ry = height * 0.19f,
+                    angleDeg = 0f,
+                    shader = fallbackSheetGlowShader,
+                    alpha = primaryAlpha,
+                )
+                drawFallbackEllipse(
+                    canvas = canvas,
+                    cx = width * secondaryOriginX,
+                    cy = height * secondaryOriginY,
+                    rx = width * 0.42f,
+                    ry = height * 0.14f,
+                    angleDeg = 0f,
+                    shader = fallbackSheetGlowShader,
+                    alpha = (primaryAlpha * 0.58f).coerceIn(0f, 0.60f),
+                )
             }
 
             fallbackMatrix.reset()

@@ -95,7 +95,7 @@ import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.wallpaper.GlassPaneRainShader
-import com.example.wallpaper.StormLightningBehindGlassCanvas
+import com.example.wallpaper.RainStormBehindGlassCanvas
 import com.example.wallpaper.StormLightningRules
 import com.example.wallpaper.TopLuminanceWeatherRules
 import com.example.wallpaper.WallpaperSpecCanvas
@@ -1077,10 +1077,13 @@ private fun DynamicWeatherEffectsCard(
                                     suppressInternalRainEffect = previewUsesAgslRain,
                                     modifier = Modifier.fillMaxSize(),
                                 )
-                                if (previewUsesAgslRain && isPreviewStorm) {
-                                    StormLightningBehindGlassCanvas(
+                                if (previewUsesAgslRain) {
+                                    RainStormBehindGlassCanvas(
                                         clockState = previewClock,
-                                        stormIntensity = 1f,
+                                        rainIntensity = 1f,
+                                        stormIntensity = if (isPreviewStorm) 1f else 0f,
+                                        topLuminance = previewTopLuminance,
+                                        overallBrightness = previewOverallBrightness,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -1689,10 +1692,13 @@ private fun WallpaperSlotPreviewCard(
                             suppressInternalRainEffect = cardUsesAgslRain,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        if (cardUsesAgslRain && cardIsStorm) {
-                            StormLightningBehindGlassCanvas(
+                        if (cardUsesAgslRain) {
+                            RainStormBehindGlassCanvas(
                                 clockState = cardClock,
-                                stormIntensity = 1f,
+                                rainIntensity = 1f,
+                                stormIntensity = if (cardIsStorm) 1f else 0f,
+                                topLuminance = cardTopLuminance,
+                                overallBrightness = cardOverallBrightness,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

@@ -1,11 +1,17 @@
 package com.example.wallpaper
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
+import android.os.PowerManager
 import android.view.Surface
 import android.view.TextureView
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -454,10 +460,42 @@ fun SeasonalLiveCanvas(
         nightAttenuation = stormNightAttenuation,
     )
 
-    LaunchedEffect(lifecycleOwner, isPlaying) {
+    var isScreenInteractive by remember(context) {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        mutableStateOf(pm?.isInteractive != false)
+    }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> isScreenInteractive = false
+                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> isScreenInteractive = true
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+
+    LaunchedEffect(lifecycleOwner, isPlaying, isScreenInteractive) {
         lastFrameNanos = 0L
         lastFrameDtSec = 0f
-        if (!isPlaying) return@LaunchedEffect
+        if (!isPlaying || !isScreenInteractive) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             lastFrameNanos = 0L
             while (true) {
@@ -521,10 +559,13 @@ fun SeasonalLiveCanvas(
                 )
             }
         }
-        if (useComposeAgslRain && isStormEffect) {
-            StormLightningBehindGlassCanvas(
+        if (useComposeAgslRain) {
+            RainStormBehindGlassCanvas(
                 clockState = weatherClock,
-                stormIntensity = 1f,
+                rainIntensity = 1f,
+                stormIntensity = if (isStormEffect) 1f else 0f,
+                topLuminance = effectiveTopLuminance,
+                overallBrightness = effectiveOverallBrightness,
                 modifier = Modifier.fillMaxSize(),
             )
         }
