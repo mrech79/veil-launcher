@@ -9,6 +9,10 @@ import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -67,6 +71,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -138,12 +143,39 @@ fun QuickSearchOverlay(
     onVoiceSearchClick: (() -> Unit)? = null,
     onLaunchApp: (AppItem) -> Unit,
     onClose: () -> Unit,
+    onExitAnimationComplete: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val dismissOverlay: () -> Unit = {
         keyboardController?.hide()
         onClose()
+    }
+
+    val visibilityState = remember { MutableTransitionState(false) }
+    visibilityState.targetState = isOpen
+    var wasTransitionVisible by remember { mutableStateOf(false) }
+    val latestOnExitComplete by rememberUpdatedState(onExitAnimationComplete)
+
+    // Hold search query and place predictions steady while closing so results never collapse on frame 1.
+    var heldSearchQuery by remember { mutableStateOf(searchQuery) }
+    var heldPlacePredictions by remember { mutableStateOf(placePredictions) }
+    if (isOpen) {
+        heldSearchQuery = searchQuery
+        heldPlacePredictions = placePredictions
+    }
+    val activeSearchQuery = if (isOpen) searchQuery else heldSearchQuery
+    val activePlacePredictions = if (isOpen) placePredictions else heldPlacePredictions
+
+    LaunchedEffect(visibilityState.currentState, visibilityState.targetState, visibilityState.isIdle) {
+        if (visibilityState.currentState || visibilityState.targetState) {
+            wasTransitionVisible = true
+        } else if (visibilityState.isIdle && wasTransitionVisible) {
+            wasTransitionVisible = false
+            heldSearchQuery = ""
+            heldPlacePredictions = emptyList()
+            latestOnExitComplete()
+        }
     }
 
     BackHandler(enabled = isOpen) {
@@ -192,16 +224,16 @@ fun QuickSearchOverlay(
 
     val veilTheme = LocalVeilTheme.current
     AnimatedVisibility(
-        visible = isOpen,
-        enter = fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) +
+        visibleState = visibilityState,
+        enter = fadeIn(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)) +
             slideInVertically(
                 initialOffsetY = { it / 5 },
                 animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
             ),
-        exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) +
+        exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)) +
             slideOutVertically(
                 targetOffsetY = { it / 5 },
-                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+                animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing),
             ),
         modifier = modifier,
     ) {
@@ -287,10 +319,10 @@ fun QuickSearchOverlay(
                 AppsLoadState.Loading -> emptyList()
             }
         }
-        val isSearching = searchQuery.trim().isNotEmpty()
-        val filteredApps by remember(allApps, searchQuery) {
+        val isSearching = activeSearchQuery.trim().isNotEmpty()
+        val filteredApps by remember(allApps, activeSearchQuery) {
             derivedStateOf {
-                val q = searchQuery.trim().lowercase()
+                val q = activeSearchQuery.trim().lowercase()
                 if (q.isEmpty()) {
                     emptyList()
                 } else {
@@ -304,28 +336,28 @@ fun QuickSearchOverlay(
                 }
             }
         }
-        val instantAnswer = remember(searchQuery) { evaluateDrawerQuery(searchQuery) }
-        val matchedSettings = remember(searchQuery, instantAnswer) {
-            if (instantAnswer == null && isSearching) matchDrawerSystemSettings(searchQuery) else emptyList()
+        val instantAnswer = remember(activeSearchQuery) { evaluateDrawerQuery(activeSearchQuery) }
+        val matchedSettings = remember(activeSearchQuery, instantAnswer) {
+            if (instantAnswer == null && isSearching) matchDrawerSystemSettings(activeSearchQuery) else emptyList()
         }
-        val matchedContacts = remember(searchQuery, deviceContacts, hasContactsPermission, instantAnswer) {
+        val matchedContacts = remember(activeSearchQuery, deviceContacts, hasContactsPermission, instantAnswer) {
             if (hasContactsPermission && instantAnswer == null && isSearching) {
-                matchDrawerContacts(searchQuery, deviceContacts)
+                matchDrawerContacts(activeSearchQuery, deviceContacts)
             } else {
                 emptyList()
             }
         }
-        val visiblePlacePredictions = remember(placePredictions, instantAnswer, searchQuery) {
-            if (instantAnswer == null && searchQuery.trim().length >= 3) {
-                placePredictions.take(4)
+        val visiblePlacePredictions = remember(activePlacePredictions, instantAnswer, activeSearchQuery) {
+            if (instantAnswer == null && activeSearchQuery.trim().length >= 3) {
+                activePlacePredictions.take(4)
             } else {
                 emptyList()
             }
         }
 
         var copiedAnswerText by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(searchQuery) {
-            if (searchQuery.isEmpty()) copiedAnswerText = null
+        LaunchedEffect(activeSearchQuery) {
+            if (activeSearchQuery.isEmpty()) copiedAnswerText = null
         }
         LaunchedEffect(copiedAnswerText) {
             if (copiedAnswerText != null) {
@@ -337,16 +369,16 @@ fun QuickSearchOverlay(
         var searchFieldValue by remember {
             mutableStateOf(
                 TextFieldValue(
-                    text = searchQuery,
-                    selection = TextRange(searchQuery.length),
+                    text = activeSearchQuery,
+                    selection = TextRange(activeSearchQuery.length),
                 ),
             )
         }
-        LaunchedEffect(searchQuery) {
-            if (searchFieldValue.text != searchQuery) {
+        LaunchedEffect(activeSearchQuery) {
+            if (searchFieldValue.text != activeSearchQuery) {
                 searchFieldValue = TextFieldValue(
-                    text = searchQuery,
-                    selection = TextRange(searchQuery.length),
+                    text = activeSearchQuery,
+                    selection = TextRange(activeSearchQuery.length),
                 )
             }
         }
@@ -683,7 +715,7 @@ fun QuickSearchOverlay(
                                     incoming = incoming,
                                 )
                                 searchFieldValue = normalized
-                                if (normalized.text != searchQuery) {
+                                if (normalized.text != activeSearchQuery) {
                                     onSearchQueryChange(normalized.text)
                                 }
                             },
@@ -717,7 +749,7 @@ fun QuickSearchOverlay(
                                 .testTag("quick_search_input"),
                         )
                     }
-                    if (searchQuery.isNotEmpty()) {
+                    if (activeSearchQuery.isNotEmpty()) {
                         IconButton(
                             onClick = {
                                 searchFieldValue = TextFieldValue("")

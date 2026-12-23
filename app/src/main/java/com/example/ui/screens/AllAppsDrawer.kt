@@ -9,6 +9,10 @@ import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -97,6 +101,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -202,10 +207,38 @@ fun AllAppsDrawer(
     onOpenAppInfo: (AppItem) -> Unit,
     onUninstallApp: (AppItem) -> Unit,
     onClose: () -> Unit,
+    onExitAnimationComplete: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = isOpen) {
         onClose()
+    }
+
+    val visibilityState = remember { MutableTransitionState(false) }
+    visibilityState.targetState = isOpen
+    var wasTransitionVisible by remember { mutableStateOf(false) }
+    val latestOnExitComplete by rememberUpdatedState(onExitAnimationComplete)
+
+    // Hold closing content snapshots until the exit animation completely finishes so
+    // clearing searchQuery / placePredictions never snaps the drawer content on frame 1 of close.
+    var heldSearchQuery by remember { mutableStateOf(searchQuery) }
+    var heldProfileFilter by remember { mutableStateOf(profileFilter) }
+    var heldPlacePredictions by remember { mutableStateOf(placePredictions) }
+    if (isOpen) {
+        heldSearchQuery = searchQuery
+        heldProfileFilter = profileFilter
+        heldPlacePredictions = placePredictions
+    }
+
+    LaunchedEffect(visibilityState.currentState, visibilityState.targetState, visibilityState.isIdle) {
+        if (visibilityState.currentState || visibilityState.targetState) {
+            wasTransitionVisible = true
+        } else if (visibilityState.isIdle && wasTransitionVisible) {
+            wasTransitionVisible = false
+            heldSearchQuery = ""
+            heldPlacePredictions = emptyList()
+            latestOnExitComplete()
+        }
     }
 
     val searchFocusRequester = remember { FocusRequester() }
@@ -224,15 +257,15 @@ fun AllAppsDrawer(
 
     val veilTheme = LocalVeilTheme.current
     AnimatedVisibility(
-        visible = isOpen,
+        visibleState = visibilityState,
         enter = slideInVertically(
             initialOffsetY = { it },
             animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
-        ) + fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+        ) + fadeIn(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)),
         exit = slideOutVertically(
-            targetOffsetY = { it },
-            animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-        ) + fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+            targetOffsetY = { it / 3 },
+            animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing),
+        ) + fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)),
         modifier = modifier,
     ) {
         val gridState = rememberLazyGridState()
@@ -323,11 +356,15 @@ fun AllAppsDrawer(
             }
         }
 
-        val filteredApps by remember(allApps, searchQuery, profileFilter) {
+        val activeSearchQuery = heldSearchQuery
+        val activeProfileFilter = heldProfileFilter
+        val activePlacePredictions = heldPlacePredictions
+
+        val filteredApps by remember(allApps, activeSearchQuery, activeProfileFilter) {
             derivedStateOf {
-                val query = searchQuery.trim().lowercase()
+                val query = activeSearchQuery.trim().lowercase()
                 allApps.filter { app ->
-                    val profileMatches = when (profileFilter) {
+                    val profileMatches = when (activeProfileFilter) {
                         DrawerProfileFilter.ALL -> true
                         DrawerProfileFilter.PERSONAL -> !app.isWorkProfile
                         DrawerProfileFilter.WORK -> app.isWorkProfile
@@ -340,27 +377,27 @@ fun AllAppsDrawer(
             }
         }
 
-        val isSearching = searchQuery.trim().isNotEmpty()
-        val instantAnswer = remember(searchQuery) {
-            evaluateDrawerQuery(searchQuery)
+        val isSearching = activeSearchQuery.trim().isNotEmpty()
+        val instantAnswer = remember(activeSearchQuery) {
+            evaluateDrawerQuery(activeSearchQuery)
         }
-        val matchedSettings = remember(searchQuery, instantAnswer) {
+        val matchedSettings = remember(activeSearchQuery, instantAnswer) {
             if (instantAnswer == null) {
-                matchDrawerSystemSettings(searchQuery)
+                matchDrawerSystemSettings(activeSearchQuery)
             } else {
                 emptyList()
             }
         }
-        val visiblePlacePredictions = remember(placePredictions, instantAnswer, searchQuery) {
-            if (instantAnswer == null && searchQuery.trim().length >= 3) {
-                placePredictions.take(5)
+        val visiblePlacePredictions = remember(activePlacePredictions, instantAnswer, activeSearchQuery) {
+            if (instantAnswer == null && activeSearchQuery.trim().length >= 3) {
+                activePlacePredictions.take(5)
             } else {
                 emptyList()
             }
         }
-        val matchedContacts = remember(searchQuery, deviceContacts, hasContactsPermission, instantAnswer) {
+        val matchedContacts = remember(activeSearchQuery, deviceContacts, hasContactsPermission, instantAnswer) {
             if (hasContactsPermission && instantAnswer == null) {
-                matchDrawerContacts(searchQuery, deviceContacts)
+                matchDrawerContacts(activeSearchQuery, deviceContacts)
             } else {
                 emptyList()
             }
@@ -368,14 +405,8 @@ fun AllAppsDrawer(
         var copiedAnswerText by remember { mutableStateOf<String?>(null) }
         var dismissedContactsPrompt by remember { mutableStateOf(false) }
 
-        LaunchedEffect(isOpen) {
-            if (!isOpen) {
-                dismissedContactsPrompt = false
-                copiedAnswerText = null
-            }
-        }
-        LaunchedEffect(searchQuery) {
-            if (searchQuery.isEmpty()) {
+        LaunchedEffect(activeSearchQuery) {
+            if (activeSearchQuery.isEmpty()) {
                 copiedAnswerText = null
             }
         }
@@ -389,8 +420,8 @@ fun AllAppsDrawer(
         val showContactsPermissionCard = !hasContactsPermission &&
             !dismissedContactsPrompt &&
             instantAnswer == null &&
-            searchQuery.trim().length >= 2 &&
-            searchQuery.any { it.isLetter() }
+            activeSearchQuery.trim().length >= 2 &&
+            activeSearchQuery.any { it.isLetter() }
 
         // Allow pulling down at top OR swiping up at bottom/overscroll to return to Home screen
         val drawerNestedScroll = remember(gridState, swipeUpThresholdPx) {
@@ -505,7 +536,7 @@ fun AllAppsDrawer(
                                 ) {
                                     DrawerFilterChip(
                                         label = stringResource(R.string.drawer_filter_all),
-                                        selected = profileFilter == DrawerProfileFilter.ALL,
+                                        selected = activeProfileFilter == DrawerProfileFilter.ALL,
                                         isLightSurface = isLightSurface,
                                         primaryInkColor = primaryInkColor,
                                         mutedInkColor = mutedInkColor,
@@ -514,7 +545,7 @@ fun AllAppsDrawer(
                                     )
                                     DrawerFilterChip(
                                         label = stringResource(R.string.drawer_filter_personal),
-                                        selected = profileFilter == DrawerProfileFilter.PERSONAL,
+                                        selected = activeProfileFilter == DrawerProfileFilter.PERSONAL,
                                         isLightSurface = isLightSurface,
                                         primaryInkColor = primaryInkColor,
                                         mutedInkColor = mutedInkColor,
@@ -523,7 +554,7 @@ fun AllAppsDrawer(
                                     )
                                     DrawerFilterChip(
                                         label = stringResource(R.string.drawer_filter_work),
-                                        selected = profileFilter == DrawerProfileFilter.WORK,
+                                        selected = activeProfileFilter == DrawerProfileFilter.WORK,
                                         isLightSurface = isLightSurface,
                                         primaryInkColor = primaryInkColor,
                                         mutedInkColor = mutedInkColor,
@@ -607,21 +638,21 @@ fun AllAppsDrawer(
                                 var searchFieldValue by remember {
                                     mutableStateOf(
                                         TextFieldValue(
-                                            text = searchQuery,
-                                            selection = TextRange(searchQuery.length),
+                                            text = activeSearchQuery,
+                                            selection = TextRange(activeSearchQuery.length),
                                         ),
                                     )
                                 }
-                                LaunchedEffect(searchQuery) {
-                                    if (searchFieldValue.text != searchQuery) {
+                                LaunchedEffect(activeSearchQuery) {
+                                    if (searchFieldValue.text != activeSearchQuery) {
                                         searchFieldValue = TextFieldValue(
-                                            text = searchQuery,
-                                            selection = TextRange(searchQuery.length),
+                                            text = activeSearchQuery,
+                                            selection = TextRange(activeSearchQuery.length),
                                         )
                                     }
                                 }
                                 Box(modifier = Modifier.weight(1f)) {
-                                    if (searchQuery.isEmpty()) {
+                                    if (activeSearchQuery.isEmpty()) {
                                         Text(
                                             text = stringResource(R.string.drawer_search_placeholder),
                                             style = MaterialTheme.typography.bodyLarge,
@@ -639,7 +670,7 @@ fun AllAppsDrawer(
                                                 incoming = incoming,
                                             )
                                             searchFieldValue = normalized
-                                            if (normalized.text != searchQuery) {
+                                            if (normalized.text != activeSearchQuery) {
                                                 onSearchQueryChange(normalized.text)
                                             }
                                         },
@@ -680,7 +711,7 @@ fun AllAppsDrawer(
                                             .testTag("drawer_search_input"),
                                     )
                                 }
-                                if (searchQuery.isNotEmpty()) {
+                                if (activeSearchQuery.isNotEmpty()) {
                                     IconButton(
                                         onClick = {
                                             searchFieldValue = TextFieldValue("")

@@ -107,6 +107,7 @@ data class NotificationListenerSnapshot(
     val unreadBadgeKeys: Set<String> = emptySet(),
     val latestPreviewByBadgeKey: Map<String, UnreadPreview> = emptyMap(),
     val activeNotificationPackages: Set<String> = emptySet(),
+    val activeMediaNotificationPackages: Set<String> = emptySet(),
     val isBedtimeNotificationActive: Boolean = false,
 )
 
@@ -137,6 +138,16 @@ class VeilNotificationListener : NotificationListenerService() {
             Notification.CATEGORY_TRANSPORT,
         )
 
+        private val NON_MEDIA_SYSTEM_OR_NAV_PACKAGES = setOf(
+            "android",
+            "com.android.systemui",
+            "com.google.android.apps.maps",
+            "com.waze",
+            "com.google.android.projection.gearhead",
+            "com.android.phone",
+            "com.android.server.telecom",
+        )
+
         private const val SELF_REPLY_CANCEL_DELAY_MS = 400L
 
         private val lock = Any()
@@ -145,6 +156,7 @@ class VeilNotificationListener : NotificationListenerService() {
         private val activeEntriesByKey = linkedMapOf<String, ActiveNotificationEntry>()
         private val activeReplyableByKey = linkedMapOf<String, ReplyableMessagingNotification>()
         private val activeRawPackagesByKey = linkedMapOf<String, String>()
+        private val activeMediaPackagesByKey = linkedMapOf<String, String>()
         private val activeBedtimeNotificationKeys = linkedSetOf<String>()
         private val locallyDismissedKeys = mutableSetOf<String>()
 
@@ -252,6 +264,7 @@ class VeilNotificationListener : NotificationListenerService() {
                         activeEntriesByKey.remove(key)
                         activeReplyableByKey.remove(key)
                         activeRawPackagesByKey.remove(key)
+                        activeMediaPackagesByKey.remove(key)
                     }
                 }
                 publishSnapshotLocked(isConnected = activeInstance != null)
@@ -430,6 +443,7 @@ class VeilNotificationListener : NotificationListenerService() {
                         activeEntriesByKey.remove(key)
                         activeReplyableByKey.remove(key)
                         activeRawPackagesByKey.remove(key)
+                        activeMediaPackagesByKey.remove(key)
                     }
                     publishSnapshotLocked(isConnected = activeInstance != null)
                 }
@@ -452,19 +466,34 @@ class VeilNotificationListener : NotificationListenerService() {
             fallbackSbnKey = fallbackSbnKey,
         )
 
+        fun isMediaStyleNotification(notification: Notification?): Boolean {
+            if (notification == null) return false
+            val extras = notification.extras
+            val template = extras?.getString(Notification.EXTRA_TEMPLATE)
+            return template == Notification.MediaStyle::class.java.name ||
+                template?.endsWith(".MediaStyle") == true ||
+                extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true ||
+                notification.category == Notification.CATEGORY_TRANSPORT
+        }
+
+        private fun isTrackableMediaNotification(
+            context: Context,
+            sbn: StatusBarNotification,
+        ): Boolean {
+            val pkg = sbn.packageName?.takeIf { it.isNotBlank() } ?: return false
+            if (pkg == context.packageName || pkg in NON_MEDIA_SYSTEM_OR_NAV_PACKAGES) return false
+            val notification = sbn.notification ?: return false
+            if (notification.category == "navigation") return false
+            return isMediaStyleNotification(notification)
+        }
+
         private fun isClearableForPackageDismiss(sbn: StatusBarNotification): Boolean {
             val notification = sbn.notification ?: return true
             val flags = notification.flags
             if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return false
             if ((flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return false
             if (sbn.isOngoing) return false
-            val extras = notification.extras
-            val template = extras?.getString(Notification.EXTRA_TEMPLATE)
-            val isMediaStyle = template == Notification.MediaStyle::class.java.name ||
-                template?.endsWith(".MediaStyle") == true ||
-                extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true ||
-                notification.category == Notification.CATEGORY_TRANSPORT
-            return !isMediaStyle
+            return !isMediaStyleNotification(notification)
         }
 
         fun hasValidDirectReply(
@@ -658,14 +687,11 @@ class VeilNotificationListener : NotificationListenerService() {
             val active = runCatching { service.activeNotifications }.getOrNull() ?: return
             val mediaKeys = active.mapNotNull { sbn ->
                 if (sbn.packageName != pkg) return@mapNotNull null
-                val notification = sbn.notification ?: return@mapNotNull null
-                val extras = notification.extras
-                val template = extras?.getString(Notification.EXTRA_TEMPLATE)
-                val isMediaStyle = template == Notification.MediaStyle::class.java.name ||
-                    template?.endsWith(".MediaStyle") == true ||
-                    extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true ||
-                    notification.category == Notification.CATEGORY_TRANSPORT
-                if (isMediaStyle) sbn.key?.takeIf { it.isNotBlank() } else null
+                if (isMediaStyleNotification(sbn.notification)) {
+                    sbn.key?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
             }
             if (mediaKeys.isNotEmpty()) {
                 cancelOnService(mediaKeys)
@@ -782,13 +808,7 @@ class VeilNotificationListener : NotificationListenerService() {
             if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return false
             if (sbn.isOngoing) return false
 
-            val extras = notification.extras
-            val template = extras?.getString(Notification.EXTRA_TEMPLATE)
-            val isMediaStyle = template == Notification.MediaStyle::class.java.name ||
-                template?.endsWith(".MediaStyle") == true ||
-                extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true ||
-                notification.category == Notification.CATEGORY_TRANSPORT
-            if (isMediaStyle) return false
+            if (isMediaStyleNotification(notification)) return false
 
             @Suppress("DEPRECATION")
             val priority = notification.priority
@@ -1294,6 +1314,7 @@ class VeilNotificationListener : NotificationListenerService() {
             entries: List<ActiveNotificationEntry>,
             isConnected: Boolean,
             activeNotificationPackages: Set<String> = emptySet(),
+            activeMediaNotificationPackages: Set<String> = emptySet(),
             isBedtimeNotificationActive: Boolean = false,
         ): NotificationListenerSnapshot {
             val sorted = entries.sortedByDescending { it.timestampMs }
@@ -1322,6 +1343,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 unreadBadgeKeys = countsByBadgeKey.keys.toSet(),
                 latestPreviewByBadgeKey = previewsByBadgeKey,
                 activeNotificationPackages = activeNotificationPackages,
+                activeMediaNotificationPackages = activeMediaNotificationPackages,
                 isBedtimeNotificationActive = isBedtimeNotificationActive,
             )
         }
@@ -1332,6 +1354,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 entries = visibleEntries,
                 isConnected = isConnected,
                 activeNotificationPackages = activeRawPackagesByKey.values.toSet(),
+                activeMediaNotificationPackages = activeMediaPackagesByKey.values.toSet(),
                 isBedtimeNotificationActive = activeBedtimeNotificationKeys.isNotEmpty(),
             )
             _replyableMessagesFlow.value = activeReplyableByKey.values
@@ -1422,6 +1445,7 @@ class VeilNotificationListener : NotificationListenerService() {
             activeEntriesByKey.clear()
             activeReplyableByKey.clear()
             activeRawPackagesByKey.clear()
+            activeMediaPackagesByKey.clear()
             activeBedtimeNotificationKeys.clear()
             locallyDismissedKeys.clear()
             publishSnapshotLocked(isConnected = false)
@@ -1959,6 +1983,7 @@ class VeilNotificationListener : NotificationListenerService() {
                     activeEntriesByKey.remove(key)
                     activeReplyableByKey.remove(key)
                     activeRawPackagesByKey.remove(key)
+                    activeMediaPackagesByKey.remove(key)
                     activeBedtimeNotificationKeys.remove(key)
                     publishSnapshotLocked(isConnected = activeInstance != null)
                 }
@@ -1974,6 +1999,11 @@ class VeilNotificationListener : NotificationListenerService() {
                     locallyDismissedKeys.remove(key)
                     if (!pkg.isNullOrBlank() && pkg != applicationContext.packageName) {
                         activeRawPackagesByKey[key] = pkg
+                    }
+                    if (!pkg.isNullOrBlank() && isTrackableMediaNotification(applicationContext, sbn)) {
+                        activeMediaPackagesByKey[key] = pkg
+                    } else {
+                        activeMediaPackagesByKey.remove(key)
                     }
                     if (isActiveBedtimeModeNotification(applicationContext, sbn)) {
                         activeBedtimeNotificationKeys.add(key)
@@ -2014,6 +2044,7 @@ class VeilNotificationListener : NotificationListenerService() {
                     activeEntriesByKey.remove(key)
                     activeReplyableByKey.remove(key)
                     activeRawPackagesByKey.remove(key)
+                    activeMediaPackagesByKey.remove(key)
                     activeBedtimeNotificationKeys.remove(key)
                 }
                 publishSnapshotLocked(isConnected = activeInstance != null)
@@ -2028,6 +2059,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 activeEntriesByKey.clear()
                 activeReplyableByKey.clear()
                 activeRawPackagesByKey.clear()
+                activeMediaPackagesByKey.clear()
                 activeBedtimeNotificationKeys.clear()
                 val activeKeys = HashSet<String>(currentActive.size)
                 currentActive.forEach { sbn ->
@@ -2047,6 +2079,9 @@ class VeilNotificationListener : NotificationListenerService() {
                         if (!sbnPkg.isNullOrBlank() && sbnPkg != applicationContext.packageName) {
                             activeRawPackagesByKey[sbnKey] = sbnPkg
                         }
+                        if (!sbnPkg.isNullOrBlank() && isTrackableMediaNotification(applicationContext, sbn)) {
+                            activeMediaPackagesByKey[sbnKey] = sbnPkg
+                        }
                         if (isActiveBedtimeModeNotification(applicationContext, sbn)) {
                             activeBedtimeNotificationKeys.add(sbnKey)
                         }
@@ -2065,6 +2100,7 @@ class VeilNotificationListener : NotificationListenerService() {
                 activeEntriesByKey.clear()
                 activeReplyableByKey.clear()
                 activeRawPackagesByKey.clear()
+                activeMediaPackagesByKey.clear()
                 activeBedtimeNotificationKeys.clear()
             }
             publishSnapshotLocked(isConnected = activeInstance != null)

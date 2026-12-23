@@ -805,7 +805,7 @@ class MainActivity : ComponentActivity() {
 
             val homeScreenAlpha by animateFloatAsState(
                 targetValue = if (state.isDrawerOpen) 0f else 1f,
-                animationSpec = tween(durationMillis = 160),
+                animationSpec = tween(durationMillis = 180),
                 label = "home_screen_drawer_alpha",
             )
 
@@ -1230,6 +1230,7 @@ class MainActivity : ComponentActivity() {
                             onOpenAppInfo = viewModel::openAppInfo,
                             onUninstallApp = viewModel::uninstallApp,
                             onClose = viewModel::goToHomeScreen,
+                            onExitAnimationComplete = viewModel::clearDrawerSearchAfterClose,
                         )
 
                         com.example.ui.screens.QuickSearchOverlay(
@@ -1267,11 +1268,13 @@ class MainActivity : ComponentActivity() {
                             },
                             onLaunchApp = viewModel::launchApp,
                             onClose = viewModel::closeQuickSearchOverlay,
+                            onExitAnimationComplete = viewModel::clearDrawerSearchAfterClose,
                         )
 
                         SettingsBottomSheet(
                             state = state,
                             onDismiss = viewModel::goToHomeScreen,
+                            onExitAnimationComplete = viewModel::clearSettingsTransientStateAfterClose,
                             onSetShowFolderLabels = viewModel::setShowFolderLabels,
                             onSetHideDesktopFolders = viewModel::setHideDesktopFolders,
                             onSetFolderPopupShowLabels = viewModel::setFolderPopupShowLabels,

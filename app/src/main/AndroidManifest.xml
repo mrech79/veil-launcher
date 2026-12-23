@@ -217,6 +217,15 @@
                 <action android:name="com.example.ACTION_SOLAR_SHUFFLE_TRANSITION" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".service.WeatherBootReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name="com.spotify.sdk.android.auth.browser.RedirectUriReceiverActivity"
             tools:node="remove" />

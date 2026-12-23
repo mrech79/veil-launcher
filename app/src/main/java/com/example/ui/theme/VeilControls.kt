@@ -676,7 +676,6 @@ fun Modifier.veilBottomHomeSwipeToDismiss(
     enabled: Boolean = true,
     onSwipeUpDismiss: () -> Unit,
 ): Modifier = composed {
-    if (!enabled) return@composed this
     val density = LocalDensity.current
     val navBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
     val gestureBottomPx = WindowInsets.systemGestures.getBottom(density).toFloat()
@@ -684,6 +683,7 @@ fun Modifier.veilBottomHomeSwipeToDismiss(
     val extraTopAllowancePx = with(density) { 16.dp.toPx() }
     val bottomZoneHeightPx = maxOf(navBottomPx, gestureBottomPx, fallbackZonePx) + extraTopAllowancePx
     val swipeThresholdPx = with(density) { 36.dp.toPx() }
+    val latestEnabled by rememberUpdatedState(enabled)
     val latestOnDismiss by rememberUpdatedState(onSwipeUpDismiss)
 
     this.pointerInput(bottomZoneHeightPx, swipeThresholdPx) {
@@ -692,6 +692,7 @@ fun Modifier.veilBottomHomeSwipeToDismiss(
                 requireUnconsumed = false,
                 pass = PointerEventPass.Initial,
             )
+            if (!latestEnabled) return@awaitEachGesture
             val widthPx = size.width.toFloat()
             val heightPx = size.height.toFloat()
             val inCenterBand = down.position.x in (widthPx * 0.18f)..(widthPx * 0.82f)
@@ -703,7 +704,7 @@ fun Modifier.veilBottomHomeSwipeToDismiss(
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
+                if (!change.pressed || !latestEnabled) break
                 val delta = change.position - change.previousPosition
                 totalDx += delta.x
                 totalDy += delta.y

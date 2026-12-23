@@ -102,6 +102,7 @@ import com.example.ui.theme.readAdaptiveContrastState
 import com.example.wallpaper.WallpaperBrightnessScorer
 import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -163,6 +164,7 @@ private data class InteractionState(
     val actionButtonMoveRequestTick: Int = 0,
     val shadeStage: Int = 0,
     val isNotificationAccessPromptDismissed: Boolean = false,
+    val isMediaPlayerAutoOpened: Boolean = false,
     val isMiniPlayerDismissed: Boolean = false,
     val dismissedMediaSignature: String? = null,
     val dismissedMediaGraceUntilElapsedMs: Long = 0L,
@@ -225,6 +227,7 @@ class LauncherViewModel(
 
     @Volatile
     private var lastWeatherFetchElapsedMs = 0L
+    private var weatherRefreshJob: Job? = null
 
     private val appContext = application.applicationContext
     private val appsRepository = InstalledAppsRepository(appContext)
@@ -241,7 +244,11 @@ class LauncherViewModel(
     private val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     private val weatherStateFlow = MutableStateFlow<WeatherState>(
-        if (weatherRepository.hasLocationPermission()) WeatherState.Loading else WeatherState.NeedsPermission,
+        if (!weatherRepository.hasLocationPermission()) {
+            WeatherState.NeedsPermission
+        } else {
+            weatherRepository.readCachedWeather()?.toWeatherState() ?: WeatherState.Loading
+        },
     )
     private val nextAlarmFlow = MutableStateFlow(readNextAlarmFormatted())
     private val hasNotificationAccessFlow = MutableStateFlow(
@@ -703,14 +710,19 @@ class LauncherViewModel(
             MediaPlaybackRepository.isQualifyingHomeMediaSession(
                 packageName = nativeSession.packageName,
                 playbackStateCode = nativeSession.playbackStateCode,
-                activeNotificationPackages = notificationSnapshot.activeNotificationPackages,
+                activeMediaNotificationPackages = notificationSnapshot.activeMediaNotificationPackages,
+                hasValidAudioPlayback = nativeSession.hasValidAudioPlayback,
             )
         ) {
             nativeSession.toMusicPlaybackState()
         } else {
             MusicPlaybackState()
         }
-        val musicPlayback = if (ui.isMiniPlayerDismissed) MusicPlaybackState() else rawMusicPlayback
+        val musicPlayback = if (ui.isMediaPlayerAutoOpened && !ui.isMiniPlayerDismissed) {
+            rawMusicPlayback
+        } else {
+            MusicPlaybackState()
+        }
 
         val appByKey = labeledApps.associateBy { it.componentKey }
         val activeUnread = if (prefs.showNotificationDots) {
@@ -1005,18 +1017,25 @@ class LauncherViewModel(
             }
         }
         viewModelScope.launch {
-            var wasPlaying = false
+            var wasStrictlyPlaying = false
             combine(
                 nativeSessionFlow,
                 VeilNotificationListener.snapshotFlow
-                    .map { it.activeNotificationPackages }
+                    .map { it.activeMediaNotificationPackages }
                     .distinctUntilChanged(),
-            ) { nativeSession, activeNotificationPackages ->
+            ) { nativeSession, activeMediaNotificationPackages ->
                 val isQualifying = nativeSession.hasBoundController &&
                     MediaPlaybackRepository.isQualifyingHomeMediaSession(
                         packageName = nativeSession.packageName,
                         playbackStateCode = nativeSession.playbackStateCode,
-                        activeNotificationPackages = activeNotificationPackages,
+                        activeMediaNotificationPackages = activeMediaNotificationPackages,
+                        hasValidAudioPlayback = nativeSession.hasValidAudioPlayback,
+                    )
+                val isAutoOpenPlaying = nativeSession.hasBoundController &&
+                    MediaPlaybackRepository.isAutoOpenPlayingSession(
+                        packageName = nativeSession.packageName,
+                        playbackStateCode = nativeSession.playbackStateCode,
+                        hasValidAudioPlayback = nativeSession.hasValidAudioPlayback,
                     )
                 val currentSig = if (isQualifying) {
                     buildMediaSessionSignature(
@@ -1027,25 +1046,28 @@ class LauncherViewModel(
                 } else {
                     null
                 }
-                Triple(isQualifying, isQualifying && nativeSession.isPlaying, currentSig)
-            }.distinctUntilChanged().collect { (isQualifying, isPlaying, currentSig) ->
+                Triple(isQualifying, isAutoOpenPlaying, currentSig)
+            }.distinctUntilChanged().collect { (isQualifying, isAutoOpenPlaying, currentSig) ->
                 val nowElapsed = SystemClock.elapsedRealtime()
                 interactionStateFlow.update { ui ->
                     val resolution = resolveMiniPlayerAutoRestore(
+                        isCurrentlyAutoOpened = ui.isMediaPlayerAutoOpened,
                         isCurrentlyDismissed = ui.isMiniPlayerDismissed,
                         dismissedSignature = ui.dismissedMediaSignature,
                         dismissedGraceUntilElapsedMs = ui.dismissedMediaGraceUntilElapsedMs,
-                        wasPlaying = wasPlaying,
+                        wasStrictlyPlaying = wasStrictlyPlaying,
                         isQualifyingSession = isQualifying,
-                        isPlaying = isPlaying,
+                        isStrictlyPlaying = isAutoOpenPlaying,
                         currentSignature = currentSig,
                         nowElapsedMs = nowElapsed,
                     )
-                    if (resolution.isMiniPlayerDismissed != ui.isMiniPlayerDismissed ||
+                    if (resolution.isMediaPlayerAutoOpened != ui.isMediaPlayerAutoOpened ||
+                        resolution.isMiniPlayerDismissed != ui.isMiniPlayerDismissed ||
                         (resolution.clearDismissedState &&
                             (ui.dismissedMediaSignature != null || ui.dismissedMediaGraceUntilElapsedMs != 0L))
                     ) {
                         ui.copy(
+                            isMediaPlayerAutoOpened = resolution.isMediaPlayerAutoOpened,
                             isMiniPlayerDismissed = resolution.isMiniPlayerDismissed,
                             dismissedMediaSignature = if (resolution.clearDismissedState) null else ui.dismissedMediaSignature,
                             dismissedMediaGraceUntilElapsedMs = if (resolution.clearDismissedState) 0L else ui.dismissedMediaGraceUntilElapsedMs,
@@ -1054,13 +1076,44 @@ class LauncherViewModel(
                         ui
                     }
                 }
-                wasPlaying = isPlaying
+                wasStrictlyPlaying = isAutoOpenPlaying
+            }
+        }
+        viewModelScope.launch {
+            WeatherRepository.cachedWeatherFlow.collect { cachedRecord ->
+                if (cachedRecord == null || !weatherRepository.hasLocationPermission()) return@collect
+                val loaded = cachedRecord.toWeatherState()
+                val ageMs = (System.currentTimeMillis() - cachedRecord.fetchedAtWallMs).coerceAtLeast(0L)
+                val isFreshThisBoot = !WeatherRepository.isRecordStaleOrFromPreviousBoot(
+                    record = cachedRecord,
+                    maxAgeMs = WEATHER_REFRESH_INTERVAL_MS,
+                    currentBootCount = WeatherRepository.readCurrentBootCount(appContext),
+                )
+                if (isFreshThisBoot) {
+                    lastWeatherFetchElapsedMs = (SystemClock.elapsedRealtime() - ageMs).coerceAtLeast(1L)
+                }
+                if (weatherStateFlow.value != loaded) {
+                    weatherStateFlow.value = loaded
+                    syncDynamicWallpaperWithWeather(loaded)
+                }
             }
         }
         refreshAdaptiveContrast()
         checkSolarWindowShuffle()
         if (weatherRepository.hasLocationPermission()) {
-            refreshWeather()
+            val cached = weatherRepository.readCachedWeather()
+            if (cached != null && weatherStateFlow.value !is WeatherState.Loaded) {
+                weatherStateFlow.value = cached.toWeatherState()
+            }
+            if (weatherRepository.isCachedWeatherStaleOrFromPreviousBoot(WEATHER_REFRESH_INTERVAL_MS)) {
+                refreshWeather(silentIfLoaded = cached != null)
+            } else if (cached != null) {
+                val ageMs = (System.currentTimeMillis() - cached.fetchedAtWallMs).coerceAtLeast(0L)
+                lastWeatherFetchElapsedMs = (SystemClock.elapsedRealtime() - ageMs).coerceAtLeast(1L)
+                viewModelScope.launch {
+                    syncDynamicWallpaperWithWeather(cached.toWeatherState())
+                }
+            }
         }
         if (contactsRepository.hasContactsPermission()) {
             refreshContacts()
@@ -1212,22 +1265,25 @@ class LauncherViewModel(
     fun loadSystemWidgetProviders(): List<SystemWidgetProviderUi> = widgetHost.loadInstalledProviders()
 
     fun refreshWeather(silentIfLoaded: Boolean = false) {
-        viewModelScope.launch {
-            if (!weatherRepository.hasLocationPermission()) {
-                weatherStateFlow.value = WeatherState.NeedsPermission
-                return@launch
-            }
+        if (!weatherRepository.hasLocationPermission()) {
+            weatherStateFlow.value = WeatherState.NeedsPermission
+            return
+        }
+        if (weatherRefreshJob?.isActive == true) {
+            return
+        }
+        weatherRefreshJob = viewModelScope.launch {
             val hadLoaded = weatherStateFlow.value is WeatherState.Loaded
             if (!silentIfLoaded || !hadLoaded) {
                 weatherStateFlow.value = WeatherState.Loading
             }
             val fetched = weatherRepository.fetchCurrentWeather()
-            lastWeatherFetchElapsedMs = SystemClock.elapsedRealtime()
-            if (fetched is WeatherState.Loaded || !hadLoaded) {
-                weatherStateFlow.value = fetched
-            }
             if (fetched is WeatherState.Loaded) {
+                lastWeatherFetchElapsedMs = SystemClock.elapsedRealtime()
+                weatherStateFlow.value = fetched
                 syncDynamicWallpaperWithWeather(fetched)
+            } else if (!hadLoaded) {
+                weatherStateFlow.value = fetched
             }
         }
     }
@@ -1295,8 +1351,11 @@ class LauncherViewModel(
 
     fun refreshWeatherIfStale() {
         if (!weatherRepository.hasLocationPermission()) return
+        if (weatherRefreshJob?.isActive == true) return
         val elapsedSinceFetch = SystemClock.elapsedRealtime() - lastWeatherFetchElapsedMs
-        if (lastWeatherFetchElapsedMs == 0L || elapsedSinceFetch >= WEATHER_REFRESH_INTERVAL_MS) {
+        val isStaleInMemory = lastWeatherFetchElapsedMs == 0L || elapsedSinceFetch >= WEATHER_REFRESH_INTERVAL_MS
+        val isStaleInCache = weatherRepository.isCachedWeatherStaleOrFromPreviousBoot(WEATHER_REFRESH_INTERVAL_MS)
+        if (isStaleInMemory || isStaleInCache) {
             refreshWeather(silentIfLoaded = true)
         }
     }
@@ -1375,12 +1434,10 @@ class LauncherViewModel(
                 it.copy(statusMessage = appContext.getString(R.string.error_launch_app, app.label))
             }
         } else {
-            placePredictionsFlow.value = emptyList()
             interactionStateFlow.update {
                 it.copy(
                     isDrawerOpen = false,
                     isQuickSearchOpen = false,
-                    drawerSearchQuery = "",
                 )
             }
         }
@@ -1434,6 +1491,7 @@ class LauncherViewModel(
         val sig = buildMediaSessionSignature(pkg, title, artist)
         interactionStateFlow.update {
             it.copy(
+                isMediaPlayerAutoOpened = false,
                 isMiniPlayerDismissed = true,
                 dismissedMediaSignature = sig,
                 dismissedMediaGraceUntilElapsedMs = 0L,
@@ -1451,6 +1509,7 @@ class LauncherViewModel(
         val sig = buildMediaSessionSignature(pkg, title, artist)
         interactionStateFlow.update {
             it.copy(
+                isMediaPlayerAutoOpened = false,
                 isMiniPlayerDismissed = true,
                 dismissedMediaSignature = sig,
                 dismissedMediaGraceUntilElapsedMs = SystemClock.elapsedRealtime() + 1_500L,
@@ -1462,15 +1521,13 @@ class LauncherViewModel(
     fun onLauncherResumed() {
         mediaPlaybackRepository.refreshSessions()
         val snap = nativeSessionFlow.value
-        val activeNotificationPackages = VeilNotificationListener.snapshotFlow.value.activeNotificationPackages
-        val isQualifyingPlaying = snap.hasBoundController &&
-            snap.isPlaying &&
-            MediaPlaybackRepository.isQualifyingHomeMediaSession(
+        val isAutoOpenPlaying = snap.hasBoundController &&
+            MediaPlaybackRepository.isAutoOpenPlayingSession(
                 packageName = snap.packageName,
                 playbackStateCode = snap.playbackStateCode,
-                activeNotificationPackages = activeNotificationPackages,
+                hasValidAudioPlayback = snap.hasValidAudioPlayback,
             )
-        val currentSig = if (isQualifyingPlaying) {
+        val currentSig = if (isAutoOpenPlaying) {
             buildMediaSessionSignature(
                 packageName = snap.packageName,
                 title = snap.title,
@@ -1481,16 +1538,18 @@ class LauncherViewModel(
         }
         val nowElapsed = SystemClock.elapsedRealtime()
         interactionStateFlow.update { ui ->
-            val shouldRestore = shouldRestoreMiniPlayerOnResume(
+            val shouldOpen = shouldRestoreMiniPlayerOnResume(
+                isCurrentlyAutoOpened = ui.isMediaPlayerAutoOpened,
                 isCurrentlyDismissed = ui.isMiniPlayerDismissed,
                 dismissedSignature = ui.dismissedMediaSignature,
                 dismissedGraceUntilElapsedMs = ui.dismissedMediaGraceUntilElapsedMs,
-                isQualifyingPlaying = isQualifyingPlaying,
+                isStrictlyPlaying = isAutoOpenPlaying,
                 currentSignature = currentSig,
                 nowElapsedMs = nowElapsed,
             )
-            if (shouldRestore) {
+            if (shouldOpen) {
                 ui.copy(
+                    isMediaPlayerAutoOpened = true,
                     isMiniPlayerDismissed = false,
                     dismissedMediaSignature = null,
                     dismissedMediaGraceUntilElapsedMs = 0L,
@@ -1677,10 +1736,12 @@ class LauncherViewModel(
     }
 
     fun openDrawer() {
+        placePredictionsFlow.value = emptyList()
         interactionStateFlow.update {
             it.copy(
                 isDrawerOpen = true,
                 isQuickSearchOpen = false,
+                drawerSearchQuery = "",
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
                 editingWidgetSettingsTarget = null,
@@ -1696,9 +1757,24 @@ class LauncherViewModel(
     }
 
     fun closeDrawer() {
-        placePredictionsFlow.value = emptyList()
         interactionStateFlow.update {
-            it.copy(isDrawerOpen = false, drawerSearchQuery = "")
+            it.copy(isDrawerOpen = false)
+        }
+    }
+
+    fun clearDrawerSearchAfterClose() {
+        val current = interactionStateFlow.value
+        if (!current.isDrawerOpen && !current.isQuickSearchOpen) {
+            placePredictionsFlow.value = emptyList()
+            if (current.drawerSearchQuery.isNotEmpty()) {
+                interactionStateFlow.update {
+                    if (!it.isDrawerOpen && !it.isQuickSearchOpen) {
+                        it.copy(drawerSearchQuery = "")
+                    } else {
+                        it
+                    }
+                }
+            }
         }
     }
 
@@ -1725,9 +1801,8 @@ class LauncherViewModel(
     }
 
     fun closeQuickSearchOverlay() {
-        placePredictionsFlow.value = emptyList()
         interactionStateFlow.update {
-            it.copy(isQuickSearchOpen = false, drawerSearchQuery = "")
+            it.copy(isQuickSearchOpen = false)
         }
     }
 
@@ -1756,12 +1831,10 @@ class LauncherViewModel(
     }
 
     fun goToHomeScreen() {
-        placePredictionsFlow.value = emptyList()
         interactionStateFlow.update {
             it.copy(
                 isDrawerOpen = false,
                 isQuickSearchOpen = false,
-                drawerSearchQuery = "",
                 isSettingsOpen = false,
                 isClockSettingsOpen = false,
                 editingWidgetSettingsTarget = null,
@@ -1841,8 +1914,17 @@ class LauncherViewModel(
         interactionStateFlow.update {
             it.copy(
                 isSettingsOpen = false,
-                settingsTargetGroupId = null,
             )
+        }
+    }
+
+    fun clearSettingsTransientStateAfterClose() {
+        interactionStateFlow.update {
+            if (!it.isSettingsOpen && it.settingsTargetGroupId != null) {
+                it.copy(settingsTargetGroupId = null)
+            } else {
+                it
+            }
         }
     }
 
@@ -5278,57 +5360,86 @@ internal fun buildMediaSessionSignature(
 }
 
 internal data class MiniPlayerAutoRestoreResult(
+    val isMediaPlayerAutoOpened: Boolean,
     val isMiniPlayerDismissed: Boolean,
     val clearDismissedState: Boolean,
 )
 
 internal fun resolveMiniPlayerAutoRestore(
+    isCurrentlyAutoOpened: Boolean,
     isCurrentlyDismissed: Boolean,
     dismissedSignature: String?,
     dismissedGraceUntilElapsedMs: Long,
-    wasPlaying: Boolean,
+    wasStrictlyPlaying: Boolean,
     isQualifyingSession: Boolean,
-    isPlaying: Boolean,
+    isStrictlyPlaying: Boolean,
     currentSignature: String?,
     nowElapsedMs: Long,
 ): MiniPlayerAutoRestoreResult {
-    if (!isCurrentlyDismissed) {
+    // If no qualifying media session exists anymore, close cleanly and clear stale dismiss state.
+    if (!isQualifyingSession || currentSignature == null) {
         return MiniPlayerAutoRestoreResult(
+            isMediaPlayerAutoOpened = false,
             isMiniPlayerDismissed = false,
             clearDismissedState = dismissedSignature != null || dismissedGraceUntilElapsedMs != 0L,
         )
     }
-    if (!isQualifyingSession || currentSignature == null) {
+
+    val inGraceWindow = nowElapsedMs < dismissedGraceUntilElapsedMs
+
+    // If the player is already open and not dismissed, keep it open while the qualifying
+    // session stays active (including when paused by the user while a media notification exists).
+    if (isCurrentlyAutoOpened && !isCurrentlyDismissed) {
         return MiniPlayerAutoRestoreResult(
-            isMiniPlayerDismissed = true,
+            isMediaPlayerAutoOpened = true,
+            isMiniPlayerDismissed = false,
+            clearDismissedState = dismissedSignature != null || dismissedGraceUntilElapsedMs != 0L,
+        )
+    }
+
+    // Strict auto-open gate: when closed or dismissed, ONLY open on a transition to
+    // PlaybackState.STATE_PLAYING with valid audio/media playback (or track/source change while playing).
+    if (!isStrictlyPlaying) {
+        return MiniPlayerAutoRestoreResult(
+            isMediaPlayerAutoOpened = false,
+            isMiniPlayerDismissed = isCurrentlyDismissed,
             clearDismissedState = false,
         )
     }
-    val inGraceWindow = nowElapsedMs < dismissedGraceUntilElapsedMs
-    val playbackStarted = !wasPlaying && isPlaying && (!inGraceWindow || currentSignature != dismissedSignature)
-    val trackOrSourceChanged = isPlaying && dismissedSignature != null && currentSignature != dismissedSignature
+
+    val isSameDismissedSession = isCurrentlyDismissed &&
+        dismissedSignature != null &&
+        currentSignature == dismissedSignature
+    val playbackStarted = !wasStrictlyPlaying && (!isCurrentlyDismissed || !inGraceWindow || !isSameDismissedSession)
+    val trackOrSourceChanged = dismissedSignature != null && currentSignature != dismissedSignature
+
     return if (playbackStarted || trackOrSourceChanged) {
         MiniPlayerAutoRestoreResult(
+            isMediaPlayerAutoOpened = true,
             isMiniPlayerDismissed = false,
             clearDismissedState = true,
         )
     } else {
         MiniPlayerAutoRestoreResult(
-            isMiniPlayerDismissed = true,
+            isMediaPlayerAutoOpened = false,
+            isMiniPlayerDismissed = isCurrentlyDismissed,
             clearDismissedState = false,
         )
     }
 }
 
 internal fun shouldRestoreMiniPlayerOnResume(
+    isCurrentlyAutoOpened: Boolean,
     isCurrentlyDismissed: Boolean,
     dismissedSignature: String?,
     dismissedGraceUntilElapsedMs: Long,
-    isQualifyingPlaying: Boolean,
+    isStrictlyPlaying: Boolean,
     currentSignature: String?,
     nowElapsedMs: Long,
 ): Boolean {
-    if (!isCurrentlyDismissed || !isQualifyingPlaying) return false
+    if (!isStrictlyPlaying || currentSignature == null) return false
+    if (isCurrentlyAutoOpened && !isCurrentlyDismissed) return false
+    if (!isCurrentlyDismissed) return true
     val inGraceWindow = nowElapsedMs < dismissedGraceUntilElapsedMs
     val isSameDismissedSession = dismissedSignature == null || currentSignature == dismissedSignature
     return !inGraceWindow || !isSameDismissedSession

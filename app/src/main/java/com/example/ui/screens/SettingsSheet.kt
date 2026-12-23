@@ -13,9 +13,10 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -263,6 +264,7 @@ private fun matchesFilter(query: String, vararg terms: String): Boolean {
 fun SettingsBottomSheet(
     state: LauncherUiState,
     onDismiss: () -> Unit,
+    onExitAnimationComplete: () -> Unit = {},
     onSetShowFolderLabels: (Boolean) -> Unit,
     onSetHideDesktopFolders: (Boolean) -> Unit = {},
     onSetFolderPopupShowLabels: (Boolean) -> Unit = {},
@@ -343,12 +345,18 @@ fun SettingsBottomSheet(
     }
     val swipeUpThresholdPx = with(density) { 48.dp.toPx() }
     val handleDismissThresholdPx = with(density) { 44.dp.toPx() }
-    var isDismissing by remember(state.isSettingsOpen) { mutableStateOf(false) }
-    var swipeDismissInFlight by remember(state.isSettingsOpen) { mutableStateOf(false) }
+    val visibilityState = remember { MutableTransitionState(false) }
+    visibilityState.targetState = state.isSettingsOpen
+    val isTransitionMounted = visibilityState.currentState || visibilityState.targetState
+    var wasTransitionVisible by remember { mutableStateOf(false) }
+
+    var isDismissing by remember { mutableStateOf(false) }
+    var swipeDismissInFlight by remember { mutableStateOf(false) }
     var subDialog by remember { mutableStateOf<SettingsSubDialog?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var expandedGroups by remember { mutableStateOf(emptySet<String>()) }
     val actionButtonBringIntoView = remember { BringIntoViewRequester() }
+    val latestOnExitComplete by rememberUpdatedState(onExitAnimationComplete)
 
     val requestDismiss: () -> Unit = {
         if (state.isSettingsOpen && !isDismissing) {
@@ -373,17 +381,33 @@ fun SettingsBottomSheet(
         onDismiss = requestDismiss,
     )
 
-    LaunchedEffect(state.isSettingsOpen, state.settingsTargetGroupId) {
-        if (!state.isSettingsOpen) {
+    // Clear transient settings content state ONLY after the exit transition finishes completely,
+    // preventing a 1-frame snap/flash of unfiltered content while the sheet is fading out.
+    LaunchedEffect(visibilityState.currentState, visibilityState.targetState, visibilityState.isIdle) {
+        if (visibilityState.currentState || visibilityState.targetState) {
+            wasTransitionVisible = true
+        } else if (visibilityState.isIdle && wasTransitionVisible) {
+            wasTransitionVisible = false
             subDialog = null
             searchQuery = ""
-        } else if (state.settingsTargetGroupId != null) {
+            isDismissing = false
+            swipeDismissInFlight = false
+            latestOnExitComplete()
+        }
+    }
+
+    LaunchedEffect(state.isSettingsOpen, state.settingsTargetGroupId) {
+        if (state.isSettingsOpen) {
+            isDismissing = false
+            swipeDismissInFlight = false
             val target = state.settingsTargetGroupId
-            searchQuery = ""
-            expandedGroups = expandedGroups + target
-            if (target == SettingsGroupId.ACTION_BUTTON) {
-                delay(240L)
-                runCatching { actionButtonBringIntoView.bringIntoView() }
+            if (target != null) {
+                searchQuery = ""
+                expandedGroups = expandedGroups + target
+                if (target == SettingsGroupId.ACTION_BUTTON) {
+                    delay(240L)
+                    runCatching { actionButtonBringIntoView.bringIntoView() }
+                }
             }
         }
     }
@@ -451,8 +475,8 @@ fun SettingsBottomSheet(
             },
         )
     }
-    DisposableEffect(context, userManager, state.isSettingsOpen) {
-        if (userManager == null || !state.isSettingsOpen) {
+    DisposableEffect(context, userManager, isTransitionMounted) {
+        if (userManager == null || !isTransitionMounted) {
             onDispose { }
         } else {
             fun syncWorkState() {
@@ -934,9 +958,13 @@ fun SettingsBottomSheet(
     val sheetCornerDp = veilTheme.shape.largeCornerDp.dp
     val sheetShape = RoundedCornerShape(topStart = sheetCornerDp, topEnd = sheetCornerDp)
     AnimatedVisibility(
-        visible = state.isSettingsOpen,
-        enter = EnterTransition.None,
-        exit = ExitTransition.None,
+        visibleState = visibilityState,
+        enter = fadeIn(
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        ),
+        exit = fadeOut(
+            animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing),
+        ),
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(
@@ -956,10 +984,6 @@ fun SettingsBottomSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .animateEnterExit(
-                        enter = fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
-                        exit = fadeOut(animationSpec = tween(160)),
-                    )
                     .background(Color.Black.copy(alpha = 0.52f))
                     .clickable(
                         enabled = state.isSettingsOpen && !isDismissing && !swipeDismissInFlight,
@@ -984,11 +1008,11 @@ fun SettingsBottomSheet(
                         enter = slideInVertically(
                             initialOffsetY = { it },
                             animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
-                        ) + fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
+                        ),
                         exit = slideOutVertically(
                             targetOffsetY = { it / 4 },
-                            animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-                        ) + fadeOut(animationSpec = tween(160)),
+                            animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing),
+                        ),
                     ),
             ) {
                 CompositionLocalProvider(LocalContentColor provides sheetVisuals.effectiveContentColor) {
@@ -2939,9 +2963,9 @@ private fun SettingsAccordionCard(
             AnimatedVisibility(
                 visible = expanded,
                 enter = expandVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
-                    fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
-                exit = shrinkVertically(animationSpec = veilTheme.motion.fluid.toAnimationSpec()) +
-                    fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+                    fadeIn(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)),
+                exit = shrinkVertically(animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)) +
+                    fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing)),
             ) {
                 Column(
                     modifier = Modifier
