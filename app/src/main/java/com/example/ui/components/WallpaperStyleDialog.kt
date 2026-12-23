@@ -393,7 +393,7 @@ fun WallpaperStyleDialog(
                         }
 
                         IconButton(
-                            onClick = requestGestureDismiss,
+                            onClick = requestDismiss,
                             modifier = Modifier.testTag("wallpaper_style_close_btn"),
                         ) {
                             Icon(
