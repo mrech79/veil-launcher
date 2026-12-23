@@ -65,7 +65,7 @@ import java.util.Calendar
 import java.util.Locale
 
 private fun lerpCombinedWeatherAlpha(start: Float, stop: Float, fraction: Float): Float =
-    start + (stop - start) * fraction.coerceIn(0f, 1f)
+    (start + (stop - start) * fraction.safeCoerceIn(0f, 1f)).safeCoerceIn(0f, 1f)
 
 /**
  * Combined "Current + 3-Day Weather" side-by-side widget with NO date, time, battery, or city row.
@@ -125,12 +125,12 @@ fun CurrentAndThreeDayWeatherWidget(
         }
     }
 
-    val glassFraction = glassOpacity.coerceIn(
+    val glassFraction = glassOpacity.safeCoerceIn(
         ClockWidgetDefaults.MIN_GLASS_OPACITY,
         ClockWidgetDefaults.MAX_GLASS_OPACITY,
     )
     val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
-    val safeScale = scale.coerceIn(0.45f, 1.35f)
+    val outerSafeScale = scale.safeWidgetScale(default = 1.0f, min = 0.45f, max = 1.35f)
 
     val cardBase = remember(isNightMode, wallpaperTint) {
         if (isNightMode) {
@@ -201,7 +201,9 @@ fun CurrentAndThreeDayWeatherWidget(
         resolveNextFourForecastDays(Calendar.getInstance(), locale).take(3)
     }
 
-    val cardShape = RoundedCornerShape(if (compact) 14.dp else (18f * safeScale).dp)
+    val cardShape = RoundedCornerShape(
+        if (compact) 14.dp else (18f * outerSafeScale).safePositiveDp(default = 18f, min = 4f, max = 40f),
+    )
     val borderColor = if (isNightMode) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.28f)
     val cardSurfaceModifier = when {
         isTransparent -> Modifier.background(Color.Transparent)
@@ -223,10 +225,12 @@ fun CurrentAndThreeDayWeatherWidget(
         else -> stringResource(R.string.widget_builtin_current_three_day_weather)
     }
 
+    val safeAssignedHeight = assignedHeightDp?.takeIf { it.value.isFinite() && it >= 1.dp }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (assignedHeightDp != null) Modifier.height(assignedHeightDp) else Modifier)
+            .then(if (safeAssignedHeight != null) Modifier.height(safeAssignedHeight) else Modifier)
             .onGloballyPositioned { coords ->
                 widgetBoundsInRoot = coords.boundsInRoot()
             }
@@ -246,39 +250,42 @@ fun CurrentAndThreeDayWeatherWidget(
             .semantics { contentDescription = actionDescription }
             .testTag("current_three_day_weather_widget"),
     ) {
-        val isTight = compact || maxWidth < 300.dp
+        val safeMaxWidth = maxWidth.safePositive(minDp = 1.dp, maxDp = 2000.dp)
+        val isTight = compact || safeMaxWidth < 300.dp
 
         // Bound the shared Row to the widget's exact assigned height when explicitly resized,
         // or to IntrinsicSize.Min so loose parent bounds (e.g. full-screen Box) never stretch
         // the 3-day forecast column away from the current weather block.
-        val hasExactAssignedHeight = assignedHeightDp != null ||
+        val hasExactAssignedHeight = safeAssignedHeight != null ||
             (constraints.hasBoundedHeight && constraints.minHeight == constraints.maxHeight && constraints.maxHeight > 0)
         val safeScale = if (compact) {
-            scale.coerceIn(0.45f, 1.35f)
+            scale.safeWidgetScale(default = 1.0f, min = 0.45f, max = 1.35f)
         } else {
             computeResponsiveWidgetScale(
-                maxWidth = maxWidth,
-                maxHeight = assignedHeightDp ?: maxHeight,
+                maxWidth = safeMaxWidth,
+                maxHeight = safeAssignedHeight ?: maxHeight,
                 hasBoundedHeight = hasExactAssignedHeight,
                 baselineWidthDp = 352f,
                 baselineHeightDp = 126f,
                 userFontScale = scale,
             )
         }
-        val padScale = safeScale.coerceIn(0.66f, 1.32f)
-        val outerHPad = if (isTight) (10f * padScale).dp else (14f * padScale).dp
-        val outerVPad = if (isTight) (6f * padScale).dp else (8f * padScale).dp
-        val columnGap = if (isTight) (10f * padScale).dp else (14f * padScale).dp
+        val padScale = safeScale.safeWidgetScale(default = 1.0f, min = 0.66f, max = 1.32f)
+        val outerHPad = ((if (isTight) 10f else 14f) * padScale).safePositiveDp(min = 3f, max = 40f)
+        val outerVPad = ((if (isTight) 6f else 8f) * padScale).safePositiveDp(min = 2f, max = 32f)
+        val columnGap = ((if (isTight) 10f else 14f) * padScale).safePositiveDp(min = 3f, max = 40f)
 
-        val currentTempSp = (if (isTight) 32f else 42f) * safeScale
-        val heroIconSize = ((if (isTight) 40f else 48f) * safeScale.coerceIn(0.66f, 1.42f)).dp
-        val conditionSp = (if (isTight) 12.5f else 14.5f) * safeScale
-        val todayHighLowSp = (if (isTight) 11.5f else 13f) * safeScale
+        val currentTempSp = ((if (isTight) 32f else 42f) * safeScale).safeCoerceIn(12f, 140f)
+        val heroIconSize = ((if (isTight) 40f else 48f) * safeScale.safeWidgetScale(min = 0.66f, max = 1.42f))
+            .safePositiveDp(min = 18f, max = 128f)
+        val conditionSp = ((if (isTight) 12.5f else 14.5f) * safeScale).safeCoerceIn(7f, 48f)
+        val todayHighLowSp = ((if (isTight) 11.5f else 13f) * safeScale).safeCoerceIn(6.5f, 40f)
 
-        val daySp = (if (isTight) 11.5f else 13.5f) * safeScale
-        val forecastIconSize = ((if (isTight) 22f else 27f) * safeScale.coerceIn(0.66f, 1.42f)).dp
-        val forecastHighLowSp = (if (isTight) 11f else 13f) * safeScale
-        val precipSp = (if (isTight) 10.5f else 12f) * safeScale
+        val daySp = ((if (isTight) 11.5f else 13.5f) * safeScale).safeCoerceIn(6.5f, 40f)
+        val forecastIconSize = ((if (isTight) 22f else 27f) * safeScale.safeWidgetScale(min = 0.66f, max = 1.42f))
+            .safePositiveDp(min = 12f, max = 72f)
+        val forecastHighLowSp = ((if (isTight) 11f else 13f) * safeScale).safeCoerceIn(6.5f, 40f)
+        val precipSp = ((if (isTight) 10.5f else 12f) * safeScale).safeCoerceIn(6.5f, 38f)
 
         val rowHeightModifier = if (hasExactAssignedHeight) {
             Modifier.fillMaxHeight()

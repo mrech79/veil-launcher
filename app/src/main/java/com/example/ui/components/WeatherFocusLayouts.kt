@@ -66,7 +66,8 @@ internal fun WeatherFocusUvPrecipRow(
     val uvNumberStr = uvValue?.roundToInt()?.toString() ?: "--"
     val uvText = stringResource(R.string.weather_focus_uv_label, uvNumberStr)
     val precipText = precipValue?.let { "$it%" } ?: "--%"
-    val iconSize = (fontSizeSp * 1.05f).dp.coerceIn(9.dp, 18.dp)
+    val safeFontSp = fontSizeSp.safePositiveSp(default = 11f, min = 6.5f, max = 48f).value
+    val iconSize = (safeFontSp * 1.05f).safePositiveDp(default = 12f, min = 8f, max = 24f)
     val precipAccent = tokens.adaptiveAccentColor
 
     Row(
@@ -83,8 +84,8 @@ internal fun WeatherFocusUvPrecipRow(
                     FontWeight.SemiBold,
                     globalWeight,
                 ),
-                fontSize = fontSizeSp.sp,
-                lineHeight = (fontSizeSp * 1.2f).sp,
+                fontSize = safeFontSp.sp,
+                lineHeight = (safeFontSp * 1.2f).sp,
                 shadow = tokens.secondaryTextShadow,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),
@@ -102,8 +103,8 @@ internal fun WeatherFocusUvPrecipRow(
                     FontWeight.Medium,
                     globalWeight,
                 ),
-                fontSize = fontSizeSp.sp,
-                lineHeight = (fontSizeSp * 1.2f).sp,
+                fontSize = safeFontSp.sp,
+                lineHeight = (safeFontSp * 1.2f).sp,
                 shadow = tokens.mutedTextShadow,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),
@@ -120,7 +121,7 @@ internal fun WeatherFocusUvPrecipRow(
             shadowColor = tokens.accentDropShadowColor,
             blurRadius = 5.dp,
         )
-        Spacer(modifier = Modifier.width((fontSizeSp * 0.16f).dp))
+        Spacer(modifier = Modifier.width((safeFontSp * 0.16f).safePositiveDp(default = 2f, min = 0.5f, max = 12f)))
         Text(
             text = precipText,
             style = MaterialTheme.typography.labelMedium.copy(
@@ -129,8 +130,8 @@ internal fun WeatherFocusUvPrecipRow(
                     FontWeight.SemiBold,
                     globalWeight = globalWeight,
                 ),
-                fontSize = fontSizeSp.sp,
-                lineHeight = (fontSizeSp * 1.2f).sp,
+                fontSize = safeFontSp.sp,
+                lineHeight = (safeFontSp * 1.2f).sp,
                 shadow = tokens.accentTextShadow,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),
@@ -179,18 +180,21 @@ internal fun WeatherFocusThreeDaySection(
         resolveNextFourForecastDays(Calendar.getInstance(), locale).take(3)
     }
 
-    val padScale = safeScale.coerceIn(0.66f, 1.32f)
-    val columnGap = if (isTight) (8f * padScale).dp else (10f * padScale).dp
-    val currentTempSp = (if (isTight) 32f else 42f) * safeScale
-    val heroIconSize = ((if (isTight) 40f else 48f) * safeScale.coerceIn(0.66f, 1.42f)).dp
-    val conditionSp = (if (isTight) 12f else 14f) * safeScale
-    val todayHighLowSp = (if (isTight) 11f else 12.5f) * safeScale
-    val uvPrecipSp = (if (isTight) 10.5f else 12f) * safeScale
+    val resolvedScale = safeScale.safeWidgetScale(default = 1.0f, min = 0.35f, max = 3.0f)
+    val padScale = resolvedScale.safeWidgetScale(default = 1.0f, min = 0.66f, max = 1.32f)
+    val columnGap = ((if (isTight) 8f else 10f) * padScale).safePositiveDp(min = 2f, max = 32f)
+    val currentTempSp = ((if (isTight) 32f else 42f) * resolvedScale).safeCoerceIn(12f, 140f)
+    val heroIconSize = ((if (isTight) 40f else 48f) * resolvedScale.safeWidgetScale(min = 0.66f, max = 1.42f))
+        .safePositiveDp(min = 18f, max = 128f)
+    val conditionSp = ((if (isTight) 12f else 14f) * resolvedScale).safeCoerceIn(7f, 44f)
+    val todayHighLowSp = ((if (isTight) 11f else 12.5f) * resolvedScale).safeCoerceIn(6.5f, 40f)
+    val uvPrecipSp = ((if (isTight) 10.5f else 12f) * resolvedScale).safeCoerceIn(6.5f, 38f)
 
-    val daySp = (if (isTight) 11.5f else 13.5f) * safeScale
-    val forecastIconSize = ((if (isTight) 22f else 27f) * safeScale.coerceIn(0.66f, 1.42f)).dp
-    val forecastHighLowSp = (if (isTight) 11f else 13f) * safeScale
-    val precipSp = (if (isTight) 10.5f else 12f) * safeScale
+    val daySp = ((if (isTight) 11.5f else 13.5f) * resolvedScale).safeCoerceIn(6.5f, 40f)
+    val forecastIconSize = ((if (isTight) 22f else 27f) * resolvedScale.safeWidgetScale(min = 0.66f, max = 1.42f))
+        .safePositiveDp(min = 12f, max = 72f)
+    val forecastHighLowSp = ((if (isTight) 11f else 13f) * resolvedScale).safeCoerceIn(6.5f, 40f)
+    val precipSp = ((if (isTight) 10.5f else 12f) * resolvedScale).safeCoerceIn(6.5f, 38f)
 
     val rowHeightModifier = if (fillHeight) {
         Modifier.fillMaxHeight()
@@ -439,20 +443,23 @@ internal fun WeatherFocusFourDaySection(
         resolveNextFourForecastDays(Calendar.getInstance(), locale)
     }
 
-    val padScale = safeScale.coerceIn(0.68f, 1.32f)
+    val resolvedScale = safeScale.safeWidgetScale(default = 1.0f, min = 0.35f, max = 3.0f)
+    val padScale = resolvedScale.safeWidgetScale(default = 1.0f, min = 0.68f, max = 1.32f)
     val heroIconSize = if (isTight) {
-        (58f * safeScale.coerceIn(0.70f, 1.25f)).dp
+        (58f * resolvedScale.safeWidgetScale(min = 0.70f, max = 1.25f)).safePositiveDp(min = 24f, max = 144f)
     } else {
-        (94f * safeScale).dp.coerceIn(58.dp, 144.dp)
+        (94f * resolvedScale).safePositiveDp(min = 58f, max = 144f)
     }
-    val forecastIconSize = ((if (isTight) 22f else 30f) * safeScale.coerceIn(0.68f, 1.42f)).dp
+    val forecastIconSize = ((if (isTight) 22f else 30f) * resolvedScale.safeWidgetScale(min = 0.68f, max = 1.42f))
+        .safePositiveDp(min = 12f, max = 84f)
 
-    val tempFontSp = (if (isTight) 30f else 46f) * safeScale
-    val unitFontSp = (if (isTight) 14f else 21f) * safeScale
-    val conditionFontSp = (if (isTight) 12f else 15f) * safeScale
-    val cityFontSp = (if (isTight) 10.5f else 12.5f) * safeScale
-    val highLowSp = (if (isTight) 10.5f else 12.5f) * safeScale
-    val uvPrecipSp = (if (isTight) 10f else 12f) * safeScale
+    val tempFontSp = ((if (isTight) 30f else 46f) * resolvedScale).safeCoerceIn(12f, 140f)
+    val unitFontSp = ((if (isTight) 14f else 21f) * resolvedScale).safeCoerceIn(8f, 64f)
+    val conditionFontSp = ((if (isTight) 12f else 15f) * resolvedScale).safeCoerceIn(7f, 48f)
+    val cityFontSp = ((if (isTight) 10.5f else 12.5f) * resolvedScale).safeCoerceIn(7f, 40f)
+    val highLowSp = ((if (isTight) 10.5f else 12.5f) * resolvedScale).safeCoerceIn(7f, 40f)
+    val uvPrecipSp = ((if (isTight) 10f else 12f) * resolvedScale).safeCoerceIn(6.5f, 38f)
+    val dividerLabelSp = ((if (isTight) 8.5f else 10f) * resolvedScale).safeCoerceIn(6.5f, 32f)
 
     val unitSuffix = if (useFahrenheit) "F" else "C"
     val tempDisplayAnnotated = remember(
@@ -649,8 +656,8 @@ internal fun WeatherFocusFourDaySection(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = secondaryFont,
                     fontWeight = resolveSmartDesktopFontWeight(mutedInk, FontWeight.SemiBold, globalWeight),
-                    fontSize = ((if (isTight) 8.5f else 10f) * safeScale).sp,
-                    lineHeight = ((if (isTight) 8.5f else 10f) * safeScale * 1.24f).sp,
+                    fontSize = dividerLabelSp.sp,
+                    lineHeight = (dividerLabelSp * 1.24f).sp,
                     letterSpacing = 1.2.sp,
                     shadow = mutedShadow,
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -658,7 +665,7 @@ internal fun WeatherFocusFourDaySection(
                 color = mutedInk,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.padding(horizontal = ((if (isTight) 7f else 10f) * padScale).dp),
+                modifier = Modifier.padding(horizontal = ((if (isTight) 7f else 10f) * padScale).safePositiveDp(min = 2f, max = 32f)),
             )
             VeilAdaptiveDividerLine(
                 color = dividerColor,
@@ -693,9 +700,9 @@ internal fun WeatherFocusFourDaySection(
                         .weight(1f)
                         .testTag("weather_focus_four_day_col_$idx"),
                 ) {
-                    val dayAbbrSp = (if (isTight) 9f else 11f) * safeScale
-                    val dayHighSp = (if (isTight) 10.5f else 13f) * safeScale
-                    val dayLowSp = (if (isTight) 9f else 11f) * safeScale
+                    val dayAbbrSp = ((if (isTight) 9f else 11f) * resolvedScale).safeCoerceIn(6.5f, 36f)
+                    val dayHighSp = ((if (isTight) 10.5f else 13f) * resolvedScale).safeCoerceIn(7f, 42f)
+                    val dayLowSp = ((if (isTight) 9f else 11f) * resolvedScale).safeCoerceIn(6.5f, 36f)
                     Text(
                         text = dayAbbr,
                         style = MaterialTheme.typography.labelSmall.copy(

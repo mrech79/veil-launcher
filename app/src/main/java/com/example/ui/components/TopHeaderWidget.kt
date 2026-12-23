@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -222,11 +223,17 @@ fun FloatingGlassActionMenuPopup(
     val topSafeInsetPx = WindowInsets.statusBars
         .union(WindowInsets.displayCutout)
         .getTop(density)
-    val bottomSafeInsetPx = WindowInsets.navigationBars.getBottom(density)
-    val leftSafeInsetPx = WindowInsets.displayCutout.getLeft(density, androidx.compose.ui.unit.LayoutDirection.Ltr)
-    val rightSafeInsetPx = WindowInsets.displayCutout.getRight(density, androidx.compose.ui.unit.LayoutDirection.Ltr)
-    val topBufferPx = with(density) { 10.dp.roundToPx() }
-    val edgePadPx = with(density) { 12.dp.roundToPx() }
+        .coerceAtLeast(0)
+    val bottomSafeInsetPx = WindowInsets.navigationBars
+        .getBottom(density)
+        .coerceAtLeast(0)
+    val leftSafeInsetPx = WindowInsets.displayCutout
+        .getLeft(density, androidx.compose.ui.unit.LayoutDirection.Ltr)
+        .coerceAtLeast(0)
+    val rightSafeInsetPx = WindowInsets.displayCutout
+        .getRight(density, androidx.compose.ui.unit.LayoutDirection.Ltr)
+        .coerceAtLeast(0)
+    val edgePadPx = with(density) { 12.dp.roundToPx() }.coerceAtLeast(0)
     val positionProvider = remember(
         alignment,
         offset,
@@ -234,7 +241,6 @@ fun FloatingGlassActionMenuPopup(
         bottomSafeInsetPx,
         leftSafeInsetPx,
         rightSafeInsetPx,
-        topBufferPx,
         edgePadPx,
     ) {
         object : androidx.compose.ui.window.PopupPositionProvider {
@@ -249,17 +255,23 @@ fun FloatingGlassActionMenuPopup(
                     space = anchorBounds.size,
                     layoutDirection = layoutDirection,
                 )
+                val screenWidth = windowSize.width.coerceAtLeast(1)
+                val screenHeight = windowSize.height.coerceAtLeast(1)
+                val menuWidth = popupContentSize.width.coerceAtLeast(1)
+                val menuHeight = popupContentSize.height.coerceAtLeast(1)
+                val screenMaxX = (screenWidth - menuWidth).coerceAtLeast(0)
+                val screenMaxY = (screenHeight - menuHeight).coerceAtLeast(0)
                 val rawX = anchorBounds.left + aligned.x + offset.x
                 val rawY = anchorBounds.top + aligned.y + offset.y
-                val minX = leftSafeInsetPx + edgePadPx
-                val maxX = (windowSize.width - rightSafeInsetPx - edgePadPx - popupContentSize.width)
-                    .coerceAtLeast(minX)
-                val minY = topSafeInsetPx + topBufferPx
-                val maxY = (windowSize.height - bottomSafeInsetPx - edgePadPx - popupContentSize.height)
-                    .coerceAtLeast(minY)
+                val minX = (leftSafeInsetPx + edgePadPx).safeCoerceIn(0, screenMaxX)
+                val maxX = (screenWidth - rightSafeInsetPx - edgePadPx - menuWidth)
+                    .safeCoerceIn(minX, screenMaxX)
+                val minY = (topSafeInsetPx + edgePadPx).safeCoerceIn(0, screenMaxY)
+                val maxY = (screenHeight - bottomSafeInsetPx - edgePadPx - menuHeight)
+                    .safeCoerceIn(minY, screenMaxY)
                 return IntOffset(
-                    x = rawX.coerceIn(minX, maxX),
-                    y = rawY.coerceIn(minY, maxY),
+                    x = rawX.safeCoerceIn(minX, maxX).safeCoerceIn(0, screenMaxX),
+                    y = rawY.safeCoerceIn(minY, maxY).safeCoerceIn(0, screenMaxY),
                 )
             }
         }
@@ -471,39 +483,65 @@ fun BuiltInHeaderCard(
         resolveSmartDesktopTextShadow(clockPalette.openTextForeground)
     }
 
+    val safeCanvasMaxWidthDp = canvasMaxWidthDp.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 240f
+    val safeCanvasMaxHeightDp = canvasMaxHeightDp.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 240f
+    val safeCanvasMinYDp = canvasMinYDp.takeIf { it.isFinite() } ?: 0f
+
+    val isStackedOverlapHeader = showBuiltInClock &&
+        ClockStyleId.resolveActiveStyleId(clockStyleId) == ClockStyleId.STACKED_OVERLAP
+    val isVerticalStackedOverlapHeader = isStackedOverlapHeader &&
+        ClockOverlapLayout.normalize(clockOverlapLayout) == ClockOverlapLayout.VERTICAL
+    val headerMinWidthFraction = (if (isVerticalStackedOverlapHeader) {
+        WidgetSlotConfig.STACKED_OVERLAP_VERTICAL_MIN_WIDTH_FRACTION
+    } else {
+        WidgetSlotConfig.DEFAULT_MIN_WIDTH_FRACTION
+    }).safeCoerceIn(0.1f, 1.0f)
+
+    val initialMaxTopDp = (safeCanvasMaxHeightDp - 48f).coerceAtLeast(safeCanvasMinYDp)
+    val initialMaxXDp = (safeCanvasMaxWidthDp - 80f).coerceAtLeast(0f)
+
     var liveTopOffsetDp by remember {
-        mutableFloatStateOf(topOffsetDp.coerceIn(canvasMinYDp, (canvasMaxHeightDp - 48f).coerceAtLeast(24f)))
+        mutableFloatStateOf(topOffsetDp.safeCoerceIn(safeCanvasMinYDp, initialMaxTopDp))
     }
-    var liveOffsetXDp by remember { mutableFloatStateOf(builtInOffsetXDp) }
-    var liveFontScale by remember { mutableFloatStateOf(fontScale) }
-    var liveWidthFraction by remember { mutableFloatStateOf(builtInWidthFraction) }
+    var liveOffsetXDp by remember { mutableFloatStateOf(builtInOffsetXDp.safeCoerceIn(0f, initialMaxXDp)) }
+    var liveFontScale by remember {
+        mutableFloatStateOf(
+            fontScale.safeCoerceIn(
+                ClockWidgetDefaults.MIN_FONT_SCALE,
+                ClockWidgetDefaults.MAX_FONT_SCALE,
+            ),
+        )
+    }
+    var liveWidthFraction by remember {
+        mutableFloatStateOf(builtInWidthFraction.safeCoerceIn(headerMinWidthFraction, 1.0f))
+    }
     var isBuiltInDragging by remember { mutableStateOf(false) }
-    var measuredWidthDp by remember { mutableFloatStateOf(canvasMaxWidthDp.coerceAtLeast(160f)) }
+    var measuredWidthDp by remember { mutableFloatStateOf(safeCanvasMaxWidthDp.coerceAtLeast(1f)) }
     var measuredHeightDp by remember { mutableFloatStateOf(140f) }
 
     var showHoldMenu by remember { mutableStateOf(false) }
     var holdMenuFocusable by remember { mutableStateOf(false) }
     var suppressChildClicks by remember { mutableStateOf(false) }
 
-    val isStackedOverlapHeader = showBuiltInClock &&
-        ClockStyleId.resolveActiveStyleId(clockStyleId) == ClockStyleId.STACKED_OVERLAP
-    val isVerticalStackedOverlapHeader = isStackedOverlapHeader &&
-        ClockOverlapLayout.normalize(clockOverlapLayout) == ClockOverlapLayout.VERTICAL
-    val headerMinWidthFraction = if (isVerticalStackedOverlapHeader) {
-        WidgetSlotConfig.STACKED_OVERLAP_VERTICAL_MIN_WIDTH_FRACTION
-    } else {
-        WidgetSlotConfig.DEFAULT_MIN_WIDTH_FRACTION
-    }
-
-    LaunchedEffect(topOffsetDp, builtInOffsetXDp, fontScale, builtInWidthFraction, isBuiltInDragging, canvasMinYDp, headerMinWidthFraction) {
+    LaunchedEffect(
+        topOffsetDp,
+        builtInOffsetXDp,
+        fontScale,
+        builtInWidthFraction,
+        isBuiltInDragging,
+        safeCanvasMinYDp,
+        safeCanvasMaxWidthDp,
+        safeCanvasMaxHeightDp,
+        headerMinWidthFraction,
+    ) {
         if (!isBuiltInDragging) {
-            liveTopOffsetDp = topOffsetDp.coerceIn(canvasMinYDp, (canvasMaxHeightDp - 48f).coerceAtLeast(24f))
-            liveOffsetXDp = builtInOffsetXDp.coerceIn(0f, (canvasMaxWidthDp - 80f).coerceAtLeast(24f))
-            liveFontScale = fontScale.coerceIn(
+            liveTopOffsetDp = topOffsetDp.safeCoerceIn(safeCanvasMinYDp, (safeCanvasMaxHeightDp - 48f).coerceAtLeast(safeCanvasMinYDp))
+            liveOffsetXDp = builtInOffsetXDp.safeCoerceIn(0f, (safeCanvasMaxWidthDp - 80f).coerceAtLeast(0f))
+            liveFontScale = fontScale.safeCoerceIn(
                 ClockWidgetDefaults.MIN_FONT_SCALE,
                 ClockWidgetDefaults.MAX_FONT_SCALE,
             )
-            liveWidthFraction = builtInWidthFraction.coerceIn(headerMinWidthFraction, 1.0f)
+            liveWidthFraction = builtInWidthFraction.safeCoerceIn(headerMinWidthFraction, 1.0f)
         }
     }
 
@@ -533,6 +571,10 @@ fun BuiltInHeaderCard(
     val latestDragFinished by rememberUpdatedState(onItemDragFinished)
     val latestOnWidgetDragStart by rememberUpdatedState(onWidgetDragStart)
     val latestOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
+    val latestSafeCanvasMaxWidthDp by rememberUpdatedState(safeCanvasMaxWidthDp)
+    val latestSafeCanvasMaxHeightDp by rememberUpdatedState(safeCanvasMaxHeightDp)
+    val latestSafeCanvasMinYDp by rememberUpdatedState(safeCanvasMinYDp)
+    val latestHeaderMinWidthFraction by rememberUpdatedState(headerMinWidthFraction)
 
     DisposableEffect(BUILTIN_HEADER_WIDGET_KEY) {
         onDispose {
@@ -545,7 +587,7 @@ fun BuiltInHeaderCard(
         label = "builtin_header_edit_scale",
     )
 
-    val clampedScale = liveFontScale.coerceIn(
+    val clampedScale = liveFontScale.safeCoerceIn(
         ClockWidgetDefaults.MIN_FONT_SCALE,
         ClockWidgetDefaults.MAX_FONT_SCALE,
     )
@@ -553,7 +595,7 @@ fun BuiltInHeaderCard(
     val showAsStack = builtInStackable || builtInStackedPages.isNotEmpty()
     val latestHasMultiPageStack by rememberUpdatedState(showAsStack && builtInStackedPages.isNotEmpty())
     val pagerState = rememberPagerState(pageCount = { totalBuiltInPages })
-    val currentPageIndex = pagerState.currentPage.coerceIn(0, (totalBuiltInPages - 1).coerceAtLeast(0))
+    val currentPageIndex = pagerState.currentPage.safeCoerceIn(0, (totalBuiltInPages - 1).coerceAtLeast(0))
     val currentExtraPage = if (currentPageIndex > 0) {
         builtInStackedPages.getOrNull(currentPageIndex - 1)
     } else {
@@ -562,16 +604,21 @@ fun BuiltInHeaderCard(
     val hasCustomBuiltInLayout = topOffsetDp > 1f || abs(builtInOffsetXDp) > 1f ||
         builtInWidthFraction < 0.99f || abs(fontScale - 1.0f) > 0.02f
 
-    val targetWidth = (canvasMaxWidthDp * liveWidthFraction.coerceIn(headerMinWidthFraction, 1.0f)).coerceAtLeast(88f).dp
-    val maxCanvasX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
-    val maxCanvasY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
+    val minTargetWidthDp = minOf(88f, safeCanvasMaxWidthDp).coerceAtLeast(1f)
+    val maxTargetWidthDp = safeCanvasMaxWidthDp.coerceAtLeast(minTargetWidthDp)
+    val targetWidth = (safeCanvasMaxWidthDp * liveWidthFraction.safeCoerceIn(headerMinWidthFraction, 1.0f))
+        .safeCoerceIn(minTargetWidthDp, maxTargetWidthDp)
+        .coerceAtLeast(1f)
+        .dp
+    val maxCanvasX = (safeCanvasMaxWidthDp - measuredWidthDp.coerceAtLeast(1f)).coerceAtLeast(0f)
+    val maxCanvasY = (safeCanvasMaxHeightDp - measuredHeightDp.coerceAtLeast(1f)).coerceAtLeast(safeCanvasMinYDp)
 
     Box(
         modifier = modifier
             .offset {
                 IntOffset(
-                    x = with(density) { liveOffsetXDp.coerceIn(0f, maxCanvasX).dp.roundToPx() },
-                    y = with(density) { liveTopOffsetDp.coerceIn(canvasMinYDp, maxCanvasY).dp.roundToPx() },
+                    x = with(density) { liveOffsetXDp.safeCoerceIn(0f, maxCanvasX).dp.roundToPx() },
+                    y = with(density) { liveTopOffsetDp.safeCoerceIn(safeCanvasMinYDp, maxCanvasY).dp.roundToPx() },
                 )
             }
             .width(targetWidth)
@@ -581,14 +628,15 @@ fun BuiltInHeaderCard(
                 scaleY = builtInScaleAnim
             }
             .onSizeChanged { size ->
-                measuredWidthDp = size.width / density.density
-                measuredHeightDp = size.height / density.density
+                val safeDensity = density.density.coerceAtLeast(0.5f)
+                measuredWidthDp = (size.width / safeDensity).coerceAtLeast(1f)
+                measuredHeightDp = (size.height / safeDensity).coerceAtLeast(1f)
             }
             .onGloballyPositioned { coords ->
                 itemCoords = coords
                 headerBoundsInRoot = coords.boundsInRoot()
             }
-            .pointerInput(BUILTIN_HEADER_WIDGET_KEY, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
+            .pointerInput(BUILTIN_HEADER_WIDGET_KEY) {
                 fun toRoot(localPos: Offset): Offset =
                     latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
 
@@ -713,21 +761,27 @@ fun BuiltInHeaderCard(
                                     }
                                 }
                                 if (hasStartedDrag) {
-                                    val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
-                                    val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
-                                    val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
-                                        .coerceIn(0f, maxX)
-                                    val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
-                                        .coerceIn(canvasMinYDp, maxY)
+                                    val safeDensity = density.density.coerceAtLeast(0.5f)
+                                    val curWidthDp = measuredWidthDp.coerceAtLeast(1f)
+                                    val curHeightDp = measuredHeightDp.coerceAtLeast(1f)
+                                    val maxCanvasW = latestSafeCanvasMaxWidthDp
+                                    val maxCanvasH = latestSafeCanvasMaxHeightDp
+                                    val minCanvasY = latestSafeCanvasMinYDp
+                                    val maxX = (maxCanvasW - curWidthDp).coerceAtLeast(0f)
+                                    val maxY = (maxCanvasH - curHeightDp).coerceAtLeast(minCanvasY)
+                                    val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / safeDensity)
+                                        .safeCoerceIn(0f, maxX)
+                                    val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / safeDensity)
+                                        .safeCoerceIn(minCanvasY, maxY)
                                     val snapped = latestSnapDrag(
                                         BUILTIN_HEADER_WIDGET_KEY,
                                         rawXdp,
                                         rawYdp,
-                                        measuredWidthDp,
-                                        measuredHeightDp,
+                                        curWidthDp,
+                                        curHeightDp,
                                     )
-                                    liveOffsetXDp = snapped.x.coerceIn(0f, maxX)
-                                    liveTopOffsetDp = snapped.y.coerceIn(canvasMinYDp, maxY)
+                                    liveOffsetXDp = snapped.x.safeCoerceIn(0f, maxX)
+                                    liveTopOffsetDp = snapped.y.safeCoerceIn(minCanvasY, maxY)
                                 }
                             }
                         } finally {
@@ -832,7 +886,8 @@ fun BuiltInHeaderCard(
                             Spacer(modifier = Modifier.height(8.dp))
                         }
                         val secondaryFont = LocalGlobalFontFamily.current
-                        val weatherScale = clampedScale * LocalGlobalFontScale.current
+                        val weatherScale = (clampedScale * LocalGlobalFontScale.current.safeWidgetScale(default = 1f))
+                            .safeWidgetScale(default = 1f)
                         var weatherBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
                         val weatherTokens = rememberVeilWidgetAdaptiveTokens(
                             boundsInScreen = if (weatherBoundsInRoot != Rect.Zero) weatherBoundsInRoot else headerBoundsInRoot,
@@ -869,8 +924,8 @@ fun BuiltInHeaderCard(
                             val metaStyle = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = secondaryFont,
                                 fontWeight = resolveSmartDesktopFontWeight(matchedWeatherColor, FontWeight.Medium, LocalGlobalFontWeight.current),
-                                fontSize = (12f * weatherScale).sp,
-                                lineHeight = (16f * weatherScale).sp,
+                                fontSize = (12f * weatherScale).safePositiveSp(12f),
+                                lineHeight = (16f * weatherScale).safePositiveSp(16f),
                                 letterSpacing = 0.2.sp,
                                 shadow = weatherTokens.primaryTextShadow,
                             )
@@ -888,7 +943,7 @@ fun BuiltInHeaderCard(
                                         imageVector = widgetWeatherIconForCode(weatherState.weatherCode),
                                         contentDescription = stringResource(R.string.cd_weather_icon),
                                         tint = matchedWeatherColor,
-                                        iconSize = (15f * clampedScale).dp,
+                                        iconSize = (15f * clampedScale).safePositiveDp(15f, min = 6f),
                                         dropShadowEnabled = weatherTokens.isTransparentBacked,
                                         shadowColor = weatherTokens.iconDropShadowColor,
                                     )
@@ -911,7 +966,7 @@ fun BuiltInHeaderCard(
                                         imageVector = Icons.Rounded.LocationOn,
                                         contentDescription = stringResource(R.string.cd_weather_icon),
                                         tint = matchedWeatherColor,
-                                        iconSize = (14f * clampedScale).dp,
+                                        iconSize = (14f * clampedScale).safePositiveDp(14f, min = 6f),
                                         dropShadowEnabled = weatherTokens.isTransparentBacked,
                                         shadowColor = weatherTokens.iconDropShadowColor,
                                     )
@@ -1090,125 +1145,190 @@ fun BuiltInHeaderCard(
         )
 
         if (isBuiltInEditing) {
-            // Body drag overlay in edit mode
             Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .pointerInput(BUILTIN_HEADER_WIDGET_KEY, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
-                        var dragStartX = liveOffsetXDp
-                        var dragStartY = liveTopOffsetDp
-                        var dragStartRootPos = Offset.Zero
-                        fun toRoot(localPos: Offset): Offset =
-                            latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
+                modifier = Modifier.matchParentSize(),
+            ) {
+                // Body drag overlay in edit mode
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(BUILTIN_HEADER_WIDGET_KEY) {
+                            var dragStartX = liveOffsetXDp
+                            var dragStartY = liveTopOffsetDp
+                            var dragStartRootPos = Offset.Zero
+                            fun toRoot(localPos: Offset): Offset =
+                                latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
 
-                        detectDragGestures(
-                            onDragStart = { startOffset ->
-                                isBuiltInDragging = true
-                                latestOnWidgetDragStart(BUILTIN_HEADER_WIDGET_KEY)
-                                dragStartX = liveOffsetXDp
-                                dragStartY = liveTopOffsetDp
-                                dragStartRootPos = toRoot(startOffset)
-                            },
-                            onDragCancel = {
-                                isBuiltInDragging = false
-                                latestDragFinished()
-                                latestOnWidgetDragEnd(BUILTIN_HEADER_WIDGET_KEY)
-                            },
-                            onDragEnd = {
-                                isBuiltInDragging = false
-                                latestDragFinished()
-                                latestOnWidgetDragEnd(BUILTIN_HEADER_WIDGET_KEY)
-                                latestCommitBuiltIn(
-                                    liveTopOffsetDp,
-                                    liveOffsetXDp,
-                                    liveFontScale,
-                                    liveWidthFraction,
-                                )
-                            },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                val currentRootPos = toRoot(change.position)
-                                val maxX = (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f)
-                                val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
-                                val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
-                                    .coerceIn(0f, maxX)
-                                val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
-                                    .coerceIn(canvasMinYDp, maxY)
-                                val snapped = latestSnapDrag(
-                                    BUILTIN_HEADER_WIDGET_KEY,
-                                    rawXdp,
-                                    rawYdp,
-                                    measuredWidthDp,
-                                    measuredHeightDp,
-                                )
-                                liveOffsetXDp = snapped.x.coerceIn(0f, maxX)
-                                liveTopOffsetDp = snapped.y.coerceIn(canvasMinYDp, maxY)
-                            },
+                            detectDragGestures(
+                                onDragStart = { startOffset ->
+                                    isBuiltInDragging = true
+                                    latestOnWidgetDragStart(BUILTIN_HEADER_WIDGET_KEY)
+                                    dragStartX = liveOffsetXDp
+                                    dragStartY = liveTopOffsetDp
+                                    dragStartRootPos = toRoot(startOffset)
+                                },
+                                onDragCancel = {
+                                    isBuiltInDragging = false
+                                    latestDragFinished()
+                                    latestOnWidgetDragEnd(BUILTIN_HEADER_WIDGET_KEY)
+                                },
+                                onDragEnd = {
+                                    isBuiltInDragging = false
+                                    latestDragFinished()
+                                    latestOnWidgetDragEnd(BUILTIN_HEADER_WIDGET_KEY)
+                                    latestCommitBuiltIn(
+                                        liveTopOffsetDp,
+                                        liveOffsetXDp,
+                                        liveFontScale,
+                                        liveWidthFraction,
+                                    )
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    val safeDensity = density.density.coerceAtLeast(0.5f)
+                                    val curWidthDp = measuredWidthDp.coerceAtLeast(1f)
+                                    val curHeightDp = measuredHeightDp.coerceAtLeast(1f)
+                                    val currentRootPos = toRoot(change.position)
+                                    val maxCanvasW = latestSafeCanvasMaxWidthDp
+                                    val maxCanvasH = latestSafeCanvasMaxHeightDp
+                                    val minCanvasY = latestSafeCanvasMinYDp
+                                    val maxX = (maxCanvasW - curWidthDp).coerceAtLeast(0f)
+                                    val maxY = (maxCanvasH - curHeightDp).coerceAtLeast(minCanvasY)
+                                    val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / safeDensity)
+                                        .safeCoerceIn(0f, maxX)
+                                    val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / safeDensity)
+                                        .safeCoerceIn(minCanvasY, maxY)
+                                    val snapped = latestSnapDrag(
+                                        BUILTIN_HEADER_WIDGET_KEY,
+                                        rawXdp,
+                                        rawYdp,
+                                        curWidthDp,
+                                        curHeightDp,
+                                    )
+                                    liveOffsetXDp = snapped.x.safeCoerceIn(0f, maxX)
+                                    liveTopOffsetDp = snapped.y.safeCoerceIn(minCanvasY, maxY)
+                                },
+                            )
+                        },
+                )
+
+                ResizeHandleEdge(
+                    gestureKey = "$BUILTIN_HEADER_WIDGET_KEY:top",
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset {
+                            val offPx = with(density) {
+                                minOf(24f, measuredHeightDp.coerceAtLeast(1f) * 0.5f)
+                                    .coerceAtLeast(1f)
+                                    .dp
+                                    .roundToPx()
+                            }
+                            IntOffset(0, -offPx)
+                        },
+                    onDragDelta = { delta ->
+                        if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
+                        val safeDensity = density.density.coerceAtLeast(0.5f)
+                        val deltaDp = delta.y / safeDensity
+                        val minCanvasY = latestSafeCanvasMinYDp
+                        val maxY = (latestSafeCanvasMaxHeightDp - measuredHeightDp.coerceAtLeast(1f)).coerceAtLeast(minCanvasY)
+                        liveTopOffsetDp = (liveTopOffsetDp + deltaDp).safeCoerceIn(minCanvasY, maxY)
+                    },
+                    onDragFinished = {
+                        latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
+                    },
+                )
+
+                ResizeHandleEdge(
+                    gestureKey = "$BUILTIN_HEADER_WIDGET_KEY:bottom",
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .offset {
+                            val offPx = with(density) {
+                                minOf(24f, measuredHeightDp.coerceAtLeast(1f) * 0.5f)
+                                    .coerceAtLeast(1f)
+                                    .dp
+                                    .roundToPx()
+                            }
+                            IntOffset(0, offPx)
+                        },
+                    onDragDelta = { delta ->
+                        if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
+                        val safeDensity = density.density.coerceAtLeast(0.5f)
+                        val deltaDp = delta.y / safeDensity
+                        liveFontScale = (liveFontScale + deltaDp / 140f).safeCoerceIn(
+                            ClockWidgetDefaults.MIN_FONT_SCALE,
+                            ClockWidgetDefaults.MAX_FONT_SCALE,
                         )
                     },
-            )
+                    onDragFinished = {
+                        latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
+                    },
+                )
 
-            ResizeHandleEdge(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = (-24).dp),
-                onDragDelta = { delta ->
-                    val deltaDp = delta.y / density.density
-                    val maxY = (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(canvasMinYDp)
-                    liveTopOffsetDp = (liveTopOffsetDp + deltaDp).coerceIn(canvasMinYDp, maxY)
-                },
-                onDragFinished = {
-                    latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
-                },
-            )
+                ResizeHandleEdge(
+                    gestureKey = "$BUILTIN_HEADER_WIDGET_KEY:end",
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .offset {
+                            val offPx = with(density) {
+                                minOf(24f, measuredWidthDp.coerceAtLeast(1f) * 0.5f)
+                                    .coerceAtLeast(1f)
+                                    .dp
+                                    .roundToPx()
+                            }
+                            IntOffset(offPx, 0)
+                        },
+                    onDragDelta = { delta ->
+                        if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
+                        val safeDensity = density.density.coerceAtLeast(0.5f)
+                        val deltaDp = delta.x / safeDensity
+                        val maxWidthDp = latestSafeCanvasMaxWidthDp.coerceAtLeast(1f)
+                        val minFrac = latestHeaderMinWidthFraction.safeCoerceIn(0.15f, 1.0f)
+                        val nextFraction = (liveWidthFraction + deltaDp / maxWidthDp)
+                            .safeCoerceIn(minFrac, 1.0f)
+                        liveWidthFraction = nextFraction
+                        val nextWidthDp = (maxWidthDp * nextFraction).coerceAtLeast(1f)
+                        val nextMaxX = (maxWidthDp - nextWidthDp).coerceAtLeast(0f)
+                        liveOffsetXDp = liveOffsetXDp.safeCoerceIn(0f, nextMaxX)
+                    },
+                    onDragFinished = {
+                        latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
+                    },
+                )
 
-            ResizeHandleEdge(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(y = 24.dp),
-                onDragDelta = { delta ->
-                    val deltaDp = delta.y / density.density
-                    liveFontScale = (liveFontScale + deltaDp / 140f).coerceIn(
-                        ClockWidgetDefaults.MIN_FONT_SCALE,
-                        ClockWidgetDefaults.MAX_FONT_SCALE,
-                    )
-                },
-                onDragFinished = {
-                    latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
-                },
-            )
-
-            ResizeHandleEdge(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .offset(x = 24.dp),
-                onDragDelta = { delta ->
-                    val deltaDp = delta.x / density.density
-                    val maxWidthDp = canvasMaxWidthDp.coerceAtLeast(120f)
-                    liveWidthFraction = (liveWidthFraction + deltaDp / maxWidthDp).coerceIn(headerMinWidthFraction, 1.0f)
-                },
-                onDragFinished = {
-                    latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
-                },
-            )
-
-            ResizeHandleEdge(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = (-24).dp),
-                onDragDelta = { delta ->
-                    val deltaDp = delta.x / density.density
-                    val maxWidthDp = canvasMaxWidthDp.coerceAtLeast(120f)
-                    val oldFraction = liveWidthFraction
-                    val nextFraction = (oldFraction - deltaDp / maxWidthDp).coerceIn(headerMinWidthFraction, 1.0f)
-                    val actualDeltaDp = (oldFraction - nextFraction) * maxWidthDp
-                    liveWidthFraction = nextFraction
-                    liveOffsetXDp = (liveOffsetXDp + actualDeltaDp).coerceIn(0f, (canvasMaxWidthDp - 80f).coerceAtLeast(0f))
-                },
-                onDragFinished = {
-                    latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
-                },
-            )
+                ResizeHandleEdge(
+                    gestureKey = "$BUILTIN_HEADER_WIDGET_KEY:start",
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .offset {
+                            val offPx = with(density) {
+                                minOf(24f, measuredWidthDp.coerceAtLeast(1f) * 0.5f)
+                                    .coerceAtLeast(1f)
+                                    .dp
+                                    .roundToPx()
+                            }
+                            IntOffset(-offPx, 0)
+                        },
+                    onDragDelta = { delta ->
+                        if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
+                        val safeDensity = density.density.coerceAtLeast(0.5f)
+                        val deltaDp = delta.x / safeDensity
+                        val maxWidthDp = latestSafeCanvasMaxWidthDp.coerceAtLeast(1f)
+                        val minFrac = latestHeaderMinWidthFraction.safeCoerceIn(0.15f, 1.0f)
+                        val oldFraction = liveWidthFraction.safeCoerceIn(minFrac, 1.0f)
+                        val nextFraction = (oldFraction - deltaDp / maxWidthDp)
+                            .safeCoerceIn(minFrac, 1.0f)
+                        val actualDeltaDp = (oldFraction - nextFraction) * maxWidthDp
+                        liveWidthFraction = nextFraction
+                        val nextWidthDp = (maxWidthDp * nextFraction).coerceAtLeast(1f)
+                        val nextMaxX = (maxWidthDp - nextWidthDp).coerceAtLeast(0f)
+                        liveOffsetXDp = (liveOffsetXDp + actualDeltaDp).safeCoerceIn(0f, nextMaxX)
+                    },
+                    onDragFinished = {
+                        latestCommitBuiltIn(liveTopOffsetDp, liveOffsetXDp, liveFontScale, liveWidthFraction)
+                    },
+                )
+            }
 
             val veilTheme = LocalVeilTheme.current
             val toolbarVisuals = remember(veilTheme, adaptiveContrast) {
@@ -1226,9 +1346,9 @@ fun BuiltInHeaderCard(
                     adaptive = adaptiveContrast,
                 )
             }
+            val toolbarPositionProvider = rememberWidgetEditToolbarPositionProvider(preferBelow = true)
             Popup(
-                alignment = Alignment.BottomCenter,
-                offset = IntOffset(0, with(density) { 48.dp.roundToPx() }),
+                popupPositionProvider = toolbarPositionProvider,
                 properties = PopupProperties(focusable = false),
             ) {
                 Box(
@@ -1247,7 +1367,9 @@ fun BuiltInHeaderCard(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1310,11 +1432,12 @@ fun BuiltInHeaderCard(
                             if (hasCustomBuiltInLayout) {
                                 IconButton(
                                     onClick = {
-                                        liveTopOffsetDp = 0f
+                                        val resetY = 0f.safeCoerceIn(safeCanvasMinYDp, maxCanvasY)
+                                        liveTopOffsetDp = resetY
                                         liveOffsetXDp = 0f
                                         liveFontScale = 1.0f
                                         liveWidthFraction = 1.0f
-                                        latestCommitBuiltIn(0f, 0f, 1.0f, 1.0f)
+                                        latestCommitBuiltIn(resetY, 0f, 1.0f, 1.0f)
                                     },
                                 ) {
                                     Icon(
@@ -1398,9 +1521,10 @@ fun StyledClockContent(
     val safeShortDate = shortDateText.ifBlank { dateText }
     val safeOrdinalDate = ordinalDateText.ifBlank { safeShortDate }
     val globalFontFamily = LocalGlobalFontFamily.current
-    val globalFontScale = LocalGlobalFontScale.current
-    val primaryScale = scale * globalFontScale * 1.5f
-    val secondaryScale = scale * globalFontScale
+    val safeInputScale = scale.safeWidgetScale(default = 1f)
+    val globalFontScale = LocalGlobalFontScale.current.safeWidgetScale(default = 1f)
+    val primaryScale = (safeInputScale * globalFontScale * 1.5f).safeWidgetScale(default = 1.5f, min = 0.25f, max = 4f)
+    val secondaryScale = (safeInputScale * globalFontScale).safeWidgetScale(default = 1f, min = 0.25f, max = 3f)
     val horizontalAlign = resolveClockHorizontalAlignment(clockTextAlignment)
     val boxContentAlign = when (clockTextAlignment) {
         ClockTextAlignment.CENTER -> Alignment.Center
@@ -1559,7 +1683,7 @@ fun StyledClockContent(
             ClockStyleId.STACKED_SOFT -> {
                 val density = LocalDensity.current
                 var statusBarHeightPx by remember { mutableFloatStateOf(0f) }
-                val cutPaddingPx = with(density) { (2f * secondaryScale).dp.toPx() }
+                val cutPaddingPx = with(density) { (2f * secondaryScale).safePositiveDp(2f, min = 0.5f).toPx() }
                 val primaryFont = globalFontFamily
                 val stackedColor = if (forceLightPreviewInk) Color.White else matchedOpenColor
 
@@ -1567,7 +1691,7 @@ fun StyledClockContent(
                     contentAlignment = boxContentAlign,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = (8f * scale).dp),
+                        .padding(vertical = (8f * safeInputScale).safePositiveDp(8f, min = 1f)),
                 ) {
                     // Offscreen layer so BlendMode.Clear punches a 100% transparent horizontal bar through the letters
                     Box(
@@ -1577,8 +1701,13 @@ fun StyledClockContent(
                             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                             .drawWithContent {
                                 drawContent()
+                                if (!size.width.isFinite() || !size.height.isFinite() || size.width <= 0.5f || size.height <= 0.5f) {
+                                    return@drawWithContent
+                                }
+                                val minCut = (size.height * 0.12f).coerceAtLeast(0f)
+                                val maxCut = (size.height * 0.42f).coerceAtLeast(minCut)
                                 val cutHeight = (statusBarHeightPx + cutPaddingPx * 2f)
-                                    .coerceIn(size.height * 0.12f, size.height * 0.42f)
+                                    .safeCoerceIn(minCut, maxCut)
                                 val cutTop = (size.height - cutHeight) / 2f
                                 drawRect(
                                     color = Color.Transparent,
@@ -1593,9 +1722,9 @@ fun StyledClockContent(
                             style = MaterialTheme.typography.displayLarge.copy(
                                 fontFamily = primaryFont,
                                 fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
-                                fontSize = (65f * primaryScale).sp,
-                                lineHeight = (67f * primaryScale).sp,
-                                letterSpacing = (10f * primaryScale).sp,
+                                fontSize = (65f * primaryScale).safePositiveSp(65f, max = 260f),
+                                lineHeight = (67f * primaryScale).safePositiveSp(67f, max = 270f),
+                                letterSpacing = (10f * primaryScale).safePositiveSp(10f, min = 0f, max = 48f),
                                 shadow = effectiveShadow,
                             ),
                             color = stackedColor,
@@ -1620,7 +1749,7 @@ fun StyledClockContent(
                         textShadow = effectiveShadow,
                         uppercase = true,
                         hideDots = true,
-                        itemSpacingDp = (13f * secondaryScale).coerceAtLeast(5f),
+                        itemSpacingDp = (13f * secondaryScale).safeCoerceIn(5f, 36f),
                         fontSizeScale = 0.80f,
                         foregroundColor = matchedOpenColor,
                         secondaryColor = clockTokens.secondaryColor,
@@ -1631,8 +1760,11 @@ fun StyledClockContent(
                         accentDropShadowColor = clockTokens.accentDropShadowColor,
                         forceLightPreviewInk = forceLightPreviewInk,
                         modifier = Modifier
-                            .onSizeChanged { statusBarHeightPx = it.height.toFloat() }
-                            .padding(horizontal = (6f * secondaryScale).dp, vertical = (1f * secondaryScale).dp),
+                            .onSizeChanged { statusBarHeightPx = it.height.toFloat().coerceAtLeast(0f) }
+                            .padding(
+                                horizontal = (6f * secondaryScale).safePositiveDp(6f, min = 1f),
+                                vertical = (1f * secondaryScale).safePositiveDp(1f, min = 0.5f),
+                            ),
                     )
                 }
             }
@@ -1669,14 +1801,14 @@ fun StyledClockContent(
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = primaryFont,
                         fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
-                        fontSize = (33.5f * primaryScale).sp,
-                        lineHeight = (39f * primaryScale).sp,
+                        fontSize = (33.5f * primaryScale).safePositiveSp(33.5f),
+                        lineHeight = (39f * primaryScale).safePositiveSp(39f),
                         shadow = effectiveShadow,
                     ),
                     color = matchedOpenColor,
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.height((2.5f * secondaryScale).dp))
+                Spacer(modifier = Modifier.height((2.5f * secondaryScale).safePositiveDp(2.5f, min = 0.5f)))
                 ClockStatusRow(
                     timeText = timeText,
                     shortDateText = safeShortDate,
@@ -1707,15 +1839,15 @@ fun StyledClockContent(
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = primaryFont,
                         fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
-                        fontSize = (36f * primaryScale).sp,
-                        lineHeight = (39f * primaryScale).sp,
-                        letterSpacing = (-0.67f * primaryScale).sp,
+                        fontSize = (36f * primaryScale).safePositiveSp(36f),
+                        lineHeight = (39f * primaryScale).safePositiveSp(39f),
+                        letterSpacing = (-0.67f * primaryScale).safeCoerceIn(-4f, 0f).sp,
                         shadow = effectiveShadow,
                     ),
                     color = matchedOpenColor,
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.height((2.5f * secondaryScale).dp))
+                Spacer(modifier = Modifier.height((2.5f * secondaryScale).safePositiveDp(2.5f, min = 0.5f)))
                 ClockStatusRow(
                     timeText = timeText,
                     shortDateText = safeShortDate,
@@ -1746,17 +1878,17 @@ fun StyledClockContent(
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = primaryFont,
                         fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
-                        fontSize = (38.5f * primaryScale).sp,
-                        lineHeight = (41.5f * primaryScale).sp,
+                        fontSize = (38.5f * primaryScale).safePositiveSp(38.5f),
+                        lineHeight = (41.5f * primaryScale).safePositiveSp(41.5f),
                         shadow = effectiveShadow,
                     ),
                     color = matchedOpenColor,
                     maxLines = 1,
                     modifier = Modifier
-                        .padding(vertical = (4f * scale).dp)
+                        .padding(vertical = (4f * safeInputScale).safePositiveDp(4f, min = 0.5f))
                         .graphicsLayer { rotationZ = -4f },
                 )
-                Spacer(modifier = Modifier.height((2.5f * secondaryScale).dp))
+                Spacer(modifier = Modifier.height((2.5f * secondaryScale).safePositiveDp(2.5f, min = 0.5f)))
                 ClockStatusRow(
                     timeText = timeText,
                     shortDateText = safeShortDate,
@@ -1788,14 +1920,14 @@ fun StyledClockContent(
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = primaryFont,
                         fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
-                        fontSize = (36f * primaryScale).sp,
-                        lineHeight = (39f * primaryScale).sp,
+                        fontSize = (36f * primaryScale).safePositiveSp(36f),
+                        lineHeight = (39f * primaryScale).safePositiveSp(39f),
                         shadow = effectiveShadow,
                     ),
                     color = matchedOpenColor,
                     maxLines = 1,
                 )
-                Spacer(modifier = Modifier.height((4f * secondaryScale).dp))
+                Spacer(modifier = Modifier.height((4f * secondaryScale).safePositiveDp(4f, min = 0.5f)))
                 ClockStatusRow(
                     timeText = null,
                     shortDateText = dateText,
@@ -1854,13 +1986,15 @@ internal fun ClockStatusRow(
     val resolvedAccentColor = if (forceLightPreviewInk) com.example.ui.theme.VeilLuminousSkyBlue else adaptiveAccentColor
     val resolvedBatteryLuma = if (forceLightPreviewInk) 0.18f else sampledWallpaperLuminance
     val resolvedDotColor = if (forceLightPreviewInk) Color.White else secondaryColor
-    val effectiveScale = scale * fontSizeScale
+    val effectiveScale = (scale.safeWidgetScale(default = 1f) * fontSizeScale.safeWidgetScale(default = 1f))
+        .safeWidgetScale(default = 1f)
+    val safeSpacingDp = itemSpacingDp.safePositiveDp(8f, min = 0f, max = 64f)
     val metaStyle = MaterialTheme.typography.labelMedium.copy(
         fontFamily = fontFamily,
         fontWeight = resolveSmartDesktopFontWeight(resolvedForegroundColor, FontWeight.Medium, globalWeight),
-        fontSize = (12.5f * effectiveScale).sp,
-        lineHeight = (15.5f * effectiveScale).sp,
-        letterSpacing = if (uppercase) (1.0f * effectiveScale).sp else 0.2.sp,
+        fontSize = (12.5f * effectiveScale).safePositiveSp(12.5f),
+        lineHeight = (15.5f * effectiveScale).safePositiveSp(15.5f),
+        letterSpacing = if (uppercase) (1.0f * effectiveScale).safeCoerceIn(0f, 8f).sp else 0.2.sp,
         shadow = textShadow,
     )
 
@@ -1871,7 +2005,7 @@ internal fun ClockStatusRow(
     }
 
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(itemSpacingDp.dp, rowAlignment),
+        horizontalArrangement = Arrangement.spacedBy(safeSpacingDp, rowAlignment),
         verticalArrangement = Arrangement.Center,
         modifier = modifier,
     ) {
@@ -1920,7 +2054,7 @@ internal fun ClockStatusRow(
                     imageVector = Icons.Outlined.Alarm,
                     contentDescription = stringResource(R.string.cd_active_alarm),
                     tint = resolvedForegroundColor,
-                    iconSize = (13.5f * effectiveScale).dp,
+                    iconSize = (13.5f * effectiveScale).safePositiveDp(13.5f, min = 6f),
                     dropShadowEnabled = dropShadowEnabled,
                     shadowColor = iconDropShadowColor,
                 )
@@ -1951,7 +2085,7 @@ internal fun ClockStatusRow(
                 VeilVerticalBatteryIcon(
                     batteryPercent = batteryPercent,
                     isCharging = isCharging,
-                    iconSize = (13.5f * effectiveScale).dp,
+                    iconSize = (13.5f * effectiveScale).safePositiveDp(13.5f, min = 6f),
                     outlineColor = resolvedForegroundColor,
                     adaptiveAccentColor = resolvedAccentColor,
                     backgroundLuminance = resolvedBatteryLuma,

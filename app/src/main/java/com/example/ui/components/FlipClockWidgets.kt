@@ -174,8 +174,13 @@ private fun buildHalfBowedTilePath(
     bowPx: Float,
     bulgeSide: Int,
 ): Path {
-    val r = cornerPx.coerceAtMost(minOf(width, height) * 0.38f).coerceAtLeast(1f)
-    val bow = bowPx.coerceIn(0f, height * 0.08f)
+    if (!width.isFinite() || !height.isFinite() || width <= 1f || height <= 1f) {
+        return Path()
+    }
+    val safeCorner = cornerPx.takeIf { it.isFinite() } ?: 1f
+    val safeBow = bowPx.takeIf { it.isFinite() } ?: 0f
+    val r = safeCorner.coerceAtMost(minOf(width, height) * 0.38f).coerceAtLeast(1f)
+    val bow = safeBow.safeCoerceIn(0f, (height * 0.08f).coerceAtLeast(0f))
     return if (bulgeSide < 0) {
         // Left tile: left/outer edge slightly recessed, right/inner edge raised toward center
         Path().apply {
@@ -238,24 +243,29 @@ private fun rememberMaxFitSingleLineFontSize(
     maxSp: Float,
 ): TextUnit {
     val textMeasurer = rememberTextMeasurer()
-    return remember(text, style.fontFamily, style.fontWeight, maxWidthPx, minSp, maxSp) {
-        if (text.isBlank() || maxWidthPx <= 4f) {
-            minSp.sp
+    val safeMinSp = minSp.takeIf { it.isFinite() && it > 0f }?.safeCoerceIn(4f, 180f) ?: 6f
+    val safeMaxSp = maxSp.takeIf { it.isFinite() && it > 0f }?.safeCoerceIn(safeMinSp, 220f) ?: safeMinSp
+    val safeMaxWidthPx = maxWidthPx.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+    return remember(text, style.fontFamily, style.fontWeight, safeMaxWidthPx, safeMinSp, safeMaxSp) {
+        if (text.isBlank() || safeMaxWidthPx <= 4f || safeMaxSp <= safeMinSp) {
+            safeMinSp.sp
         } else {
-            var candidate = maxSp
-            while (candidate > minSp) {
+            var candidate = safeMaxSp
+            var steps = 0
+            while (candidate > safeMinSp && steps < 64) {
                 val measured = textMeasurer.measure(
                     text = text,
                     style = style.copy(fontSize = candidate.sp),
                     maxLines = 1,
                     softWrap = false,
                 )
-                if (measured.size.width <= maxWidthPx) {
+                if (measured.size.width <= safeMaxWidthPx) {
                     return@remember candidate.sp
                 }
-                candidate -= 0.5f
+                candidate = (candidate - 0.5f).coerceAtLeast(safeMinSp)
+                steps++
             }
-            minSp.sp
+            safeMinSp.sp
         }
     }
 }
@@ -406,52 +416,55 @@ fun FlipForecastClockWidget(
             .testTag("flip_forecast_clock_widget"),
     ) {
         val globalWeight = LocalGlobalFontWeight.current
-        val compact = isPreview || maxWidth < 210.dp || scale <= 0.50f
+        val safeMaxWidth = maxWidth.takeIf { it.value.isFinite() && it >= 1.dp } ?: 240.dp
+        val safeInputScale = scale.safeWidgetScale(default = 1f)
+        val compact = isPreview || safeMaxWidth < 210.dp || safeInputScale <= 0.50f
         val safeScale = if (compact) {
-            scale.coerceIn(0.42f, 1.35f)
+            safeInputScale.safeCoerceIn(0.42f, 1.35f)
         } else {
             computeResponsiveWidgetScale(
-                maxWidth = maxWidth,
+                maxWidth = safeMaxWidth,
                 maxHeight = maxHeight,
                 hasBoundedHeight = constraints.hasBoundedHeight,
                 baselineWidthDp = 352f,
                 baselineHeightDp = 175f,
-                userFontScale = scale,
+                userFontScale = safeInputScale,
             )
         }
-        val tileHorizontalInset = if (compact) 4.dp else (10f * safeScale.coerceIn(0.68f, 1.32f)).dp
-        val tileGap = if (compact) 6.dp else (12f * safeScale.coerceIn(0.68f, 1.32f)).dp
-        val tileWidth = ((maxWidth - tileHorizontalInset * 2 - tileGap) / 2f).coerceAtLeast(36.dp)
+        val tileHorizontalInset = if (compact) 4.dp else (10f * safeScale.safeCoerceIn(0.68f, 1.32f)).safePositiveDp(10f)
+        val tileGap = if (compact) 6.dp else (12f * safeScale.safeCoerceIn(0.68f, 1.32f)).safePositiveDp(12f)
+        val tileWidth = ((safeMaxWidth - tileHorizontalInset * 2 - tileGap) / 2f).coerceAtLeast(24.dp)
         val tileAspectRatio = if (compact) 1.44f else 1.28f
-        val tileHeight = if (compact) {
+        val tileHeight = (if (compact) {
             tileWidth / tileAspectRatio
         } else {
-            (tileWidth / tileAspectRatio) * safeScale.coerceIn(0.86f, 1.16f)
-        }
+            (tileWidth / tileAspectRatio) * safeScale.safeCoerceIn(0.86f, 1.16f)
+        }).coerceAtLeast(18.dp)
         val digitScaleFactor = if (compact) {
             0.80f
         } else {
-            (0.76f * safeScale.coerceIn(0.75f, 1.16f)).coerceIn(0.54f, 0.86f)
+            (0.76f * safeScale.safeCoerceIn(0.75f, 1.16f)).safeCoerceIn(0.54f, 0.86f)
         }
-        val digitFontSize = (tileHeight.value * digitScaleFactor).sp
-        val amPmSize = (if (compact) 6.5f else 12f * safeScale).sp
-        val tileCorner = if (compact) 7.dp else (14f * safeScale.coerceAtMost(1.15f)).dp
-        val glassCorner = if (compact) 9.dp else (18f * safeScale.coerceAtMost(1.15f)).dp
+        val digitFontSize = (tileHeight.value * digitScaleFactor).safePositiveSp(28f, min = 8f, max = 160f)
+        val amPmSize = (if (compact) 6.5f else 12f * safeScale).safePositiveSp(10f, min = 5f)
+        val tileCorner = if (compact) 7.dp else (14f * safeScale.coerceAtMost(1.15f)).safePositiveDp(14f, min = 2f)
+        val glassCorner = if (compact) 9.dp else (18f * safeScale.coerceAtMost(1.15f)).safePositiveDp(18f, min = 2f)
 
         val weatherIconSize = if (compact) {
-            minOf(maxWidth * 0.40f, tileHeight * 1.06f).coerceIn(38.dp, 54.dp)
+            minOf(safeMaxWidth * 0.40f, tileHeight * 1.06f).coerceIn(24.dp, 54.dp)
         } else {
-            val estStrip = (46f * safeScale).dp
-            val estProtrusion = (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
-            val estOverlap = (tileHeight * 0.46f).coerceIn(34.dp, 64.dp)
-            (estStrip + estProtrusion + estOverlap).coerceIn(76.dp, minOf(maxWidth * 0.48f, 168.dp)) * 1.15f
+            val estStrip = (46f * safeScale).safePositiveDp(46f, min = 12f)
+            val estProtrusion = (11f * safeScale).safeCoerceIn(8f, 12f).dp
+            val estOverlap = (tileHeight.value * 0.46f).safeCoerceIn(24f, 64f).dp
+            val maxWeatherIcon = minOf(safeMaxWidth * 0.48f, 168.dp).coerceAtLeast(76.dp)
+            (estStrip + estProtrusion + estOverlap).coerceIn(48.dp, maxWeatherIcon) * 1.15f
         }
-        val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
+        val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).safeCoerceIn(8f, 12f).dp
         val fourDayClearance = if (compact) 2.dp else 6.dp
         val stripOuterPad = if (compact) 5.dp else 12.dp
-        val centerSpacerWidth = if (compact) 36.dp else maxOf(72.dp, weatherIconSize * 0.66f)
-        val sideColumnWidth = ((maxWidth - centerSpacerWidth) / 2f - stripOuterPad)
-            .coerceAtLeast(if (compact) 26.dp else 54.dp)
+        val centerSpacerWidth = if (compact) 36.dp else maxOf(48.dp, weatherIconSize * 0.66f)
+        val sideColumnWidth = ((safeMaxWidth - centerSpacerWidth) / 2f - stripOuterPad)
+            .coerceAtLeast(if (compact) 26.dp else 44.dp)
         val sideColumnMaxWidthPx = with(density) { sideColumnWidth.toPx() }
 
         val loaded = weatherState as? WeatherState.Loaded
@@ -597,10 +610,12 @@ Box(
                                     .background(unifiedGlassBrush)
                                     .border(width = 1.dp, color = unifiedGlassBorder, shape = unifiedGlassShape)
                                     .drawBehind {
+                                        if (!size.width.isFinite() || size.width <= 2f) return@drawBehind
+                                        val insetPx = (glassCorner.toPx() * 0.45f).coerceAtMost(size.width * 0.45f)
                                         drawLine(
                                             color = Color.White.copy(alpha = if (isNightMode) 0.14f else 0.34f),
-                                            start = Offset(glassCorner.toPx() * 0.45f, 1.dp.toPx()),
-                                            end = Offset(size.width - glassCorner.toPx() * 0.45f, 1.dp.toPx()),
+                                            start = Offset(insetPx, 1.dp.toPx()),
+                                            end = Offset(size.width - insetPx, 1.dp.toPx()),
                                             strokeWidth = 1.dp.toPx(),
                                         )
                                     },
@@ -816,8 +831,8 @@ Box(
                                             precipPercent = precipPercent,
                                             uvIndex = uvIndex,
                                             textStyle = precipUvStyle.copy(
-                                                fontSize = precipUvFontSize,
-                                                lineHeight = (precipUvFontSize.value * 1.08f).sp,
+                                                fontSize = precipUvFontSize.safePositive(10f),
+                                                lineHeight = (precipUvFontSize.value * 1.08f).safePositiveSp(11f),
                                             ),
                                             textColor = stripTextSecondary,
                                             precipIconTint = precipAccent,
@@ -963,7 +978,7 @@ fun FlipFourDayForecastWidget(
             .testTag("flip_forecast_daily_row"),
     ) {
         val responsiveScale = if (compact) {
-            safeScale
+            safeScale.safeWidgetScale(default = 1f)
         } else {
             computeResponsiveWidgetScale(
                 maxWidth = maxWidth,
@@ -974,11 +989,11 @@ fun FlipFourDayForecastWidget(
                 userFontScale = scale,
             )
         }
-        val padScale = responsiveScale.coerceIn(0.68f, 1.32f)
-        val cardShape = RoundedCornerShape(if (compact) 9.dp else (11f * padScale).dp)
+        val padScale = responsiveScale.safeCoerceIn(0.68f, 1.32f)
+        val cardShape = RoundedCornerShape(if (compact) 9.dp else (11f * padScale).safePositiveDp(11f, min = 2f))
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(((if (compact) 5f else 7f) * padScale).dp),
+            horizontalArrangement = Arrangement.spacedBy(((if (compact) 5f else 7f) * padScale).safePositiveDp(6f, min = 1f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
@@ -1036,17 +1051,17 @@ fun FlipFourDayForecastWidget(
                             vertical = ((if (compact) 4f else 6f) * padScale).dp,
                         ),
                 ) {
-                    val daySp = (if (compact) 8f else 11.5f) * responsiveScale
-                    val condSp = (if (compact) 7f else 9.5f) * responsiveScale
-                    val highLowSp = (if (compact) 7.5f else 10.5f) * responsiveScale
-                    val precipSp = (if (compact) 7.5f else 10.5f) * responsiveScale
+                    val daySp = ((if (compact) 8f else 11.5f) * responsiveScale).safePositiveSp(10f)
+                    val condSp = ((if (compact) 7f else 9.5f) * responsiveScale).safePositiveSp(9f)
+                    val highLowSp = ((if (compact) 7.5f else 10.5f) * responsiveScale).safePositiveSp(9.5f)
+                    val precipSp = ((if (compact) 7.5f else 10.5f) * responsiveScale).safePositiveSp(9.5f)
                     Text(
                         text = dayAbbr,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFamily = secondaryFont,
                             fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold, globalWeight),
-                            fontSize = daySp.sp,
-                            lineHeight = (daySp * 1.22f).sp,
+                            fontSize = daySp,
+                            lineHeight = (daySp.value * 1.22f).safePositiveSp(12f),
                             shadow = forecastPrimaryShadow,
                         ),
                         color = forecastTextPrimary,
@@ -1054,23 +1069,23 @@ fun FlipFourDayForecastWidget(
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(modifier = Modifier.height(((if (compact) 2f else 3f) * padScale).dp))
+                    Spacer(modifier = Modifier.height(((if (compact) 2f else 3f) * padScale).safePositiveDp(2f, min = 0.5f)))
                     VeilShadowedWeatherArtwork(
                         weatherCode = dayCode,
                         isDay = idx != 2,
                         dropShadowEnabled = tokens.isTransparentBacked,
                         shadowColor = tokens.weatherArtworkShadowColor,
                         blurRadius = 4.5.dp,
-                        modifier = Modifier.size(((if (compact) 18f else 27f) * responsiveScale.coerceIn(0.66f, 1.42f)).dp),
+                        modifier = Modifier.size(((if (compact) 18f else 27f) * responsiveScale.safeCoerceIn(0.66f, 1.42f)).safePositiveDp(22f, min = 10f)),
                     )
-                    Spacer(modifier = Modifier.height(((if (compact) 2f else 3f) * padScale).dp))
+                    Spacer(modifier = Modifier.height(((if (compact) 2f else 3f) * padScale).safePositiveDp(2f, min = 0.5f)))
                     Text(
                         text = shortWeatherConditionLabel(dayCode),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = secondaryFont,
                             fontWeight = resolveSmartDesktopFontWeight(forecastTextSecondary, FontWeight.Medium, globalWeight),
-                            fontSize = condSp.sp,
-                            lineHeight = (condSp * 1.22f).sp,
+                            fontSize = condSp,
+                            lineHeight = (condSp.value * 1.22f).safePositiveSp(11f),
                             shadow = forecastSecondaryShadow,
                         ),
                         color = forecastTextSecondary,
@@ -1084,8 +1099,8 @@ fun FlipFourDayForecastWidget(
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFamily = secondaryFont,
                             fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold, globalWeight),
-                            fontSize = highLowSp.sp,
-                            lineHeight = (highLowSp * 1.22f).sp,
+                            fontSize = highLowSp,
+                            lineHeight = (highLowSp.value * 1.22f).safePositiveSp(11.5f),
                             shadow = forecastPrimaryShadow,
                         ),
                         color = forecastTextPrimary,
@@ -1098,8 +1113,8 @@ fun FlipFourDayForecastWidget(
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFamily = secondaryFont,
                             fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalWeight = globalWeight),
-                            fontSize = precipSp.sp,
-                            lineHeight = (precipSp * 1.22f).sp,
+                            fontSize = precipSp,
+                            lineHeight = (precipSp.value * 1.22f).safePositiveSp(11.5f),
                             shadow = precipTextShadow,
                         ),
                         color = precipAccent,
@@ -1281,40 +1296,44 @@ fun ConvexFlipGlassClockWidget(
             .testTag("convex_flip_glass_clock_widget"),
     ) {
         val globalWeight = LocalGlobalFontWeight.current
-        val compact = isPreview || maxWidth < 210.dp || scale <= 0.50f
+        val safeMaxWidth = maxWidth.takeIf { it.value.isFinite() && it >= 1.dp } ?: 240.dp
+        val safeInputScale = scale.safeWidgetScale(default = 1f)
+        val compact = isPreview || safeMaxWidth < 210.dp || safeInputScale <= 0.50f
         val safeScale = if (compact) {
-            scale.coerceIn(0.42f, 1.35f)
+            safeInputScale.safeCoerceIn(0.42f, 1.35f)
         } else {
             computeResponsiveWidgetScale(
-                maxWidth = maxWidth,
+                maxWidth = safeMaxWidth,
                 maxHeight = maxHeight,
                 hasBoundedHeight = constraints.hasBoundedHeight,
                 baselineWidthDp = 352f,
                 baselineHeightDp = 175f,
-                userFontScale = scale,
+                userFontScale = safeInputScale,
             )
         }
-        val topCardInset = if (compact) 8.dp else (16f * safeScale.coerceIn(0.68f, 1.32f)).dp
-        val tileHorizontalInset = if (compact) 8.dp else (14f * safeScale.coerceIn(0.68f, 1.32f)).dp
-        val tileGap = if (compact) 8.dp else (16f * safeScale.coerceIn(0.68f, 1.32f)).dp
-        val smokedCorner = if (compact) 10.dp else (18f * safeScale.coerceAtMost(1.25f)).dp
-        val tileCorner = if (compact) 8.dp else (16f * safeScale).dp.coerceIn(10.dp, 20.dp)
-        val tileWidthApprox = ((maxWidth - tileHorizontalInset * 2 - tileGap) / 2f).coerceAtLeast(36.dp)
-        val tileHeight = if (compact) 44.dp else minOf((114f * safeScale).dp, tileWidthApprox * 1.05f)
+        val topCardInset = if (compact) 8.dp else (16f * safeScale.safeCoerceIn(0.68f, 1.32f)).safePositiveDp(16f)
+        val tileHorizontalInset = if (compact) 8.dp else (14f * safeScale.safeCoerceIn(0.68f, 1.32f)).safePositiveDp(14f)
+        val tileGap = if (compact) 8.dp else (16f * safeScale.safeCoerceIn(0.68f, 1.32f)).safePositiveDp(16f)
+        val smokedCorner = if (compact) 10.dp else (18f * safeScale.coerceAtMost(1.25f)).safePositiveDp(18f, min = 2f)
+        val tileCorner = if (compact) 8.dp else (16f * safeScale).safeCoerceIn(10f, 20f).dp
+        val tileWidthApprox = ((safeMaxWidth - tileHorizontalInset * 2 - tileGap) / 2f).coerceAtLeast(24.dp)
+        val tileHeight = (if (compact) 44.dp else minOf((114f * safeScale).safePositiveDp(114f, min = 24f), tileWidthApprox * 1.05f))
+            .coerceAtLeast(24.dp)
 
         val weatherIconSize = if (compact) {
-            minOf(maxWidth * 0.40f, tileHeight * 1.05f).coerceIn(36.dp, 52.dp)
+            minOf(safeMaxWidth * 0.40f, tileHeight * 1.05f).coerceIn(24.dp, 52.dp)
         } else {
-            val estFooter = (50f * safeScale).dp
-            val estProtrusion = (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
-            val estOverlap = (tileHeight * 0.46f).coerceIn(34.dp, 58.dp)
-            (estFooter + estProtrusion + estOverlap).coerceIn(74.dp, minOf(maxWidth * 0.48f, (168f * safeScale).dp)) * 1.15f
+            val estFooter = (50f * safeScale).safePositiveDp(50f, min = 12f)
+            val estProtrusion = (11f * safeScale).safeCoerceIn(8f, 12f).dp
+            val estOverlap = (tileHeight.value * 0.46f).safeCoerceIn(24f, 58f).dp
+            val maxWeatherIcon = minOf(safeMaxWidth * 0.48f, (168f * safeScale).safePositiveDp(168f, min = 74f)).coerceAtLeast(74.dp)
+            (estFooter + estProtrusion + estOverlap).coerceIn(48.dp, maxWeatherIcon) * 1.15f
         }
-        val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).dp.coerceIn(8.dp, 12.dp)
-        val footerOuterPad = if (compact) 6.dp else (14f * safeScale.coerceIn(0.68f, 1.32f)).dp
-        val centerSpacerWidth = if (compact) 36.dp else maxOf(72.dp, weatherIconSize * 0.66f)
-        val sideColumnWidth = ((maxWidth - centerSpacerWidth) / 2f - footerOuterPad)
-            .coerceAtLeast(if (compact) 26.dp else 54.dp)
+        val bottomProtrusion = if (compact) 6.dp else (11f * safeScale).safeCoerceIn(8f, 12f).dp
+        val footerOuterPad = if (compact) 6.dp else (14f * safeScale.safeCoerceIn(0.68f, 1.32f)).safePositiveDp(14f)
+        val centerSpacerWidth = if (compact) 36.dp else maxOf(48.dp, weatherIconSize * 0.66f)
+        val sideColumnWidth = ((safeMaxWidth - centerSpacerWidth) / 2f - footerOuterPad)
+            .coerceAtLeast(if (compact) 26.dp else 44.dp)
         val sideColumnMaxWidthPx = with(density) { sideColumnWidth.toPx() }
 
         val leftPrimaryStyle = MaterialTheme.typography.titleSmall.copy(
@@ -1396,18 +1415,23 @@ Box(
                                 Modifier
                             } else {
                                 Modifier.drawBehind {
+                                    if (!size.width.isFinite() || !size.height.isFinite() || size.width <= 2f || size.height <= 2f) {
+                                        return@drawBehind
+                                    }
                                     val radiusPx = smokedCorner.toPx()
                                     val shadowInset = if (compact) 3.dp.toPx() else 7.dp.toPx()
                                     val shadowDrop = if (compact) 3.dp.toPx() else 6.dp.toPx()
                                     val shadowW = (size.width - shadowInset * 2f).coerceAtLeast(2f)
+                                    val startY = size.height * 0.45f
+                                    val endY = (size.height + shadowDrop).coerceAtLeast(startY + 1f)
                                     drawRoundRect(
                                         brush = Brush.verticalGradient(
                                             colors = listOf(
                                                 Color.Black.copy(alpha = 0.08f),
                                                 Color.Black.copy(alpha = 0.42f),
                                             ),
-                                            startY = size.height * 0.45f,
-                                            endY = size.height + shadowDrop,
+                                            startY = startY,
+                                            endY = endY,
                                         ),
                                         topLeft = Offset(shadowInset, shadowDrop),
                                         size = Size(shadowW, size.height),
@@ -1433,10 +1457,12 @@ Box(
                             .clip(smokedShape)
                             .background(smokedBrush)
                             .drawBehind {
+                                if (!size.width.isFinite() || size.width <= 2f) return@drawBehind
+                                val insetPx = (smokedCorner.toPx() * 0.45f).coerceAtMost(size.width * 0.45f)
                                 drawLine(
                                     color = Color.White.copy(alpha = 0.28f),
-                                    start = Offset(smokedCorner.toPx() * 0.45f, 1.dp.toPx()),
-                                    end = Offset(size.width - smokedCorner.toPx() * 0.45f, 1.dp.toPx()),
+                                    start = Offset(insetPx, 1.dp.toPx()),
+                                    end = Offset(size.width - insetPx, 1.dp.toPx()),
                                     strokeWidth = 1.dp.toPx(),
                                 )
                             }
@@ -1627,10 +1653,10 @@ Box(
                     val convexDigitSize = minOf(
                         if (compact) 29f else 80f * safeScale,
                         tileHeight.value * 0.70f,
-                    ).sp
-                    val convexHeaderSize = (if (compact) 6f else 12.5f * safeScale).sp
-                    val convexAmPmSize = (if (compact) 6f else 11.5f * safeScale).sp
-                    val digitTopOffset = if (compact) 7.dp else (14f * safeScale).dp
+                    ).safePositiveSp(28f, min = 8f, max = 140f)
+                    val convexHeaderSize = (if (compact) 6f else 12.5f * safeScale).safePositiveSp(10f, min = 5f)
+                    val convexAmPmSize = (if (compact) 6f else 11.5f * safeScale).safePositiveSp(9.5f, min = 5f)
+                    val digitTopOffset = if (compact) 7.dp else (14f * safeScale).safePositiveDp(14f, min = 2f)
 
                     ConvexBowedTimeTile(
                         digitText = timeParts.hourCompact,
@@ -1714,6 +1740,9 @@ private fun ConvexBowedTimeTile(
     Box(
         modifier = modifier
             .drawBehind {
+                if (!size.width.isFinite() || !size.height.isFinite() || size.width <= 1f || size.height <= 1f) {
+                    return@drawBehind
+                }
                 val radiusPx = cornerRadius.toPx()
                 val shadowScale = if (cornerRadius < 10.dp) 0.55f else 1f
                 drawRoundRect(
@@ -1726,11 +1755,13 @@ private fun ConvexBowedTimeTile(
             .clip(tileShape)
             .background(cylindricalBrush)
             .drawBehind {
+                if (!size.width.isFinite() || size.width <= 2f) return@drawBehind
                 val radiusPx = cornerRadius.toPx()
+                val insetPx = (radiusPx * 0.45f).coerceAtMost(size.width * 0.45f)
                 drawLine(
                     color = Color.White.copy(alpha = 0.75f),
-                    start = Offset(radiusPx * 0.45f, 1.dp.toPx()),
-                    end = Offset(size.width - radiusPx * 0.45f, 1.dp.toPx()),
+                    start = Offset(insetPx, 1.dp.toPx()),
+                    end = Offset(size.width - insetPx, 1.dp.toPx()),
                     strokeWidth = 1.dp.toPx(),
                 )
             },

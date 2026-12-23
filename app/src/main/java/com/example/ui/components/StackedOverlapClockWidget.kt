@@ -261,7 +261,7 @@ internal fun resolveStackedOverlapPalette(
     } else {
         adaptive
     }
-    val effectiveBgLuma = if (forceLightPreviewInk) 0.18f else backgroundLuminance.coerceIn(0f, 1f)
+    val effectiveBgLuma = if (forceLightPreviewInk) 0.18f else backgroundLuminance.safeCoerceIn(0f, 1f)
 
     // Keep opaque muted gray for date & battery percentage text across both layouts,
     // lifting cleanly for Adaptive Night Contrast (<15% brightness / Bedtime Mode)
@@ -366,20 +366,21 @@ internal fun resolveStackedOverlapPalette(
  * at the bottom numeral edge.
  */
 private fun Modifier.verticalRailClockwise(): Modifier = layout { measurable, constraints ->
-    val targetLength = if (constraints.hasFixedHeight) {
-        constraints.maxHeight
+    val safeTargetLength = constraints.maxHeight.coerceAtLeast(0)
+    val safeMinWidth = if (constraints.hasFixedHeight && safeTargetLength != Constraints.Infinity) {
+        safeTargetLength
     } else {
-        constraints.maxHeight
+        0
     }
-    val innerMinWidth = if (constraints.hasFixedHeight) targetLength else 0
-    val looseConstraints = constraints.copy(
-        minWidth = innerMinWidth,
-        maxWidth = targetLength,
+    val safeMaxHeight = constraints.maxWidth.coerceAtLeast(0)
+    val looseConstraints = Constraints(
+        minWidth = safeMinWidth.coerceAtMost(safeTargetLength),
+        maxWidth = safeTargetLength,
         minHeight = 0,
-        maxHeight = constraints.maxWidth,
+        maxHeight = safeMaxHeight,
     )
     val placeable = measurable.measure(looseConstraints)
-    layout(placeable.height, placeable.width) {
+    layout(placeable.height.coerceAtLeast(0), placeable.width.coerceAtLeast(0)) {
         val x = (placeable.height - placeable.width) / 2
         val y = (placeable.width - placeable.height) / 2
         placeable.placeWithLayer(x, y) {
@@ -540,13 +541,16 @@ fun StackedOverlapClockWidget(
             .testTag("stacked_overlap_clock_widget"),
     ) {
         val hasBoundedHeight = constraints.hasBoundedHeight
+        val safeMaxWidthDp = maxWidth.value.takeIf { it.isFinite() && it >= 1f } ?: if (isVerticalMode) 124f else 196f
+        val safeMaxHeightDp = maxHeight.value.takeIf { it.isFinite() && it >= 1f } ?: if (isVerticalMode) 122f else 102f
+        val userFontScale = (scale.safeWidgetScale() * globalFontScale.safeWidgetScale()).safeCoerceIn(0.60f, 1.55f)
         val responsiveScale = computeResponsiveWidgetScale(
-            maxWidth = maxWidth,
-            maxHeight = maxHeight,
+            maxWidth = safeMaxWidthDp.dp,
+            maxHeight = safeMaxHeightDp.dp,
             hasBoundedHeight = hasBoundedHeight,
             baselineWidthDp = if (isVerticalMode) 124f else 196f,
             baselineHeightDp = if (isVerticalMode) 122f else 102f,
-            userFontScale = (scale * globalFontScale).coerceIn(0.60f, 1.55f),
+            userFontScale = userFontScale,
         )
 
         val digitWeight = resolveGlobalFontWeight(globalWeight)
@@ -561,8 +565,8 @@ fun StackedOverlapClockWidget(
                 showBattery = showBattery,
                 clampedBattery = clampedBattery,
                 isCharging = isCharging,
-                maxWidthDp = maxWidth.value,
-                maxHeightDp = maxHeight.value,
+                maxWidthDp = safeMaxWidthDp,
+                maxHeightDp = safeMaxHeightDp,
                 hasBoundedHeight = hasBoundedHeight,
                 responsiveScale = responsiveScale,
                 globalFontFamily = globalFontFamily,
@@ -590,8 +594,8 @@ fun StackedOverlapClockWidget(
                 showBattery = showBattery,
                 clampedBattery = clampedBattery,
                 isCharging = isCharging,
-                maxWidthDp = maxWidth.value,
-                maxHeightDp = maxHeight.value,
+                maxWidthDp = safeMaxWidthDp,
+                maxHeightDp = safeMaxHeightDp,
                 hasBoundedHeight = hasBoundedHeight,
                 responsiveScale = responsiveScale,
                 globalFontFamily = globalFontFamily,
@@ -644,18 +648,19 @@ private fun HorizontalOverlapClockContent(
     clockA11y: String,
     dateA11y: String,
 ) {
-    val availableWidthDp = maxWidthDp.coerceAtLeast(80f)
-    val widthCapSp = availableWidthDp / 2.20f
-    val heightCapSp = if (hasBoundedHeight) {
-        maxHeightDp.coerceAtLeast(44f) / 1.38f
+    val safeScale = responsiveScale.safeWidgetScale(default = 1.0f, min = 0.35f, max = 3.0f)
+    val availableWidthDp = maxWidthDp.takeIf { it.isFinite() && it > 0f }?.coerceAtLeast(80f) ?: 196f
+    val widthCapSp = (availableWidthDp / 2.20f).safeCoerceIn(24f, 220f)
+    val heightCapSp = if (hasBoundedHeight && maxHeightDp.isFinite() && maxHeightDp > 0f) {
+        (maxHeightDp.coerceAtLeast(44f) / 1.38f).safeCoerceIn(24f, 220f)
     } else {
         null
     }
-    val baseDigitSp = 70f * responsiveScale
+    val baseDigitSp = (70f * safeScale).safeCoerceIn(24f, 220f)
     val digitSp = listOfNotNull(baseDigitSp, widthCapSp, heightCapSp)
         .minOrNull()
-        ?.coerceIn(24f, 220f)
-        ?: baseDigitSp.coerceIn(24f, 220f)
+        ?.safeCoerceIn(24f, 220f)
+        ?: baseDigitSp
 
     val digitLetterSpacing = (-digitSp * 0.045f).sp
     val digitStyleBase = MaterialTheme.typography.displayLarge.copy(
@@ -669,15 +674,15 @@ private fun HorizontalOverlapClockContent(
         shadow = textShadow,
     )
 
-    val overlapXDp = (digitSp * 0.14f).dp
-    val footerTopGapDp = (digitSp * 0.06f).coerceIn(2f, 16f).dp
-    val dateSp = (digitSp * 0.19f).coerceIn(8.5f, 42f)
+    val overlapXDp = (digitSp * 0.14f).safePositiveDp(min = 0f, max = 48f)
+    val footerTopGapDp = (digitSp * 0.06f).safePositiveDp(min = 2f, max = 16f)
+    val dateSp = (digitSp * 0.19f).safeCoerceIn(8.5f, 42f)
     val dateLineHeightSp = (dateSp * 1.12f).sp
-    val barWidthDp = (dateSp * 0.22f).coerceIn(2f, 8f).dp
-    val barGapDp = (dateSp * 0.50f).coerceIn(4f, 18f).dp
+    val barWidthDp = (dateSp * 0.22f).safePositiveDp(min = 2f, max = 8f)
+    val barGapDp = (dateSp * 0.50f).safePositiveDp(min = 4f, max = 18f)
     // Reduced-size vertical battery icon tucked cleanly against the right edge of the last digit
-    val batteryFontSp = (dateSp * 0.88f).coerceIn(7.5f, 36f)
-    val batteryIconHeightDp = (batteryFontSp * 1.02f).coerceIn(8.5f, 36f).dp
+    val batteryFontSp = (dateSp * 0.88f).safeCoerceIn(7.5f, 36f)
+    val batteryIconHeightDp = (batteryFontSp * 1.02f).safePositiveDp(min = 8.5f, max = 36f)
 
     val dateTextStyle = MaterialTheme.typography.labelSmall.copy(
         fontFamily = globalFontFamily,
@@ -806,29 +811,36 @@ private fun HorizontalOverlapClockContent(
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val minutePlaceable = measurables[0].measure(loose)
         val hourPlaceable = measurables[1].measure(loose)
-        val rawOverlapPx = overlapXDp.roundToPx()
-        val maxSafeOverlapPx = (minOf(hourPlaceable.width, minutePlaceable.width) * 0.28f).toInt()
-        val overlapPx = rawOverlapPx.coerceIn(0, maxSafeOverlapPx.coerceAtLeast(0))
+        val rawOverlapPx = overlapXDp.roundToPx().coerceAtLeast(0)
+        val maxSafeOverlapPx = (minOf(hourPlaceable.width, minutePlaceable.width) * 0.28f).toInt().coerceAtLeast(0)
+        val overlapPx = rawOverlapPx.safeCoerceIn(0, maxSafeOverlapPx)
 
+        val safeMaxWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth.coerceAtLeast(1)
+        } else {
+            Int.MAX_VALUE
+        }
         val digitsWidth = (hourPlaceable.width + minutePlaceable.width - overlapPx)
-            .coerceAtMost(constraints.maxWidth)
+            .coerceAtMost(safeMaxWidth)
             .coerceAtLeast(1)
-        val digitsHeight = maxOf(hourPlaceable.height, minutePlaceable.height)
-        val footerGapPx = footerTopGapDp.roundToPx()
+        val digitsHeight = maxOf(hourPlaceable.height, minutePlaceable.height).coerceAtLeast(1)
+        val footerGapPx = footerTopGapDp.roundToPx().coerceAtLeast(0)
+        val footerMaxHeight = if (constraints.hasBoundedHeight) {
+            (constraints.maxHeight - digitsHeight - footerGapPx).coerceAtLeast(0)
+        } else {
+            Constraints.Infinity
+        }
 
         val footerPlaceable = measurables[2].measure(
             Constraints(
                 minWidth = digitsWidth,
                 maxWidth = digitsWidth,
                 minHeight = 0,
-                maxHeight = (constraints.maxHeight - digitsHeight - footerGapPx)
-                    .takeIf { constraints.hasBoundedHeight }
-                    ?.coerceAtLeast(0)
-                    ?: Constraints.Infinity,
+                maxHeight = footerMaxHeight,
             ),
         )
 
-        val totalHeight = digitsHeight + footerGapPx + footerPlaceable.height
+        val totalHeight = (digitsHeight + footerGapPx + footerPlaceable.height).coerceAtLeast(1)
         layout(digitsWidth, totalHeight) {
             minutePlaceable.placeRelative(
                 x = (digitsWidth - minutePlaceable.width).coerceAtLeast(0),
@@ -876,40 +888,45 @@ private fun VerticalOverlapClockContent(
     clockA11y: String,
     dateA11y: String,
 ) {
-    val railGapDp = (5f * responsiveScale).coerceIn(3f, 16f)
-    val reservedRailWidthDp = (16f * responsiveScale).coerceIn(10f, 48f)
-    val maxDigitWidthDp = (maxWidthDp - reservedRailWidthDp - railGapDp)
+    val safeScale = responsiveScale.safeWidgetScale(default = 1.0f, min = 0.35f, max = 3.0f)
+    val safeMaxW = maxWidthDp.takeIf { it.isFinite() && it > 0f } ?: 124f
+    val railGapDp = (5f * safeScale).safeCoerceIn(3f, 16f)
+    val reservedRailWidthDp = (16f * safeScale).safeCoerceIn(10f, 48f)
+    val maxDigitWidthDp = (safeMaxW - reservedRailWidthDp - railGapDp)
         .coerceAtLeast(44f)
 
-    val widthCapSp = maxDigitWidthDp / 1.24f
-    val heightCapSp = if (hasBoundedHeight) {
-        maxHeightDp.coerceAtLeast(36f) / 1.56f
+    val widthCapSp = (maxDigitWidthDp / 1.24f).safeCoerceIn(22f, 220f)
+    val heightCapSp = if (hasBoundedHeight && maxHeightDp.isFinite() && maxHeightDp > 0f) {
+        (maxHeightDp.coerceAtLeast(36f) / 1.56f).safeCoerceIn(22f, 220f)
     } else {
         null
     }
-    val baseDigitSp = 74f * responsiveScale
+    val baseDigitSp = (74f * safeScale).safeCoerceIn(22f, 220f)
     val digitSp = listOfNotNull(baseDigitSp, widthCapSp, heightCapSp)
         .minOrNull()
-        ?.coerceIn(22f, 220f)
-        ?: baseDigitSp.coerceIn(22f, 220f)
+        ?.safeCoerceIn(22f, 220f)
+        ?: baseDigitSp
 
     val digitLineHeightSp = (digitSp * 0.88f).sp
-    val overlapStepYDp = (digitSp * 0.64f).dp
-    val minuteStaggerXDp = (digitSp * 0.06f).dp
-    val estimatedStackHeightDp = (digitSp * 0.86f) + overlapStepYDp.value
+    val overlapStepYDp = (digitSp * 0.64f).safePositiveDp(min = 8f, max = 180f)
+    val minuteStaggerXDp = (digitSp * 0.06f).safePositiveDp(min = 0f, max = 24f)
+    val estimatedStackHeightDp = ((digitSp * 0.86f) + overlapStepYDp.value).coerceAtLeast(1f)
 
-    val baseRailFontSp = (11.2f * responsiveScale).coerceIn(7.5f, 34f)
+    val baseRailFontSp = (11.2f * safeScale).safeCoerceIn(7.5f, 34f)
     val batteryChars = if (showBattery) 5 else 0
     val estimatedRailLengthDp = ((dateLabel.length + batteryChars) * baseRailFontSp * 0.57f) +
         if (showBattery) baseRailFontSp * 2.0f else 0f
-    val railFitScale = if (estimatedRailLengthDp > estimatedStackHeightDp * 0.98f && estimatedRailLengthDp > 0f) {
-        ((estimatedStackHeightDp * 0.98f) / estimatedRailLengthDp).coerceIn(0.56f, 1.0f)
+    val railFitScale = if (estimatedRailLengthDp.isFinite() &&
+        estimatedRailLengthDp > estimatedStackHeightDp * 0.98f &&
+        estimatedRailLengthDp > 0f
+    ) {
+        ((estimatedStackHeightDp * 0.98f) / estimatedRailLengthDp).safeCoerceIn(0.56f, 1.0f)
     } else {
         1.0f
     }
-    val railFontSp = (baseRailFontSp * railFitScale).coerceIn(6.2f, 34f)
-    val railBatteryIconHeightDp = (railFontSp * 1.08f).coerceIn(7.2f, 36f).dp
-    val railItemSpacingDp = (railFontSp * 0.55f).coerceIn(3f, 16f).dp
+    val railFontSp = (baseRailFontSp * railFitScale).safeCoerceIn(6.2f, 34f)
+    val railBatteryIconHeightDp = (railFontSp * 1.08f).safePositiveDp(min = 7.2f, max = 36f)
+    val railItemSpacingDp = (railFontSp * 0.55f).safePositiveDp(min = 3f, max = 16f)
 
     val digitLetterSpacing = (-digitSp * 0.045f).sp
     val digitStyleBase = MaterialTheme.typography.displayLarge.copy(
@@ -1021,12 +1038,15 @@ private fun VerticalOverlapClockContent(
             }
         },
     ) { measurables, constraints ->
-        val railGapPx = railGapDp.dp.roundToPx()
+        val railGapPx = railGapDp.dp.roundToPx().coerceAtLeast(0)
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val digitsPlaceable = measurables[0].measure(loose)
         val digitsHeight = digitsPlaceable.height.coerceAtLeast(1)
-        val remainingRailWidth = (constraints.maxWidth - digitsPlaceable.width - railGapPx)
-            .coerceAtLeast(1)
+        val remainingRailWidth = if (constraints.hasBoundedWidth) {
+            (constraints.maxWidth - digitsPlaceable.width - railGapPx).coerceAtLeast(1)
+        } else {
+            Constraints.Infinity
+        }
 
         // Exact height constraint pins the rotated date + battery rail flush to the top & bottom of digits
         val railPlaceable = measurables[1].measure(
@@ -1038,8 +1058,14 @@ private fun VerticalOverlapClockContent(
             ),
         )
 
+        val maxTotalWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth.coerceAtLeast(1)
+        } else {
+            Int.MAX_VALUE
+        }
         val totalWidth = (digitsPlaceable.width + railGapPx + railPlaceable.width)
-            .coerceAtMost(constraints.maxWidth)
+            .coerceAtMost(maxTotalWidth)
+            .coerceAtLeast(1)
         layout(totalWidth, digitsHeight) {
             digitsPlaceable.placeRelative(x = 0, y = 0)
             railPlaceable.placeRelative(x = digitsPlaceable.width + railGapPx, y = 0)

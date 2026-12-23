@@ -144,21 +144,23 @@ fun VeilVerticalBatteryIcon(
         label = "veil_vertical_battery_fill_level",
     )
 
-    val widthDp = (iconSize * 0.62f).coerceAtLeast(6.dp)
+    val safeIconSize = iconSize.safePositive(minDp = 6.dp, maxDp = 120.dp)
+    val widthDp = (safeIconSize * 0.62f).coerceAtLeast(6.dp)
     val shouldDrawShadow = dropShadowEnabled || backgroundLuminance >= 0.40f || adaptive.isOverrideActive
 
     Canvas(
         modifier = modifier
-            .size(width = widthDp, height = iconSize)
+            .size(width = widthDp, height = safeIconSize)
             .semantics { contentDescription = resolvedA11y },
     ) {
         val w = size.width
         val h = size.height
-        val strokePx = (h * 0.088f).coerceIn(1.dp.toPx(), 1.65.dp.toPx())
+        if (!w.isFinite() || !h.isFinite() || w <= 1f || h <= 1f) return@Canvas
+        val strokePx = (h * 0.088f).safeCoerceIn(1.dp.toPx(), 1.65.dp.toPx())
 
         // Vertical geometry: centered terminal nub at top, main vertical body below
-        val capWidth = (w * 0.44f).coerceAtLeast(2.4.dp.toPx())
-        val capHeight = (h * 0.11f).coerceIn(1.2.dp.toPx(), 2.4.dp.toPx())
+        val capWidth = (w * 0.44f).coerceAtLeast(2.4.dp.toPx()).coerceAtMost(w)
+        val capHeight = (h * 0.11f).safeCoerceIn(1.2.dp.toPx(), 2.4.dp.toPx()).coerceAtMost(h * 0.35f)
         val capLeft = (w - capWidth) * 0.5f
         val capCorner = (capHeight * 0.55f).coerceAtLeast(1f)
 
@@ -166,7 +168,7 @@ fun VeilVerticalBatteryIcon(
         val bodyLeft = strokePx * 0.5f
         val bodyWidth = (w - strokePx).coerceAtLeast(3f)
         val bodyHeight = (h - bodyTop - strokePx * 0.5f).coerceAtLeast(4f)
-        val bodyCorner = (bodyWidth * 0.22f).coerceIn(1.4.dp.toPx(), 3.dp.toPx())
+        val bodyCorner = (bodyWidth * 0.22f).safeCoerceIn(1.4.dp.toPx(), 3.dp.toPx())
 
         // 1. Subtle dark drop shadow behind cap and vertical body for bright/warm wallpaper legibility
         if (shouldDrawShadow) {
@@ -231,8 +233,12 @@ fun VeilVerticalBatteryIcon(
         }
 
         if (animatedFillFraction > 0.001f) {
-            val minVisibleSliver = if (clampedPercent > 0) (innerHeight * 0.08f).coerceAtLeast(1.2.dp.toPx()) else 0f
-            val fillHeight = (innerHeight * animatedFillFraction).coerceIn(minVisibleSliver, innerHeight)
+            val minVisibleSliver = if (clampedPercent > 0) {
+                (innerHeight * 0.08f).coerceAtLeast(1.2.dp.toPx()).coerceAtMost(innerHeight)
+            } else {
+                0f
+            }
+            val fillHeight = (innerHeight * animatedFillFraction).safeCoerceIn(minVisibleSliver, innerHeight)
             val fillTop = innerTop + innerHeight - fillHeight
             clipPath(innerClipPath) {
                 drawRect(
@@ -317,15 +323,17 @@ fun VeilVerticalBatteryBadge(
 ) {
     val globalWeight = LocalGlobalFontWeight.current
     val clamped = batteryPercent.coerceIn(0, 100)
+    val safeFontSize = fontSize.safePositive(minSp = 6f, maxSp = 72f, fallbackSp = 10f)
+    val safeIconHeight = iconHeight.safePositive(minDp = 6.dp, maxDp = 96.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (iconHeight < 11.dp) 1.5.dp else 2.5.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (safeIconHeight < 11.dp) 1.5.dp else 2.5.dp),
         modifier = modifier,
     ) {
         VeilVerticalBatteryIcon(
             batteryPercent = clamped,
             isCharging = isCharging,
-            iconSize = iconHeight,
+            iconSize = safeIconHeight,
             outlineColor = contentColor,
             adaptiveAccentColor = adaptiveAccentColor,
             backgroundLuminance = backgroundLuminance,
@@ -338,8 +346,8 @@ fun VeilVerticalBatteryBadge(
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = fontFamily,
                 fontWeight = resolveSmartDesktopFontWeight(contentColor, FontWeight.SemiBold, globalWeight),
-                fontSize = fontSize,
-                lineHeight = (fontSize.value * 1.15f).sp,
+                fontSize = safeFontSize,
+                lineHeight = (safeFontSize.value * 1.15f).safePositiveSp(min = 7f, max = 96f),
                 letterSpacing = (-0.2).sp,
                 shadow = textShadow,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),

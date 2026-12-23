@@ -41,7 +41,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
@@ -265,28 +268,30 @@ fun VeilAdaptiveIcon(
     blurRadius: Dp = 4.5.dp,
     modifier: Modifier = Modifier,
 ) {
+    val safeIconSize = iconSize.safePositive(minDp = 1.dp, maxDp = 240.dp)
+    val safeBlurRadius = blurRadius.safePositive(minDp = 0.dp, maxDp = 32.dp)
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier.size(iconSize),
+        modifier = modifier.size(safeIconSize),
     ) {
         if (dropShadowEnabled) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && safeBlurRadius > 0.dp) {
                 Icon(
                     imageVector = imageVector,
                     contentDescription = null,
                     tint = shadowColor,
                     modifier = Modifier
-                        .size(iconSize)
+                        .size(safeIconSize)
                         .offset(y = 1.dp)
-                        .blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded),
+                        .blur(radius = safeBlurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded),
                 )
             } else {
                 Icon(
                     imageVector = imageVector,
                     contentDescription = null,
-                    tint = shadowColor.copy(alpha = (shadowColor.alpha * 0.55f).coerceIn(0f, 1f)),
+                    tint = shadowColor.copy(alpha = (shadowColor.alpha * 0.55f).safeCoerceIn(0f, 1f)),
                     modifier = Modifier
-                        .size(iconSize)
+                        .size(safeIconSize)
                         .offset(y = 1.dp),
                 )
             }
@@ -295,7 +300,7 @@ fun VeilAdaptiveIcon(
             imageVector = imageVector,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(iconSize),
+            modifier = Modifier.size(safeIconSize),
         )
     }
 }
@@ -313,6 +318,7 @@ fun VeilShadowedWeatherArtwork(
     blurRadius: Dp = 5.dp,
     modifier: Modifier = Modifier,
 ) {
+    val safeBlurRadius = blurRadius.safePositive(minDp = 0.dp, maxDp = 32.dp)
     val shadowPaint = remember(shadowColor) {
         Paint().apply {
             colorFilter = ColorFilter.tint(shadowColor, BlendMode.SrcIn)
@@ -323,13 +329,18 @@ fun VeilShadowedWeatherArtwork(
         modifier = modifier,
     ) {
         if (dropShadowEnabled) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && safeBlurRadius > 0.dp) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
                         .offset(y = 1.5.dp)
-                        .blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                        .blur(radius = safeBlurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                         .drawWithContent {
+                            if (!size.width.isFinite() || !size.height.isFinite() ||
+                                size.width <= 0.5f || size.height <= 0.5f
+                            ) {
+                                return@drawWithContent
+                            }
                             drawIntoCanvas { canvas ->
                                 canvas.saveLayer(Rect(Offset.Zero, size), shadowPaint)
                                 drawContent()
@@ -348,13 +359,18 @@ fun VeilShadowedWeatherArtwork(
                     modifier = Modifier
                         .matchParentSize()
                         .drawBehind {
+                            if (!size.width.isFinite() || !size.height.isFinite() ||
+                                size.minDimension <= 0.5f
+                            ) {
+                                return@drawBehind
+                            }
                             val center = Offset(size.width * 0.5f, size.height * 0.54f)
-                            val radius = size.minDimension * 0.56f
+                            val radius = (size.minDimension * 0.56f).coerceAtLeast(1f)
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        shadowColor.copy(alpha = (shadowColor.alpha * 0.65f).coerceIn(0f, 1f)),
-                                        shadowColor.copy(alpha = (shadowColor.alpha * 0.25f).coerceIn(0f, 1f)),
+                                        shadowColor.copy(alpha = (shadowColor.alpha * 0.65f).safeCoerceIn(0f, 1f)),
+                                        shadowColor.copy(alpha = (shadowColor.alpha * 0.25f).safeCoerceIn(0f, 1f)),
                                         Color.Transparent,
                                     ),
                                     center = center,
@@ -387,21 +403,27 @@ fun VeilAdaptiveDividerLine(
     thickness: Dp = 0.75.dp,
     modifier: Modifier = Modifier,
 ) {
+    val safeThickness = thickness.safePositive(minDp = 0.5.dp, maxDp = 16.dp)
     Box(
         modifier = modifier
-            .height(thickness)
+            .height(safeThickness)
             .then(
                 if (dropShadowEnabled) {
                     Modifier.drawBehind {
-                        val haloH = 4.5.dp.toPx()
+                        if (!size.width.isFinite() || !size.height.isFinite() || size.width <= 0.5f) {
+                            return@drawBehind
+                        }
+                        val haloH = 4.5.dp.toPx().coerceAtLeast(1f)
+                        val startY = -haloH * 0.35f
+                        val endY = (size.height + haloH * 0.65f).coerceAtLeast(startY + 1f)
                         drawRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(Color.Transparent, shadowColor, Color.Transparent),
-                                startY = -haloH * 0.35f,
-                                endY = size.height + haloH * 0.65f,
+                                startY = startY,
+                                endY = endY,
                             ),
-                            topLeft = Offset(0f, -haloH * 0.35f),
-                            size = size.copy(height = size.height + haloH),
+                            topLeft = Offset(0f, startY),
+                            size = Size(size.width, (endY - startY).coerceAtLeast(1f)),
                         )
                     }
                 } else {
@@ -425,6 +447,8 @@ fun VeilAdaptivePageIndicatorRow(
     boundsInScreen: Rect = Rect.Zero,
     modifier: Modifier = Modifier,
 ) {
+    val safePageCount = pageCount.coerceAtLeast(0)
+    if (safePageCount <= 0) return
     val accentAppearance = rememberAdaptiveAccentAppearance(boundsInScreen = boundsInScreen)
     val shadowColor = accentAppearance.dropShadowColor
     val inactiveColor = VeilSilver.copy(alpha = 0.52f)
@@ -434,7 +458,7 @@ fun VeilAdaptivePageIndicatorRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.fillMaxWidth(),
     ) {
-        repeat(pageCount) { idx ->
+        repeat(safePageCount) { idx ->
             val active = idx == currentPageIndex
             val pillColor = if (active) accentAppearance.color else inactiveColor
             Box(
@@ -442,11 +466,16 @@ fun VeilAdaptivePageIndicatorRow(
                     .height(5.dp)
                     .width(if (active) 18.dp else 5.dp)
                     .drawBehind {
+                        if (!size.width.isFinite() || !size.height.isFinite() ||
+                            size.width <= 0.5f || size.height <= 0.5f
+                        ) {
+                            return@drawBehind
+                        }
                         val spread = 1.6.dp.toPx()
                         val offsetY = 1.dp.toPx()
-                        val r = (size.height + spread) * 0.5f
+                        val r = ((size.height + spread) * 0.5f).coerceAtLeast(0.5f)
                         drawRoundRect(
-                            color = shadowColor.copy(alpha = (shadowColor.alpha * (if (active) 0.55f else 0.38f)).coerceIn(0f, 1f)),
+                            color = shadowColor.copy(alpha = (shadowColor.alpha * (if (active) 0.55f else 0.38f)).safeCoerceIn(0f, 1f)),
                             topLeft = Offset(-spread * 0.5f, offsetY - spread * 0.35f),
                             size = Size(size.width + spread, size.height + spread),
                             cornerRadius = CornerRadius(r, r),
@@ -471,6 +500,54 @@ fun VeilAdaptivePageIndicatorRow(
  *   (respecting [userFontScale] / `globalFontScale`) and shrinks proportionally only if width
  *   is narrower than `naturalContentWidth`.
  */
+internal fun Float.safeWidgetScale(
+    default: Float = 1.0f,
+    min: Float = 0.30f,
+    max: Float = 3.0f,
+): Float {
+    val safeMin = min.takeIf { it.isFinite() && it > 0f } ?: 0.30f
+    val safeMax = max.takeIf { it.isFinite() && it >= safeMin } ?: safeMin
+    val safeValue = takeIf { it.isFinite() && it > 0f } ?: default
+    return safeValue.safeCoerceIn(safeMin, safeMax)
+}
+
+internal fun Float.safePositiveDp(
+    default: Float = 1f,
+    min: Float = 0.5f,
+    max: Float = 600f,
+): Dp {
+    val safeMin = min.takeIf { it.isFinite() && it >= 0f } ?: 0f
+    val safeMax = max.takeIf { it.isFinite() && it >= safeMin } ?: safeMin
+    val safeVal = takeIf { it.isFinite() && it >= 0f } ?: default
+    return safeVal.safeCoerceIn(safeMin, safeMax).dp
+}
+
+internal fun Dp.safePositive(
+    minDp: Dp = 1.dp,
+    maxDp: Dp = 600.dp,
+): Dp = value.safePositiveDp(default = minDp.value, min = minDp.value, max = maxDp.value)
+
+internal fun Float.safePositiveSp(
+    default: Float = 12f,
+    min: Float = 6f,
+    max: Float = 220f,
+): TextUnit {
+    val safeMin = min.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val safeMax = max.takeIf { it.isFinite() && it >= safeMin } ?: safeMin
+    val safeVal = takeIf { it.isFinite() && it > 0f } ?: default
+    return safeVal.safeCoerceIn(safeMin, safeMax).sp
+}
+
+internal fun TextUnit.safePositive(
+    minSp: Float = 6f,
+    maxSp: Float = 220f,
+    fallbackSp: Float = 12f,
+): TextUnit = if (isSpecified) {
+    value.safePositiveSp(default = fallbackSp, min = minSp, max = maxSp)
+} else {
+    fallbackSp.safePositiveSp(default = minSp, min = minSp, max = maxSp)
+}
+
 fun computeResponsiveWidgetScale(
     maxWidth: Dp,
     maxHeight: Dp,
@@ -483,38 +560,37 @@ fun computeResponsiveWidgetScale(
     minFinalScale: Float = 0.40f,
     maxFinalScale: Float = 3.0f,
 ): Float {
-    val safeUserScale = userFontScale.coerceIn(0.65f, 1.50f)
-    val naturalContentWidthDp = baselineWidthDp * safeUserScale
-    val naturalContentHeightDp = baselineHeightDp * safeUserScale
+    val safeUserScale = userFontScale.safeWidgetScale(default = 1.0f, min = 0.65f, max = 1.50f)
+    val safeBaseW = baselineWidthDp.takeIf { it.isFinite() && it > 0f } ?: 200f
+    val safeBaseH = baselineHeightDp.takeIf { it.isFinite() && it > 0f } ?: 120f
+    val naturalContentWidthDp = (safeBaseW * safeUserScale).coerceAtLeast(1f)
+    val naturalContentHeightDp = (safeBaseH * safeUserScale).coerceAtLeast(1f)
 
-    val hasValidWidth = maxWidth.value.isFinite() &&
-        maxWidth.value > 0f &&
-        naturalContentWidthDp > 0f
-    val hasValidHeight = hasBoundedHeight &&
-        maxHeight.value.isFinite() &&
-        maxHeight.value > 0f &&
-        naturalContentHeightDp > 0f
+    val hasValidWidth = maxWidth.value.isFinite() && maxWidth.value > 0f
+    val hasValidHeight = hasBoundedHeight && maxHeight.value.isFinite() && maxHeight.value > 0f
 
     val widthRatio = if (hasValidWidth) {
-        maxWidth.value / naturalContentWidthDp
+        (maxWidth.value / naturalContentWidthDp).takeIf { it.isFinite() && it > 0f } ?: 1f
     } else {
         1f
     }
     val heightRatio = if (hasValidHeight) {
-        maxHeight.value / naturalContentHeightDp
+        (maxHeight.value / naturalContentHeightDp).takeIf { it.isFinite() && it > 0f } ?: 1f
     } else {
         1f
     }
 
-    val minScaleFloor = minGeometryScale.coerceIn(0.30f, 3.0f)
-    val maxScaleCeiling = maxGeometryScale.coerceIn(minScaleFloor, 3.0f)
+    val minScaleFloor = minGeometryScale.safeCoerceIn(0.30f, 3.0f)
+    val maxScaleCeiling = maxGeometryScale.safeCoerceIn(minScaleFloor, 3.0f)
     val rawFitRatio = if (hasValidHeight) {
         minOf(widthRatio, heightRatio)
     } else {
         minOf(1f, widthRatio)
     }
-    val fitRatio = rawFitRatio.coerceIn(minScaleFloor, maxScaleCeiling)
-    return (safeUserScale * fitRatio).coerceIn(minFinalScale, maxFinalScale)
+    val fitRatio = rawFitRatio.safeCoerceIn(minScaleFloor, maxScaleCeiling)
+    val safeMinFinal = minFinalScale.safeCoerceIn(0.30f, 3.0f)
+    val safeMaxFinal = maxFinalScale.safeCoerceIn(safeMinFinal, 3.0f)
+    return (safeUserScale * fitRatio).safeCoerceIn(safeMinFinal, safeMaxFinal)
 }
 
 

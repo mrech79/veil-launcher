@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,18 +23,24 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -92,10 +99,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.example.R
@@ -163,6 +174,101 @@ private class InterceptableWidgetFrame(context: Context) : FrameLayout(context) 
 
     override fun onTouchEvent(event: MotionEvent?): Boolean {
         return if (interceptTouches) true else super.onTouchEvent(event)
+    }
+}
+
+internal fun Float.safeCoerceIn(minValue: Float, maxValue: Float): Float {
+    val safeMin = minValue.takeIf { it.isFinite() } ?: 0f
+    val safeMax = maxValue.takeIf { it.isFinite() }?.coerceAtLeast(safeMin) ?: safeMin
+    val safeSelf = takeIf { it.isFinite() } ?: safeMin
+    return safeSelf.coerceIn(safeMin, safeMax)
+}
+
+internal fun Int.safeCoerceIn(minValue: Int, maxValue: Int): Int {
+    val safeMax = maxValue.coerceAtLeast(minValue)
+    return coerceIn(minValue, safeMax)
+}
+
+@Composable
+internal fun rememberWidgetEditToolbarPositionProvider(
+    preferBelow: Boolean,
+): PopupPositionProvider {
+    val density = LocalDensity.current
+    val topSafeInsetPx = WindowInsets.statusBars
+        .union(WindowInsets.displayCutout)
+        .getTop(density)
+        .coerceAtLeast(0)
+    val bottomSafeInsetPx = WindowInsets.navigationBars
+        .getBottom(density)
+        .coerceAtLeast(0)
+    val leftSafeInsetPx = WindowInsets.displayCutout
+        .getLeft(density, LayoutDirection.Ltr)
+        .coerceAtLeast(0)
+    val rightSafeInsetPx = WindowInsets.displayCutout
+        .getRight(density, LayoutDirection.Ltr)
+        .coerceAtLeast(0)
+    val edgePadPx = with(density) { 12.dp.roundToPx() }.coerceAtLeast(0)
+    val gapPx = with(density) { 12.dp.roundToPx() }.coerceAtLeast(0)
+
+    return remember(
+        preferBelow,
+        topSafeInsetPx,
+        bottomSafeInsetPx,
+        leftSafeInsetPx,
+        rightSafeInsetPx,
+        edgePadPx,
+        gapPx,
+    ) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset {
+                val screenWidth = windowSize.width.coerceAtLeast(1)
+                val screenHeight = windowSize.height.coerceAtLeast(1)
+                val toolbarWidth = popupContentSize.width.coerceAtLeast(1)
+                val toolbarHeight = popupContentSize.height.coerceAtLeast(1)
+
+                val maxX = (screenWidth - toolbarWidth).coerceAtLeast(0)
+                val maxY = (screenHeight - toolbarHeight).coerceAtLeast(0)
+
+                val safeMinX = (leftSafeInsetPx + edgePadPx).safeCoerceIn(0, maxX)
+                val safeMaxX = (screenWidth - rightSafeInsetPx - edgePadPx - toolbarWidth)
+                    .safeCoerceIn(safeMinX, maxX)
+                val safeMinY = (topSafeInsetPx + edgePadPx).safeCoerceIn(0, maxY)
+                val safeMaxY = (screenHeight - bottomSafeInsetPx - edgePadPx - toolbarHeight)
+                    .safeCoerceIn(safeMinY, maxY)
+
+                val aboveY = anchorBounds.top - toolbarHeight - gapPx
+                val belowY = anchorBounds.bottom + gapPx
+                val spaceAbove = (anchorBounds.top - topSafeInsetPx).coerceAtLeast(0)
+                val spaceBelow = (screenHeight - bottomSafeInsetPx - anchorBounds.bottom).coerceAtLeast(0)
+
+                val desiredY = if (preferBelow) {
+                    when {
+                        belowY <= safeMaxY -> belowY
+                        aboveY >= safeMinY -> aboveY
+                        spaceAbove >= spaceBelow -> aboveY
+                        else -> belowY
+                    }
+                } else {
+                    when {
+                        aboveY >= safeMinY -> aboveY
+                        belowY <= safeMaxY -> belowY
+                        spaceAbove >= spaceBelow -> aboveY
+                        else -> belowY
+                    }
+                }
+
+                val centeredX = anchorBounds.left + (anchorBounds.width - toolbarWidth) / 2
+                return IntOffset(
+                    x = centeredX.safeCoerceIn(safeMinX, safeMaxX).safeCoerceIn(0, maxX),
+                    y = desiredY.safeCoerceIn(safeMinY, safeMaxY).safeCoerceIn(0, maxY),
+                )
+            }
+        }
     }
 }
 
@@ -249,37 +355,40 @@ fun WidgetSlotView(
     val veilTheme = LocalVeilTheme.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val accentColor = LocalVeilAccent.current
-    val isFreeform = canvasMaxWidthDp != null && canvasMaxHeightDp != null
+    val safeCanvasMaxWidthDp = canvasMaxWidthDp?.takeIf { it.isFinite() }?.coerceAtLeast(1f)
+    val safeCanvasMaxHeightDp = canvasMaxHeightDp?.takeIf { it.isFinite() }?.coerceAtLeast(1f)
+    val safeCanvasMinYDp = canvasMinYDp.takeIf { it.isFinite() } ?: 0f
+    val isFreeform = safeCanvasMaxWidthDp != null && safeCanvasMaxHeightDp != null
 
     val minWidthFraction = slot.minWidthFraction(
         fallbackClockStyleId = clockStyleId,
         fallbackOverlapLayout = clockOverlapLayout,
-    )
+    ).safeCoerceIn(0.1f, 1.0f)
     val defaultWidthFraction = slot.defaultWidthFraction(
         fallbackClockStyleId = clockStyleId,
         fallbackOverlapLayout = clockOverlapLayout,
-    )
+    ).safeCoerceIn(minWidthFraction, 1.0f)
 
     var liveWidthFraction by remember(slot.id) {
-        mutableFloatStateOf(slot.widthFraction.coerceIn(minWidthFraction, 1.0f))
+        mutableFloatStateOf(slot.widthFraction.safeCoerceIn(minWidthFraction, 1.0f))
     }
-    var liveHeightDp by remember(slot.id) { mutableIntStateOf(slot.effectiveHeightDp()) }
-    var liveOffsetXDp by remember(slot.id) { mutableFloatStateOf(slot.offsetXdp) }
-    var liveOffsetYDp by remember(slot.id) { mutableFloatStateOf(slot.offsetYdp) }
+    var liveHeightDp by remember(slot.id) { mutableIntStateOf(slot.effectiveHeightDp().safeCoerceIn(64, 380)) }
+    var liveOffsetXDp by remember(slot.id) { mutableFloatStateOf(slot.offsetXdp.takeIf { it.isFinite() } ?: 0f) }
+    var liveOffsetYDp by remember(slot.id) { mutableFloatStateOf(slot.offsetYdp.takeIf { it.isFinite() } ?: 0f) }
     var isActivelyDragging by remember(slot.id) { mutableStateOf(false) }
     var currentRootBounds by remember(slot.id) { mutableStateOf(Rect.Zero) }
-    var measuredWidthDp by remember(slot.id) { mutableFloatStateOf(canvasMaxWidthDp ?: 240f) }
-    var measuredHeightDp by remember(slot.id) { mutableFloatStateOf(slot.effectiveHeightDp().toFloat()) }
+    var measuredWidthDp by remember(slot.id) { mutableFloatStateOf((safeCanvasMaxWidthDp ?: 240f).coerceAtLeast(1f)) }
+    var measuredHeightDp by remember(slot.id) { mutableFloatStateOf(slot.effectiveHeightDp().toFloat().coerceAtLeast(1f)) }
     var showHoldMenu by remember(slot.id) { mutableStateOf(false) }
     var holdMenuFocusable by remember(slot.id) { mutableStateOf(false) }
     var suppressChildClicks by remember(slot.id) { mutableStateOf(false) }
 
     LaunchedEffect(slot.widthFraction, minWidthFraction, slot.customHeightDp, slot.minHeightDp, slot.offsetXdp, slot.offsetYdp, isActivelyDragging) {
         if (!isActivelyDragging) {
-            liveWidthFraction = slot.widthFraction.coerceIn(minWidthFraction, 1.0f)
-            liveHeightDp = slot.effectiveHeightDp()
-            liveOffsetXDp = slot.offsetXdp
-            liveOffsetYDp = slot.offsetYdp
+            liveWidthFraction = slot.widthFraction.safeCoerceIn(minWidthFraction, 1.0f)
+            liveHeightDp = slot.effectiveHeightDp().safeCoerceIn(64, 380)
+            liveOffsetXDp = slot.offsetXdp.takeIf { it.isFinite() } ?: 0f
+            liveOffsetYDp = slot.offsetYdp.takeIf { it.isFinite() } ?: 0f
         }
     }
 
@@ -310,6 +419,10 @@ fun WidgetSlotView(
     val latestOnWidgetDragStart by rememberUpdatedState(onWidgetDragStart)
     val latestOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
     val latestHasMultiPageStack by rememberUpdatedState(showAsStack && pages.size > 1)
+    val latestSafeCanvasMaxWidthDp by rememberUpdatedState(safeCanvasMaxWidthDp)
+    val latestSafeCanvasMaxHeightDp by rememberUpdatedState(safeCanvasMaxHeightDp)
+    val latestSafeCanvasMinYDp by rememberUpdatedState(safeCanvasMinYDp)
+    val latestMinWidthFraction by rememberUpdatedState(minWidthFraction)
 
     DisposableEffect(widgetKey) {
         onDispose {
@@ -323,23 +436,42 @@ fun WidgetSlotView(
         label = "widget_edit_scale",
     )
 
-    val currentPageIndex = pagerState.currentPage.coerceIn(0, pages.lastIndex.coerceAtLeast(0))
+    val currentPageIndex = pagerState.currentPage.safeCoerceIn(0, pages.lastIndex.coerceAtLeast(0))
     val currentVisiblePage = pages.getOrNull(currentPageIndex)
     val hasCustomLayout = slot.customHeightDp != null ||
         kotlin.math.abs(slot.widthFraction - defaultWidthFraction) > 0.01f ||
         kotlin.math.abs(slot.offsetXdp) > 1f ||
         kotlin.math.abs(slot.offsetYdp) > 1f
 
-    val effectiveMaxX = if (canvasMaxWidthDp != null) (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f) else 200f
-    val effectiveMinX = if (canvasMaxWidthDp != null) 0f else -160f
-    val effectiveMinY = if (canvasMaxHeightDp != null) canvasMinYDp else -120f
-    val effectiveMaxY = if (canvasMaxHeightDp != null) (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(effectiveMinY) else 240f
+    val safeMeasuredWidthDp = measuredWidthDp.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 1f
+    val safeMeasuredHeightDp = measuredHeightDp.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 1f
+    val effectiveMinX = if (safeCanvasMaxWidthDp != null) 0f else -160f
+    val effectiveMaxX = if (safeCanvasMaxWidthDp != null) {
+        (safeCanvasMaxWidthDp - safeMeasuredWidthDp).coerceAtLeast(effectiveMinX)
+    } else {
+        200f.coerceAtLeast(effectiveMinX)
+    }
+    val effectiveMinY = if (safeCanvasMaxHeightDp != null) safeCanvasMinYDp else -120f
+    val effectiveMaxY = if (safeCanvasMaxHeightDp != null) {
+        (safeCanvasMaxHeightDp - safeMeasuredHeightDp).coerceAtLeast(effectiveMinY)
+    } else {
+        240f.coerceAtLeast(effectiveMinY)
+    }
 
     @Composable
     fun RenderSlotInner(containerMaxWidthDp: Float) {
-        val targetWidth = (containerMaxWidthDp * liveWidthFraction.coerceIn(minWidthFraction, 1.0f)).coerceAtLeast(88f).dp
-        val clampedX = liveOffsetXDp.coerceIn(effectiveMinX, effectiveMaxX)
-        val clampedY = liveOffsetYDp.coerceIn(effectiveMinY, effectiveMaxY)
+        val safeContainerWidthDp = containerMaxWidthDp
+            .takeIf { it.isFinite() && it >= 1f }
+            ?: (safeCanvasMaxWidthDp ?: 240f).coerceAtLeast(1f)
+        val latestSafeContainerWidthDp by rememberUpdatedState(safeContainerWidthDp)
+        val minTargetWidthDp = minOf(88f, safeContainerWidthDp).coerceAtLeast(1f)
+        val maxTargetWidthDp = safeContainerWidthDp.coerceAtLeast(minTargetWidthDp)
+        val targetWidth = (safeContainerWidthDp * liveWidthFraction.safeCoerceIn(minWidthFraction, 1.0f))
+            .safeCoerceIn(minTargetWidthDp, maxTargetWidthDp)
+            .coerceAtLeast(1f)
+            .dp
+        val clampedX = liveOffsetXDp.safeCoerceIn(effectiveMinX, effectiveMaxX)
+        val clampedY = liveOffsetYDp.safeCoerceIn(effectiveMinY, effectiveMaxY)
 
         Box(
             modifier = (if (isFreeform) modifier else Modifier)
@@ -356,8 +488,9 @@ fun WidgetSlotView(
                     scaleY = editScale
                 }
                 .onSizeChanged { sz ->
-                    measuredWidthDp = sz.width / density.density
-                    measuredHeightDp = sz.height / density.density
+                    val safeDensity = density.density.coerceAtLeast(0.5f)
+                    measuredWidthDp = (sz.width / safeDensity).coerceAtLeast(1f)
+                    measuredHeightDp = (sz.height / safeDensity).coerceAtLeast(1f)
                 }
                 .onGloballyPositioned { coords ->
                     itemCoords = coords
@@ -365,7 +498,7 @@ fun WidgetSlotView(
                     currentRootBounds = rect
                     latestOnBoundsChanged(rect)
                 }
-                .pointerInput(widgetKey, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
+                .pointerInput(widgetKey) {
                     fun toRoot(localPos: Offset): Offset =
                         latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
 
@@ -501,24 +634,38 @@ fun WidgetSlotView(
                                         }
                                     }
                                     if (hasStartedDrag) {
-                                        val maxX = if (canvasMaxWidthDp != null) (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f) else 200f
-                                        val minX = if (canvasMaxWidthDp != null) 0f else -160f
-                                        val minY = if (canvasMaxHeightDp != null) canvasMinYDp else -120f
-                                        val maxY = if (canvasMaxHeightDp != null) (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(minY) else 240f
-                                        val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
-                                            .coerceIn(minX, maxX)
-                                        val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
-                                            .coerceIn(minY, maxY)
+                                        val safeDensity = density.density.coerceAtLeast(0.5f)
+                                        val curWidthDp = measuredWidthDp.coerceAtLeast(1f)
+                                        val curHeightDp = measuredHeightDp.coerceAtLeast(1f)
+                                        val maxCanvasW = latestSafeCanvasMaxWidthDp
+                                        val maxCanvasH = latestSafeCanvasMaxHeightDp
+                                        val minCanvasY = latestSafeCanvasMinYDp
+                                        val minX = if (maxCanvasW != null) 0f else -160f
+                                        val maxX = if (maxCanvasW != null) {
+                                            (maxCanvasW - curWidthDp).coerceAtLeast(minX)
+                                        } else {
+                                            200f.coerceAtLeast(minX)
+                                        }
+                                        val minY = if (maxCanvasH != null) minCanvasY else -120f
+                                        val maxY = if (maxCanvasH != null) {
+                                            (maxCanvasH - curHeightDp).coerceAtLeast(minY)
+                                        } else {
+                                            240f.coerceAtLeast(minY)
+                                        }
+                                        val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / safeDensity)
+                                            .safeCoerceIn(minX, maxX)
+                                        val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / safeDensity)
+                                            .safeCoerceIn(minY, maxY)
                                         val snapped = latestOnSnapDrag?.invoke(
                                             widgetKey,
                                             rawXdp,
                                             rawYdp,
-                                            measuredWidthDp,
-                                            measuredHeightDp,
+                                            curWidthDp,
+                                            curHeightDp,
                                         )
                                         if (snapped != null) {
-                                            liveOffsetXDp = snapped.x.coerceIn(minX, maxX)
-                                            liveOffsetYDp = snapped.y.coerceIn(minY, maxY)
+                                            liveOffsetXDp = snapped.x.safeCoerceIn(minX, maxX)
+                                            liveOffsetYDp = snapped.y.safeCoerceIn(minY, maxY)
                                         } else {
                                             liveOffsetXDp = rawXdp
                                             liveOffsetYDp = rawYdp
@@ -792,147 +939,252 @@ fun WidgetSlotView(
                 // Edit mode body drag catcher + 4 resize handles + floating Pixel action toolbar
                 if (isEditing) {
                     Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .pointerInput(widgetKey, canvasMaxWidthDp, canvasMaxHeightDp, canvasMinYDp) {
-                                var dragStartX = liveOffsetXDp
-                                var dragStartY = liveOffsetYDp
-                                var dragStartRootPos = Offset.Zero
-                                fun toRoot(localPos: Offset): Offset =
-                                    latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
+                        modifier = Modifier.matchParentSize(),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(widgetKey) {
+                                    var dragStartX = liveOffsetXDp
+                                    var dragStartY = liveOffsetYDp
+                                    var dragStartRootPos = Offset.Zero
+                                    fun toRoot(localPos: Offset): Offset =
+                                        latestCoords?.takeIf { it.isAttached }?.localToRoot(localPos) ?: localPos
 
-                                detectDragGestures(
-                                    onDragStart = { startOffset ->
-                                        isActivelyDragging = true
-                                        latestOnWidgetDragStart(widgetKey)
-                                        dragStartX = liveOffsetXDp
-                                        dragStartY = liveOffsetYDp
-                                        dragStartRootPos = toRoot(startOffset)
-                                    },
-                                    onDragCancel = {
-                                        isActivelyDragging = false
-                                        latestOnDragCenterChanged(null)
-                                        latestOnDragFinished?.invoke()
-                                        latestOnWidgetDragEnd(widgetKey)
-                                    },
-                                    onDragEnd = {
-                                        val dropCenter = currentRootBounds.center
-                                        latestOnDragCenterChanged(null)
-                                        latestOnDragFinished?.invoke()
-                                        latestOnWidgetDragEnd(widgetKey)
-                                        val merged = latestOnDragDroppedAtCenter(dropCenter)
-                                        isActivelyDragging = false
-                                        if (!merged) {
-                                            val committedHeight = if (liveHeightDp != slot.effectiveHeightDp() || slot.customHeightDp != null) {
-                                                liveHeightDp
-                                            } else {
-                                                null
+                                    detectDragGestures(
+                                        onDragStart = { startOffset ->
+                                            isActivelyDragging = true
+                                            latestOnWidgetDragStart(widgetKey)
+                                            dragStartX = liveOffsetXDp
+                                            dragStartY = liveOffsetYDp
+                                            dragStartRootPos = toRoot(startOffset)
+                                        },
+                                        onDragCancel = {
+                                            isActivelyDragging = false
+                                            latestOnDragCenterChanged(null)
+                                            latestOnDragFinished?.invoke()
+                                            latestOnWidgetDragEnd(widgetKey)
+                                        },
+                                        onDragEnd = {
+                                            val dropCenter = currentRootBounds.center
+                                            latestOnDragCenterChanged(null)
+                                            latestOnDragFinished?.invoke()
+                                            latestOnWidgetDragEnd(widgetKey)
+                                            val merged = latestOnDragDroppedAtCenter(dropCenter)
+                                            isActivelyDragging = false
+                                            if (!merged) {
+                                                val committedHeight = if (liveHeightDp != slot.effectiveHeightDp() || slot.customHeightDp != null) {
+                                                    liveHeightDp
+                                                } else {
+                                                    null
+                                                }
+                                                latestOnCommit(
+                                                    liveWidthFraction,
+                                                    committedHeight,
+                                                    liveOffsetXDp,
+                                                    liveOffsetYDp,
+                                                )
                                             }
-                                            latestOnCommit(
-                                                liveWidthFraction,
-                                                committedHeight,
-                                                liveOffsetXDp,
-                                                liveOffsetYDp,
+                                        },
+                                        onDrag = { change, _ ->
+                                            change.consume()
+                                            val safeDensity = density.density.coerceAtLeast(0.5f)
+                                            val curWidthDp = measuredWidthDp.coerceAtLeast(1f)
+                                            val curHeightDp = measuredHeightDp.coerceAtLeast(1f)
+                                            val currentRootPos = toRoot(change.position)
+                                            val maxCanvasW = latestSafeCanvasMaxWidthDp
+                                            val maxCanvasH = latestSafeCanvasMaxHeightDp
+                                            val minCanvasY = latestSafeCanvasMinYDp
+                                            val minX = if (maxCanvasW != null) 0f else -160f
+                                            val maxX = if (maxCanvasW != null) {
+                                                (maxCanvasW - curWidthDp).coerceAtLeast(minX)
+                                            } else {
+                                                200f.coerceAtLeast(minX)
+                                            }
+                                            val minY = if (maxCanvasH != null) minCanvasY else -120f
+                                            val maxY = if (maxCanvasH != null) {
+                                                (maxCanvasH - curHeightDp).coerceAtLeast(minY)
+                                            } else {
+                                                240f.coerceAtLeast(minY)
+                                            }
+                                            val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / safeDensity)
+                                                .safeCoerceIn(minX, maxX)
+                                            val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / safeDensity)
+                                                .safeCoerceIn(minY, maxY)
+                                            val snapped = latestOnSnapDrag?.invoke(
+                                                widgetKey,
+                                                rawXdp,
+                                                rawYdp,
+                                                curWidthDp,
+                                                curHeightDp,
                                             )
-                                        }
-                                    },
-                                    onDrag = { change, _ ->
-                                        change.consume()
-                                        val currentRootPos = toRoot(change.position)
-                                        val maxX = if (canvasMaxWidthDp != null) (canvasMaxWidthDp - measuredWidthDp).coerceAtLeast(0f) else 200f
-                                        val minX = if (canvasMaxWidthDp != null) 0f else -160f
-                                        val minY = if (canvasMaxHeightDp != null) canvasMinYDp else -120f
-                                        val maxY = if (canvasMaxHeightDp != null) (canvasMaxHeightDp - measuredHeightDp).coerceAtLeast(minY) else 240f
-                                        val rawXdp = (dragStartX + (currentRootPos.x - dragStartRootPos.x) / density.density)
-                                            .coerceIn(minX, maxX)
-                                        val rawYdp = (dragStartY + (currentRootPos.y - dragStartRootPos.y) / density.density)
-                                            .coerceIn(minY, maxY)
-                                        val snapped = latestOnSnapDrag?.invoke(
-                                            widgetKey,
-                                            rawXdp,
-                                            rawYdp,
-                                            measuredWidthDp,
-                                            measuredHeightDp,
-                                        )
-                                        if (snapped != null) {
-                                            liveOffsetXDp = snapped.x.coerceIn(minX, maxX)
-                                            liveOffsetYDp = snapped.y.coerceIn(minY, maxY)
-                                        } else {
-                                            liveOffsetXDp = rawXdp
-                                            liveOffsetYDp = rawYdp
-                                        }
-                                        latestOnDragCenterChanged(currentRootBounds.center)
-                                    },
-                                )
+                                            if (snapped != null) {
+                                                liveOffsetXDp = snapped.x.safeCoerceIn(minX, maxX)
+                                                liveOffsetYDp = snapped.y.safeCoerceIn(minY, maxY)
+                                            } else {
+                                                liveOffsetXDp = rawXdp
+                                                liveOffsetYDp = rawYdp
+                                            }
+                                            latestOnDragCenterChanged(currentRootBounds.center)
+                                        },
+                                    )
+                                },
+                        )
+
+                        // Top resize handle
+                        ResizeHandleEdge(
+                            gestureKey = "$widgetKey:top",
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .offset {
+                                    val offPx = with(density) {
+                                        minOf(24f, measuredHeightDp.coerceAtLeast(1f) * 0.5f)
+                                            .coerceAtLeast(1f)
+                                            .dp
+                                            .roundToPx()
+                                    }
+                                    IntOffset(0, -offPx)
+                                },
+                            onDragDelta = { delta ->
+                                if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
+                                val safeDensity = density.density.coerceAtLeast(0.5f)
+                                val deltaDp = delta.y / safeDensity
+                                val maxCanvasH = latestSafeCanvasMaxHeightDp
+                                val minY = if (maxCanvasH != null) latestSafeCanvasMinYDp else -120f
+                                val maxAllowedHeight = if (maxCanvasH != null) {
+                                    (maxCanvasH - minY).roundToInt().safeCoerceIn(64, 380)
+                                } else {
+                                    380
+                                }
+                                val nextH = (liveHeightDp - deltaDp).roundToInt().safeCoerceIn(64, maxAllowedHeight)
+                                val appliedDelta = liveHeightDp - nextH
+                                liveHeightDp = nextH
+                                val nextMaxY = if (maxCanvasH != null) {
+                                    (maxCanvasH - nextH.toFloat()).coerceAtLeast(minY)
+                                } else {
+                                    240f.coerceAtLeast(minY)
+                                }
+                                liveOffsetYDp = (liveOffsetYDp + appliedDelta).safeCoerceIn(minY, nextMaxY)
                             },
-                    )
+                            onDragFinished = {
+                                latestOnCommit(liveWidthFraction, liveHeightDp, liveOffsetXDp, liveOffsetYDp)
+                            },
+                        )
 
-                    // Top resize handle
-                    ResizeHandleEdge(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .offset(y = (-24).dp),
-                        onDragDelta = { delta ->
-                            val deltaDp = delta.y / density.density
-                            val nextH = (liveHeightDp - deltaDp).roundToInt().coerceIn(64, 380)
-                            val appliedDelta = liveHeightDp - nextH
-                            liveHeightDp = nextH
-                            liveOffsetYDp = (liveOffsetYDp + appliedDelta).coerceIn(effectiveMinY, effectiveMaxY)
-                        },
-                        onDragFinished = {
-                            latestOnCommit(liveWidthFraction, liveHeightDp, liveOffsetXDp, liveOffsetYDp)
-                        },
-                    )
+                        // Bottom resize handle
+                        ResizeHandleEdge(
+                            gestureKey = "$widgetKey:bottom",
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .offset {
+                                    val offPx = with(density) {
+                                        minOf(24f, measuredHeightDp.coerceAtLeast(1f) * 0.5f)
+                                            .coerceAtLeast(1f)
+                                            .dp
+                                            .roundToPx()
+                                    }
+                                    IntOffset(0, offPx)
+                                },
+                            onDragDelta = { delta ->
+                                if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
+                                val safeDensity = density.density.coerceAtLeast(0.5f)
+                                val deltaDp = delta.y / safeDensity
+                                val maxCanvasH = latestSafeCanvasMaxHeightDp
+                                val minY = if (maxCanvasH != null) latestSafeCanvasMinYDp else -120f
+                                val maxAllowedHeight = if (maxCanvasH != null) {
+                                    (maxCanvasH - minY).roundToInt().safeCoerceIn(64, 380)
+                                } else {
+                                    380
+                                }
+                                val nextH = (liveHeightDp + deltaDp).roundToInt().safeCoerceIn(64, maxAllowedHeight)
+                                liveHeightDp = nextH
+                                if (maxCanvasH != null) {
+                                    val nextMaxY = (maxCanvasH - nextH.toFloat()).coerceAtLeast(minY)
+                                    liveOffsetYDp = liveOffsetYDp.safeCoerceIn(minY, nextMaxY)
+                                }
+                            },
+                            onDragFinished = {
+                                latestOnCommit(liveWidthFraction, liveHeightDp, liveOffsetXDp, liveOffsetYDp)
+                            },
+                        )
 
-                    // Bottom resize handle
-                    ResizeHandleEdge(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .offset(y = 24.dp),
-                        onDragDelta = { delta ->
-                            val deltaDp = delta.y / density.density
-                            liveHeightDp = (liveHeightDp + deltaDp).roundToInt().coerceIn(64, 380)
-                        },
-                        onDragFinished = {
-                            latestOnCommit(liveWidthFraction, liveHeightDp, liveOffsetXDp, liveOffsetYDp)
-                        },
-                    )
+                        // Right resize handle
+                        ResizeHandleEdge(
+                            gestureKey = "$widgetKey:end",
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .offset {
+                                    val offPx = with(density) {
+                                        minOf(24f, measuredWidthDp.coerceAtLeast(1f) * 0.5f)
+                                            .coerceAtLeast(1f)
+                                            .dp
+                                            .roundToPx()
+                                    }
+                                    IntOffset(offPx, 0)
+                                },
+                            onDragDelta = { delta ->
+                                if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
+                                val safeDensity = density.density.coerceAtLeast(0.5f)
+                                val deltaDp = delta.x / safeDensity
+                                val maxWidthDp = latestSafeContainerWidthDp.coerceAtLeast(1f)
+                                val minFrac = latestMinWidthFraction.safeCoerceIn(0.15f, 1.0f)
+                                val nextFraction = (liveWidthFraction + deltaDp / maxWidthDp)
+                                    .safeCoerceIn(minFrac, 1.0f)
+                                liveWidthFraction = nextFraction
+                                val maxCanvasW = latestSafeCanvasMaxWidthDp
+                                if (maxCanvasW != null) {
+                                    val nextWidthDp = (maxWidthDp * nextFraction).coerceAtLeast(1f)
+                                    val nextMaxX = (maxCanvasW - nextWidthDp).coerceAtLeast(0f)
+                                    liveOffsetXDp = liveOffsetXDp.safeCoerceIn(0f, nextMaxX)
+                                }
+                            },
+                            onDragFinished = {
+                                latestOnCommit(liveWidthFraction, liveHeightDp, liveOffsetXDp, liveOffsetYDp)
+                            },
+                        )
 
-                    // Right resize handle
-                    ResizeHandleEdge(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .offset(x = 24.dp),
-                        onDragDelta = { delta ->
-                            val deltaDp = delta.x / density.density
-                            val maxWidthDp = containerMaxWidthDp.coerceAtLeast(120f)
-                            liveWidthFraction = (liveWidthFraction + deltaDp / maxWidthDp).coerceIn(minWidthFraction, 1.0f)
-                        },
-                        onDragFinished = {
-                            latestOnCommit(liveWidthFraction, liveHeightDp, liveOffsetXDp, liveOffsetYDp)
-                        },
-                    )
+                        // Left resize handle
+                        ResizeHandleEdge(
+                            gestureKey = "$widgetKey:start",
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .offset {
+                                    val offPx = with(density) {
+                                        minOf(24f, measuredWidthDp.coerceAtLeast(1f) * 0.5f)
+                                            .coerceAtLeast(1f)
+                                            .dp
+                                            .roundToPx()
+                                    }
+                                    IntOffset(-offPx, 0)
+                                },
+                            onDragDelta = { delta ->
+                                if (!delta.x.isFinite() || !delta.y.isFinite()) return@ResizeHandleEdge
+                                val safeDensity = density.density.coerceAtLeast(0.5f)
+                                val deltaDp = delta.x / safeDensity
+                                val maxWidthDp = latestSafeContainerWidthDp.coerceAtLeast(1f)
+                                val minFrac = latestMinWidthFraction.safeCoerceIn(0.15f, 1.0f)
+                                val oldFraction = liveWidthFraction.safeCoerceIn(minFrac, 1.0f)
+                                val nextFraction = (oldFraction - deltaDp / maxWidthDp)
+                                    .safeCoerceIn(minFrac, 1.0f)
+                                val actualDeltaDp = (oldFraction - nextFraction) * maxWidthDp
+                                liveWidthFraction = nextFraction
+                                val maxCanvasW = latestSafeCanvasMaxWidthDp
+                                val minX = if (maxCanvasW != null) 0f else -160f
+                                val nextWidthDp = (maxWidthDp * nextFraction).coerceAtLeast(1f)
+                                val nextMaxX = if (maxCanvasW != null) {
+                                    (maxCanvasW - nextWidthDp).coerceAtLeast(minX)
+                                } else {
+                                    200f.coerceAtLeast(minX)
+                                }
+                                liveOffsetXDp = (liveOffsetXDp + actualDeltaDp).safeCoerceIn(minX, nextMaxX)
+                            },
+                            onDragFinished = {
+                                latestOnCommit(liveWidthFraction, liveHeightDp, liveOffsetXDp, liveOffsetYDp)
+                            },
+                        )
+                    }
 
-                    // Left resize handle
-                    ResizeHandleEdge(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .offset(x = (-24).dp),
-                        onDragDelta = { delta ->
-                            val deltaDp = delta.x / density.density
-                            val maxWidthDp = containerMaxWidthDp.coerceAtLeast(120f)
-                            val oldFraction = liveWidthFraction
-                            val nextFraction = (oldFraction - deltaDp / maxWidthDp).coerceIn(minWidthFraction, 1.0f)
-                            val actualDeltaDp = (oldFraction - nextFraction) * maxWidthDp
-                            liveWidthFraction = nextFraction
-                            liveOffsetXDp = (liveOffsetXDp + actualDeltaDp).coerceIn(effectiveMinX, effectiveMaxX)
-                        },
-                        onDragFinished = {
-                            latestOnCommit(liveWidthFraction, liveHeightDp, liveOffsetXDp, liveOffsetYDp)
-                        },
-                    )
-
-                    // Floating Pixel-style Edit Toolbar above the widget
+                    // Floating Pixel-style Edit Toolbar safely clamped within screen bounds
                     val toolbarVisuals = remember(veilTheme, adaptiveContrast) {
                         resolveVeilSurfaceVisuals(
                             theme = veilTheme,
@@ -955,9 +1207,9 @@ fun WidgetSlotView(
                             adaptive = adaptiveContrast,
                         )
                     }
+                    val toolbarPositionProvider = rememberWidgetEditToolbarPositionProvider(preferBelow = false)
                     Popup(
-                        alignment = Alignment.TopCenter,
-                        offset = IntOffset(0, -with(density) { 58.dp.roundToPx() }),
+                        popupPositionProvider = toolbarPositionProvider,
                         properties = PopupProperties(focusable = false),
                     ) {
                         Box(
@@ -976,7 +1228,9 @@ fun WidgetSlotView(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1035,10 +1289,16 @@ fun WidgetSlotView(
                                     if (hasCustomLayout) {
                                         IconButton(
                                             onClick = {
+                                                val resetY = if (isFreeform) {
+                                                    200f.safeCoerceIn(effectiveMinY, effectiveMaxY)
+                                                } else {
+                                                    0f
+                                                }
                                                 liveWidthFraction = defaultWidthFraction
+                                                liveHeightDp = slot.copy(customHeightDp = null).effectiveHeightDp().safeCoerceIn(64, 380)
                                                 liveOffsetXDp = 0f
-                                                liveOffsetYDp = if (isFreeform) 200f else 0f
-                                                onCommitLayout(defaultWidthFraction, null, 0f, liveOffsetYDp)
+                                                liveOffsetYDp = resetY
+                                                onCommitLayout(defaultWidthFraction, null, 0f, resetY)
                                             },
                                             modifier = Modifier.testTag("widget_edit_reset"),
                                         ) {
@@ -1091,15 +1351,24 @@ fun WidgetSlotView(
         }
     }
 
-    if (canvasMaxWidthDp != null) {
-        RenderSlotInner(canvasMaxWidthDp)
+    if (safeCanvasMaxWidthDp != null) {
+        RenderSlotInner(safeCanvasMaxWidthDp)
     } else {
         BoxWithConstraints(
             modifier = modifier
                 .fillMaxWidth()
                 .zIndex(if (isEditing || isActivelyDragging) 12f else 0f),
         ) {
-            RenderSlotInner(maxWidth.value)
+            val resolvedMaxWidthDp = if (
+                constraints.hasBoundedWidth &&
+                maxWidth.value.isFinite() &&
+                maxWidth.value >= 1f
+            ) {
+                maxWidth.value
+            } else {
+                240f
+            }
+            RenderSlotInner(resolvedMaxWidthDp)
         }
     }
 }
@@ -1109,19 +1378,22 @@ fun ResizeHandleEdge(
     onDragDelta: (Offset) -> Unit,
     onDragFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    gestureKey: Any = Unit,
 ) {
     val latestDelta by rememberUpdatedState(onDragDelta)
     val latestDone by rememberUpdatedState(onDragFinished)
     Box(
         modifier = modifier
             .size(48.dp)
-            .pointerInput(Unit) {
+            .pointerInput(gestureKey) {
                 detectDragGestures(
                     onDragEnd = { latestDone() },
                     onDragCancel = { latestDone() },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        latestDelta(dragAmount)
+                        if (dragAmount.x.isFinite() && dragAmount.y.isFinite()) {
+                            latestDelta(dragAmount)
+                        }
                     },
                 )
             },
@@ -1307,7 +1579,7 @@ private fun SystemAppWidgetContainer(
         }
         else -> Color.Transparent to null
     }
-    val targetHeight = minHeightDp.coerceIn(64, 380).dp
+    val targetHeight = minHeightDp.safeCoerceIn(64, 380).dp
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = containerColor,
@@ -1323,8 +1595,12 @@ private fun SystemAppWidgetContainer(
                 .clip(RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            val widthDp = maxWidth.value.toInt().coerceAtLeast(100)
-            val heightDp = targetHeight.value.toInt().coerceAtLeast(64)
+            val widthDp = if (constraints.hasBoundedWidth && maxWidth.value.isFinite()) {
+                maxWidth.value.toInt().coerceAtLeast(1)
+            } else {
+                240
+            }
+            val heightDp = targetHeight.value.toInt().coerceAtLeast(1)
             val info = widgetHost.getAppWidgetInfo(appWidgetId)
             if (info == null) {
                 Text(
@@ -1446,11 +1722,11 @@ private fun BuiltInMinimalWidgetCard(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val normalizedFontScale = LocalGlobalFontScale.current
-    val scale = if (compact) 0.9f * normalizedFontScale else normalizedFontScale
+    val normalizedFontScale = LocalGlobalFontScale.current.safeWidgetScale(default = 1f)
+    val scale = (if (compact) 0.9f * normalizedFontScale else normalizedFontScale).safeWidgetScale(default = 1f)
     val primaryFont = LocalGlobalFontFamily.current
     val secondaryFont = LocalGlobalFontFamily.current
-    val secondaryScale = scale * 1.0f
+    val secondaryScale = scale
     val horizontalAlign = resolveClockHorizontalAlignment(clockTextAlignment)
     val adaptiveContrast = LocalAdaptiveContrast.current
     val globalWeight = LocalGlobalFontWeight.current
@@ -1513,13 +1789,14 @@ private fun BuiltInMinimalWidgetCard(
         else -> horizontalAlign
     }
 
+    val safeExplicitHeightDp = explicitHeightDp?.coerceAtLeast(1)
     // Header widgets (compact == false) are 100% transparent and unclipped so protruding weather artwork isn't sliced;
     // folder widgets inside dark folder card keep a barely-visible tint for contrast.
     val slotModifier = modifier
         .fillMaxWidth()
         .then(
-            if (explicitHeightDp != null) {
-                Modifier.height(explicitHeightDp.dp)
+            if (safeExplicitHeightDp != null) {
+                Modifier.height(safeExplicitHeightDp.dp)
             } else {
                 Modifier
             },
@@ -1536,7 +1813,7 @@ private fun BuiltInMinimalWidgetCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    if (explicitHeightDp != null && isVerticalForecastWidget && !compact) {
+                    if (safeExplicitHeightDp != null && isVerticalForecastWidget && !compact) {
                         Modifier.fillMaxHeight()
                     } else {
                         Modifier
@@ -1559,8 +1836,8 @@ private fun BuiltInMinimalWidgetCard(
                         boundsInScreen = widgetBoundsInRoot,
                         interactive = !suppressChildTouches,
                         allowLiveTick = true,
-                        modifier = if (explicitHeightDp != null) {
-                            Modifier.wrapContentWidth().height(explicitHeightDp.dp)
+                        modifier = if (safeExplicitHeightDp != null) {
+                            Modifier.wrapContentWidth().height(safeExplicitHeightDp.dp)
                         } else if (compact) {
                             Modifier.wrapContentWidth().height(128.dp)
                         } else {
@@ -1637,7 +1914,7 @@ private fun BuiltInMinimalWidgetCard(
                         onOpenWeatherApp = onOpenWeatherApp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (explicitHeightDp != null && !compact) Modifier.fillMaxHeight() else Modifier),
+                            .then(if (safeExplicitHeightDp != null && !compact) Modifier.fillMaxHeight() else Modifier),
                     )
                 }
 
@@ -1660,7 +1937,7 @@ private fun BuiltInMinimalWidgetCard(
                         forecastMode = WeatherFocusForecastMode.THREE_DAY,
                         showUvPrecip = weatherFocusShowUvPrecip,
                         showFooter = false,
-                        assignedHeightDp = explicitHeightDp?.takeIf { !compact }?.dp,
+                        assignedHeightDp = safeExplicitHeightDp?.takeIf { !compact }?.dp,
                         compact = compact,
                         onRequestWeatherPermission = onRequestWeatherPermission,
                         onOpenWeatherApp = onOpenWeatherApp,
@@ -1716,7 +1993,7 @@ private fun BuiltInMinimalWidgetCard(
                         assignedHeightDp = if (
                             WeatherFocusForecastMode.normalize(weatherFocusForecastMode) == WeatherFocusForecastMode.THREE_DAY
                         ) {
-                            explicitHeightDp?.takeIf { !compact }?.dp
+                            safeExplicitHeightDp?.takeIf { !compact }?.dp
                         } else {
                             null
                         },
@@ -1840,7 +2117,7 @@ private fun BuiltInMinimalWidgetCard(
                                     } else {
                                         resolveSmartDesktopFontWeight(effectiveOpenColor, FontWeight.Medium, globalWeight)
                                     },
-                                    fontSize = (12f * rowScale).sp,
+                                    fontSize = (12f * rowScale.safeWidgetScale(default = 1f)).safePositiveSp(12f),
                                     shadow = textShadow,
                                 ),
                                 color = effectiveOpenColor,
@@ -1962,18 +2239,19 @@ private fun BatteryInlineBadge(
     accentDropShadowColor: Color = Color.Black.copy(alpha = 0.62f),
 ) {
     val globalWeight = LocalGlobalFontWeight.current
+    val safeScale = scale.safeWidgetScale(default = 1f)
     Row(verticalAlignment = Alignment.CenterVertically) {
         VeilVerticalBatteryIcon(
             batteryPercent = batteryPercent,
             isCharging = isCharging,
-            iconSize = (14f * scale).dp,
+            iconSize = (14f * safeScale).safePositiveDp(14f, min = 6f),
             outlineColor = foregroundColor,
             adaptiveAccentColor = adaptiveAccentColor,
             backgroundLuminance = sampledWallpaperLuminance,
             dropShadowEnabled = dropShadowEnabled,
             shadowColor = accentDropShadowColor,
         )
-        Spacer(modifier = Modifier.width((3f * scale).dp))
+        Spacer(modifier = Modifier.width((3f * safeScale).safePositiveDp(3f, min = 1f)))
         Text(
             text = "$batteryPercent%",
             style = MaterialTheme.typography.labelSmall.copy(
@@ -1983,7 +2261,7 @@ private fun BatteryInlineBadge(
                 } else {
                     resolveGlobalFontWeight(globalWeight)
                 },
-                fontSize = (11f * scale).sp,
+                fontSize = (11f * safeScale).safePositiveSp(11f),
                 shadow = textShadow,
             ),
             color = foregroundColor,
@@ -2011,6 +2289,7 @@ private fun WeatherInlineSummaryRow(
     onOpenWeatherApp: () -> Unit,
 ) {
     val globalWeight = LocalGlobalFontWeight.current
+    val safeScale = scale.safeWidgetScale(default = 1f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = when (clockTextAlignment) {
@@ -2043,11 +2322,11 @@ private fun WeatherInlineSummaryRow(
                     imageVector = widgetWeatherIconForCode(weatherState.weatherCode),
                     contentDescription = stringResource(R.string.cd_weather_icon),
                     tint = foregroundColor,
-                    iconSize = (15f * scale).dp,
+                    iconSize = (15f * safeScale).safePositiveDp(15f, min = 6f),
                     dropShadowEnabled = dropShadowEnabled,
                     shadowColor = iconDropShadowColor,
                 )
-                Spacer(modifier = Modifier.width((5f * scale).dp))
+                Spacer(modifier = Modifier.width((5f * safeScale).safePositiveDp(5f, min = 1f)))
                 Text(
                     text = "$displayTemp ${weatherState.summary}",
                     style = MaterialTheme.typography.labelMedium.copy(
@@ -2057,8 +2336,8 @@ private fun WeatherInlineSummaryRow(
                         } else {
                             resolveGlobalFontWeight(globalWeight)
                         },
-                        fontSize = (11.5f * scale).sp,
-                        lineHeight = (15f * scale).sp,
+                        fontSize = (11.5f * safeScale).safePositiveSp(11.5f),
+                        lineHeight = (15f * safeScale).safePositiveSp(15f),
                         letterSpacing = 0.2.sp,
                         shadow = textShadow,
                     ),
@@ -2075,8 +2354,8 @@ private fun WeatherInlineSummaryRow(
                         } else {
                             resolveGlobalFontWeight(globalWeight)
                         },
-                        fontSize = (11f * scale).sp,
-                        lineHeight = (14.5f * scale).sp,
+                        fontSize = (11f * safeScale).safePositiveSp(11f),
+                        lineHeight = (14.5f * safeScale).safePositiveSp(14.5f),
                         shadow = secondaryTextShadow,
                     ),
                     color = secondaryColor,
@@ -2087,18 +2366,18 @@ private fun WeatherInlineSummaryRow(
                     imageVector = Icons.Rounded.LocationOn,
                     contentDescription = stringResource(R.string.cd_weather_icon),
                     tint = permissionTint,
-                    iconSize = (14f * scale).dp,
+                    iconSize = (14f * safeScale).safePositiveDp(14f, min = 6f),
                     dropShadowEnabled = dropShadowEnabled,
                     shadowColor = accentDropShadowColor,
                 )
-                Spacer(modifier = Modifier.width((3f * scale).dp))
+                Spacer(modifier = Modifier.width((3f * safeScale).safePositiveDp(3f, min = 1f)))
                 Text(
                     text = stringResource(R.string.weather_tap_enable),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
                         fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalWeight = globalWeight),
-                        fontSize = (11.5f * scale).sp,
-                        lineHeight = (15f * scale).sp,
+                        fontSize = (11.5f * safeScale).safePositiveSp(11.5f),
+                        lineHeight = (15f * safeScale).safePositiveSp(15f),
                         letterSpacing = 0.2.sp,
                         shadow = accentTextShadow,
                     ),
@@ -2115,8 +2394,8 @@ private fun WeatherInlineSummaryRow(
                         } else {
                             resolveGlobalFontWeight(globalWeight)
                         },
-                        fontSize = (11f * scale).sp,
-                        lineHeight = (14.5f * scale).sp,
+                        fontSize = (11f * safeScale).safePositiveSp(11f),
+                        lineHeight = (14.5f * safeScale).safePositiveSp(14.5f),
                         shadow = secondaryTextShadow,
                     ),
                     color = secondaryColor,

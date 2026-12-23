@@ -196,6 +196,7 @@ fun VolumetricWeatherArtwork(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
+        if (!w.isFinite() || !h.isFinite() || w <= 0.5f || h <= 0.5f) return@Canvas
         when (weatherCode) {
             0 -> {
                 if (isDay) {
@@ -288,8 +289,9 @@ fun VolumetricWeatherArtwork(
 }
 
 private fun DrawScope.drawVolumetricSun(center: Offset, radius: Float, rays: Boolean) {
+    if (!radius.isFinite() || radius <= 0.5f) return
     // Wide, diffused solar bloom that fades organically into the sky
-    val auraRadius = radius * 1.90f
+    val auraRadius = (radius * 1.90f).coerceAtLeast(1f)
     drawCircle(
         brush = Brush.radialGradient(
             colorStops = arrayOf(
@@ -381,8 +383,9 @@ private fun DrawScope.drawVolumetricSun(center: Offset, radius: Float, rays: Boo
 }
 
 private fun DrawScope.drawVolumetricMoon(center: Offset, radius: Float) {
+    if (!radius.isFinite() || radius <= 0.5f) return
     // Soft diffused pale cool-white / blue-silver outer glow
-    val glowRadius = radius * 1.85f
+    val glowRadius = (radius * 1.85f).coerceAtLeast(1f)
     drawCircle(
         brush = Brush.radialGradient(
             colorStops = arrayOf(
@@ -552,6 +555,7 @@ private fun DrawScope.drawVolumetricCloud(
     cloudHeight: Float,
     stormTint: Boolean,
 ) {
+    if (!cloudWidth.isFinite() || !cloudHeight.isFinite() || cloudWidth <= 0.5f || cloudHeight <= 0.5f) return
     val topHighlight = if (stormTint) Color(0xFFEDF2F8) else Color(0xFFFFFFFF)
     val topWhite = if (stormTint) Color(0xFFD5DFEC) else Color(0xFFF6F9FE)
     val midCloud = if (stormTint) Color(0xFFA2B2C6) else Color(0xFFE0E8F3)

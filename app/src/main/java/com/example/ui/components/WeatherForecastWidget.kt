@@ -71,7 +71,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private fun lerpFrostedAlpha(start: Float, stop: Float, fraction: Float): Float =
-    start + (stop - start) * fraction.coerceIn(0f, 1f)
+    (start + (stop - start) * fraction.safeCoerceIn(0f, 1f)).safeCoerceIn(0f, 1f)
 
 @Composable
 fun WeatherAndFourDayForecastWidget(
@@ -121,12 +121,12 @@ fun WeatherAndFourDayForecastWidget(
         }
     }
 
-    val glassFraction = glassOpacity.coerceIn(
+    val glassFraction = glassOpacity.safeCoerceIn(
         ClockWidgetDefaults.MIN_GLASS_OPACITY,
         ClockWidgetDefaults.MAX_GLASS_OPACITY,
     )
     val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
-    val safeScale = scale.coerceIn(0.55f, 1.35f)
+    val outerSafeScale = scale.safeWidgetScale(default = 1.0f, min = 0.55f, max = 1.35f)
 
     val frostedBase = remember(isNightMode, wallpaperTint) {
         if (isNightMode) {
@@ -213,7 +213,7 @@ fun WeatherAndFourDayForecastWidget(
         resolveNextFourForecastDays(Calendar.getInstance(), locale)
     }
 
-    val cardCorner = if (compact) 16.dp else (22f * safeScale).dp
+    val cardCorner = if (compact) 16.dp else (22f * outerSafeScale).safePositiveDp(default = 22f, min = 4f, max = 40f)
     val cardShape = RoundedCornerShape(cardCorner)
     val cardBorderColor = if (isNightMode) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.28f)
     val cardSurfaceModifier = when {
@@ -232,10 +232,15 @@ fun WeatherAndFourDayForecastWidget(
                 .background(glassBrush)
                 .border(width = 1.dp, color = cardBorderColor, shape = cardShape)
                 .drawBehind {
+                    if (!size.width.isFinite() || !size.height.isFinite() || size.width <= 2f) {
+                        return@drawBehind
+                    }
+                    val insetPx = (cardCorner.toPx() * 0.45f).safeCoerceIn(0f, size.width * 0.45f)
+                    val endX = (size.width - insetPx).coerceAtLeast(insetPx + 0.5f)
                     drawLine(
                         color = Color.White.copy(alpha = if (isNightMode) 0.14f else 0.34f),
-                        start = Offset(cardCorner.toPx() * 0.45f, 1.dp.toPx()),
-                        end = Offset(size.width - cardCorner.toPx() * 0.45f, 1.dp.toPx()),
+                        start = Offset(insetPx, 1.dp.toPx()),
+                        end = Offset(endX, 1.dp.toPx()),
                         strokeWidth = 1.dp.toPx(),
                     )
                 }
@@ -269,12 +274,13 @@ fun WeatherAndFourDayForecastWidget(
             .semantics { contentDescription = cardActionDescription }
             .testTag("weather_four_day_forecast_widget"),
     ) {
-        val isTight = compact || maxWidth < 230.dp
+        val safeMaxWidth = maxWidth.safePositive(minDp = 1.dp, maxDp = 2000.dp)
+        val isTight = compact || safeMaxWidth < 230.dp
         val safeScale = if (compact) {
-            scale.coerceIn(0.55f, 1.35f)
+            scale.safeWidgetScale(default = 1.0f, min = 0.55f, max = 1.35f)
         } else {
             computeResponsiveWidgetScale(
-                maxWidth = maxWidth,
+                maxWidth = safeMaxWidth,
                 maxHeight = maxHeight,
                 hasBoundedHeight = constraints.hasBoundedHeight,
                 baselineWidthDp = 352f,
@@ -282,21 +288,23 @@ fun WeatherAndFourDayForecastWidget(
                 userFontScale = scale,
             )
         }
-        val padScale = safeScale.coerceIn(0.68f, 1.32f)
-        val outerHorizontalPad = if (isTight) (12f * padScale).dp else (18f * padScale).dp
-        val outerVerticalPad = if (isTight) (10f * padScale).dp else (16f * padScale).dp
+        val padScale = safeScale.safeWidgetScale(default = 1.0f, min = 0.68f, max = 1.32f)
+        val outerHorizontalPad = ((if (isTight) 12f else 18f) * padScale).safePositiveDp(min = 4f, max = 48f)
+        val outerVerticalPad = ((if (isTight) 10f else 16f) * padScale).safePositiveDp(min = 4f, max = 48f)
         val heroIconSize = if (isTight) {
-            (58f * safeScale.coerceIn(0.70f, 1.25f)).dp
+            (58f * safeScale.safeWidgetScale(min = 0.70f, max = 1.25f)).safePositiveDp(min = 24f, max = 148f)
         } else {
-            (98f * safeScale).dp.coerceIn(58.dp, 148.dp)
+            (98f * safeScale).safePositiveDp(min = 58f, max = 148f)
         }
-        val forecastIconSize = ((if (isTight) 22f else 30f) * safeScale.coerceIn(0.68f, 1.42f)).dp
+        val forecastIconSize = ((if (isTight) 22f else 30f) * safeScale.safeWidgetScale(min = 0.68f, max = 1.42f))
+            .safePositiveDp(min = 12f, max = 84f)
 
-        val tempFontSp = (if (isTight) 30f else 46f) * safeScale
-        val unitFontSp = (if (isTight) 14f else 21f) * safeScale
-        val conditionFontSp = (if (isTight) 12f else 15f) * safeScale
-        val cityFontSp = (if (isTight) 10.5f else 12.5f) * safeScale
-        val badgeFontSp = (if (isTight) 10f else 11.5f) * safeScale
+        val tempFontSp = ((if (isTight) 30f else 46f) * safeScale).safeCoerceIn(12f, 140f)
+        val unitFontSp = ((if (isTight) 14f else 21f) * safeScale).safeCoerceIn(8f, 64f)
+        val conditionFontSp = ((if (isTight) 12f else 15f) * safeScale).safeCoerceIn(7f, 48f)
+        val cityFontSp = ((if (isTight) 10.5f else 12.5f) * safeScale).safeCoerceIn(7f, 40f)
+        val badgeFontSp = ((if (isTight) 10f else 11.5f) * safeScale).safeCoerceIn(7f, 36f)
+        val dividerLabelSp = ((if (isTight) 8.5f else 10f) * safeScale).safeCoerceIn(6.5f, 32f)
 
         val unitSuffix = if (useFahrenheit) "F" else "C"
         val tempDisplayAnnotated = remember(
@@ -525,8 +533,8 @@ fun WeatherAndFourDayForecastWidget(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = secondaryFont,
                         fontWeight = resolveSmartDesktopFontWeight(mutedInk, FontWeight.SemiBold, globalWeight),
-                        fontSize = ((if (isTight) 8.5f else 10f) * safeScale).sp,
-                        lineHeight = ((if (isTight) 8.5f else 10f) * safeScale * 1.24f).sp,
+                        fontSize = dividerLabelSp.sp,
+                        lineHeight = (dividerLabelSp * 1.24f).sp,
                         letterSpacing = 1.2.sp,
                         shadow = mutedShadow,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -534,7 +542,7 @@ fun WeatherAndFourDayForecastWidget(
                     color = mutedInk,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.padding(horizontal = ((if (isTight) 7f else 10f) * padScale).dp),
+                    modifier = Modifier.padding(horizontal = ((if (isTight) 7f else 10f) * padScale).safePositiveDp(min = 2f, max = 32f)),
                 )
                 VeilAdaptiveDividerLine(
                     color = dividerColor,
@@ -570,9 +578,9 @@ fun WeatherAndFourDayForecastWidget(
                             .weight(1f)
                             .testTag("weather_four_day_column_$idx"),
                     ) {
-                        val dayAbbrSp = (if (isTight) 9f else 11f) * safeScale
-                        val dayHighSp = (if (isTight) 10.5f else 13f) * safeScale
-                        val dayLowSp = (if (isTight) 9f else 11f) * safeScale
+                        val dayAbbrSp = ((if (isTight) 9f else 11f) * safeScale).safeCoerceIn(6.5f, 36f)
+                        val dayHighSp = ((if (isTight) 10.5f else 13f) * safeScale).safeCoerceIn(7f, 42f)
+                        val dayLowSp = ((if (isTight) 9f else 11f) * safeScale).safeCoerceIn(6.5f, 36f)
                         Text(
                             text = dayAbbr,
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -648,6 +656,8 @@ private fun TemperaturePillBadge(
     textShadow: Shadow?,
     modifier: Modifier = Modifier,
 ) {
+    val safeScale = scale.safeWidgetScale(default = 1.0f, min = 0.40f, max = 2.5f)
+    val safeFontSp = fontSizeSp.safePositiveSp(default = 11f, min = 6.5f, max = 48f).value
     val isTransparentPill = backgroundColor == Color.Transparent && borderColor == Color.Transparent
     Box(
         contentAlignment = Alignment.Center,
@@ -661,8 +671,8 @@ private fun TemperaturePillBadge(
                         .background(backgroundColor)
                         .border(width = 0.75.dp, color = borderColor, shape = CircleShape)
                         .padding(
-                            horizontal = ((if (compact) 7f else 9f) * scale).dp,
-                            vertical = ((if (compact) 2.5f else 4f) * scale).dp,
+                            horizontal = ((if (compact) 7f else 9f) * safeScale).safePositiveDp(min = 2f, max = 32f),
+                            vertical = ((if (compact) 2.5f else 4f) * safeScale).safePositiveDp(min = 1f, max = 20f),
                         )
                 },
             ),
@@ -672,8 +682,8 @@ private fun TemperaturePillBadge(
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = fontFamily,
                 fontWeight = resolveSmartDesktopFontWeight(textColor, FontWeight.SemiBold, globalWeight),
-                fontSize = fontSizeSp.sp,
-                lineHeight = (fontSizeSp * 1.15f).sp,
+                fontSize = safeFontSp.sp,
+                lineHeight = (safeFontSp * 1.15f).sp,
                 shadow = textShadow,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),

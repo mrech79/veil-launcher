@@ -62,7 +62,7 @@ import java.util.Calendar
 import java.util.Locale
 
 private fun lerpVerticalForecastAlpha(start: Float, stop: Float, fraction: Float): Float =
-    start + (stop - start) * fraction.coerceIn(0f, 1f)
+    (start + (stop - start) * fraction.safeCoerceIn(0f, 1f)).safeCoerceIn(0f, 1f)
 
 /**
  * Compact standalone vertical 3-day forecast widget designed to sit neatly beside
@@ -121,12 +121,12 @@ fun VerticalThreeDayForecastWidget(
         }
     }
 
-    val glassFraction = glassOpacity.coerceIn(
+    val glassFraction = glassOpacity.safeCoerceIn(
         ClockWidgetDefaults.MIN_GLASS_OPACITY,
         ClockWidgetDefaults.MAX_GLASS_OPACITY,
     )
     val animSpec = tween<Color>(durationMillis = ADAPTIVE_CONTRAST_ANIMATION_MS)
-    val safeScale = scale.coerceIn(0.45f, 1.35f)
+    val outerSafeScale = scale.safeWidgetScale(default = 1.0f, min = 0.45f, max = 1.35f)
 
     val cardBase = remember(isNightMode, wallpaperTint) {
         if (isNightMode) {
@@ -178,7 +178,9 @@ fun VerticalThreeDayForecastWidget(
         resolveNextFourForecastDays(Calendar.getInstance(), locale).take(3)
     }
 
-    val cardShape = RoundedCornerShape(if (compact) 12.dp else (16f * safeScale).dp)
+    val cardShape = RoundedCornerShape(
+        if (compact) 12.dp else (16f * outerSafeScale).safePositiveDp(default = 16f, min = 4f, max = 40f),
+    )
     val borderColor = if (isNightMode) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.28f)
     val cardSurfaceModifier = when {
         isTransparent -> Modifier.background(Color.Transparent)
@@ -222,13 +224,14 @@ fun VerticalThreeDayForecastWidget(
             .semantics { contentDescription = actionDescription }
             .testTag("vertical_three_day_forecast_widget"),
     ) {
-        val isTight = compact || maxWidth < 190.dp
+        val safeMaxWidth = maxWidth.safePositive(minDp = 1.dp, maxDp = 2000.dp)
+        val isTight = compact || safeMaxWidth < 190.dp
         val hasBoundedHeight = constraints.hasBoundedHeight
         val safeScale = if (compact) {
-            scale.coerceIn(0.45f, 1.35f)
+            scale.safeWidgetScale(default = 1.0f, min = 0.45f, max = 1.35f)
         } else {
             computeResponsiveWidgetScale(
-                maxWidth = maxWidth,
+                maxWidth = safeMaxWidth,
                 maxHeight = maxHeight,
                 hasBoundedHeight = hasBoundedHeight,
                 baselineWidthDp = 176f,
@@ -236,15 +239,16 @@ fun VerticalThreeDayForecastWidget(
                 userFontScale = scale,
             )
         }
-        val padScale = safeScale.coerceIn(0.66f, 1.32f)
-        val hPad = if (isTight) (6f * padScale).dp else (10f * padScale).dp
-        val vPad = if (isTight) (4f * padScale).dp else (6f * padScale).dp
-        val rowGap = if (isTight) (4f * padScale).dp else (6f * padScale).dp
+        val padScale = safeScale.safeWidgetScale(default = 1.0f, min = 0.66f, max = 1.32f)
+        val hPad = ((if (isTight) 6f else 10f) * padScale).safePositiveDp(min = 2f, max = 32f)
+        val vPad = ((if (isTight) 4f else 6f) * padScale).safePositiveDp(min = 1f, max = 24f)
+        val rowGap = ((if (isTight) 4f else 6f) * padScale).safePositiveDp(min = 1f, max = 24f)
 
-        val daySp = (if (isTight) 11.5f else 13.5f) * safeScale
-        val iconSize = ((if (isTight) 22f else 27f) * safeScale.coerceIn(0.66f, 1.42f)).dp
-        val highLowSp = (if (isTight) 11f else 13f) * safeScale
-        val precipSp = (if (isTight) 10.5f else 12f) * safeScale
+        val daySp = ((if (isTight) 11.5f else 13.5f) * safeScale).safeCoerceIn(6.5f, 40f)
+        val iconSize = ((if (isTight) 22f else 27f) * safeScale.safeWidgetScale(min = 0.66f, max = 1.42f))
+            .safePositiveDp(min = 12f, max = 72f)
+        val highLowSp = ((if (isTight) 11f else 13f) * safeScale).safeCoerceIn(6.5f, 40f)
+        val precipSp = ((if (isTight) 10.5f else 12f) * safeScale).safeCoerceIn(6.5f, 38f)
 
         Column(
             verticalArrangement = if (hasBoundedHeight) {

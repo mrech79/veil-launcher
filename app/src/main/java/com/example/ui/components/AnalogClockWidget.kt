@@ -436,10 +436,12 @@ fun AnalogClockWidget(
             .testTag("analog_clock_widget"),
     ) {
         val hasBoundedHeight = constraints.hasBoundedHeight && maxHeight.value.isFinite() && maxHeight > 0.dp
+        val safeMaxWidth = maxWidth.takeIf { it.value.isFinite() && it >= 1.dp } ?: 168.dp
+        val safeMaxHeight = maxHeight.takeIf { it.value.isFinite() && it >= 1.dp } ?: 168.dp
         val naturalDiameterDp = 168f
         val responsiveScale = computeResponsiveWidgetScale(
-            maxWidth = maxWidth,
-            maxHeight = maxHeight,
+            maxWidth = safeMaxWidth,
+            maxHeight = safeMaxHeight,
             hasBoundedHeight = hasBoundedHeight,
             baselineWidthDp = naturalDiameterDp,
             baselineHeightDp = naturalDiameterDp,
@@ -447,9 +449,11 @@ fun AnalogClockWidget(
             minGeometryScale = 0.35f,
             minFinalScale = 0.30f,
         )
-        val maxFitDp = if (hasBoundedHeight) minOf(maxWidth, maxHeight) else maxWidth
-        val targetDiameter = minOf((naturalDiameterDp * responsiveScale).dp, maxFitDp)
-            .coerceAtLeast(48.dp)
+        val maxFitDp = (if (hasBoundedHeight) minOf(safeMaxWidth, safeMaxHeight) else safeMaxWidth)
+            .coerceAtLeast(1.dp)
+        val minDiameter = minOf(48.dp, maxFitDp).coerceAtLeast(1.dp)
+        val targetDiameter = minOf((naturalDiameterDp * responsiveScale).safePositiveDp(naturalDiameterDp, min = 1f), maxFitDp)
+            .coerceAtLeast(minDiameter)
 
         Box(
             contentAlignment = Alignment.Center,
@@ -476,8 +480,11 @@ fun AnalogClockWidget(
                 .testTag("analog_clock_face_$safeStyle"),
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
+                if (!size.width.isFinite() || !size.height.isFinite() || size.minDimension <= 2f) {
+                    return@Canvas
+                }
                 val center = Offset(size.width * 0.5f, size.height * 0.5f)
-                val maxR = size.minDimension * 0.5f
+                val maxR = (size.minDimension * 0.5f).coerceAtLeast(1f)
                 val shadowShift = Offset(0f, maxR * 0.016f)
 
                 when (safeStyle) {
@@ -603,7 +610,7 @@ private fun DrawScope.drawMinimalDotsClock(
     densityPx: Float,
 ) {
     val ringStroke = maxOf(maxR * 0.095f, if (isNightBoost) 2.2f * densityPx else 1.5f * densityPx)
-    val ringR = (maxR * 0.96f) - ringStroke * 0.5f
+    val ringR = ((maxR * 0.96f) - ringStroke * 0.5f).coerceAtLeast(1f)
     val dotOrbitR = maxR * 0.74f
     val dotR = maxR * 0.044f
     val cardinalDotR = maxR * 0.052f
@@ -720,7 +727,7 @@ private fun DrawScope.drawOutlineTicksClock(
     densityPx: Float,
 ) {
     val ringStroke = maxOf(maxR * 0.056f, if (isNightBoost) 2.0f * densityPx else 1.4f * densityPx)
-    val ringR = (maxR * 0.96f) - ringStroke * 0.5f
+    val ringR = ((maxR * 0.96f) - ringStroke * 0.5f).coerceAtLeast(1f)
     val outlineStroke = maxOf(maxR * 0.022f, if (isNightBoost) 1.6f * densityPx else 1.15f * densityPx)
 
     // Outer ring shadow + ring
@@ -918,7 +925,7 @@ private fun DrawScope.drawTaperedClassicClock(
     densityPx: Float,
 ) {
     val ringStroke = maxOf(maxR * 0.068f, if (isNightBoost) 2.2f * densityPx else 1.6f * densityPx)
-    val ringR = (maxR * 0.955f) - ringStroke * 0.5f
+    val ringR = ((maxR * 0.955f) - ringStroke * 0.5f).coerceAtLeast(1f)
 
     // Drop shadow behind bezel
     drawCircle(
@@ -945,13 +952,13 @@ private fun DrawScope.drawTaperedClassicClock(
     val bevelEdgeW = maxOf(maxR * 0.012f, 0.75f * densityPx)
     drawCircle(
         color = ringLoColor.copy(alpha = 0.55f),
-        radius = ringR - ringStroke * 0.42f,
+        radius = (ringR - ringStroke * 0.42f).coerceAtLeast(1f),
         center = center,
         style = Stroke(width = bevelEdgeW),
     )
     drawCircle(
         color = ringHiColor.copy(alpha = 0.65f),
-        radius = ringR + ringStroke * 0.36f,
+        radius = (ringR + ringStroke * 0.36f).coerceAtLeast(1f),
         center = center,
         style = Stroke(width = bevelEdgeW),
     )
@@ -1099,7 +1106,7 @@ private fun DrawScope.drawSlimMinimalClock(
 ) {
     val minThinPx = if (isNightBoost) 1.75f * densityPx else 1.0f * densityPx
     val ringStroke = maxOf(maxR * (if (isNightBoost) 0.028f else 0.018f), minThinPx)
-    val ringR = (maxR * 0.965f) - ringStroke * 0.5f
+    val ringR = ((maxR * 0.965f) - ringStroke * 0.5f).coerceAtLeast(1f)
 
     // Subtle shadow for busy wallpapers
     drawCircle(

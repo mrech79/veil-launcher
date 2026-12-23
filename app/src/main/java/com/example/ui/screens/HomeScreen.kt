@@ -1275,9 +1275,19 @@ fun HomeScreen(
                     .padding(horizontal = 24.dp)
                     .onGloballyPositioned { coords -> canvasBoundsInRoot = coords.boundsInRoot() },
             ) {
-                val canvasMaxWidthDp = maxWidth.value.coerceAtLeast(160f)
-                val canvasMaxHeightDp = (maxHeight.value - 8f).coerceAtLeast(180f)
-                val defaultSafeBottomDp = (maxHeight.value - 96f).coerceAtLeast(160f)
+                val safeMaxWidthDp = if (constraints.hasBoundedWidth && maxWidth.value.isFinite()) {
+                    maxWidth.value.coerceAtLeast(1f)
+                } else {
+                    360f
+                }
+                val safeMaxHeightDp = if (constraints.hasBoundedHeight && maxHeight.value.isFinite()) {
+                    maxHeight.value.coerceAtLeast(1f)
+                } else {
+                    720f
+                }
+                val canvasMaxWidthDp = safeMaxWidthDp
+                val canvasMaxHeightDp = (safeMaxHeightDp - 8f).coerceAtLeast(1f)
+                val defaultSafeBottomDp = (safeMaxHeightDp - 96f).coerceAtLeast(1f)
 
                 val showMusicCard = state.preferences.showMusicPlayerOnHome && state.musicPlayback.hasActiveSession
                 val hasBuiltInHeader = state.preferences.showBuiltInClock ||
@@ -1892,11 +1902,16 @@ fun HomeScreen(
                             .zIndex(19f)
                             .testTag("home_alignment_grid_overlay"),
                     ) {
-                        val minYPx = (canvasMinYDp * density.density).coerceIn(0f, size.height * 0.6f)
-                        val maxYPx = (canvasMaxHeightDp * density.density).coerceIn(minYPx + 80f, size.height)
-                        val gridWidthPx = (canvasMaxWidthDp * density.density).coerceIn(80f, size.width)
-                        val cellW = gridWidthPx / HOME_GRID_COLUMNS.toFloat()
-                        val cellH = (maxYPx - minYPx) / HOME_GRID_ROWS.toFloat()
+                        val maxMinYPx = (size.height * 0.6f).coerceAtLeast(0f)
+                        val minYPx = (canvasMinYDp * density.density).coerceIn(0f, maxMinYPx)
+                        val minMaxYPx = minOf(minYPx + 80f, size.height).coerceAtLeast(minYPx)
+                        val maxYPx = (canvasMaxHeightDp * density.density)
+                            .coerceIn(minMaxYPx, size.height.coerceAtLeast(minMaxYPx))
+                        val minGridWidthPx = minOf(80f, size.width).coerceAtLeast(1f)
+                        val gridWidthPx = (canvasMaxWidthDp * density.density)
+                            .coerceIn(minGridWidthPx, size.width.coerceAtLeast(minGridWidthPx))
+                        val cellW = (gridWidthPx / HOME_GRID_COLUMNS.toFloat()).coerceAtLeast(1f)
+                        val cellH = ((maxYPx - minYPx) / HOME_GRID_ROWS.toFloat()).coerceAtLeast(1f)
 
                         val lineColor = Color.White.copy(alpha = if (gridDrag.isAligned) 0.24f else 0.16f)
                         val dotColor = Color.White.copy(alpha = if (gridDrag.isAligned) 0.34f else 0.22f)
@@ -1915,8 +1930,12 @@ fun HomeScreen(
                         }
                         val cellLeft = gridDrag.targetCol * cellW
                         val cellTop = minYPx + gridDrag.targetRow * cellH
-                        val highlightW = (cellW * spanCols).coerceAtMost(gridWidthPx - cellLeft)
-                        val highlightH = (cellH * spanRows).coerceAtMost(maxYPx - cellTop)
+                        val highlightW = (cellW * spanCols)
+                            .coerceAtMost((gridWidthPx - cellLeft).coerceAtLeast(1f))
+                            .coerceAtLeast(1f)
+                        val highlightH = (cellH * spanRows)
+                            .coerceAtMost((maxYPx - cellTop).coerceAtLeast(1f))
+                            .coerceAtLeast(1f)
 
                         drawRoundRect(
                             color = highlightColor.copy(alpha = if (gridDrag.isAligned) 0.24f else 0.08f),
@@ -1982,7 +2001,8 @@ fun HomeScreen(
                             .testTag("home_alignment_guides"),
                     ) {
                         activeDragGuideXdp?.let { xDp ->
-                            val xPx = (xDp * density.density).coerceIn(0f, size.width)
+                            val maxGuideX = size.width.coerceAtLeast(0f)
+                            val xPx = (xDp * density.density).coerceIn(0f, maxGuideX)
                             drawLine(
                                 color = guideColor,
                                 start = Offset(xPx, -(safeTopDp * density.density)),
@@ -1992,7 +2012,9 @@ fun HomeScreen(
                             )
                         }
                         activeDragGuideYdp?.let { yDp ->
-                            val yPx = (yDp * density.density).coerceIn(-(safeTopDp * density.density), size.height)
+                            val minGuideY = -(safeTopDp * density.density)
+                            val maxGuideY = size.height.coerceAtLeast(minGuideY)
+                            val yPx = (yDp * density.density).coerceIn(minGuideY, maxGuideY)
                             drawLine(
                                 color = guideColor,
                                 start = Offset(0f, yPx),
@@ -2922,18 +2944,21 @@ fun HomeScreen(
                     onClick = onOpenSettings,
                 ),
             )
-            val rootWidthPx = homeRootCoords?.size?.width ?: with(density) { 400.dp.roundToPx() }
-            val rootHeightPx = homeRootCoords?.size?.height ?: with(density) { 800.dp.roundToPx() }
-            val menuWidthPx = with(density) { 290.dp.roundToPx() }
-            val menuHeightEstPx = with(density) { 276.dp.roundToPx() }
-            val safePadPx = with(density) { 16.dp.roundToPx() }
-            val topBufferPx = with(density) { 10.dp.roundToPx() }
+            val rootWidthPx = (homeRootCoords?.size?.width ?: with(density) { 400.dp.roundToPx() }).coerceAtLeast(1)
+            val rootHeightPx = (homeRootCoords?.size?.height ?: with(density) { 800.dp.roundToPx() }).coerceAtLeast(1)
+            val menuWidthPx = with(density) { 290.dp.roundToPx() }.coerceAtLeast(1)
+            val menuHeightEstPx = with(density) { 276.dp.roundToPx() }.coerceAtLeast(1)
+            val safePadPx = with(density) { 16.dp.roundToPx() }.coerceAtLeast(0)
+            val screenMaxX = (rootWidthPx - menuWidthPx).coerceAtLeast(0)
+            val screenMaxY = (rootHeightPx - menuHeightEstPx).coerceAtLeast(0)
             val leftSafeMenuPx = maxOf(safePadPx, radialSafeInsets.leftPx.roundToInt() + safePadPx)
+                .coerceIn(0, screenMaxX)
             val rightSafeMenuPx = (rootWidthPx - radialSafeInsets.rightPx.roundToInt() - menuWidthPx - safePadPx)
-                .coerceAtLeast(leftSafeMenuPx)
-            val topSafeMenuPx = maxOf(safePadPx, radialSafeInsets.topPx.roundToInt() + topBufferPx)
+                .coerceIn(leftSafeMenuPx, screenMaxX.coerceAtLeast(leftSafeMenuPx))
+            val topSafeMenuPx = maxOf(safePadPx, radialSafeInsets.topPx.roundToInt() + safePadPx)
+                .coerceIn(0, screenMaxY)
             val bottomSafeMenuPx = (rootHeightPx - radialSafeInsets.bottomPx.roundToInt() - menuHeightEstPx - safePadPx)
-                .coerceAtLeast(topSafeMenuPx)
+                .coerceIn(topSafeMenuPx, screenMaxY.coerceAtLeast(topSafeMenuPx))
             val anchorX = (emptySpaceMenuTouchRootPx.x.roundToInt() - menuWidthPx / 2)
                 .coerceIn(leftSafeMenuPx, rightSafeMenuPx)
             val anchorY = (emptySpaceMenuTouchRootPx.y.roundToInt() - menuHeightEstPx / 2)
