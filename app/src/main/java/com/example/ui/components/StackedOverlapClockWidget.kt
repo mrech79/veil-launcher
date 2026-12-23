@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -53,7 +52,6 @@ import com.example.model.ClockTimeColorMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalVeilAccent
@@ -61,8 +59,6 @@ import com.example.ui.theme.LocalWallpaperPrimaryColor
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilLuminousSkyBlue
 import com.example.ui.theme.resolveAdaptiveAccentColor
-import com.example.ui.theme.resolveGlobalFontWeight
-import com.example.ui.theme.resolveSmartDesktopFontWeight
 import kotlin.math.abs
 
 private val DefaultStackedHourBlue = VeilLuminousSkyBlue
@@ -414,7 +410,6 @@ fun StackedOverlapClockWidget(
 ) {
     val globalFontFamily = LocalGlobalFontFamily.current
     val globalFontScale = LocalGlobalFontScale.current
-    val globalWeight = LocalGlobalFontWeight.current
     val adaptive = LocalAdaptiveContrast.current
     val wallpaperPrimary = LocalWallpaperPrimaryColor.current
     val wallpaperTint = LocalWallpaperTint.current
@@ -553,9 +548,6 @@ fun StackedOverlapClockWidget(
             userFontScale = userFontScale,
         )
 
-        val digitWeight = resolveGlobalFontWeight(globalWeight)
-        val railWeight = resolveSmartDesktopFontWeight(dateBatteryColor, FontWeight.SemiBold, globalWeight)
-
         if (safeLayoutMode == ClockOverlapLayout.HORIZONTAL) {
             HorizontalOverlapClockContent(
                 hourText = hourText,
@@ -570,8 +562,6 @@ fun StackedOverlapClockWidget(
                 hasBoundedHeight = hasBoundedHeight,
                 responsiveScale = responsiveScale,
                 globalFontFamily = globalFontFamily,
-                digitWeight = digitWeight,
-                dateWeight = railWeight,
                 hourColor = hourColor,
                 minuteColor = minuteColor,
                 dateBatteryColor = dateBatteryColor,
@@ -599,8 +589,6 @@ fun StackedOverlapClockWidget(
                 hasBoundedHeight = hasBoundedHeight,
                 responsiveScale = responsiveScale,
                 globalFontFamily = globalFontFamily,
-                digitWeight = digitWeight,
-                railWeight = railWeight,
                 hourColor = hourColor,
                 minuteColor = minuteColor,
                 dateBatteryColor = dateBatteryColor,
@@ -632,8 +620,6 @@ private fun HorizontalOverlapClockContent(
     hasBoundedHeight: Boolean,
     responsiveScale: Float,
     globalFontFamily: FontFamily,
-    digitWeight: FontWeight,
-    dateWeight: FontWeight,
     hourColor: Color,
     minuteColor: Color,
     dateBatteryColor: Color,
@@ -665,7 +651,6 @@ private fun HorizontalOverlapClockContent(
     val digitLetterSpacing = (-digitSp * 0.045f).sp
     val digitStyleBase = MaterialTheme.typography.displayLarge.copy(
         fontFamily = globalFontFamily,
-        fontWeight = digitWeight,
         fontSize = digitSp.sp,
         lineHeight = (digitSp * 0.90f).sp,
         letterSpacing = digitLetterSpacing,
@@ -686,7 +671,6 @@ private fun HorizontalOverlapClockContent(
 
     val dateTextStyle = MaterialTheme.typography.labelSmall.copy(
         fontFamily = globalFontFamily,
-        fontWeight = dateWeight,
         fontSize = dateSp.sp,
         lineHeight = dateLineHeightSp,
         letterSpacing = 0.2.sp,
@@ -873,8 +857,6 @@ private fun VerticalOverlapClockContent(
     hasBoundedHeight: Boolean,
     responsiveScale: Float,
     globalFontFamily: FontFamily,
-    digitWeight: FontWeight,
-    railWeight: FontWeight,
     hourColor: Color,
     minuteColor: Color,
     dateBatteryColor: Color,
@@ -931,7 +913,6 @@ private fun VerticalOverlapClockContent(
     val digitLetterSpacing = (-digitSp * 0.045f).sp
     val digitStyleBase = MaterialTheme.typography.displayLarge.copy(
         fontFamily = globalFontFamily,
-        fontWeight = digitWeight,
         fontSize = digitSp.sp,
         lineHeight = digitLineHeightSp,
         letterSpacing = digitLetterSpacing,
@@ -941,7 +922,6 @@ private fun VerticalOverlapClockContent(
     )
     val railTextStyle: TextStyle = MaterialTheme.typography.labelSmall.copy(
         fontFamily = globalFontFamily,
-        fontWeight = railWeight,
         fontSize = railFontSp.sp,
         lineHeight = (railFontSp * 1.10f).sp,
         letterSpacing = (0.35f * railFitScale).sp,

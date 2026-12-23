@@ -41,7 +41,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,13 +51,10 @@ import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilSurfaceTier
-import com.example.ui.theme.resolveAdaptiveAccentFontWeight
-import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
 import java.util.Calendar
@@ -97,7 +93,6 @@ fun CurrentAndThreeDayWeatherWidget(
 ) {
     val locale = Locale.getDefault()
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val globalWeight = LocalGlobalFontWeight.current
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
@@ -318,7 +313,6 @@ fun CurrentAndThreeDayWeatherWidget(
                         text = currentTempStr,
                         style = MaterialTheme.typography.displayMedium.copy(
                             fontFamily = primaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.Bold, globalWeight),
                             fontSize = currentTempSp.sp,
                             lineHeight = (currentTempSp * 1.05f).sp,
                             letterSpacing = (-1.2).sp,
@@ -351,7 +345,6 @@ fun CurrentAndThreeDayWeatherWidget(
                     text = conditionLabel,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                         fontSize = conditionSp.sp,
                         lineHeight = (conditionSp * 1.2f).sp,
                         shadow = primaryShadow,
@@ -369,7 +362,6 @@ fun CurrentAndThreeDayWeatherWidget(
                     text = stringResource(R.string.weather_high_low_arrows, highStr, lowStr),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.SemiBold, globalWeight),
                         fontSize = todayHighLowSp.sp,
                         lineHeight = (todayHighLowSp * 1.2f).sp,
                         shadow = secondaryShadow,
@@ -420,7 +412,6 @@ fun CurrentAndThreeDayWeatherWidget(
                                 text = dayAbbr,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
-                                    fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                                     fontSize = daySp.sp,
                                     lineHeight = (daySp * 1.16f).sp,
                                     letterSpacing = 0.5.sp,
@@ -456,7 +447,6 @@ fun CurrentAndThreeDayWeatherWidget(
                                 text = highLowText,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = secondaryFont,
-                                    fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                                     fontSize = forecastHighLowSp.sp,
                                     lineHeight = (forecastHighLowSp * 1.16f).sp,
                                     shadow = primaryShadow,
@@ -472,7 +462,6 @@ fun CurrentAndThreeDayWeatherWidget(
                                 text = precipText,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = secondaryFont,
-                                    fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalWeight = globalWeight),
                                     fontSize = precipSp.sp,
                                     lineHeight = (precipSp * 1.16f).sp,
                                     shadow = precipTextShadow,

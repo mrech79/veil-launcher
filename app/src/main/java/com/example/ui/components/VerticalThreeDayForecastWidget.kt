@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,13 +48,10 @@ import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilSurfaceTier
-import com.example.ui.theme.resolveAdaptiveAccentFontWeight
-import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
 import java.util.Calendar
@@ -93,7 +89,6 @@ fun VerticalThreeDayForecastWidget(
 ) {
     val locale = Locale.getDefault()
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val globalWeight = LocalGlobalFontWeight.current
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
@@ -291,7 +286,6 @@ fun VerticalThreeDayForecastWidget(
                             text = dayAbbr,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                                 fontSize = daySp.sp,
                                 lineHeight = (daySp * 1.16f).sp,
                                 letterSpacing = 0.5.sp,
@@ -329,7 +323,6 @@ fun VerticalThreeDayForecastWidget(
                             text = highLowText,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                                 fontSize = highLowSp.sp,
                                 lineHeight = (highLowSp * 1.16f).sp,
                                 shadow = primaryShadow,
@@ -345,7 +338,6 @@ fun VerticalThreeDayForecastWidget(
                             text = precipText,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalWeight = globalWeight),
                                 fontSize = precipSp.sp,
                                 lineHeight = (precipSp * 1.16f).sp,
                                 shadow = precipTextShadow,

@@ -18,9 +18,7 @@ import com.example.model.ClockFontFamilyId
 import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
-import com.example.ui.theme.GLOBAL_FONT_WEIGHT_DEFAULT
 import com.example.ui.theme.GlobalFontFamilyId
-import com.example.ui.theme.normalizeGlobalFontWeightValue
 import com.example.model.ClockOverlapLayout
 import com.example.model.ClockStyleId
 import com.example.model.ClockTextAlignment
@@ -187,7 +185,6 @@ class LauncherPreferencesRepository(
         val ACTION_BUTTON_ICON_COLOR_ARGB = longPreferencesKey("action_button_icon_color_argb")
         val GLOBAL_FONT_FAMILY = stringPreferencesKey("global_font_family")
         val GLOBAL_FONT_SCALE = floatPreferencesKey("global_font_scale")
-        val GLOBAL_FONT_WEIGHT = intPreferencesKey("global_font_weight")
         val CLOCK_PRIMARY_FONT_SCALE = floatPreferencesKey("clock_primary_font_scale")
         val CLOCK_SECONDARY_FONT_SCALE = floatPreferencesKey("clock_secondary_font_scale")
         val CLOCK_PRIMARY_FONT_FAMILY = stringPreferencesKey("clock_primary_font_family")
@@ -355,9 +352,8 @@ class LauncherPreferencesRepository(
         val globalFontScale = (prefs[Keys.GLOBAL_FONT_SCALE] ?: GLOBAL_FONT_SCALE_DEFAULT)
             .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
 
-        val globalFontWeight = prefs[Keys.GLOBAL_FONT_WEIGHT]
-            ?.let(::normalizeGlobalFontWeightValue)
-            ?: GLOBAL_FONT_WEIGHT_DEFAULT
+        val unifiedSurfaceOpacity = (prefs[Keys.FOLDER_POPUP_OPACITY] ?: FolderPopupDefaults.DEFAULT_OPACITY)
+            .coerceIn(FolderPopupDefaults.MIN_OPACITY, FolderPopupDefaults.MAX_OPACITY)
 
         val clockPrimaryFontFamily = prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY]
             ?.takeIf { it in ClockFontFamilyId.allIds }
@@ -419,8 +415,7 @@ class LauncherPreferencesRepository(
             folderPopupLayout = FolderPopupLayout.TILE,
             folderPopupShowLabels = prefs[Keys.FOLDER_POPUP_SHOW_LABELS] ?: FolderPopupDefaults.DEFAULT_SHOW_LABELS,
             drawerShowAppNames = prefs[Keys.DRAWER_SHOW_APP_NAMES] ?: true,
-            folderPopupOpacity = (prefs[Keys.FOLDER_POPUP_OPACITY] ?: FolderPopupDefaults.DEFAULT_OPACITY)
-                .coerceIn(FolderPopupDefaults.MIN_OPACITY, FolderPopupDefaults.MAX_OPACITY),
+            folderPopupOpacity = unifiedSurfaceOpacity,
             globalFolderColorArgb = migratedGlobalFolderColor,
             appIconColorArgb = prefs[Keys.APP_ICON_COLOR_ARGB],
             labelFontColorArgb = prefs[Keys.LABEL_FONT_COLOR_ARGB],
@@ -457,7 +452,6 @@ class LauncherPreferencesRepository(
             actionButtonIconColorArgb = prefs[Keys.ACTION_BUTTON_ICON_COLOR_ARGB],
             globalFontFamily = globalFontFamily,
             globalFontScale = globalFontScale,
-            globalFontWeight = globalFontWeight,
             clockPrimaryFontScale = (prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
             clockSecondaryFontScale = (prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] ?: 1.0f).coerceIn(0.65f, 1.65f),
             clockPrimaryFontFamily = clockPrimaryFontFamily,
@@ -466,8 +460,7 @@ class LauncherPreferencesRepository(
             clockDarkTranslucent = clockDarkTranslucent,
             clockWidgetColorArgb = prefs[Keys.CLOCK_WIDGET_COLOR_ARGB],
             widgetAppearanceMode = widgetAppearanceMode,
-            clockGlassOpacity = (prefs[Keys.CLOCK_GLASS_OPACITY] ?: ClockWidgetDefaults.DEFAULT_GLASS_OPACITY)
-                .coerceIn(ClockWidgetDefaults.MIN_GLASS_OPACITY, ClockWidgetDefaults.MAX_GLASS_OPACITY),
+            clockGlassOpacity = unifiedSurfaceOpacity,
             builtInHeaderBackgroundMode = prefs[Keys.BUILTIN_HEADER_BACKGROUND_MODE]
                 ?.takeIf { it in WeatherWidgetBackgroundMode.allModes }
                 ?: WeatherWidgetBackgroundMode.GLASS,
@@ -495,8 +488,7 @@ class LauncherPreferencesRepository(
             edgePanelHandleOffsetYFraction = (
                 prefs[Keys.EDGE_PANEL_HANDLE_OFFSET_Y_FRACTION] ?: EdgePanelDefaults.DEFAULT_HANDLE_OFFSET_Y_FRACTION
                 ).coerceIn(EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION, EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION),
-            edgePanelHandleOpacity = (prefs[Keys.FOLDER_POPUP_OPACITY] ?: FolderPopupDefaults.DEFAULT_OPACITY)
-                .coerceIn(FolderPopupDefaults.MIN_OPACITY, FolderPopupDefaults.MAX_OPACITY),
+            edgePanelHandleOpacity = unifiedSurfaceOpacity,
             edgePanelAutoHideIdle = prefs[Keys.EDGE_PANEL_AUTO_HIDE_IDLE] ?: false,
             homeWallpaperSpec = prefs[Keys.HOME_WALLPAPER_SPEC_JSON]?.let { json ->
                 runCatching { wallpaperSlotAdapter.fromJson(json) }.getOrNull()
@@ -711,7 +703,6 @@ class LauncherPreferencesRepository(
             prefs[Keys.HEADER_FONT_SCALE] = 1.0f
             prefs[Keys.GLOBAL_FONT_FAMILY] = GlobalFontFamilyId.GOOGLE_SANS
             prefs[Keys.GLOBAL_FONT_SCALE] = GLOBAL_FONT_SCALE_DEFAULT
-            prefs[Keys.GLOBAL_FONT_WEIGHT] = GLOBAL_FONT_WEIGHT_DEFAULT
             prefs[Keys.SURFACE_STYLE] = SurfaceStyleId.AUTO_GLASS
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
             prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
@@ -720,7 +711,8 @@ class LauncherPreferencesRepository(
             prefs[Keys.WAKE_UP_ALARM_HOUR] = 7
             prefs[Keys.WAKE_UP_ALARM_MINUTE] = 0
             prefs[Keys.WIDGET_APPEARANCE_MODE] = WidgetAppearanceMode.FOLLOW_THEME
-            prefs[Keys.CLOCK_GLASS_OPACITY] = ClockWidgetDefaults.DEFAULT_GLASS_OPACITY
+            prefs[Keys.FOLDER_POPUP_OPACITY] = FolderPopupDefaults.DEFAULT_OPACITY
+            prefs[Keys.CLOCK_GLASS_OPACITY] = FolderPopupDefaults.DEFAULT_OPACITY
             prefs[Keys.SCHEMA_VERSION] = CURRENT_SCHEMA_VERSION
             prefs[Keys.INITIALIZED_DEFAULTS] = true
         }
@@ -790,7 +782,6 @@ class LauncherPreferencesRepository(
             actionButtonIconColorArgb = current.actionButtonIconColorArgb,
             globalFontFamily = current.globalFontFamily,
             globalFontScale = current.globalFontScale,
-            globalFontWeight = current.globalFontWeight,
             clockPrimaryFontScale = current.clockPrimaryFontScale,
             clockSecondaryFontScale = current.clockSecondaryFontScale,
             clockPrimaryFontFamily = current.clockPrimaryFontFamily,
@@ -982,7 +973,6 @@ class LauncherPreferencesRepository(
                 .takeIf { it in GlobalFontFamilyId.allNames } ?: GlobalFontFamilyId.GOOGLE_SANS
             prefs[Keys.GLOBAL_FONT_SCALE] = parsed.globalFontScale
                 .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
-            prefs[Keys.GLOBAL_FONT_WEIGHT] = normalizeGlobalFontWeightValue(parsed.globalFontWeight)
             prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] = parsed.clockPrimaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] = parsed.clockSecondaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY] = parsed.clockPrimaryFontFamily
@@ -1002,8 +992,8 @@ class LauncherPreferencesRepository(
             prefs[Keys.CLOCK_DARK_TRANSLUCENT] = importedWidgetMode == WidgetAppearanceMode.TRANSLUCENT_GLASS
             if (parsed.clockWidgetColorArgb == null) prefs.remove(Keys.CLOCK_WIDGET_COLOR_ARGB)
             else prefs[Keys.CLOCK_WIDGET_COLOR_ARGB] = parsed.clockWidgetColorArgb
-            prefs[Keys.CLOCK_GLASS_OPACITY] = parsed.clockGlassOpacity
-                .coerceIn(ClockWidgetDefaults.MIN_GLASS_OPACITY, ClockWidgetDefaults.MAX_GLASS_OPACITY)
+            prefs[Keys.CLOCK_GLASS_OPACITY] = parsed.folderPopupOpacity
+                .coerceIn(FolderPopupDefaults.MIN_OPACITY, FolderPopupDefaults.MAX_OPACITY)
             prefs[Keys.BUILTIN_HEADER_BACKGROUND_MODE] = parsed.builtInHeaderBackgroundMode
                 .takeIf { it in WeatherWidgetBackgroundMode.allModes }
                 ?: WeatherWidgetBackgroundMode.GLASS
@@ -1214,13 +1204,6 @@ class LauncherPreferencesRepository(
         }
     }
 
-    suspend fun setGlobalFontWeight(weight: Int) {
-        val safe = normalizeGlobalFontWeightValue(weight)
-        context.launcherDataStore.edit {
-            it[Keys.GLOBAL_FONT_WEIGHT] = safe
-        }
-    }
-
     suspend fun setClockFontFamilies(
         primaryFont: String,
         secondaryFont: String,
@@ -1273,17 +1256,7 @@ class LauncherPreferencesRepository(
     }
 
     suspend fun setClockGlassOpacity(opacity: Float) {
-        val clamped = opacity.coerceIn(
-            ClockWidgetDefaults.MIN_GLASS_OPACITY,
-            ClockWidgetDefaults.MAX_GLASS_OPACITY,
-        )
-        val snapped = ((clamped * 20f).roundToInt() / 20f).coerceIn(
-            ClockWidgetDefaults.MIN_GLASS_OPACITY,
-            ClockWidgetDefaults.MAX_GLASS_OPACITY,
-        )
-        context.launcherDataStore.edit {
-            it[Keys.CLOCK_GLASS_OPACITY] = snapped
-        }
+        setFolderPopupOpacity(opacity)
     }
 
     suspend fun setBuiltInHeaderBackgroundMode(mode: String) {
@@ -1872,8 +1845,13 @@ class LauncherPreferencesRepository(
             FolderPopupDefaults.MIN_OPACITY,
             FolderPopupDefaults.MAX_OPACITY,
         )
+        val snapped = ((clamped * 20f).roundToInt() / 20f).coerceIn(
+            FolderPopupDefaults.MIN_OPACITY,
+            FolderPopupDefaults.MAX_OPACITY,
+        )
         context.launcherDataStore.edit {
-            it[Keys.FOLDER_POPUP_OPACITY] = clamped
+            it[Keys.FOLDER_POPUP_OPACITY] = snapped
+            it[Keys.CLOCK_GLASS_OPACITY] = snapped
         }
     }
 
@@ -2708,6 +2686,13 @@ class LauncherPreferencesRepository(
             }
             prefs[Keys.ACTIVE_THEME_ID] = resolvedId
             prefs.remove(Keys.ACTIVE_THEME_MASTER_EDITS_JSON)
+            val preset = VeilThemePresets.findById(resolvedId, customThemes)
+            val presetOpacity = preset.surfaceTiers[com.example.ui.theme.VeilSurfaceTier.ELEVATED]?.opacity
+                ?: FolderPopupDefaults.DEFAULT_OPACITY
+            val snappedPresetOpacity = ((presetOpacity.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
+                .coerceIn(FolderPopupDefaults.MIN_OPACITY, FolderPopupDefaults.MAX_OPACITY)
+            prefs[Keys.FOLDER_POPUP_OPACITY] = snappedPresetOpacity
+            prefs[Keys.CLOCK_GLASS_OPACITY] = snappedPresetOpacity
         }
     }
 
@@ -2764,6 +2749,12 @@ class LauncherPreferencesRepository(
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_THEME_ID] = VeilThemePresetIds.FROSTED
             prefs.remove(Keys.ACTIVE_THEME_MASTER_EDITS_JSON)
+            val defaultOpacity = VeilThemePresets.defaultTheme.surfaceTiers[com.example.ui.theme.VeilSurfaceTier.ELEVATED]?.opacity
+                ?: FolderPopupDefaults.DEFAULT_OPACITY
+            val snapped = ((defaultOpacity.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
+                .coerceIn(FolderPopupDefaults.MIN_OPACITY, FolderPopupDefaults.MAX_OPACITY)
+            prefs[Keys.FOLDER_POPUP_OPACITY] = snapped
+            prefs[Keys.CLOCK_GLASS_OPACITY] = snapped
         }
     }
 }

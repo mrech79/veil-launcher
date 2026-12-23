@@ -370,7 +370,6 @@ class EdgePanelOverlayService :
                     adaptiveContrastBrightnessThresholdPercent = prefs.adaptiveContrastBrightnessThresholdPercent,
                     globalFontFamily = prefs.globalFontFamily,
                     globalFontScale = prefs.globalFontScale,
-                    globalFontWeight = prefs.globalFontWeight,
                     externalRefreshSignal = wallpaperRefreshTick,
                 ) {
                     val baseAdaptive = LocalAdaptiveContrast.current

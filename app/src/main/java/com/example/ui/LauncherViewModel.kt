@@ -2149,12 +2149,6 @@ class LauncherViewModel(
         }
     }
 
-    fun setGlobalFontWeight(weight: Int) {
-        viewModelScope.launch {
-            prefsRepository.setGlobalFontWeight(weight)
-        }
-    }
-
     fun closeWallpaperStyle() {
         interactionStateFlow.update {
             it.copy(

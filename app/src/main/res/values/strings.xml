@@ -112,7 +112,6 @@
     <string name="widget_bg_style_desc">Switch between a frosted glass card or a transparent overlay</string>
     <string name="weather_widget_bg_glass">Glass</string>
     <string name="weather_widget_bg_transparent">Transparent</string>
-    <string name="widget_glass_opacity_desc">Adjust frosted glass backing tint</string>
     <string name="widget_font_size_label">Font Size</string>
     <string name="widget_font_size_desc">Scale all widget text proportionally</string>
     <string name="widget_show_city_name_label">Show city name</string>
@@ -206,7 +205,6 @@
     <string name="clock_overlap_layout_desc">Switch between side-by-side and stacked overlapping numerals</string>
     <string name="clock_overlap_layout_horizontal">Horizontal</string>
     <string name="clock_overlap_layout_vertical">Vertical</string>
-    <string name="clock_setting_glass_opacity">Glass Opacity</string>
     <string name="clock_open_system_alarms">Open Clock &amp; Alarms</string>
     <string name="cd_active_alarm">Next active alarm</string>
 
@@ -336,7 +334,8 @@
     <string name="settings_folder_popup_show_labels_desc">Display names under icons in open folder pop-ups; hide for a compact grid</string>
     <string name="settings_drawer_show_app_names">Show app names in All Apps</string>
     <string name="settings_drawer_show_app_names_desc">Display app names inside the All Apps list and grid</string>
-    <string name="settings_folder_popup_opacity">Edge bar &amp; pop-up drawer opacity</string>
+    <string name="settings_folder_popup_opacity">Global surface opacity</string>
+    <string name="theme_global_surface_opacity_desc">Adjusts glass opacity uniformly across folders, drawers, edge bar, pills, widgets, and menus</string>
     <string name="cd_folder_reorder_toggle">Toggle app reorder mode</string>
     <string name="folder_reorder_remove_drop_zone">Drop here to remove from category</string>
 
@@ -366,12 +365,6 @@
     <string name="theme_global_font_section">Global Font</string>
     <string name="theme_global_font_desc">Applies across menus, settings, dialogs, labels, readouts, and Veil Widgets</string>
     <string name="theme_global_font_size_title">Global Font Size</string>
-    <string name="theme_global_font_weight_title">Global Font Weight</string>
-    <string name="theme_global_font_weight_desc">Adjust weight uniformly across the launcher, settings, labels, and widgets</string>
-    <string name="theme_global_font_weight_normal">Normal</string>
-    <string name="theme_global_font_weight_medium">Medium</string>
-    <string name="theme_global_font_weight_semibold">SemiBold</string>
-    <string name="theme_global_font_weight_bold">Bold</string>
     <string name="clock_alignment_label">Text &amp; weather alignment</string>
     <string name="clock_alignment_left">Left</string>
     <string name="clock_alignment_center">Center</string>

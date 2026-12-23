@@ -154,10 +154,10 @@ fun WallpaperStyleDialog(
     onRestoreDefaultTheme: () -> Unit = {},
     globalFontFamily: String = "Google Sans",
     globalFontScale: Float = 1.0f,
-    globalFontWeight: Int = 400,
+    globalSurfaceOpacity: Float = com.example.model.FolderPopupDefaults.DEFAULT_OPACITY,
     onSetGlobalFontFamily: (String) -> Unit = {},
     onSetGlobalFontScale: (Float) -> Unit = {},
-    onSetGlobalFontWeight: (Int) -> Unit = {},
+    onSetGlobalSurfaceOpacity: (Float) -> Unit = {},
     initialTab: WallpaperThemeHubTab = WallpaperThemeHubTab.THEMES,
 ) {
     val adaptiveContrast = LocalAdaptiveContrast.current
@@ -423,10 +423,10 @@ fun WallpaperStyleDialog(
                                     onUpdateMasterEdits = onUpdateMasterThemeEdits,
                                     globalFontFamily = globalFontFamily,
                                     globalFontScale = globalFontScale,
-                                    globalFontWeight = globalFontWeight,
+                                    globalSurfaceOpacity = globalSurfaceOpacity,
                                     onSetGlobalFontFamily = onSetGlobalFontFamily,
                                     onSetGlobalFontScale = onSetGlobalFontScale,
-                                    onSetGlobalFontWeight = onSetGlobalFontWeight,
+                                    onSetGlobalSurfaceOpacity = onSetGlobalSurfaceOpacity,
                                     modifier = Modifier.weight(1f),
                                 )
                             }

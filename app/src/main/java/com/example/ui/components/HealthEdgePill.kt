@@ -228,7 +228,6 @@ fun HealthEdgePillOverlay(
     stepGoal: Int,
     calorieGoal: Int,
     useImperialDistance: Boolean,
-    surfaceOpacity: Float,
     healthMetrics: HealthMetricsSnapshot,
     onToggleExpanded: () -> Unit,
     onCollapse: () -> Unit,

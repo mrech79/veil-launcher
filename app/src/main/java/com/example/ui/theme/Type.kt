@@ -2,14 +2,12 @@ package com.example.ui.theme
 
 import androidx.annotation.FontRes
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontLoadingStrategy
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontSynthesis
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -17,49 +15,6 @@ import com.example.R
 const val GLOBAL_FONT_SCALE_MIN: Float = 0.75f
 const val GLOBAL_FONT_SCALE_MAX: Float = 1.35f
 const val GLOBAL_FONT_SCALE_DEFAULT: Float = 1.0f
-const val GLOBAL_FONT_WEIGHT_NORMAL: Int = 400
-const val GLOBAL_FONT_WEIGHT_MEDIUM: Int = 500
-const val GLOBAL_FONT_WEIGHT_SEMIBOLD: Int = 600
-const val GLOBAL_FONT_WEIGHT_BOLD: Int = 700
-const val GLOBAL_FONT_WEIGHT_DEFAULT: Int = GLOBAL_FONT_WEIGHT_NORMAL
-
-val GlobalFontWeightSteps: List<Int> = listOf(
-    GLOBAL_FONT_WEIGHT_NORMAL,
-    GLOBAL_FONT_WEIGHT_MEDIUM,
-    GLOBAL_FONT_WEIGHT_SEMIBOLD,
-    GLOBAL_FONT_WEIGHT_BOLD,
-)
-
-fun normalizeGlobalFontWeightValue(weight: Int): Int = when {
-    weight <= 449 -> GLOBAL_FONT_WEIGHT_NORMAL
-    weight <= 549 -> GLOBAL_FONT_WEIGHT_MEDIUM
-    weight <= 649 -> GLOBAL_FONT_WEIGHT_SEMIBOLD
-    else -> GLOBAL_FONT_WEIGHT_BOLD
-}
-
-fun globalFontWeightStepIndex(weight: Int): Int = when (normalizeGlobalFontWeightValue(weight)) {
-    GLOBAL_FONT_WEIGHT_MEDIUM -> 1
-    GLOBAL_FONT_WEIGHT_SEMIBOLD -> 2
-    GLOBAL_FONT_WEIGHT_BOLD -> 3
-    else -> 0
-}
-
-fun globalFontWeightFromStepIndex(index: Int): Int =
-    GlobalFontWeightSteps[index.coerceIn(0, GlobalFontWeightSteps.lastIndex)]
-
-fun globalFontWeightFromInt(weight: Int): FontWeight = when (normalizeGlobalFontWeightValue(weight)) {
-    GLOBAL_FONT_WEIGHT_MEDIUM -> FontWeight.Medium
-    GLOBAL_FONT_WEIGHT_SEMIBOLD -> FontWeight.SemiBold
-    GLOBAL_FONT_WEIGHT_BOLD -> FontWeight.Bold
-    else -> FontWeight.Normal
-}
-
-fun globalFontWeightLabel(weight: Int): String = when (normalizeGlobalFontWeightValue(weight)) {
-    GLOBAL_FONT_WEIGHT_MEDIUM -> "Medium"
-    GLOBAL_FONT_WEIGHT_SEMIBOLD -> "SemiBold"
-    GLOBAL_FONT_WEIGHT_BOLD -> "Bold"
-    else -> "Normal"
-}
 
 object GlobalFontFamilyId {
     const val GOOGLE_SANS = "Google Sans"
@@ -81,7 +36,6 @@ object GlobalFontFamilyId {
     )
 }
 
-@OptIn(ExperimentalTextApi::class)
 private fun weightedFont(
     @FontRes resId: Int,
     weight: FontWeight,
@@ -90,16 +44,11 @@ private fun weightedFont(
     weight = weight,
     style = FontStyle.Normal,
     loadingStrategy = FontLoadingStrategy.Blocking,
-    variationSettings = FontVariation.Settings(
-        FontVariation.weight(weight.weight),
-    ),
 )
 
 /**
  * Builds a multi-weight [FontFamily] backed by dedicated static W400/W500/W600/W700 `.ttf`
- * resources while also wiring [FontVariation.weight] so variable font assets interpolate cleanly
- * along the `wght` axis on API 26+. Only genuine weights are registered so heavier weights fall
- * back to `FontSynthesis.All` instead of silently mapping back to a W400 file.
+ * resources.
  */
 private fun curatedMultiWeightFontFamily(
     @FontRes normalRes: Int,
@@ -162,10 +111,6 @@ val JetBrainsMonoFontFamily = curatedMultiWeightFontFamily(
     boldRes = R.font.jetbrains_mono_bold,
 )
 
-fun resolveGlobalFontWeight(
-    globalWeight: FontWeight = FontWeight.Normal,
-): FontWeight = globalWeight
-
 fun resolveGlobalFontFamily(fontName: String): FontFamily = when (fontName) {
     GlobalFontFamilyId.GOOGLE_SANS -> GoogleSansFontFamily
     GlobalFontFamilyId.INTER -> InterFontFamily
@@ -180,9 +125,9 @@ fun resolveGlobalFontFamily(fontName: String): FontFamily = when (fontName) {
 fun veilTypography(
     fontFamily: FontFamily = GoogleSansFontFamily,
     fontScale: Float = GLOBAL_FONT_SCALE_DEFAULT,
-    fontWeight: FontWeight = FontWeight.Normal,
 ): Typography {
     val s = fontScale.coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
+    val fontWeight = FontWeight.Normal
     return Typography(
         displayLarge = TextStyle(
             fontFamily = fontFamily,

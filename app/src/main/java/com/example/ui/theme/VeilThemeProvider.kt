@@ -4,10 +4,8 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
-import com.example.model.ClockWidgetDefaults
 import com.example.model.FolderPopupDefaults
 import com.example.model.LauncherPreferences
-import kotlin.math.abs
 
 /**
  * Root CompositionLocal exposing the resolved active [VeilThemeSpec].
@@ -62,9 +60,12 @@ fun resolveEffectiveSurfaceSpec(
         effectiveBorderHighlight += nightBorderLift
         effectiveShadow += 0.06f
     } else if (luma >= 0.65f) {
-        // Bright daylight wallpaper: slightly reinforce backing and dark edge contrast.
+        // Bright daylight wallpaper: slightly reinforce backing and dark edge contrast
+        // while respecting an explicit 0% clear glass global opacity.
         val brightFactor = ((luma - 0.65f) / 0.35f).coerceIn(0f, 1f)
-        effectiveOpacity += boost * 0.60f * brightFactor
+        if (overridden.opacity > 0.01f) {
+            effectiveOpacity += boost * 0.60f * brightFactor
+        }
         effectiveBorderShadow += 0.10f * brightFactor
         effectiveBorderHighlight += 0.06f * brightFactor
     } else if (luma <= 0.12f) {
@@ -79,7 +80,7 @@ fun resolveEffectiveSurfaceSpec(
     }
 
     return overridden.copy(
-        opacity = effectiveOpacity.coerceIn(0f, 0.96f),
+        opacity = effectiveOpacity.coerceIn(0f, 1f),
         blurRadiusDp = overridden.blurRadiusDp.coerceIn(0f, 48f),
         tintStrength = effectiveTint.coerceIn(0f, 1f),
         borderWidthDp = overridden.borderWidthDp.coerceIn(0f, 4f),
@@ -90,33 +91,37 @@ fun resolveEffectiveSurfaceSpec(
 }
 
 /**
- * Maps per-component transparency fields from [LauncherPreferences] cleanly into
- * [VeilComponentOverride] entries.
+ * Applies a single unified global surface opacity (0f..1f) uniformly across all
+ * [VeilSurfaceTier] tiers so every glass surface (Edge Bar, Edge Panel, Folders, All Apps,
+ * Radial Fan, Health Pill, Quick Reply, Glass Widgets, and Sheets/Dialogs) responds together
+ * while preserving subtle depth separation between SUBTLE, ELEVATED, and OVERLAY tiers.
  */
-fun mapLegacyTransparencyToComponentOverrides(
-    preferences: LauncherPreferences,
-): Map<String, VeilComponentOverride> {
-    val merged = LinkedHashMap<String, VeilComponentOverride>()
-
-    if (abs(preferences.folderPopupOpacity - FolderPopupDefaults.DEFAULT_OPACITY) > 0.005f) {
-        merged[VeilComponentKeys.FOLDERS] = VeilComponentOverride(
-            opacity = preferences.folderPopupOpacity.coerceIn(
-                FolderPopupDefaults.MIN_OPACITY,
-                FolderPopupDefaults.MAX_OPACITY,
-            ),
-            inheritMasterTheme = false,
+fun applyGlobalSurfaceOpacity(
+    base: VeilThemeSpec,
+    globalOpacity: Float,
+): VeilThemeSpec {
+    val target = globalOpacity.coerceIn(
+        FolderPopupDefaults.MIN_OPACITY,
+        FolderPopupDefaults.MAX_OPACITY,
+    )
+    val unifiedTiers = base.surfaceTiers.mapValues { (tier, spec) ->
+        val tierOpacity = when (tier) {
+            VeilSurfaceTier.SUBTLE -> (target * (0.72f + 0.28f * target)).coerceIn(0f, 1f)
+            VeilSurfaceTier.ELEVATED -> target
+            VeilSurfaceTier.OVERLAY -> (target + (1f - target) * 0.18f * target).coerceIn(0f, 1f)
+        }
+        val blurRadius = if (tierOpacity <= 0.02f) 0f else spec.blurRadiusDp
+        val borderHighlight = (spec.borderHighlightAlpha * (0.35f + 0.65f * target)).coerceIn(0f, 1f)
+        spec.copy(
+            opacity = tierOpacity,
+            blurRadiusDp = blurRadius,
+            borderHighlightAlpha = borderHighlight,
         )
     }
-    if (abs(preferences.clockGlassOpacity - ClockWidgetDefaults.DEFAULT_GLASS_OPACITY) > 0.005f) {
-        merged[VeilComponentKeys.CLOCK_WIDGETS] = VeilComponentOverride(
-            opacity = preferences.clockGlassOpacity.coerceIn(
-                ClockWidgetDefaults.MIN_GLASS_OPACITY,
-                ClockWidgetDefaults.MAX_GLASS_OPACITY,
-            ),
-            inheritMasterTheme = false,
-        )
-    }
-    return merged
+    return base.copy(
+        surfaceTiers = unifiedTiers,
+        componentOverrides = emptyMap(),
+    )
 }
 
 /**
@@ -179,9 +184,8 @@ fun resolveActiveVeilTheme(
         base = synced,
         edits = preferences.activeThemeMasterEdits,
     )
-    val mergedOverrides = LinkedHashMap<String, VeilComponentOverride>().apply {
-        putAll(base.componentOverrides)
-        putAll(mapLegacyTransparencyToComponentOverrides(preferences))
-    }
-    return customized.copy(componentOverrides = mergedOverrides)
+    return applyGlobalSurfaceOpacity(
+        base = customized,
+        globalOpacity = preferences.folderPopupOpacity,
+    )
 }

@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -294,7 +293,6 @@ internal fun readAdaptiveContrastState(
 
 val LocalGlobalFontFamily = compositionLocalOf<FontFamily> { GoogleSansFontFamily }
 val LocalGlobalFontScale = compositionLocalOf { GLOBAL_FONT_SCALE_DEFAULT }
-val LocalGlobalFontWeight = compositionLocalOf { FontWeight.Normal }
 
 @Composable
 fun MyApplicationTheme(
@@ -303,7 +301,6 @@ fun MyApplicationTheme(
     adaptiveContrastBrightnessThresholdPercent: Int = LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD,
     globalFontFamily: String = GlobalFontFamilyId.GOOGLE_SANS,
     globalFontScale: Float = GLOBAL_FONT_SCALE_DEFAULT,
-    globalFontWeight: Int = GLOBAL_FONT_WEIGHT_DEFAULT,
     externalRefreshSignal: Int = 0,
     adaptiveContrastOverride: AdaptiveContrastState? = null,
     wallpaperSamplerOverride: WallpaperLuminanceSampler? = null,
@@ -579,14 +576,10 @@ fun MyApplicationTheme(
         GLOBAL_FONT_SCALE_MIN,
         GLOBAL_FONT_SCALE_MAX,
     )
-    val resolvedGlobalFontWeight = remember(globalFontWeight) {
-        globalFontWeightFromInt(globalFontWeight)
-    }
-    val scaledTypography = remember(resolvedGlobalFontFamily, clampedGlobalFontScale, resolvedGlobalFontWeight) {
+    val scaledTypography = remember(resolvedGlobalFontFamily, clampedGlobalFontScale) {
         veilTypography(
             fontFamily = resolvedGlobalFontFamily,
             fontScale = clampedGlobalFontScale,
-            fontWeight = resolvedGlobalFontWeight,
         )
     }
 
@@ -600,7 +593,6 @@ fun MyApplicationTheme(
         LocalSurfaceStyle provides surfaceStyle,
         LocalGlobalFontFamily provides resolvedGlobalFontFamily,
         LocalGlobalFontScale provides clampedGlobalFontScale,
-        LocalGlobalFontWeight provides resolvedGlobalFontWeight,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

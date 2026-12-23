@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -39,13 +38,11 @@ import com.example.R
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.VeilBatteryCriticalRed
 import com.example.ui.theme.VeilBatteryLowAmber
 import com.example.ui.theme.resolveAdaptiveAccentDropShadowColor
 import com.example.ui.theme.resolveAdaptiveWarningColor
-import com.example.ui.theme.resolveSmartDesktopFontWeight
 
 enum class BatteryLevelTier {
     CRITICAL, // <= 10%
@@ -321,7 +318,6 @@ fun VeilVerticalBatteryBadge(
     ),
     modifier: Modifier = Modifier,
 ) {
-    val globalWeight = LocalGlobalFontWeight.current
     val clamped = batteryPercent.coerceIn(0, 100)
     val safeFontSize = fontSize.safePositive(minSp = 6f, maxSp = 72f, fallbackSp = 10f)
     val safeIconHeight = iconHeight.safePositive(minDp = 6.dp, maxDp = 96.dp)
@@ -345,7 +341,6 @@ fun VeilVerticalBatteryBadge(
             text = "$clamped%",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = fontFamily,
-                fontWeight = resolveSmartDesktopFontWeight(contentColor, FontWeight.SemiBold, globalWeight),
                 fontSize = safeFontSize,
                 lineHeight = (safeFontSize.value * 1.15f).safePositiveSp(min = 7f, max = 96f),
                 letterSpacing = (-0.2).sp,

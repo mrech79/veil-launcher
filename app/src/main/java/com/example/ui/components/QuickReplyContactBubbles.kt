@@ -128,7 +128,6 @@ fun QuickReplyContactBubblesOverlay(
     attachmentsByThreadId: Map<String, Uri> = emptyMap(),
     anchorXFraction: Float?,
     anchorYFraction: Float?,
-    surfaceOpacity: Float,
     onTapBubble: (ContactBubbleThread) -> Unit,
     onCollapseBubble: () -> Unit,
     onSwipeLeftBubble: (ContactBubbleThread) -> Unit,

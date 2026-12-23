@@ -28,14 +28,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.FolderPopupDefaults
 import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
-import com.example.ui.theme.GLOBAL_FONT_WEIGHT_BOLD
-import com.example.ui.theme.GLOBAL_FONT_WEIGHT_DEFAULT
-import com.example.ui.theme.GLOBAL_FONT_WEIGHT_MEDIUM
-import com.example.ui.theme.GLOBAL_FONT_WEIGHT_NORMAL
-import com.example.ui.theme.GLOBAL_FONT_WEIGHT_SEMIBOLD
 import com.example.ui.theme.GlobalFontFamilyId
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilMasterThemeEdits
@@ -45,13 +41,12 @@ import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.VeilThemePolarity
 import com.example.ui.theme.VeilThemeSpec
-import com.example.ui.theme.normalizeGlobalFontWeightValue
 import com.example.ui.theme.resolveGlobalFontFamily
 import kotlin.math.roundToInt
 
 /**
- * Tab 2: Customize — Global Typography (Font Family, Font Size stepper, Font Weight chips)
- * and Master Properties (Polarity pills and Motion Feel / Haptics).
+ * Tab 2: Customize — Global Typography (Font Family, Font Size stepper)
+ * and Master Properties (Polarity pills, Global Surface Opacity, and Motion Feel / Haptics).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -63,10 +58,10 @@ fun VeilCustomizeTab(
     onUpdateMasterEdits: (VeilMasterThemeEdits?) -> Unit,
     globalFontFamily: String = GlobalFontFamilyId.GOOGLE_SANS,
     globalFontScale: Float = GLOBAL_FONT_SCALE_DEFAULT,
-    globalFontWeight: Int = GLOBAL_FONT_WEIGHT_DEFAULT,
+    globalSurfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     onSetGlobalFontFamily: (String) -> Unit = {},
     onSetGlobalFontScale: (Float) -> Unit = {},
-    onSetGlobalFontWeight: (Int) -> Unit = {},
+    onSetGlobalSurfaceOpacity: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val currentEdits = masterEdits ?: VeilMasterThemeEdits()
@@ -74,7 +69,11 @@ fun VeilCustomizeTab(
     val currentFontScalePercent = (currentFontScale * 100f).roundToInt()
     val minFontScalePercent = (GLOBAL_FONT_SCALE_MIN * 100f).roundToInt()
     val maxFontScalePercent = (GLOBAL_FONT_SCALE_MAX * 100f).roundToInt()
-    val activeWeightValue = normalizeGlobalFontWeightValue(globalFontWeight)
+    val currentSurfaceOpacityPercent = (
+        globalSurfaceOpacity.coerceIn(FolderPopupDefaults.MIN_OPACITY, FolderPopupDefaults.MAX_OPACITY) * 100f
+        ).roundToInt()
+    val minSurfaceOpacityPercent = (FolderPopupDefaults.MIN_OPACITY * 100f).roundToInt()
+    val maxSurfaceOpacityPercent = (FolderPopupDefaults.MAX_OPACITY * 100f).roundToInt()
 
     val currentPolarity = masterEdits?.polarity ?: activeTheme.polarity
     val currentHapticsEnabled = masterEdits?.hapticsEnabled ?: activeTheme.motion.hapticsEnabled
@@ -180,57 +179,6 @@ fun VeilCustomizeTab(
                 valueTestTag = "global_font_size_value",
                 modifier = Modifier.testTag("global_font_size_stepper"),
             )
-
-            Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = contentColor.copy(alpha = 0.14f))
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = stringResource(R.string.theme_global_font_weight_title),
-                style = MaterialTheme.typography.bodyMedium,
-                color = contentColor,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.theme_global_font_weight_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = mutedColor,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("global_font_weight_selector"),
-            ) {
-                val weightOptions = listOf(
-                    GLOBAL_FONT_WEIGHT_NORMAL to R.string.theme_global_font_weight_normal,
-                    GLOBAL_FONT_WEIGHT_MEDIUM to R.string.theme_global_font_weight_medium,
-                    GLOBAL_FONT_WEIGHT_SEMIBOLD to R.string.theme_global_font_weight_semibold,
-                    GLOBAL_FONT_WEIGHT_BOLD to R.string.theme_global_font_weight_bold,
-                )
-                weightOptions.forEach { (weightVal, labelRes) ->
-                    val isSelected = activeWeightValue == weightVal
-                    VeilPillButton(
-                        onClick = { onSetGlobalFontWeight(weightVal) },
-                        selected = isSelected,
-                        tier = VeilSurfaceTier.SUBTLE,
-                        wallpaperLuminance = wallpaperLuminance,
-                        isAdaptiveNightActive = isAdaptiveNightActive,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("global_font_weight_step_$weightVal"),
-                    ) {
-                        Text(
-                            text = stringResource(labelRes),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
         }
 
         // Master Properties Card
@@ -292,6 +240,49 @@ fun VeilCustomizeTab(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = contentColor.copy(alpha = 0.14f))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Unified Global Surface Opacity stepper
+            val surfaceOpacityTitle = stringResource(R.string.settings_folder_popup_opacity)
+            Text(
+                text = surfaceOpacityTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = contentColor,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.theme_global_surface_opacity_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            VeilStepperControl(
+                valueLabel = "$currentSurfaceOpacityPercent%",
+                onDecrement = {
+                    val nextPercent = (currentSurfaceOpacityPercent - 5)
+                        .coerceIn(minSurfaceOpacityPercent, maxSurfaceOpacityPercent)
+                    onSetGlobalSurfaceOpacity(nextPercent / 100f)
+                },
+                onIncrement = {
+                    val nextPercent = (currentSurfaceOpacityPercent + 5)
+                        .coerceIn(minSurfaceOpacityPercent, maxSurfaceOpacityPercent)
+                    onSetGlobalSurfaceOpacity(nextPercent / 100f)
+                },
+                canDecrement = currentSurfaceOpacityPercent > minSurfaceOpacityPercent,
+                canIncrement = currentSurfaceOpacityPercent < maxSurfaceOpacityPercent,
+                decrementContentDescription = stringResource(R.string.cd_stepper_decrease, surfaceOpacityTitle),
+                incrementContentDescription = stringResource(R.string.cd_stepper_increase, surfaceOpacityTitle),
+                accentColor = primaryAccent,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isAdaptiveNightActive,
+                decrementTestTag = "global_surface_opacity_decrease",
+                incrementTestTag = "global_surface_opacity_increase",
+                valueTestTag = "global_surface_opacity_value",
+                modifier = Modifier.testTag("global_surface_opacity_stepper"),
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
             HorizontalDivider(color = contentColor.copy(alpha = 0.14f))

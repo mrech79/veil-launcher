@@ -142,7 +142,6 @@ import com.example.model.WidgetSettingsTarget
 import com.example.model.WidgetSlotConfig
 import com.example.ui.theme.GoogleSansFontFamily
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalIsLightWallpaper
@@ -156,9 +155,7 @@ import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.WallpaperTextShadow
-import com.example.ui.theme.resolveGlobalFontWeight
 import com.example.ui.theme.resolveMenuAdaptiveTint
-import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.resolveAdaptiveColor
@@ -917,7 +914,6 @@ fun BuiltInHeaderCard(
                         ) {
                             val metaStyle = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(matchedWeatherColor, FontWeight.Medium, LocalGlobalFontWeight.current),
                                 fontSize = (12f * weatherScale).safePositiveSp(12f),
                                 lineHeight = (16f * weatherScale).safePositiveSp(16f),
                                 letterSpacing = 0.2.sp,
@@ -1711,7 +1707,6 @@ fun StyledClockContent(
                             text = safeWeekday.uppercase(),
                             style = MaterialTheme.typography.displayLarge.copy(
                                 fontFamily = primaryFont,
-                                fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
                                 fontSize = (65f * primaryScale).safePositiveSp(65f, max = 260f),
                                 lineHeight = (67f * primaryScale).safePositiveSp(67f, max = 270f),
                                 letterSpacing = (10f * primaryScale).safePositiveSp(10f, min = 0f, max = 48f),
@@ -1790,7 +1785,6 @@ fun StyledClockContent(
                     text = "$safeWeekday.",
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = primaryFont,
-                        fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
                         fontSize = (33.5f * primaryScale).safePositiveSp(33.5f),
                         lineHeight = (39f * primaryScale).safePositiveSp(39f),
                         shadow = effectiveShadow,
@@ -1828,7 +1822,6 @@ fun StyledClockContent(
                     text = "$safeWeekday.",
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = primaryFont,
-                        fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
                         fontSize = (36f * primaryScale).safePositiveSp(36f),
                         lineHeight = (39f * primaryScale).safePositiveSp(39f),
                         letterSpacing = (-0.67f * primaryScale).safeCoerceIn(-4f, 0f).sp,
@@ -1867,7 +1860,6 @@ fun StyledClockContent(
                     text = "$safeWeekday.",
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = primaryFont,
-                        fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
                         fontSize = (38.5f * primaryScale).safePositiveSp(38.5f),
                         lineHeight = (41.5f * primaryScale).safePositiveSp(41.5f),
                         shadow = effectiveShadow,
@@ -1909,7 +1901,6 @@ fun StyledClockContent(
                     text = timeText,
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = primaryFont,
-                        fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
                         fontSize = (36f * primaryScale).safePositiveSp(36f),
                         lineHeight = (39f * primaryScale).safePositiveSp(39f),
                         shadow = effectiveShadow,
@@ -1971,7 +1962,6 @@ internal fun ClockStatusRow(
     forceLightPreviewInk: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val globalWeight = LocalGlobalFontWeight.current
     val resolvedForegroundColor = if (forceLightPreviewInk) Color.White else foregroundColor
     val resolvedAccentColor = if (forceLightPreviewInk) com.example.ui.theme.VeilLuminousSkyBlue else adaptiveAccentColor
     val resolvedBatteryLuma = if (forceLightPreviewInk) 0.18f else sampledWallpaperLuminance
@@ -1981,7 +1971,6 @@ internal fun ClockStatusRow(
     val safeSpacingDp = itemSpacingDp.safePositiveDp(8f, min = 0f, max = 64f)
     val metaStyle = MaterialTheme.typography.labelMedium.copy(
         fontFamily = fontFamily,
-        fontWeight = resolveSmartDesktopFontWeight(resolvedForegroundColor, FontWeight.Medium, globalWeight),
         fontSize = (12.5f * effectiveScale).safePositiveSp(12.5f),
         lineHeight = (15.5f * effectiveScale).safePositiveSp(15.5f),
         letterSpacing = if (uppercase) (1.0f * effectiveScale).safeCoerceIn(0f, 8f).sp else 0.2.sp,

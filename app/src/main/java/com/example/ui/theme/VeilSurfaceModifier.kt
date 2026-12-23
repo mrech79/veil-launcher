@@ -173,7 +173,8 @@ fun resolveVeilSurfaceVisuals(
     val blurDiffusionFactor = (safeBlurDp / MAX_OVERLAY_BLUR_DP).coerceIn(0f, 1f)
 
     val tintedBase: Color
-    val effectiveOpacity: Float
+    val effectiveOpacity = spec.opacity.coerceIn(0f, 1f)
+    val sheenScale = (0.25f + 0.75f * effectiveOpacity).coerceIn(0f, 1f)
     val sheenTop: Color
     val sheenBottom: Color
     val causticHighlight: Color
@@ -181,68 +182,62 @@ fun resolveVeilSurfaceVisuals(
     when (theme.glassMode) {
         VeilGlassMode.FROSTED -> {
             tintedBase = lerp(rawSurfaceBase, primaryAccent, (spec.tintStrength * 0.42f).coerceIn(0f, 0.45f))
-            effectiveOpacity = spec.opacity.coerceIn(0.08f, 0.94f)
-            val topAlpha = (0.06f + specular * 0.09f + blurDiffusionFactor * 0.04f).coerceIn(0f, 0.22f)
+            val topAlpha = ((0.06f + specular * 0.09f + blurDiffusionFactor * 0.04f) * sheenScale).coerceIn(0f, 0.22f)
             sheenTop = Color.White.copy(alpha = topAlpha)
-            sheenBottom = Color.Black.copy(alpha = (0.06f * spec.shadowAlpha).coerceIn(0f, 0.14f))
+            sheenBottom = Color.Black.copy(alpha = (0.06f * spec.shadowAlpha * sheenScale).coerceIn(0f, 0.14f))
             causticHighlight = Color.Transparent
         }
 
         VeilGlassMode.CLEAR -> {
             tintedBase = lerp(rawSurfaceBase, primaryAccent, (spec.tintStrength * 0.30f).coerceIn(0f, 0.30f))
-            effectiveOpacity = spec.opacity.coerceIn(0.06f, 0.72f)
-            val topAlpha = (0.09f + specular * 0.12f).coerceIn(0f, 0.26f)
+            val topAlpha = ((0.09f + specular * 0.12f) * sheenScale).coerceIn(0f, 0.26f)
             sheenTop = lerp(Color.White, secondaryAccent, 0.22f).copy(alpha = topAlpha)
-            sheenBottom = secondaryAccent.copy(alpha = (0.04f + specular * 0.05f).coerceIn(0f, 0.12f))
-            causticHighlight = Color.White.copy(alpha = (0.10f * specular).coerceIn(0f, 0.16f))
+            sheenBottom = secondaryAccent.copy(alpha = ((0.04f + specular * 0.05f) * sheenScale).coerceIn(0f, 0.12f))
+            causticHighlight = Color.White.copy(alpha = (0.10f * specular * sheenScale).coerceIn(0f, 0.16f))
         }
 
         VeilGlassMode.TINTED -> {
             val washRatio = spec.tintStrength.coerceIn(0.18f, 0.65f)
             tintedBase = lerp(rawSurfaceBase, primaryAccent, washRatio)
-            effectiveOpacity = spec.opacity.coerceIn(0.12f, 0.94f)
             sheenTop = lerp(Color.White, primaryAccent, 0.35f)
-                .copy(alpha = (0.07f + specular * 0.09f).coerceIn(0f, 0.22f))
-            sheenBottom = secondaryAccent.copy(alpha = (0.06f + washRatio * 0.08f).coerceIn(0f, 0.18f))
+                .copy(alpha = ((0.07f + specular * 0.09f) * sheenScale).coerceIn(0f, 0.22f))
+            sheenBottom = secondaryAccent.copy(alpha = ((0.06f + washRatio * 0.08f) * sheenScale).coerceIn(0f, 0.18f))
             causticHighlight = Color.Transparent
         }
 
         VeilGlassMode.LIQUID -> {
             tintedBase = lerp(rawSurfaceBase, primaryAccent, (spec.tintStrength * 0.48f).coerceIn(0f, 0.50f))
-            effectiveOpacity = spec.opacity.coerceIn(0.10f, 0.90f)
             val curvature = theme.shape.domeCurvature.coerceIn(0.2f, 1f)
-            val topAlpha = (0.10f + specular * curvature * 0.16f).coerceIn(0f, 0.30f)
+            val topAlpha = ((0.10f + specular * curvature * 0.16f) * sheenScale).coerceIn(0f, 0.30f)
             sheenTop = lerp(Color.White, secondaryAccent, 0.18f).copy(alpha = topAlpha)
             sheenBottom = lerp(primaryAccent, secondaryAccent, 0.5f)
-                .copy(alpha = (0.05f + specular * 0.08f).coerceIn(0f, 0.16f))
-            causticHighlight = Color.White.copy(alpha = (0.14f * specular * curvature).coerceIn(0f, 0.22f))
+                .copy(alpha = ((0.05f + specular * 0.08f) * sheenScale).coerceIn(0f, 0.16f))
+            causticHighlight = Color.White.copy(alpha = (0.14f * specular * curvature * sheenScale).coerceIn(0f, 0.22f))
         }
 
         VeilGlassMode.SMOKED -> {
             val obsidianAnchor = Color(0xFF07090E)
             val smokedAnchor = lerp(rawSurfaceBase, obsidianAnchor, 0.55f)
             tintedBase = lerp(smokedAnchor, primaryAccent, (spec.tintStrength * 0.28f).coerceIn(0f, 0.28f))
-            effectiveOpacity = spec.opacity.coerceIn(0.24f, 0.95f)
             sheenTop = lerp(Color.White, primaryAccent, 0.25f)
-                .copy(alpha = (0.04f + specular * 0.06f).coerceIn(0f, 0.14f))
-            sheenBottom = Color.Black.copy(alpha = (0.10f + spec.shadowAlpha * 0.10f).coerceIn(0f, 0.24f))
+                .copy(alpha = ((0.04f + specular * 0.06f) * sheenScale).coerceIn(0f, 0.14f))
+            sheenBottom = Color.Black.copy(alpha = ((0.10f + spec.shadowAlpha * 0.10f) * sheenScale).coerceIn(0f, 0.24f))
             causticHighlight = Color.Transparent
         }
 
         VeilGlassMode.AMBIENT -> {
             tintedBase = lerp(rawSurfaceBase, primaryAccent, (spec.tintStrength * 0.52f).coerceIn(0f, 0.55f))
-            effectiveOpacity = spec.opacity.coerceIn(0.10f, 0.94f)
             val isLightBase = tintedBase.luminance() >= 0.50f
             sheenTop = if (isLightBase) {
-                Color.White.copy(alpha = (0.14f + specular * 0.10f).coerceIn(0f, 0.28f))
+                Color.White.copy(alpha = ((0.14f + specular * 0.10f) * sheenScale).coerceIn(0f, 0.28f))
             } else {
                 lerp(Color.White, primaryAccent, 0.20f)
-                    .copy(alpha = (0.08f + specular * 0.10f).coerceIn(0f, 0.22f))
+                    .copy(alpha = ((0.08f + specular * 0.10f) * sheenScale).coerceIn(0f, 0.22f))
             }
             sheenBottom = if (isLightBase) {
-                Color(0xFF0F172A).copy(alpha = 0.06f)
+                Color(0xFF0F172A).copy(alpha = (0.06f * sheenScale).coerceIn(0f, 0.06f))
             } else {
-                secondaryAccent.copy(alpha = 0.06f)
+                secondaryAccent.copy(alpha = (0.06f * sheenScale).coerceIn(0f, 0.06f))
             }
             causticHighlight = Color.Transparent
         }

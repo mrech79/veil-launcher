@@ -168,7 +168,6 @@ fun DualActionButton(
     swipeRightApp: AppItem?,
     appPackIcons: Map<String, ImageBitmap> = emptyMap(),
     useMonochromeIcons: Boolean = true,
-    surfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     isMoveMode: Boolean = false,
     isDropTargetHovering: Boolean = false,
     hapticFeedbackEnabled: Boolean = true,

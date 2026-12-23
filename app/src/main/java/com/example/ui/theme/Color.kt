@@ -16,8 +16,6 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
@@ -141,12 +139,6 @@ val SmartDesktopLightTextShadow: Shadow = WallpaperTextShadow
 fun resolveSmartDesktopTextShadow(textColor: Color): Shadow? =
     if (textColor.luminance() > 0.45f) WallpaperTextShadow else null
 
-fun resolveSmartDesktopFontWeight(
-    textColor: Color,
-    baseWeight: FontWeight? = null,
-    globalWeight: FontWeight = FontWeight.Normal,
-): FontWeight = resolveGlobalFontWeight(globalWeight)
-
 val LocalVeilAccent = compositionLocalOf { VeilLuminousSkyBlue }
 val LocalWallpaperTint = compositionLocalOf { VeilLuminousSkyBlue }
 val LocalWallpaperPrimaryColor = compositionLocalOf { VeilLuminousSkyBlue }
@@ -166,22 +158,6 @@ const val VEIL_ACCENT_SHADOW_ALPHA_MIN = 0.58f
 const val VEIL_ACCENT_SHADOW_ALPHA_STRONG = 0.64f
 const val VEIL_ACCENT_SHADOW_BLUR_DP = WALLPAPER_TEXT_SHADOW_BLUR_RADIUS
 const val VEIL_ACCENT_SHADOW_OFFSET_Y_DP = WALLPAPER_TEXT_SHADOW_OFFSET_Y
-
-fun resolveAdaptiveAccentFontWeight(
-    baseWeight: FontWeight? = null,
-    globalWeight: FontWeight = FontWeight.Normal,
-): FontWeight = resolveGlobalFontWeight(globalWeight)
-
-fun TextStyle.withVeilAccentLegibility(
-    accentColor: Color,
-    accentShadow: Shadow,
-    minFontWeight: FontWeight = FontWeight.Normal,
-    globalWeight: FontWeight = FontWeight.Normal,
-): TextStyle = copy(
-    color = accentColor,
-    fontWeight = resolveAdaptiveAccentFontWeight(fontWeight ?: minFontWeight, globalWeight = globalWeight),
-    shadow = accentShadow,
-)
 
 @Immutable
 data class AdaptiveAccentAppearance(
@@ -208,7 +184,7 @@ data class AdaptiveAccentAppearance(
  * - Preserves vivid luminous electric sky-blue / cyan chroma (#4FC3F7 to #00E5FF) across dark,
  *   warm sunset, peach, cloud-filled, and bright daylight backgrounds.
  * - Always paired with the globally locked dark drop shadow ([resolveAdaptiveAccentTextShadow] /
- *   [resolveAdaptiveAccentDropShadowColor]) and SemiBold+ typography ([resolveAdaptiveAccentFontWeight]).
+ *   [resolveAdaptiveAccentDropShadowColor]).
  */
 fun resolveAdaptiveAccentColor(
     baseColor: Color = VeilLuminousSkyBlue,

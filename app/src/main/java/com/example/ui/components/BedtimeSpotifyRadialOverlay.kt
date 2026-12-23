@@ -68,12 +68,10 @@ import com.example.model.BedtimeSpotifyDefaults
 import com.example.model.FolderPopupDefaults
 import com.example.model.SpotifySleepPlaylist
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalWallpaperPrimaryColor
 import com.example.ui.theme.VeilPopupBase
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.resolveBedtimeSleepTintPalette
-import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveUnifiedObsidianSurfacePalette
 import com.example.ui.theme.resolveUnifiedSurfaceOpacity
@@ -592,7 +590,6 @@ fun BedtimeSpotifyRadialOverlay(
                         text = targetTitle,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = 18.sp,
-                            fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold, LocalGlobalFontWeight.current),
                             letterSpacing = 1.sp,
                             shadow = titleShadow,
                         ),
@@ -605,7 +602,6 @@ fun BedtimeSpotifyRadialOverlay(
                         text = targetCaption,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontSize = 11.5.sp,
-                            fontWeight = resolveSmartDesktopFontWeight(captionColor, FontWeight.Medium, LocalGlobalFontWeight.current),
                             shadow = captionShadow,
                         ),
                         color = captionColor,

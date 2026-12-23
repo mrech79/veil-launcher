@@ -110,7 +110,6 @@ import com.example.model.UnifiedVeilColorScale
 import com.example.model.normalizeQuickSlots
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
@@ -118,8 +117,6 @@ import com.example.ui.theme.UnreadFolderOrange
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
-import com.example.ui.theme.resolveGlobalFontWeight
-import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
@@ -2063,7 +2060,6 @@ fun RadialFolderMenuOverlay(
     folderPackIcons: Map<String, ImageBitmap>,
     activeSlotId: String?,
     showNotificationDots: Boolean,
-    surfaceOpacity: Float = FolderPopupDefaults.DEFAULT_OPACITY,
     safeInsets: RadialArcSafeInsets = RadialArcSafeInsets(),
     globalFolderColorArgb: Long? = null,
     menuIconScale: Float = 1.0f,
@@ -2898,7 +2894,6 @@ fun RadialFolderMenuOverlay(
                                 text = targetTitle,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontSize = 16.sp,
-                                    fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold, LocalGlobalFontWeight.current),
                                     letterSpacing = 1.sp,
                                     shadow = titleShadow,
                                 ),
@@ -2911,7 +2906,6 @@ fun RadialFolderMenuOverlay(
                                 text = targetCaption,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontSize = 11.5.sp,
-                                    fontWeight = resolveSmartDesktopFontWeight(captionColor, FontWeight.Medium, LocalGlobalFontWeight.current),
                                     shadow = captionShadow,
                                 ),
                                 color = captionColor,
@@ -2993,7 +2987,6 @@ fun RadialFolderMenuOverlay(
                             text = targetTitle,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontSize = 18.sp,
-                                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold, LocalGlobalFontWeight.current),
                                 letterSpacing = 1.sp,
                                 shadow = titleShadow,
                             ),
@@ -3006,7 +2999,6 @@ fun RadialFolderMenuOverlay(
                             text = targetCaption,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontSize = 11.5.sp,
-                                fontWeight = resolveSmartDesktopFontWeight(captionColor, FontWeight.Medium, LocalGlobalFontWeight.current),
                                 shadow = captionShadow,
                             ),
                             color = captionColor,
@@ -3107,7 +3099,6 @@ private fun RadialSettingsClearAllArea(
                     text = stringResource(R.string.radial_menu_clear_all),
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontSize = 12.5.sp,
-                        fontWeight = resolveGlobalFontWeight(LocalGlobalFontWeight.current),
                     ),
                     color = pillInk,
                     maxLines = 1,
@@ -3143,7 +3134,6 @@ private fun RadialSettingsClearAllArea(
             },
             style = MaterialTheme.typography.labelMedium.copy(
                 fontSize = 11.5.sp,
-                fontWeight = resolveSmartDesktopFontWeight(Color.White, FontWeight.Bold, LocalGlobalFontWeight.current),
                 letterSpacing = 0.8.sp,
                 shadow = titleShadow,
             ),

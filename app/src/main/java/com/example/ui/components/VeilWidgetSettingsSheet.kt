@@ -132,7 +132,7 @@ private fun resolveTargetWidgetStyleState(
         builtInId = BuiltInWidgetId.CLOCK_WEATHER,
         clockStyleId = ClockStyleId.resolveActiveStyleId(prefs.clockStyleId),
         backgroundMode = prefs.builtInHeaderBackgroundMode,
-        glassOpacity = prefs.clockGlassOpacity,
+        glassOpacity = prefs.folderPopupOpacity,
         primaryFontFamily = prefs.clockPrimaryFontFamily,
         secondaryFontFamily = prefs.clockSecondaryFontFamily,
         textAlignment = prefs.clockTextAlignment,
@@ -153,7 +153,7 @@ private fun resolveTargetWidgetStyleState(
             builtInId = builtInId,
             clockStyleId = ClockStyleId.resolveActiveStyleId(page.clockStyleId ?: prefs.clockStyleId),
             backgroundMode = page.backgroundMode ?: defaultBackgroundModeFor(builtInId, prefs),
-            glassOpacity = page.glassOpacity ?: prefs.clockGlassOpacity,
+            glassOpacity = prefs.folderPopupOpacity,
             primaryFontFamily = page.primaryFontFamily ?: prefs.clockPrimaryFontFamily,
             secondaryFontFamily = page.secondaryFontFamily ?: prefs.clockSecondaryFontFamily,
             textAlignment = page.textAlignment ?: prefs.clockTextAlignment,
@@ -190,7 +190,7 @@ private fun resolveTargetWidgetStyleState(
             backgroundMode = page.backgroundMode
                 ?: slot.backgroundMode
                 ?: defaultBackgroundModeFor(builtInId, prefs),
-            glassOpacity = page.glassOpacity ?: slot.glassOpacity ?: prefs.clockGlassOpacity,
+            glassOpacity = prefs.folderPopupOpacity,
             primaryFontFamily = page.primaryFontFamily
                 ?: slot.primaryFontFamily
                 ?: prefs.clockPrimaryFontFamily,
@@ -238,7 +238,7 @@ private fun resolveTargetWidgetStyleState(
             backgroundMode = page.backgroundMode
                 ?: slot.backgroundMode
                 ?: defaultBackgroundModeFor(builtInId, prefs),
-            glassOpacity = page.glassOpacity ?: slot.glassOpacity ?: prefs.clockGlassOpacity,
+            glassOpacity = prefs.folderPopupOpacity,
             primaryFontFamily = page.primaryFontFamily
                 ?: slot.primaryFontFamily
                 ?: prefs.clockPrimaryFontFamily,
@@ -366,8 +366,6 @@ fun VeilWidgetSettingsSheet(
             activeStyle.builtInId == BuiltInWidgetId.VERTICAL_THREE_DAY_FORECAST ||
             activeStyle.builtInId == BuiltInWidgetId.CURRENT_THREE_DAY_WEATHER ||
             isCompactHeroWidget
-        val supportsGlassOpacity = supportsGlassMode &&
-            activeStyle.backgroundMode == WeatherWidgetBackgroundMode.GLASS
         val supportsPrimaryFont = isClockWidget ||
             activeStyle.builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST ||
             isCompactHeroWidget
@@ -761,75 +759,6 @@ fun VeilWidgetSettingsSheet(
                                     },
                                 )
                             }
-
-                            AnimatedVisibility(
-                                visible = supportsGlassOpacity,
-                                enter = fadeIn() + expandVertically(),
-                                exit = fadeOut() + shrinkVertically(),
-                            ) {
-                                val clampedOpacity = activeStyle.glassOpacity.coerceIn(
-                                    ClockWidgetDefaults.MIN_GLASS_OPACITY,
-                                    ClockWidgetDefaults.MAX_GLASS_OPACITY,
-                                )
-                                val opacityPercent = (clampedOpacity * 100f).roundToInt()
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    HorizontalDivider(
-                                        color = hairlineColor,
-                                        modifier = Modifier.padding(vertical = 14.dp),
-                                    )
-                                    val glassOpacityTitle = stringResource(R.string.clock_setting_glass_opacity)
-                                    Text(
-                                        text = glassOpacityTitle,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = contentColor,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.widget_glass_opacity_desc),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = mutedColor,
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    VeilStepperControl(
-                                        valueLabel = "$opacityPercent%",
-                                        onDecrement = {
-                                            val snapped = ((opacityPercent - 5).coerceAtLeast(0) / 100f)
-                                                .coerceIn(
-                                                    ClockWidgetDefaults.MIN_GLASS_OPACITY,
-                                                    ClockWidgetDefaults.MAX_GLASS_OPACITY,
-                                                )
-                                            onUpdateStyle(
-                                                activeTarget, null, null, snapped, null, null, null, null, null, null,
-                                                null, null, null, null, null, null,
-                                            )
-                                        },
-                                        onIncrement = {
-                                            val snapped = ((opacityPercent + 5).coerceAtMost(100) / 100f)
-                                                .coerceIn(
-                                                    ClockWidgetDefaults.MIN_GLASS_OPACITY,
-                                                    ClockWidgetDefaults.MAX_GLASS_OPACITY,
-                                                )
-                                            onUpdateStyle(
-                                                activeTarget, null, null, snapped, null, null, null, null, null, null,
-                                                null, null, null, null, null, null,
-                                            )
-                                        },
-                                        canDecrement = opacityPercent > (ClockWidgetDefaults.MIN_GLASS_OPACITY * 100f).roundToInt(),
-                                        canIncrement = opacityPercent < (ClockWidgetDefaults.MAX_GLASS_OPACITY * 100f).roundToInt(),
-                                        decrementContentDescription = stringResource(R.string.cd_stepper_decrease, glassOpacityTitle),
-                                        incrementContentDescription = stringResource(R.string.cd_stepper_increase, glassOpacityTitle),
-                                        accentColor = accentColor,
-                                        wallpaperLuminance = wallpaperLuminance,
-                                        isAdaptiveNightActive = isNightActive,
-                                        decrementTestTag = "widget_glass_opacity_decrease",
-                                        incrementTestTag = "widget_glass_opacity_increase",
-                                        valueTestTag = "widget_glass_opacity_value",
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("widget_glass_opacity_stepper"),
-                                    )
-                                }
-                            }
-
 
                             if (supportsTextAlignment) {
                                 HorizontalDivider(

@@ -84,14 +84,10 @@ import com.example.model.WeatherState
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilSurfaceTier
-import com.example.ui.theme.resolveAdaptiveAccentFontWeight
-import com.example.ui.theme.resolveGlobalFontWeight
-import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilSurface
@@ -117,11 +113,9 @@ private fun WeatherPrecipUvRow(
     precipTextShadow: Shadow? = textStyle.shadow,
     modifier: Modifier = Modifier,
 ) {
-    val globalWeight = LocalGlobalFontWeight.current
     val precipText = precipPercent?.let { "$it%" } ?: "--%"
     val uvText = uvIndex?.let { "UV ${it.roundToInt()}" } ?: "UV --"
     val precipAccentStyle = textStyle.copy(
-        fontWeight = resolveAdaptiveAccentFontWeight(textStyle.fontWeight, globalWeight = globalWeight),
         shadow = precipTextShadow ?: textStyle.shadow,
     )
     Row(
@@ -415,7 +409,6 @@ fun FlipForecastClockWidget(
             )
             .testTag("flip_forecast_clock_widget"),
     ) {
-        val globalWeight = LocalGlobalFontWeight.current
         val safeMaxWidth = maxWidth.takeIf { it.value.isFinite() && it >= 1.dp } ?: 240.dp
         val safeInputScale = scale.safeWidgetScale(default = 1f)
         val compact = isPreview || safeMaxWidth < 210.dp || safeInputScale <= 0.50f
@@ -477,7 +470,6 @@ fun FlipForecastClockWidget(
 
         val dateStyle = MaterialTheme.typography.titleMedium.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold, globalWeight),
             shadow = stripPrimaryTextShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -501,7 +493,6 @@ fun FlipForecastClockWidget(
         }
         val windStyle = MaterialTheme.typography.labelMedium.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium, globalWeight),
             shadow = stripSecondaryTextShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -520,7 +511,6 @@ fun FlipForecastClockWidget(
         }
         val tempStyle = MaterialTheme.typography.titleLarge.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(stripTextPrimary, FontWeight.Bold, globalWeight),
             shadow = stripPrimaryTextShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -549,7 +539,6 @@ fun FlipForecastClockWidget(
         }
         val precipUvStyle = MaterialTheme.typography.labelMedium.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium, globalWeight),
             shadow = stripSecondaryTextShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -729,7 +718,6 @@ Box(
                                                     text = stringResource(R.string.weather_tap_enable),
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFamily = secondaryFont,
-                                                    fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium, globalWeight),
                                                     fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                     shadow = stripSecondaryTextShadow,
                                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -758,7 +746,6 @@ Box(
                                             text = stringResource(R.string.weather_loading),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = secondaryFont,
-                                                fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium, globalWeight),
                                                 fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                 shadow = stripSecondaryTextShadow,
                                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -775,7 +762,6 @@ Box(
                                             text = stringResource(R.string.weather_unavailable),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = secondaryFont,
-                                                fontWeight = resolveSmartDesktopFontWeight(stripTextSecondary, FontWeight.Medium, globalWeight),
                                                 fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                 shadow = stripSecondaryTextShadow,
                                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -967,7 +953,6 @@ fun FlipFourDayForecastWidget(
     }
     val cardBrush = Brush.verticalGradient(colors = listOf(forecastCardTop, forecastCardBottom))
     val borderColor = if (isNightMode) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.28f)
-    val globalWeight = LocalGlobalFontWeight.current
 
     BoxWithConstraints(
         modifier = modifier
@@ -1059,7 +1044,6 @@ fun FlipFourDayForecastWidget(
                         text = dayAbbr,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold, globalWeight),
                             fontSize = daySp,
                             lineHeight = (daySp.value * 1.22f).safePositiveSp(12f),
                             shadow = forecastPrimaryShadow,
@@ -1083,7 +1067,6 @@ fun FlipFourDayForecastWidget(
                         text = shortWeatherConditionLabel(dayCode),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(forecastTextSecondary, FontWeight.Medium, globalWeight),
                             fontSize = condSp,
                             lineHeight = (condSp.value * 1.22f).safePositiveSp(11f),
                             shadow = forecastSecondaryShadow,
@@ -1098,7 +1081,6 @@ fun FlipFourDayForecastWidget(
                         text = highLowText,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(forecastTextPrimary, FontWeight.SemiBold, globalWeight),
                             fontSize = highLowSp,
                             lineHeight = (highLowSp.value * 1.22f).safePositiveSp(11.5f),
                             shadow = forecastPrimaryShadow,
@@ -1112,7 +1094,6 @@ fun FlipFourDayForecastWidget(
                         text = precipText,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalWeight = globalWeight),
                             fontSize = precipSp,
                             lineHeight = (precipSp.value * 1.22f).safePositiveSp(11.5f),
                             shadow = precipTextShadow,
@@ -1295,7 +1276,6 @@ fun ConvexFlipGlassClockWidget(
             )
             .testTag("convex_flip_glass_clock_widget"),
     ) {
-        val globalWeight = LocalGlobalFontWeight.current
         val safeMaxWidth = maxWidth.takeIf { it.value.isFinite() && it >= 1.dp } ?: 240.dp
         val safeInputScale = scale.safeWidgetScale(default = 1f)
         val compact = isPreview || safeMaxWidth < 210.dp || safeInputScale <= 0.50f
@@ -1338,7 +1318,6 @@ fun ConvexFlipGlassClockWidget(
 
         val leftPrimaryStyle = MaterialTheme.typography.titleSmall.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.SemiBold, globalWeight),
             shadow = footerPrimaryShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -1375,7 +1354,6 @@ fun ConvexFlipGlassClockWidget(
         }
         val precipUvStyle = MaterialTheme.typography.bodySmall.copy(
             fontFamily = secondaryFont,
-            fontWeight = resolveSmartDesktopFontWeight(footerSecondaryInk, FontWeight.Medium, globalWeight),
             shadow = footerSecondaryShadow,
             platformStyle = PlatformTextStyle(includeFontPadding = false),
         )
@@ -1599,7 +1577,6 @@ Box(
                                                 text = formatCompactDegree(loaded.temperatureC, useFahrenheit, includeUnit = false),
                                                 style = MaterialTheme.typography.headlineMedium.copy(
                                                     fontFamily = secondaryFont,
-                                                    fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal, globalWeight),
                                                     fontSize = (if (compact) 10.5f else 24f * safeScale).sp,
                                                     shadow = footerPrimaryShadow,
                                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -1613,7 +1590,6 @@ Box(
                                                     text = formatCompactDegree(todayHigh, useFahrenheit, includeUnit = false),
                                                     style = MaterialTheme.typography.labelMedium.copy(
                                                         fontFamily = secondaryFont,
-                                                        fontWeight = resolveSmartDesktopFontWeight(footerPrimaryInk, FontWeight.Normal, globalWeight),
                                                         fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                         shadow = footerPrimaryShadow,
                                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -1625,7 +1601,6 @@ Box(
                                                     text = formatCompactDegree(todayLow, useFahrenheit, includeUnit = false),
                                                     style = MaterialTheme.typography.labelMedium.copy(
                                                         fontFamily = secondaryFont,
-                                                        fontWeight = resolveSmartDesktopFontWeight(footerMutedInk, FontWeight.Normal, globalWeight),
                                                         fontSize = (if (compact) 5.5f else 11.5f * safeScale).sp,
                                                         shadow = footerMutedShadow,
                                                         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -1728,7 +1703,6 @@ private fun ConvexBowedTimeTile(
     headerFontFamily: FontFamily = fontFamily,
     headerFontSize: TextUnit = amPmSize,
 ) {
-    val globalWeight = LocalGlobalFontWeight.current
     val tileShape = RoundedCornerShape(cornerRadius)
     val cylindricalBrush = Brush.verticalGradient(
         0.00f to Color(0xFFE2E4E8),
@@ -1771,7 +1745,6 @@ private fun ConvexBowedTimeTile(
                 text = topHeaderText,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = headerFontFamily,
-                    fontWeight = resolveGlobalFontWeight(globalWeight),
                     fontSize = headerFontSize,
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                 ),
@@ -1792,7 +1765,6 @@ private fun ConvexBowedTimeTile(
             text = digitText,
             style = MaterialTheme.typography.displayLarge.copy(
                 fontFamily = fontFamily,
-                fontWeight = resolveGlobalFontWeight(globalWeight),
                 fontSize = digitFontSize,
                 lineHeight = digitFontSize,
                 letterSpacing = (-1.5).sp,
@@ -1811,7 +1783,6 @@ private fun ConvexBowedTimeTile(
                 text = amPmText,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = headerFontFamily,
-                    fontWeight = resolveGlobalFontWeight(globalWeight),
                     fontSize = amPmSize,
                 ),
                 color = digitColor.copy(alpha = 0.78f),
@@ -2017,13 +1988,11 @@ private fun MechanicalSplitFlapTile(
                 }
             },
     ) {
-        val globalWeight = LocalGlobalFontWeight.current
         if (topHeaderText != null) {
             Text(
                 text = topHeaderText,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = headerFontFamily,
-                    fontWeight = resolveGlobalFontWeight(globalWeight),
                     fontSize = headerFontSize,
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                 ),
@@ -2044,7 +2013,6 @@ private fun MechanicalSplitFlapTile(
             text = digitText,
             style = MaterialTheme.typography.displayLarge.copy(
                 fontFamily = fontFamily,
-                fontWeight = resolveGlobalFontWeight(globalWeight),
                 fontSize = digitFontSize,
                 lineHeight = digitFontSize,
                 letterSpacing = (-1.5).sp,
@@ -2063,7 +2031,6 @@ private fun MechanicalSplitFlapTile(
                 text = amPmText,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = headerFontFamily,
-                    fontWeight = resolveGlobalFontWeight(globalWeight),
                     fontSize = amPmSize,
                 ),
                 color = digitColor.copy(alpha = 0.78f),

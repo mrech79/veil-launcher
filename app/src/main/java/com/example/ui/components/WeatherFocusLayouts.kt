@@ -28,16 +28,12 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.WeatherState
-import com.example.ui.theme.LocalGlobalFontWeight
-import com.example.ui.theme.resolveAdaptiveAccentFontWeight
-import com.example.ui.theme.resolveSmartDesktopFontWeight
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -57,7 +53,6 @@ internal fun WeatherFocusUvPrecipRow(
     tokens: VeilWidgetAdaptiveTokens,
     modifier: Modifier = Modifier,
 ) {
-    val globalWeight = LocalGlobalFontWeight.current
     val loaded = weatherState as? WeatherState.Loaded
     val todayForecast = loaded?.dailyForecasts?.firstOrNull()
     val uvValue = loaded?.uvIndex ?: todayForecast?.uvIndexMax
@@ -79,11 +74,6 @@ internal fun WeatherFocusUvPrecipRow(
             text = uvText,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontFamily = secondaryFont,
-                fontWeight = resolveSmartDesktopFontWeight(
-                    tokens.secondaryColor,
-                    FontWeight.SemiBold,
-                    globalWeight,
-                ),
                 fontSize = safeFontSp.sp,
                 lineHeight = (safeFontSp * 1.2f).sp,
                 shadow = tokens.secondaryTextShadow,
@@ -98,11 +88,6 @@ internal fun WeatherFocusUvPrecipRow(
             text = " · ",
             style = MaterialTheme.typography.labelMedium.copy(
                 fontFamily = secondaryFont,
-                fontWeight = resolveSmartDesktopFontWeight(
-                    tokens.mutedColor,
-                    FontWeight.Medium,
-                    globalWeight,
-                ),
                 fontSize = safeFontSp.sp,
                 lineHeight = (safeFontSp * 1.2f).sp,
                 shadow = tokens.mutedTextShadow,
@@ -126,10 +111,6 @@ internal fun WeatherFocusUvPrecipRow(
             text = precipText,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontFamily = secondaryFont,
-                fontWeight = resolveAdaptiveAccentFontWeight(
-                    FontWeight.SemiBold,
-                    globalWeight = globalWeight,
-                ),
                 fontSize = safeFontSp.sp,
                 lineHeight = (safeFontSp * 1.2f).sp,
                 shadow = tokens.accentTextShadow,
@@ -165,7 +146,6 @@ internal fun WeatherFocusThreeDaySection(
     modifier: Modifier = Modifier,
 ) {
     val locale = Locale.getDefault()
-    val globalWeight = LocalGlobalFontWeight.current
     val loaded = weatherState as? WeatherState.Loaded
     val heroWeatherCode = loaded?.weatherCode ?: 2
     val heroIsDay = loaded?.isDay ?: !tokens.isNightOverrideActive
@@ -225,7 +205,6 @@ internal fun WeatherFocusThreeDaySection(
                     text = currentTempStr,
                     style = MaterialTheme.typography.displayMedium.copy(
                         fontFamily = primaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.Bold, globalWeight),
                         fontSize = currentTempSp.sp,
                         lineHeight = (currentTempSp * 1.05f).sp,
                         letterSpacing = (-1.2).sp,
@@ -273,7 +252,6 @@ internal fun WeatherFocusThreeDaySection(
                 text = stringResource(R.string.weather_high_low_arrows, highStr, lowStr),
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = secondaryFont,
-                    fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.SemiBold, globalWeight),
                     fontSize = todayHighLowSp.sp,
                     lineHeight = (todayHighLowSp * 1.2f).sp,
                     shadow = secondaryShadow,
@@ -334,7 +312,6 @@ internal fun WeatherFocusThreeDaySection(
                             text = dayAbbr,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                                 fontSize = daySp.sp,
                                 lineHeight = (daySp * 1.16f).sp,
                                 letterSpacing = 0.5.sp,
@@ -370,7 +347,6 @@ internal fun WeatherFocusThreeDaySection(
                             text = highLowText,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                                 fontSize = forecastHighLowSp.sp,
                                 lineHeight = (forecastHighLowSp * 1.16f).sp,
                                 shadow = primaryShadow,
@@ -386,7 +362,6 @@ internal fun WeatherFocusThreeDaySection(
                             text = precipText,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveAdaptiveAccentFontWeight(FontWeight.SemiBold, globalWeight = globalWeight),
                                 fontSize = precipSp.sp,
                                 lineHeight = (precipSp * 1.16f).sp,
                                 shadow = precipTextShadow,
@@ -427,7 +402,6 @@ internal fun WeatherFocusFourDaySection(
     modifier: Modifier = Modifier,
 ) {
     val locale = Locale.getDefault()
-    val globalWeight = LocalGlobalFontWeight.current
     val loaded = weatherState as? WeatherState.Loaded
     val heroWeatherCode = loaded?.weatherCode ?: 2
     val heroIsDay = loaded?.isDay ?: !tokens.isNightOverrideActive
@@ -469,7 +443,6 @@ internal fun WeatherFocusFourDaySection(
         primaryShadow,
         tempFontSp,
         unitFontSp,
-        globalWeight,
     ) {
         buildAnnotatedString {
             if (loaded != null) {
@@ -481,7 +454,6 @@ internal fun WeatherFocusFourDaySection(
                 withStyle(
                     SpanStyle(
                         fontSize = tempFontSp.sp,
-                        fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.Bold, globalWeight),
                         color = primaryInk,
                         shadow = primaryShadow,
                     ),
@@ -491,7 +463,6 @@ internal fun WeatherFocusFourDaySection(
                 withStyle(
                     SpanStyle(
                         fontSize = unitFontSp.sp,
-                        fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                         color = primaryInk,
                         shadow = primaryShadow,
                     ),
@@ -502,7 +473,6 @@ internal fun WeatherFocusFourDaySection(
                 withStyle(
                     SpanStyle(
                         fontSize = tempFontSp.sp,
-                        fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.Bold, globalWeight),
                         color = primaryInk,
                         shadow = primaryShadow,
                     ),
@@ -546,7 +516,6 @@ internal fun WeatherFocusFourDaySection(
                     text = conditionLabel,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                         fontSize = conditionFontSp.sp,
                         lineHeight = (conditionFontSp * 1.24f).sp,
                         shadow = primaryShadow,
@@ -577,7 +546,6 @@ internal fun WeatherFocusFourDaySection(
                             text = cityLabel,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = secondaryFont,
-                                fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.Medium, globalWeight),
                                 fontSize = cityFontSp.sp,
                                 lineHeight = (cityFontSp * 1.24f).sp,
                                 shadow = secondaryShadow,
@@ -596,7 +564,6 @@ internal fun WeatherFocusFourDaySection(
                     text = stringResource(R.string.weather_high_low_arrows, highStr, lowStr),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = secondaryFont,
-                        fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.SemiBold, globalWeight),
                         fontSize = highLowSp.sp,
                         lineHeight = (highLowSp * 1.24f).sp,
                         shadow = secondaryShadow,
@@ -655,7 +622,6 @@ internal fun WeatherFocusFourDaySection(
                 text = stringResource(R.string.weather_four_day_forecast_label),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = secondaryFont,
-                    fontWeight = resolveSmartDesktopFontWeight(mutedInk, FontWeight.SemiBold, globalWeight),
                     fontSize = dividerLabelSp.sp,
                     lineHeight = (dividerLabelSp * 1.24f).sp,
                     letterSpacing = 1.2.sp,
@@ -707,7 +673,6 @@ internal fun WeatherFocusFourDaySection(
                         text = dayAbbr,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(secondaryInk, FontWeight.SemiBold, globalWeight),
                             fontSize = dayAbbrSp.sp,
                             lineHeight = (dayAbbrSp * 1.24f).sp,
                             letterSpacing = 0.6.sp,
@@ -732,7 +697,6 @@ internal fun WeatherFocusFourDaySection(
                         text = dayHigh,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(primaryInk, FontWeight.SemiBold, globalWeight),
                             fontSize = dayHighSp.sp,
                             lineHeight = (dayHighSp * 1.22f).sp,
                             shadow = primaryShadow,
@@ -747,7 +711,6 @@ internal fun WeatherFocusFourDaySection(
                         text = dayLow,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = secondaryFont,
-                            fontWeight = resolveSmartDesktopFontWeight(mutedInk, FontWeight.Medium, globalWeight),
                             fontSize = dayLowSp.sp,
                             lineHeight = (dayLowSp * 1.22f).sp,
                             shadow = mutedShadow,

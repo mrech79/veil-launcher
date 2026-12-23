@@ -203,7 +203,6 @@ import com.example.ui.components.resolveRadialTarget
 import com.example.ui.components.resolveSubSlotNotificationBoxModel
 import com.example.ui.components.stepRadialFanGesture
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalVeilAccent
@@ -233,7 +232,6 @@ import com.example.ui.theme.rememberAnimatedUnifiedAdaptiveContrast
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveEffectiveSurfaceSpec
 import com.example.ui.theme.resolveSafeBlurRadiusDp
-import com.example.ui.theme.resolveSmartDesktopFontWeight
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.coroutineScope
@@ -2126,7 +2124,6 @@ fun HomeScreen(
                 folderPackIcons = state.folderPackIcons,
                 activeSlotId = radialGestureState.activeSlotId,
                 showNotificationDots = state.preferences.showNotificationDots,
-                surfaceOpacity = state.preferences.folderPopupOpacity,
                 globalFolderColorArgb = state.preferences.globalFolderColorArgb,
                 menuIconScale = state.preferences.menuIconScale,
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
@@ -2460,7 +2457,6 @@ fun HomeScreen(
                     swipeRightApp = state.swipeRightButtonApp,
                     appPackIcons = state.appPackIcons,
                     useMonochromeIcons = state.preferences.useMonochromeIcons,
-                    surfaceOpacity = state.preferences.folderPopupOpacity,
                     isMoveMode = isButtonMoveMode,
                     isDropTargetHovering = isFolderDropHoveringButton,
                     hapticFeedbackEnabled = state.preferences.actionButtonHapticEnabled,
@@ -3103,7 +3099,6 @@ fun HomeScreen(
                 attachmentsByThreadId = state.bubbleReplyAttachments,
                 anchorXFraction = state.preferences.quickReplyAnchorXFraction,
                 anchorYFraction = state.preferences.quickReplyAnchorYFraction,
-                surfaceOpacity = state.preferences.folderPopupOpacity,
                 onTapBubble = onTapContactBubble,
                 onCollapseBubble = onCollapseContactBubble,
                 onSwipeLeftBubble = onSwipeLeftContactBubble,
@@ -3139,7 +3134,6 @@ fun HomeScreen(
             stepGoal = state.preferences.healthStepGoal,
             calorieGoal = state.preferences.healthCalorieGoal,
             useImperialDistance = state.preferences.useFahrenheit,
-            surfaceOpacity = state.preferences.folderPopupOpacity,
             healthMetrics = state.healthMetrics,
             onToggleExpanded = {
                 val nextExpanded = !isHealthPillExpanded
@@ -3168,7 +3162,6 @@ fun HomeScreen(
             handleWidthDp = state.preferences.edgePanelHandleWidthDp,
             handleHeightFraction = state.preferences.edgePanelHandleHeightFraction,
             handleOffsetYFraction = state.preferences.edgePanelHandleOffsetYFraction,
-            handleOpacity = state.preferences.folderPopupOpacity,
             autoHideIdle = state.preferences.edgePanelAutoHideIdle,
             activitySignal = homeResumeSignal + edgeHandleActivityTick,
             onOpenEdgePanel = onOpenEdgePanel,
@@ -3180,7 +3173,6 @@ fun HomeScreen(
             apps = state.edgePanelApps,
             useMonochromeIcons = state.preferences.useMonochromeIcons,
             appIconColorArgb = state.preferences.appIconColorArgb,
-            panelOpacity = state.preferences.folderPopupOpacity,
             appPackIcons = state.appPackIcons,
             showNotificationDots = state.preferences.showNotificationDots,
             unreadBadgeKeys = state.unreadBadgeKeys,
@@ -3710,11 +3702,6 @@ private fun FreeformHomeAppItem(
                             text = app.label,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 shadow = adaptiveTextShadow,
-                                fontWeight = resolveSmartDesktopFontWeight(
-                                    adaptiveLabelColor,
-                                    if (hasUnread) FontWeight.Bold else MaterialTheme.typography.titleMedium.fontWeight,
-                                    LocalGlobalFontWeight.current,
-                                ),
                             ),
                             color = adaptiveLabelColor,
                             maxLines = 1,
@@ -3729,11 +3716,6 @@ private fun FreeformHomeAppItem(
                         Text(
                             text = previewText,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = resolveSmartDesktopFontWeight(
-                                    adaptiveSecondaryLabelColor,
-                                    MaterialTheme.typography.bodyMedium.fontWeight,
-                                    LocalGlobalFontWeight.current,
-                                ),
                                 shadow = adaptiveSecondaryTextShadow,
                             ),
                             color = adaptiveSecondaryLabelColor,
@@ -3753,11 +3735,6 @@ private fun FreeformHomeAppItem(
                             text = app.label,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 shadow = adaptiveTextShadow,
-                                fontWeight = resolveSmartDesktopFontWeight(
-                                    adaptiveLabelColor,
-                                    if (hasUnread) FontWeight.Bold else MaterialTheme.typography.titleMedium.fontWeight,
-                                    LocalGlobalFontWeight.current,
-                                ),
                             ),
                             color = adaptiveLabelColor,
                             maxLines = 1,
@@ -3769,11 +3746,6 @@ private fun FreeformHomeAppItem(
                         Text(
                             text = previewText,
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = resolveSmartDesktopFontWeight(
-                                    adaptiveSecondaryLabelColor,
-                                    MaterialTheme.typography.bodyMedium.fontWeight,
-                                    LocalGlobalFontWeight.current,
-                                ),
                                 shadow = adaptiveSecondaryTextShadow,
                             ),
                             color = adaptiveSecondaryLabelColor,
@@ -4360,15 +4332,6 @@ private fun FreeformHomeFolderItem(
                             text = folderUi.folder.name,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 shadow = adaptiveTextShadow,
-                                fontWeight = resolveSmartDesktopFontWeight(
-                                    adaptiveLabelColor,
-                                    if (showFolderUnread) {
-                                        FontWeight.Bold
-                                    } else {
-                                        MaterialTheme.typography.titleMedium.fontWeight
-                                    },
-                                    LocalGlobalFontWeight.current,
-                                ),
                             ),
                             color = adaptiveLabelColor,
                             maxLines = 1,
@@ -4386,11 +4349,6 @@ private fun FreeformHomeFolderItem(
                             Text(
                                 text = "${folderUi.apps.size}",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = resolveSmartDesktopFontWeight(
-                                        adaptiveSecondaryLabelColor,
-                                        MaterialTheme.typography.labelSmall.fontWeight,
-                                        LocalGlobalFontWeight.current,
-                                    ),
                                     shadow = adaptiveSecondaryTextShadow,
                                 ),
                                 color = adaptiveSecondaryLabelColor,
@@ -4417,11 +4375,6 @@ private fun FreeformHomeFolderItem(
                             Text(
                                 text = "${folderUi.apps.size}",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = resolveSmartDesktopFontWeight(
-                                        adaptiveSecondaryLabelColor,
-                                        MaterialTheme.typography.labelSmall.fontWeight,
-                                        LocalGlobalFontWeight.current,
-                                    ),
                                     shadow = adaptiveSecondaryTextShadow,
                                 ),
                                 color = adaptiveSecondaryLabelColor,
@@ -4438,15 +4391,6 @@ private fun FreeformHomeFolderItem(
                             text = folderUi.folder.name,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 shadow = adaptiveTextShadow,
-                                fontWeight = resolveSmartDesktopFontWeight(
-                                    adaptiveLabelColor,
-                                    if (showFolderUnread) {
-                                        FontWeight.Bold
-                                    } else {
-                                        MaterialTheme.typography.titleMedium.fontWeight
-                                    },
-                                    LocalGlobalFontWeight.current,
-                                ),
                             ),
                             color = adaptiveLabelColor,
                             maxLines = 1,
@@ -4725,7 +4669,6 @@ private fun FolderNotificationPreviewRow(
                 Text(
                     text = notification.app.label,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = resolveSmartDesktopFontWeight(labelColor, FontWeight.SemiBold, LocalGlobalFontWeight.current),
                         shadow = primaryShadow,
                     ),
                     color = labelColor,
@@ -4736,11 +4679,6 @@ private fun FolderNotificationPreviewRow(
                     Text(
                         text = notification.message,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = resolveSmartDesktopFontWeight(
-                                secondaryLabelColor,
-                                MaterialTheme.typography.bodyMedium.fontWeight,
-                                LocalGlobalFontWeight.current,
-                            ),
                             shadow = secondaryShadow,
                         ),
                         color = secondaryLabelColor,
@@ -4785,7 +4723,6 @@ private fun FolderNotificationPreviewRow(
                 Text(
                     text = notification.app.label,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = resolveSmartDesktopFontWeight(labelColor, FontWeight.SemiBold, LocalGlobalFontWeight.current),
                         shadow = primaryShadow,
                     ),
                     color = labelColor,
@@ -4797,11 +4734,6 @@ private fun FolderNotificationPreviewRow(
                     Text(
                         text = notification.message,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = resolveSmartDesktopFontWeight(
-                                secondaryLabelColor,
-                                MaterialTheme.typography.bodyMedium.fontWeight,
-                                LocalGlobalFontWeight.current,
-                            ),
                             shadow = secondaryShadow,
                         ),
                         color = secondaryLabelColor,
