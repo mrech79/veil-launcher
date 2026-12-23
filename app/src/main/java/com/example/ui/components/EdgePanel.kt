@@ -2,8 +2,12 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -101,13 +105,16 @@ import com.example.model.EdgePanelDefaults
 import com.example.model.FolderPopupDefaults
 import com.example.model.UnifiedVeilColorScale
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDialog
+import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -317,11 +324,39 @@ fun EdgePanelOverlay(
         }
     }
 
-    BackHandler(enabled = isOpen) {
+    val dismissController = LocalVeilMenuDismissController.current
+    val visibilityState = remember { MutableTransitionState(false) }
+    visibilityState.targetState = isOpen
+    var isDismissing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isOpen) {
+        if (isOpen) {
+            isDismissing = false
+        }
+    }
+    LaunchedEffect(visibilityState.currentState, visibilityState.targetState, visibilityState.isIdle) {
+        if (!visibilityState.currentState && !visibilityState.targetState && visibilityState.isIdle) {
+            isDismissing = false
+            showClearConfirm = false
+        }
+    }
+
+    val requestDismiss: () -> Unit = {
+        if (isOpen && !isDismissing) {
+            isDismissing = true
+            showClearConfirm = false
+            dismissController.markDismissInFlight()
+            onDismiss()
+        }
+    }
+
+    VeilDismissAllEffect(enabled = isOpen && !isDismissing, onDismiss = requestDismiss)
+
+    BackHandler(enabled = isOpen && !isDismissing) {
         if (showClearConfirm) {
             showClearConfirm = false
         } else {
-            onDismiss()
+            requestDismiss()
         }
     }
 
@@ -350,11 +385,25 @@ fun EdgePanelOverlay(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = isOpen,
-            enter = fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
-            exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+    AnimatedVisibility(
+        visibleState = visibilityState,
+        enter = fadeIn(animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 170, easing = FastOutLinearInEasing)),
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .veilBottomHomeSwipeToDismiss(
+                    enabled = isOpen && !isDismissing,
+                    onSwipeUpDismiss = {
+                        if (isOpen && !isDismissing) {
+                            isDismissing = true
+                            showClearConfirm = false
+                            dismissController.dismissAll()
+                        }
+                    },
+                ),
         ) {
             val scrimInteraction = remember { MutableInteractionSource() }
             Box(
@@ -362,51 +411,53 @@ fun EdgePanelOverlay(
                     .fillMaxSize()
                     .background(overlayScrimColor)
                     .clickable(
+                        enabled = isOpen && !isDismissing,
                         interactionSource = scrimInteraction,
                         indication = null,
-                        onClick = onDismiss,
+                        onClick = requestDismiss,
                     )
                     .testTag("edge_panel_scrim"),
             )
-        }
 
-        AnimatedVisibility(
-            visible = isOpen,
-            enter = slideInHorizontally(
-                initialOffsetX = { it },
-                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
-            ) + fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
-            exit = slideOutHorizontally(
-                targetOffsetX = { it },
-                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-            ) + fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .windowInsetsPadding(
-                    WindowInsets.statusBars
-                        .union(WindowInsets.displayCutout)
-                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    )
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(end = 10.dp, top = 12.dp, bottom = 18.dp)
+                    .animateEnterExit(
+                        enter = slideInHorizontally(
+                            initialOffsetX = { it },
+                            animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                        ),
+                        exit = slideOutHorizontally(
+                            targetOffsetX = { it },
+                            animationSpec = tween(durationMillis = 170, easing = FastOutLinearInEasing),
+                        ),
+                    ),
+            ) {
+                EdgePanelCard(
+                    isActive = isOpen,
+                    apps = apps,
+                    useMonochromeIcons = useMonochromeIcons,
+                    appIconColorArgb = appIconColorArgb,
+                    appPackIcons = appPackIcons,
+                    showNotificationDots = showNotificationDots,
+                    unreadBadgeKeys = unreadBadgeKeys,
+                    useInlineClearConfirm = false,
+                    onRequestClearConfirm = { showClearConfirm = true },
+                    onDismiss = requestDismiss,
+                    onLaunchApp = onLaunchApp,
+                    onRequestAddApps = onRequestAddApps,
+                    onRemoveApp = onRemoveApp,
+                    onReorderApps = onReorderApps,
+                    onClearAllApps = onClearAllApps,
                 )
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(end = 10.dp, top = 12.dp, bottom = 18.dp),
-        ) {
-            EdgePanelCard(
-                isActive = isOpen,
-                apps = apps,
-                useMonochromeIcons = useMonochromeIcons,
-                appIconColorArgb = appIconColorArgb,
-                appPackIcons = appPackIcons,
-                showNotificationDots = showNotificationDots,
-                unreadBadgeKeys = unreadBadgeKeys,
-                useInlineClearConfirm = false,
-                onRequestClearConfirm = { showClearConfirm = true },
-                onDismiss = onDismiss,
-                onLaunchApp = onLaunchApp,
-                onRequestAddApps = onRequestAddApps,
-                onRemoveApp = onRemoveApp,
-                onReorderApps = onReorderApps,
-                onClearAllApps = onClearAllApps,
-            )
+            }
         }
     }
 

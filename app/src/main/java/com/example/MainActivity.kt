@@ -22,7 +22,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -408,6 +410,7 @@ class MainActivity : ComponentActivity() {
             val snapshot = viewModel.uiState.value
             val hasOpenOverlay = menuDismissController.hasActiveOverlays() ||
                 snapshot.isDrawerOpen ||
+                snapshot.isQuickSearchOpen ||
                 snapshot.isSettingsOpen ||
                 snapshot.isWallpaperStyleOpen ||
                 snapshot.isSeasonalStudioOpen ||
@@ -427,11 +430,9 @@ class MainActivity : ComponentActivity() {
             if (!wasPaused && !hasOpenOverlay && elapsedSinceResume > 450L) {
                 viewModel.openDrawer()
             } else if (hasOpenOverlay) {
-                if (menuDismissController.dismissAll()) {
-                    viewModel.goToHomeScreen()
-                }
-            } else {
-                viewModel.goToHomeScreen()
+                // Single idempotent dismissal: dismissAllEvents clears local modal targets
+                // and dispatches viewModel.goToHomeScreen() once without re-triggering exit.
+                menuDismissController.dismissAll()
             }
             wasPaused = false
         }
@@ -661,32 +662,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BackHandler(enabled = state.isDrawerOpen) {
-                viewModel.closeDrawer()
-            }
-            BackHandler(enabled = state.isSettingsOpen && !state.isDrawerOpen) {
-                viewModel.closeSettings()
-            }
-            BackHandler(
-                enabled = state.isEdgePanelOpen &&
-                    !state.isDrawerOpen &&
-                    !state.isSettingsOpen &&
-                    state.editingWidgetKey == null,
-            ) {
-                viewModel.closeEdgePanel()
-            }
             BackHandler(enabled = state.editingWidgetKey != null && !state.isDrawerOpen && !state.isSettingsOpen) {
+                menuDismissController.markDismissInFlight()
                 viewModel.exitWidgetEditMode()
             }
-            BackHandler(
-                enabled = state.homeFolders.any { it.isExpanded } &&
-                    state.editingWidgetKey == null &&
-                    !state.isDrawerOpen &&
-                    !state.isSettingsOpen,
-            ) {
-                viewModel.collapseAllFolders()
-            }
-
             BackHandler(
                 enabled = state.expandedContactBubbleId != null &&
                     !state.isDrawerOpen &&
@@ -695,6 +674,7 @@ class MainActivity : ComponentActivity() {
                     state.homeFolders.none { it.isExpanded } &&
                     !state.isEdgePanelOpen,
             ) {
+                menuDismissController.markDismissInFlight()
                 viewModel.collapseContactBubble()
             }
 
@@ -923,14 +903,19 @@ class MainActivity : ComponentActivity() {
                     edgePanelWindowBlurPx > 0 -> edgePanelWindowBlurPx
                     else -> 0
                 }
+                val animatedWindowBlurPx by animateIntAsState(
+                    targetValue = targetWindowBlurPx,
+                    animationSpec = tween(durationMillis = 170, easing = FastOutLinearInEasing),
+                    label = "window_backdrop_blur_px",
+                )
                 var lastAppliedWindowBlurPx by remember { mutableIntStateOf(0) }
-                LaunchedEffect(targetWindowBlurPx) {
+                LaunchedEffect(animatedWindowBlurPx) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                        targetWindowBlurPx != lastAppliedWindowBlurPx
+                        animatedWindowBlurPx != lastAppliedWindowBlurPx
                     ) {
-                        lastAppliedWindowBlurPx = targetWindowBlurPx
+                        lastAppliedWindowBlurPx = animatedWindowBlurPx
                         runCatching {
-                            window.setBackgroundBlurRadius(targetWindowBlurPx)
+                            window.setBackgroundBlurRadius(animatedWindowBlurPx)
                         }
                     }
                 }

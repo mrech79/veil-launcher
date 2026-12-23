@@ -8,6 +8,10 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -64,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -71,6 +76,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,6 +119,8 @@ import com.example.model.SeasonalWeatherType
 import com.example.model.WallpaperFitMode
 import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.VeilDismissAllEffect
+import com.example.ui.theme.configureVeilDialogWindow
+import com.example.ui.theme.findDialogWindow
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.wallpaper.SeasonalLiveCanvas
 import com.example.wallpaper.WallpaperMediaManager
@@ -171,12 +179,54 @@ fun SeasonalWallpaperStudioDialog(
     val studioIndigoAccent = Color(0xFF818CF8)
     val glassPanelColor = Color(0xC70D121C)
     val dismissController = LocalVeilMenuDismissController.current
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val visibleState = remember { MutableTransitionState(false) }
+    var isDismissing by remember { mutableStateOf(false) }
+    var dismissNotified by remember { mutableStateOf(false) }
+    var dismissingToHome by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        if (!isDismissing) {
+            visibleState.targetState = true
+        }
+    }
+
+    val requestLocalDismiss: () -> Unit = {
+        if (!isDismissing) {
+            isDismissing = true
+            dismissingToHome = false
+            dismissController.markDismissInFlight()
+            visibleState.targetState = false
+        }
+    }
+
+    LaunchedEffect(
+        isDismissing,
+        dismissingToHome,
+        visibleState.currentState,
+        visibleState.targetState,
+        visibleState.isIdle,
+    ) {
+        if (isDismissing && !dismissingToHome && !dismissNotified &&
+            !visibleState.currentState && !visibleState.targetState && visibleState.isIdle
+        ) {
+            dismissNotified = true
+            latestOnDismiss()
+        }
+    }
+
+    // On global Home-gesture dismissal, cancel encoding and fade directly to Home without
+    // calling onDismiss() (which re-opens Wallpaper & Style and causes a double-flash).
     VeilDismissAllEffect(
+        enabled = !isDismissing,
         onDismiss = {
-            encodingJob?.cancel()
-            isEncoding = false
-            onDismiss()
+            if (!isDismissing) {
+                isDismissing = true
+                dismissingToHome = true
+                encodingJob?.cancel()
+                isEncoding = false
+                visibleState.targetState = false
+            }
         },
     )
 
@@ -192,7 +242,7 @@ fun SeasonalWallpaperStudioDialog(
 
     Dialog(
         onDismissRequest = {
-            if (!isActionBusy) onDismiss()
+            if (!isActionBusy) requestLocalDismiss()
         },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
@@ -201,47 +251,29 @@ fun SeasonalWallpaperStudioDialog(
     ) {
         val dialogView = LocalView.current
         SideEffect {
-            val win = (dialogView.parent as? DialogWindowProvider)?.window
+            val win = findDialogWindow(dialogView)
             if (win != null) {
-                WindowCompat.setDecorFitsSystemWindows(win, false)
-                win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                win.setGravity(Gravity.FILL)
-                win.addFlags(
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
+                configureVeilDialogWindow(
+                    win = win,
+                    fullScreen = true,
+                    disableSystemDim = true,
+                    layoutInScreen = true,
                 )
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val lp = win.attributes
-                    lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    } else {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-                    win.attributes = lp
-                }
-                @Suppress("DEPRECATION")
-                win.statusBarColor = android.graphics.Color.TRANSPARENT
-                @Suppress("DEPRECATION")
-                win.navigationBarColor = android.graphics.Color.TRANSPARENT
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    win.isNavigationBarContrastEnforced = false
-                }
-                ViewCompat.requestApplyInsets(win.decorView)
             }
         }
 
-        BackHandler(enabled = hudHidden && !isEncoding) {
+        BackHandler(enabled = hudHidden && !isEncoding && !isDismissing) {
             hudHidden = false
         }
 
-        BackHandler {
+        BackHandler(enabled = !isDismissing) {
             if (isEncoding) {
                 encodingJob?.cancel()
                 isEncoding = false
             } else if (hudHidden) {
                 hudHidden = false
             } else {
-                onDismiss()
+                requestLocalDismiss()
             }
         }
 
@@ -271,16 +303,27 @@ fun SeasonalWallpaperStudioDialog(
             }
         }
 
+        AnimatedVisibility(
+            visibleState = visibleState,
+            enter = fadeIn(animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFF07090E))
                 .veilBottomHomeSwipeToDismiss(
+                    enabled = !isDismissing,
                     onSwipeUpDismiss = {
-                        encodingJob?.cancel()
-                        isEncoding = false
-                        onDismiss()
-                        dismissController.dismissAll()
+                        if (!isDismissing) {
+                            isDismissing = true
+                            dismissingToHome = true
+                            encodingJob?.cancel()
+                            isEncoding = false
+                            visibleState.targetState = false
+                            dismissController.dismissAll()
+                        }
                     },
                 )
                 .testTag("seasonal_studio_dialog"),
@@ -314,7 +357,7 @@ fun SeasonalWallpaperStudioDialog(
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable(enabled = !isActionBusy, onClick = onDismiss)
+                            .clickable(enabled = !isActionBusy && !isDismissing, onClick = requestLocalDismiss)
                             .testTag("studio_back_btn"),
                     ) {
                         Row(
@@ -995,6 +1038,7 @@ fun SeasonalWallpaperStudioDialog(
                     }
                 }
             }
+        }
         }
     }
 }

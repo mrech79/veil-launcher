@@ -5,6 +5,15 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,8 +59,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,6 +114,8 @@ import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilLuminousSkyBlue
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.configureVeilDialogWindow
+import com.example.ui.theme.findDialogWindow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
@@ -291,7 +307,50 @@ fun VeilWidgetsGalleryDialog(
     }
 
     val dismissController = LocalVeilMenuDismissController.current
-    VeilDismissAllEffect(onDismiss = onDismiss)
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val latestOnBack by rememberUpdatedState(onBack)
+    val visibleState = remember { MutableTransitionState(false) }
+    var isDismissing by remember { mutableStateOf(false) }
+    var dismissNotified by remember { mutableStateOf(false) }
+    var pendingExitCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    LaunchedEffect(Unit) {
+        if (!isDismissing) {
+            visibleState.targetState = true
+        }
+    }
+
+    val requestDismiss: () -> Unit = {
+        if (!isDismissing) {
+            isDismissing = true
+            pendingExitCallback = latestOnDismiss
+            dismissController.markDismissInFlight()
+            visibleState.targetState = false
+        }
+    }
+
+    val requestBack: () -> Unit = {
+        if (!isDismissing) {
+            isDismissing = true
+            pendingExitCallback = latestOnBack
+            dismissController.markDismissInFlight()
+            visibleState.targetState = false
+        }
+    }
+
+    LaunchedEffect(
+        isDismissing,
+        visibleState.currentState,
+        visibleState.targetState,
+        visibleState.isIdle,
+    ) {
+        if (isDismissing && !dismissNotified && !visibleState.currentState && !visibleState.targetState && visibleState.isIdle) {
+            dismissNotified = true
+            pendingExitCallback?.invoke() ?: latestOnDismiss()
+        }
+    }
+
+    VeilDismissAllEffect(enabled = !isDismissing, onDismiss = requestDismiss)
 
     val parentDensity = LocalDensity.current
     val parentTopSafeInsetDp = with(parentDensity) {
@@ -302,7 +361,7 @@ fun VeilWidgetsGalleryDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
@@ -310,31 +369,9 @@ fun VeilWidgetsGalleryDialog(
     ) {
         val dialogView = LocalView.current
         SideEffect {
-            val win = (dialogView.parent as? DialogWindowProvider)?.window
+            val win = findDialogWindow(dialogView)
             if (win != null) {
-                WindowCompat.setDecorFitsSystemWindows(win, false)
-                win.setLayout(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                win.setGravity(Gravity.FILL)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val lp = win.attributes
-                    lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    } else {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-                    win.attributes = lp
-                }
-                @Suppress("DEPRECATION")
-                win.statusBarColor = android.graphics.Color.TRANSPARENT
-                @Suppress("DEPRECATION")
-                win.navigationBarColor = android.graphics.Color.TRANSPARENT
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    win.isNavigationBarContrastEnforced = false
-                }
-                ViewCompat.requestApplyInsets(win.decorView)
+                configureVeilDialogWindow(win = win, fullScreen = true, disableSystemDim = true)
             }
         }
 
@@ -347,7 +384,7 @@ fun VeilWidgetsGalleryDialog(
         }
         val fallbackExtraTopDp = (parentTopSafeInsetDp - dialogTopSafeInsetDp).coerceAtLeast(0.dp)
 
-        BackHandler(onBack = onBack)
+        BackHandler(enabled = !isDismissing, onBack = requestBack)
 
         val dialogShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
         val galleryVisuals = resolveVeilSurfaceVisuals(
@@ -356,21 +393,33 @@ fun VeilWidgetsGalleryDialog(
             wallpaperLuminance = wallpaperLuminance,
             isAdaptiveNightActive = isNightActive,
         )
+        AnimatedVisibility(
+            visibleState = visibleState,
+            enter = fadeIn(animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.56f))
                 .veilBottomHomeSwipeToDismiss(
+                    enabled = !isDismissing,
                     onSwipeUpDismiss = {
-                        onDismiss()
-                        dismissController.dismissAll()
+                        if (!isDismissing) {
+                            isDismissing = true
+                            pendingExitCallback = latestOnDismiss
+                            visibleState.targetState = false
+                            dismissController.dismissAll()
+                        }
                     },
                 )
                 .clickable(
+                    enabled = !isDismissing,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss,
+                    onClick = requestDismiss,
                 ),
         ) {
             Box(
@@ -385,6 +434,16 @@ fun VeilWidgetsGalleryDialog(
                     .fillMaxWidth(0.94f)
                     .widthIn(max = 600.dp)
                     .heightIn(max = 760.dp)
+                    .animateEnterExit(
+                        enter = scaleIn(
+                            initialScale = 0.94f,
+                            animationSpec = veilTheme.motion.settle.toAnimationSpec(),
+                        ),
+                        exit = scaleOut(
+                            targetScale = 0.96f,
+                            animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing),
+                        ),
+                    )
                     .veilSurface(
                         tier = VeilSurfaceTier.OVERLAY,
                         shape = dialogShape,
@@ -412,7 +471,7 @@ fun VeilWidgetsGalleryDialog(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             IconButton(
-                                onClick = onBack,
+                                onClick = requestBack,
                                 modifier = Modifier.testTag("veil_widgets_gallery_back_btn"),
                             ) {
                                 Icon(
@@ -448,7 +507,7 @@ fun VeilWidgetsGalleryDialog(
                                 )
                             }
                             IconButton(
-                                onClick = onDismiss,
+                                onClick = requestDismiss,
                                 modifier = Modifier.testTag("veil_widgets_gallery_close_btn"),
                             ) {
                                 Icon(
@@ -611,6 +670,7 @@ fun VeilWidgetsGalleryDialog(
                     }
                 }
             }
+        }
         }
     }
 }

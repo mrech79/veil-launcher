@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -352,8 +353,26 @@ fun QuickReplyContactBubblesOverlay(
 
         // Expanded Quick-Reply Frosted-Glass Pop-Up Card (full width with expanded avatar in header)
         val veilTheme = LocalVeilTheme.current
+        val expandedVisibilityState = remember { MutableTransitionState(false) }
+        expandedVisibilityState.targetState = showExpandedCard
+        var heldExpandedBubble by remember { mutableStateOf<QuickReplyBubbleUi?>(null) }
+        if (visibleExpandedBubble != null) {
+            heldExpandedBubble = visibleExpandedBubble
+        }
+        LaunchedEffect(
+            expandedVisibilityState.currentState,
+            expandedVisibilityState.targetState,
+            expandedVisibilityState.isIdle,
+        ) {
+            if (!expandedVisibilityState.currentState &&
+                !expandedVisibilityState.targetState &&
+                expandedVisibilityState.isIdle
+            ) {
+                heldExpandedBubble = null
+            }
+        }
         AnimatedVisibility(
-            visible = showExpandedCard,
+            visibleState = expandedVisibilityState,
             enter = fadeIn(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) + scaleIn(
                 initialScale = 0.92f,
                 transformOrigin = TransformOrigin(activeXFraction.coerceIn(0.1f, 0.9f), 0.5f),
@@ -364,7 +383,7 @@ fun QuickReplyContactBubblesOverlay(
                 animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
             ),
         ) {
-            val activeBubble = expandedBubble ?: return@AnimatedVisibility
+            val activeBubble = visibleExpandedBubble ?: heldExpandedBubble ?: return@AnimatedVisibility
             val draftText = draftsByThreadId[activeBubble.threadId].orEmpty()
             val selectedAttachmentUri = attachmentsByThreadId[activeBubble.threadId]
             val hasAttachment = selectedAttachmentUri != null

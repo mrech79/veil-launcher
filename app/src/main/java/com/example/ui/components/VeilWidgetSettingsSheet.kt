@@ -2,9 +2,15 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -49,7 +55,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -331,21 +341,56 @@ fun VeilWidgetSettingsSheet(
     }
     val visible = target != null && resolved != null
 
-    VeilDismissAllEffect(enabled = visible, onDismiss = onDismiss)
+    val visibilityState = remember { MutableTransitionState(false) }
+    visibilityState.targetState = visible
+    var wasTransitionVisible by remember { mutableStateOf(false) }
+    var heldTarget by remember { mutableStateOf<WidgetSettingsTarget?>(null) }
+    var heldStyle by remember { mutableStateOf<ResolvedWidgetStyleState?>(null) }
+    if (target != null && resolved != null) {
+        heldTarget = target
+        heldStyle = resolved
+    }
+
+    var isDismissing by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            isDismissing = false
+        }
+    }
+    LaunchedEffect(visibilityState.currentState, visibilityState.targetState, visibilityState.isIdle) {
+        if (visibilityState.currentState || visibilityState.targetState) {
+            wasTransitionVisible = true
+        } else if (visibilityState.isIdle && wasTransitionVisible) {
+            wasTransitionVisible = false
+            heldTarget = null
+            heldStyle = null
+            isDismissing = false
+        }
+    }
+
+    val requestDismiss: () -> Unit = {
+        if (visible && !isDismissing) {
+            isDismissing = true
+            dismissController.markDismissInFlight()
+            onDismiss()
+        }
+    }
+
+    VeilDismissAllEffect(enabled = visible && !isDismissing, onDismiss = requestDismiss)
 
     AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()),
-        exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()),
+        visibleState = visibilityState,
+        enter = fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 165, easing = FastOutLinearInEasing)),
         modifier = Modifier
             .fillMaxSize()
             .zIndex(40f),
     ) {
-        val activeTarget = target ?: return@AnimatedVisibility
-        val activeStyle = resolved ?: return@AnimatedVisibility
+        val activeTarget = target ?: heldTarget ?: return@AnimatedVisibility
+        val activeStyle = resolved ?: heldStyle ?: return@AnimatedVisibility
 
-        BackHandler(enabled = true) {
-            onDismiss()
+        BackHandler(enabled = visible && !isDismissing) {
+            requestDismiss()
         }
 
         val isAnalogClockWidget = activeStyle.builtInId == BuiltInWidgetId.ANALOG_CLOCK
@@ -420,15 +465,19 @@ fun VeilWidgetSettingsSheet(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.56f))
                 .veilBottomHomeSwipeToDismiss(
+                    enabled = visible && !isDismissing,
                     onSwipeUpDismiss = {
-                        onDismiss()
-                        dismissController.dismissAll()
+                        if (visible && !isDismissing) {
+                            isDismissing = true
+                            dismissController.dismissAll()
+                        }
                     },
                 )
                 .clickable(
+                    enabled = visible && !isDismissing,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss,
+                    onClick = requestDismiss,
                 ),
         ) {
             Box(
@@ -439,6 +488,16 @@ fun VeilWidgetSettingsSheet(
                     .fillMaxWidth(0.93f)
                     .widthIn(max = 560.dp)
                     .heightIn(max = 740.dp)
+                    .animateEnterExit(
+                        enter = scaleIn(
+                            initialScale = 0.95f,
+                            animationSpec = veilTheme.motion.settle.toAnimationSpec(),
+                        ),
+                        exit = scaleOut(
+                            targetScale = 0.96f,
+                            animationSpec = tween(durationMillis = 165, easing = FastOutLinearInEasing),
+                        ),
+                    )
                     .veilSurface(
                         tier = VeilSurfaceTier.OVERLAY,
                         shape = dialogShape,
@@ -493,7 +552,7 @@ fun VeilWidgetSettingsSheet(
                                     )
                                 }
                                 IconButton(
-                                    onClick = onDismiss,
+                                    onClick = requestDismiss,
                                     modifier = Modifier.testTag("widget_settings_close_btn"),
                                 ) {
                                     Icon(
@@ -864,7 +923,7 @@ fun VeilWidgetSettingsSheet(
                                 .padding(horizontal = 20.dp, vertical = 14.dp),
                         ) {
                             VeilPillButton(
-                                onClick = onDismiss,
+                                onClick = requestDismiss,
                                 selected = true,
                                 tier = VeilSurfaceTier.ELEVATED,
                                 wallpaperLuminance = wallpaperLuminance,

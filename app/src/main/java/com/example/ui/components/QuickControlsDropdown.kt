@@ -7,6 +7,10 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -55,9 +59,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -89,11 +95,14 @@ import com.example.model.FolderNotificationItem
 import com.example.model.MusicPlaybackState
 import com.example.model.NotificationPreviewPrivacy
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
+import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
+import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -126,9 +135,43 @@ fun QuickControlsDropdown(
 ) {
     val accentColor = LocalVeilAccent.current
     val veilTheme = LocalVeilTheme.current
+    val dismissController = LocalVeilMenuDismissController.current
     val isVisible = stage > 0
-    BackHandler(enabled = isVisible) {
-        onCollapseStep()
+    val visibilityState = remember { MutableTransitionState(false) }
+    visibilityState.targetState = isVisible
+    var heldStage by remember { mutableIntStateOf(1) }
+    if (stage > 0) {
+        heldStage = stage
+    }
+    var isDismissing by remember { mutableStateOf(false) }
+    LaunchedEffect(isVisible) {
+        if (isVisible) {
+            isDismissing = false
+        }
+    }
+    LaunchedEffect(visibilityState.currentState, visibilityState.targetState, visibilityState.isIdle) {
+        if (!visibilityState.currentState && !visibilityState.targetState && visibilityState.isIdle) {
+            isDismissing = false
+            heldStage = 1
+        }
+    }
+
+    val requestDismiss: () -> Unit = {
+        if (isVisible && !isDismissing) {
+            isDismissing = true
+            dismissController.markDismissInFlight()
+            onDismiss()
+        }
+    }
+
+    VeilDismissAllEffect(enabled = isVisible && !isDismissing, onDismiss = requestDismiss)
+
+    BackHandler(enabled = isVisible && !isDismissing) {
+        if (stage <= 1) {
+            requestDismiss()
+        } else {
+            onCollapseStep()
+        }
     }
 
     val context = LocalContext.current
@@ -141,6 +184,7 @@ fun QuickControlsDropdown(
     val latestStage by rememberUpdatedState(stage)
     val latestExtend by rememberUpdatedState(onExtendSecondStage)
     val latestCollapse by rememberUpdatedState(onCollapseStep)
+    val latestRequestDismiss by rememberUpdatedState(requestDismiss)
     val latestAlertsCoords by rememberUpdatedState(alertsBoundsInRoot)
     val latestRootCoords by rememberUpdatedState(dropdownRootCoords)
     val canAlertsScrollBackward by remember { derivedStateOf { alertsListState.canScrollBackward } }
@@ -149,28 +193,31 @@ fun QuickControlsDropdown(
     val latestCanAlertsForward by rememberUpdatedState(canAlertsScrollForward)
 
     AnimatedVisibility(
-        visible = isVisible,
-        enter = fadeIn(animationSpec = veilTheme.motion.settle.toAnimationSpec()) +
-            slideInVertically(
-                initialOffsetY = { -it },
-                animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
-            ),
-        exit = fadeOut(animationSpec = veilTheme.motion.snappy.toAnimationSpec()) +
-            slideOutVertically(
-                targetOffsetY = { -it },
-                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-            ),
+        visibleState = visibilityState,
+        enter = fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 170, easing = FastOutLinearInEasing)),
         modifier = modifier,
     ) {
+        val displayStage = if (stage > 0) stage else heldStage
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (stage >= 2) 0.56f else 0.34f))
+                .background(Color.Black.copy(alpha = if (displayStage >= 2) 0.56f else 0.34f))
+                .veilBottomHomeSwipeToDismiss(
+                    enabled = isVisible && !isDismissing,
+                    onSwipeUpDismiss = {
+                        if (isVisible && !isDismissing) {
+                            isDismissing = true
+                            dismissController.dismissAll()
+                        }
+                    },
+                )
                 .onGloballyPositioned { dropdownRootCoords = it }
                 .clickable(
+                    enabled = isVisible && !isDismissing,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss,
+                    onClick = requestDismiss,
                 )
                 .pointerInput(swipeThresholdPx) {
                     val touchSlop = viewConfiguration.touchSlop
@@ -219,7 +266,11 @@ fun QuickControlsDropdown(
                                 } else if (totalDy < -swipeThresholdPx) {
                                     handled = true
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    latestCollapse()
+                                    if (latestStage <= 1) {
+                                        latestRequestDismiss()
+                                    } else {
+                                        latestCollapse()
+                                    }
                                 }
                             }
                         }
@@ -236,6 +287,16 @@ fun QuickControlsDropdown(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .widthIn(max = 580.dp)
+                    .animateEnterExit(
+                        enter = slideInVertically(
+                            initialOffsetY = { -it },
+                            animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                        ),
+                        exit = slideOutVertically(
+                            targetOffsetY = { -it / 3 },
+                            animationSpec = tween(durationMillis = 170, easing = FastOutLinearInEasing),
+                        ),
+                    )
                     .veilSurface(
                         tier = VeilSurfaceTier.OVERLAY,
                         shape = shadeShape,
@@ -427,7 +488,7 @@ fun QuickControlsDropdown(
                                 icon = Icons.Outlined.Settings,
                                 label = stringResource(R.string.shade_settings),
                                 onClick = {
-                                    onDismiss()
+                                    requestDismiss()
                                     launchSettingsAction(context, Settings.ACTION_SETTINGS)
                                 },
                                 modifier = Modifier.weight(1f),
@@ -440,7 +501,7 @@ fun QuickControlsDropdown(
                                 playback = musicPlayback,
                                 musicApp = musicApp,
                                 onOpenMusicApp = {
-                                    onDismiss()
+                                    requestDismiss()
                                     onOpenMusicApp()
                                 },
                                 onRewind15 = onMediaRewind15,
@@ -458,7 +519,7 @@ fun QuickControlsDropdown(
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             onClick = {
-                                onDismiss()
+                                requestDismiss()
                                 onOpenNotificationAccessSettings()
                             },
                             modifier = Modifier
@@ -553,7 +614,7 @@ fun QuickControlsDropdown(
                                             )
                                         }
                                         .clickable {
-                                            onDismiss()
+                                            requestDismiss()
                                             onOpenAlertApp(alert.app)
                                         }
                                         .testTag("shade_alert_${alert.app.packageName}"),

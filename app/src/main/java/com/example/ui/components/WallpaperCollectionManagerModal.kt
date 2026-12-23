@@ -59,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -81,13 +83,17 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.WallpaperShuffleResolver
 import com.example.ui.theme.LocalAdaptiveContrast
+import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCardGlass
+import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilStepperControl
+import com.example.ui.theme.configureVeilDialogWindow
+import com.example.ui.theme.findDialogWindow
 import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -776,16 +782,33 @@ internal fun DeleteAllCollectionConfirmDialog(
     onDismiss: () -> Unit,
 ) {
     val activeTheme = LocalVeilTheme.current
+    val dismissController = LocalVeilMenuDismissController.current
     val surfaceColor = Color(activeTheme.surfaceBaseArgb.toInt()).copy(alpha = 0.98f)
     val onSurfaceColor = Color(activeTheme.onSurfaceArgb.toInt()).copy(alpha = 1f)
     val onSurfaceMuted = Color(activeTheme.onSurfaceMutedArgb.toInt()).copy(alpha = 1f)
+    var isDismissing by remember { mutableStateOf(false) }
+    val requestDismiss: () -> Unit = {
+        if (!isDismissing) {
+            isDismissing = true
+            dismissController.markDismissInFlight()
+            onDismiss()
+        }
+    }
+    VeilDismissAllEffect(enabled = !isDismissing, onDismiss = requestDismiss)
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestDismiss,
         containerColor = surfaceColor,
         titleContentColor = onSurfaceColor,
         textContentColor = onSurfaceMuted,
         icon = {
+            val dialogView = LocalView.current
+            SideEffect {
+                val win = findDialogWindow(dialogView)
+                if (win != null) {
+                    configureVeilDialogWindow(win = win, fullScreen = false, disableSystemDim = false)
+                }
+            }
             Icon(
                 imageVector = Icons.Outlined.DeleteOutline,
                 contentDescription = null,
@@ -820,7 +843,12 @@ internal fun DeleteAllCollectionConfirmDialog(
         },
         confirmButton = {
             Button(
-                onClick = onConfirm,
+                onClick = {
+                    if (!isDismissing) {
+                        isDismissing = true
+                        onConfirm()
+                    }
+                },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = DestructiveRed,
                     contentColor = Color(0xFF1A0707),
@@ -834,7 +862,7 @@ internal fun DeleteAllCollectionConfirmDialog(
         },
         dismissButton = {
             TextButton(
-                onClick = onDismiss,
+                onClick = requestDismiss,
                 modifier = Modifier.testTag("delete_all_cancel_btn"),
             ) {
                 Text(

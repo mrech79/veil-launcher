@@ -158,8 +158,10 @@ import com.example.model.UnifiedVeilColorScale
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilComponentKeys
+import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilPillButton
@@ -171,6 +173,7 @@ import com.example.ui.theme.resolveMenuAdaptiveTint
 import com.example.ui.theme.resolveSmartDesktopTextShadow
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import com.example.ui.theme.toMenuBorderStroke
+import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
 
@@ -217,14 +220,32 @@ fun AllAppsDrawer(
     onExitAnimationComplete: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(enabled = isOpen) {
-        onClose()
-    }
-
+    val dismissController = LocalVeilMenuDismissController.current
     val visibilityState = remember { MutableTransitionState(false) }
     visibilityState.targetState = isOpen
     var wasTransitionVisible by remember { mutableStateOf(false) }
+    var isDismissing by remember { mutableStateOf(false) }
     val latestOnExitComplete by rememberUpdatedState(onExitAnimationComplete)
+
+    LaunchedEffect(isOpen) {
+        if (isOpen) {
+            isDismissing = false
+        }
+    }
+
+    val requestClose: () -> Unit = {
+        if (isOpen && !isDismissing) {
+            isDismissing = true
+            dismissController.markDismissInFlight()
+            onClose()
+        }
+    }
+
+    VeilDismissAllEffect(enabled = isOpen && !isDismissing, onDismiss = requestClose)
+
+    BackHandler(enabled = isOpen && !isDismissing) {
+        requestClose()
+    }
 
     // Hold closing content snapshots until the exit animation completely finishes so
     // clearing searchQuery / placePredictions never snaps the drawer content on frame 1 of close.
@@ -242,6 +263,7 @@ fun AllAppsDrawer(
             wasTransitionVisible = true
         } else if (visibilityState.isIdle && wasTransitionVisible) {
             wasTransitionVisible = false
+            isDismissing = false
             heldSearchQuery = ""
             heldPlacePredictions = emptyList()
             latestOnExitComplete()
@@ -265,14 +287,8 @@ fun AllAppsDrawer(
     val veilTheme = LocalVeilTheme.current
     AnimatedVisibility(
         visibleState = visibilityState,
-        enter = slideInVertically(
-            initialOffsetY = { it },
-            animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
-        ) + fadeIn(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)),
-        exit = slideOutVertically(
-            targetOffsetY = { it / 3 },
-            animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing),
-        ) + fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)),
+        enter = fadeIn(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)),
         modifier = modifier,
     ) {
         val gridState = rememberLazyGridState()
@@ -430,6 +446,7 @@ fun AllAppsDrawer(
             activeSearchQuery.trim().length >= 2 &&
             activeSearchQuery.any { it.isLetter() }
 
+        val latestRequestClose by rememberUpdatedState(requestClose)
         // Allow pulling down at top OR swiping up at bottom/overscroll to return to Home screen
         val drawerNestedScroll = remember(gridState, swipeUpThresholdPx) {
             var pulledDown = 0f
@@ -449,7 +466,7 @@ fun AllAppsDrawer(
                         pushedUp = 0f
                         if (pulledDown > 120f) {
                             pulledDown = 0f
-                            onClose()
+                            latestRequestClose()
                         }
                     } else if ((atBottom || consumed.y == 0f) && source == NestedScrollSource.UserInput && available.y < 0f && consumed.y == 0f) {
                         pushedUp += -available.y
@@ -458,7 +475,7 @@ fun AllAppsDrawer(
                             closedOnDrag = true
                             pushedUp = 0f
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onClose()
+                            latestRequestClose()
                         }
                     } else {
                         pulledDown = 0f
@@ -471,7 +488,7 @@ fun AllAppsDrawer(
                 override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                     if (available.y < -420f && consumed.y == 0f && !closedOnDrag) {
                         pushedUp = 0f
-                        onClose()
+                        latestRequestClose()
                     } else {
                         pushedUp = 0f
                         pulledDown = 0f
@@ -490,6 +507,15 @@ fun AllAppsDrawer(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = if (isLightSurface) 0.08f else 0.16f))
+                .veilBottomHomeSwipeToDismiss(
+                    enabled = isOpen && !isDismissing,
+                    onSwipeUpDismiss = {
+                        if (isOpen && !isDismissing) {
+                            isDismissing = true
+                            dismissController.dismissAll()
+                        }
+                    },
+                )
                 .windowInsetsPadding(
                     WindowInsets.statusBars
                         .union(WindowInsets.displayCutout)
@@ -501,6 +527,16 @@ fun AllAppsDrawer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .animateEnterExit(
+                        enter = slideInVertically(
+                            initialOffsetY = { it },
+                            animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
+                        ),
+                        exit = slideOutVertically(
+                            targetOffsetY = { it / 3 },
+                            animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing),
+                        ),
+                    )
                     .veilSurface(
                         tier = VeilSurfaceTier.ELEVATED,
                         componentKey = VeilComponentKeys.ALL_APPS,
@@ -587,7 +623,7 @@ fun AllAppsDrawer(
                             }
 
                             IconButton(
-                                onClick = onClose,
+                                onClick = requestClose,
                                 modifier = Modifier
                                     .size(48.dp)
                                     .veilSurface(

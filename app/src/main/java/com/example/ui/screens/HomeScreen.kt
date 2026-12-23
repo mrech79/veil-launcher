@@ -206,6 +206,7 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
 import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.LocalWallpaperLuminanceSampler
 import com.example.wallpaper.TopLuminanceWeatherRules
@@ -538,12 +539,20 @@ fun HomeScreen(
     val expandedFolder = state.homeFolders.firstOrNull { it.isExpanded }
     val hasExpandedFolder = expandedFolder != null
 
+    val dismissController = LocalVeilMenuDismissController.current
     var visibleFolder by remember { mutableStateOf<HomeFolderUi?>(null) }
     var isClosingFolder by remember { mutableStateOf(false) }
     val folderSlideFraction = remember { Animatable(1f) }
     val folderOverlayAlpha = remember { Animatable(0f) }
-    val folderScrimAlpha = remember { Animatable(0f) }
     val folderBgBlurDp = remember { Animatable(0f) }
+
+    val requestCollapseFolder: () -> Unit = {
+        if (hasExpandedFolder && !isClosingFolder) {
+            isClosingFolder = true
+            dismissController.markDismissInFlight()
+            onCollapseAllFolders()
+        }
+    }
 
     LaunchedEffect(expandedFolder) {
         if (expandedFolder != null) {
@@ -661,12 +670,6 @@ fun HomeScreen(
                     )
                 }
                 launch {
-                    folderScrimAlpha.animateTo(
-                        targetValue = 1f,
-                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-                    )
-                }
-                launch {
                     folderBgBlurDp.animateTo(
                         targetValue = targetBlur,
                         animationSpec = veilTheme.motion.fluid.toAnimationSpec(),
@@ -684,12 +687,6 @@ fun HomeScreen(
                 }
                 launch {
                     folderOverlayAlpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-                    )
-                }
-                launch {
-                    folderScrimAlpha.animateTo(
                         targetValue = 0f,
                         animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
                     )
@@ -3036,9 +3033,9 @@ fun HomeScreen(
                 widgetHost = widgetHost,
                 overlaySlideFraction = folderSlideFraction.value,
                 overlayAlpha = folderOverlayAlpha.value,
-                scrimAlpha = folderScrimAlpha.value,
+                scrimAlpha = folderOverlayAlpha.value,
                 isClosing = isClosingFolder,
-                onCollapseToHome = onCollapseAllFolders,
+                onCollapseToHome = requestCollapseFolder,
                 onStartReorder = { onStartReorderFolderApps(activePopupFolder.folder.id) },
                 onStopReorder = onStopReorderFolderApps,
                 onCommitFolderOrder = { orderedKeys ->

@@ -361,12 +361,14 @@ fun SettingsBottomSheet(
     val requestDismiss: () -> Unit = {
         if (state.isSettingsOpen && !isDismissing) {
             isDismissing = true
+            swipeDismissInFlight = true
+            dismissController.markDismissInFlight()
             subDialog = null
             onDismiss()
         }
     }
     val requestGestureDismiss: () -> Unit = {
-        if (!swipeDismissInFlight) {
+        if (!swipeDismissInFlight && !isDismissing) {
             requestDismiss()
         }
     }
@@ -974,6 +976,7 @@ fun SettingsBottomSheet(
                     enabled = state.isSettingsOpen && !isDismissing && !swipeDismissInFlight,
                     onSwipeUpDismiss = {
                         if (state.isSettingsOpen && !isDismissing && !swipeDismissInFlight) {
+                            isDismissing = true
                             swipeDismissInFlight = true
                             subDialog = null
                             dismissController.dismissAll()

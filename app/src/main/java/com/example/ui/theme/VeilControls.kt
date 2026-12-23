@@ -2,12 +2,17 @@ package com.example.ui.theme
 
 import android.os.Build
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -600,11 +605,35 @@ class VeilMenuDismissController(
 
     fun registerOverlay() {
         activeOverlayCount.incrementAndGet()
-        lastDismissAllElapsedMs.set(Long.MIN_VALUE)
+        val now = nowMs()
+        val last = lastDismissAllElapsedMs.get()
+        // Only clear an expired/settled dismiss timestamp so same-frame recompositions
+        // during a close transition never wipe an active Home-gesture cooldown.
+        if (last != Long.MIN_VALUE && (now - last) >= REOPEN_CLEAR_GUARD_MS) {
+            lastDismissAllElapsedMs.set(Long.MIN_VALUE)
+        }
     }
 
     fun unregisterOverlay() {
         activeOverlayCount.updateAndGet { count -> (count - 1).coerceAtLeast(0) }
+    }
+
+    /**
+     * Records that a menu/overlay close transition has already started locally (e.g. Back press,
+     * scrim tap, drag handle, or nested scroll) without broadcasting a new dismiss-all event,
+     * so a colliding system Home gesture (`onNewIntent`) is treated as an idempotent no-op.
+     */
+    fun markDismissInFlight() {
+        val now = nowMs()
+        while (true) {
+            val previous = lastDismissAllElapsedMs.get()
+            if (previous != Long.MIN_VALUE && (now - previous) in 0L until dismissCooldownMs) {
+                return
+            }
+            if (lastDismissAllElapsedMs.compareAndSet(previous, now)) {
+                return
+            }
+        }
     }
 
     /**
@@ -628,7 +657,8 @@ class VeilMenuDismissController(
     }
 
     companion object {
-        const val DEFAULT_DISMISS_COOLDOWN_MS: Long = 380L
+        const val DEFAULT_DISMISS_COOLDOWN_MS: Long = 650L
+        private const val REOPEN_CLEAR_GUARD_MS: Long = 160L
     }
 }
 
@@ -720,8 +750,89 @@ fun Modifier.veilBottomHomeSwipeToDismiss(
 }
 
 /**
+ * Walks the view ancestry to locate the hosting Compose [DialogWindowProvider]'s [Window],
+ * even when called from deeply nested composables (such as inside Material3 `AlertDialog`).
+ */
+internal fun findDialogWindow(view: View): Window? {
+    var parent = view.parent
+    while (parent != null) {
+        if (parent is DialogWindowProvider) {
+            return parent.window
+        }
+        parent = parent.parent
+    }
+    return null
+}
+
+/**
+ * Configures a Veil [Dialog] window for edge-to-edge full-screen display while disabling
+ * Android's default dialog window animations (`windowAnimations = 0`) and platform dim scrim
+ * (`FLAG_DIM_BEHIND` / `dimAmount = 0f`) so Veil's single unified Compose transition owns both
+ * backdrop and content exit without double-flashing.
+ */
+internal fun configureVeilDialogWindow(
+    win: Window,
+    fullScreen: Boolean = true,
+    disableSystemDim: Boolean = true,
+    layoutInScreen: Boolean = false,
+) {
+    win.setWindowAnimations(0)
+    val lp = win.attributes
+    var attrsChanged = false
+    if (lp.windowAnimations != 0) {
+        lp.windowAnimations = 0
+        attrsChanged = true
+    }
+    if (disableSystemDim) {
+        win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        if (lp.dimAmount != 0f) {
+            lp.dimAmount = 0f
+            attrsChanged = true
+        }
+    }
+    if (fullScreen) {
+        WindowCompat.setDecorFitsSystemWindows(win, false)
+        win.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        win.setGravity(Gravity.FILL)
+        if (layoutInScreen) {
+            win.addFlags(
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
+            )
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val cutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (lp.layoutInDisplayCutoutMode != cutoutMode) {
+                lp.layoutInDisplayCutoutMode = cutoutMode
+                attrsChanged = true
+            }
+        }
+        @Suppress("DEPRECATION")
+        win.statusBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        win.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            win.isNavigationBarContrastEnforced = false
+        }
+    }
+    if (attrsChanged) {
+        win.attributes = lp
+    }
+    if (fullScreen) {
+        ViewCompat.requestApplyInsets(win.decorView)
+    }
+}
+
+/**
  * Reusable modal dialog container using [VeilSurfaceTier.OVERLAY], shared rounded corners from
- * `theme.shape`, and `settle` entrance/exit motion from `theme.motion`.
+ * `theme.shape`, and a single unified entrance/exit transition covering both scrim and card.
  */
 @Composable
 fun VeilDialog(
@@ -740,7 +851,6 @@ fun VeilDialog(
     val theme = LocalVeilTheme.current
     val dismissController = LocalVeilMenuDismissController.current
     val latestOnDismiss by rememberUpdatedState(onDismissRequest)
-    VeilDismissAllEffect(onDismiss = onDismissRequest)
 
     val dialogShape = remember(theme.shape.largeCornerDp) {
         theme.shape.shapeForTier(VeilSurfaceTier.OVERLAY)
@@ -756,9 +866,39 @@ fun VeilDialog(
     }
 
     val visibleState = remember { MutableTransitionState(false) }
+    var isDismissing by remember { mutableStateOf(false) }
+    var dismissNotified by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
-        visibleState.targetState = true
+        if (!isDismissing) {
+            visibleState.targetState = true
+        }
     }
+
+    val requestDismiss: () -> Unit = {
+        if (!isDismissing) {
+            isDismissing = true
+            dismissController.markDismissInFlight()
+            visibleState.targetState = false
+        }
+    }
+
+    LaunchedEffect(
+        isDismissing,
+        visibleState.currentState,
+        visibleState.targetState,
+        visibleState.isIdle,
+    ) {
+        if (isDismissing && !dismissNotified && !visibleState.currentState && !visibleState.targetState && visibleState.isIdle) {
+            dismissNotified = true
+            latestOnDismiss()
+        }
+    }
+
+    VeilDismissAllEffect(
+        enabled = !isDismissing,
+        onDismiss = requestDismiss,
+    )
 
     val effectiveProperties = remember(properties) {
         DialogProperties(
@@ -779,36 +919,14 @@ fun VeilDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = requestDismiss,
         properties = effectiveProperties,
     ) {
         val dialogView = LocalView.current
         SideEffect {
-            val win = (dialogView.parent as? DialogWindowProvider)?.window
+            val win = findDialogWindow(dialogView)
             if (win != null) {
-                WindowCompat.setDecorFitsSystemWindows(win, false)
-                win.setLayout(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                win.setGravity(Gravity.FILL)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val lp = win.attributes
-                    lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    } else {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-                    win.attributes = lp
-                }
-                @Suppress("DEPRECATION")
-                win.statusBarColor = android.graphics.Color.TRANSPARENT
-                @Suppress("DEPRECATION")
-                win.navigationBarColor = android.graphics.Color.TRANSPARENT
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    win.isNavigationBarContrastEnforced = false
-                }
-                ViewCompat.requestApplyInsets(win.decorView)
+                configureVeilDialogWindow(win = win, fullScreen = true, disableSystemDim = true)
             }
         }
 
@@ -821,49 +939,58 @@ fun VeilDialog(
         }
         val fallbackExtraTopDp = (parentTopSafeInsetDp - dialogTopSafeInsetDp).coerceAtLeast(0.dp)
 
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .veilBottomHomeSwipeToDismiss(
-                    onSwipeUpDismiss = {
-                        dismissController.dismissAll()
-                    },
-                ),
+        AnimatedVisibility(
+            visibleState = visibleState,
+            enter = fadeIn(animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing)),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            if (effectiveProperties.dismissOnClickOutside) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            detectTapGestures(onTap = { latestOnDismiss() })
-                        },
-                )
-            }
-
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .windowInsetsPadding(
-                        WindowInsets.statusBars
-                            .union(WindowInsets.displayCutout)
-                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                    )
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(top = fallbackExtraTopDp + 12.dp, bottom = 12.dp),
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.52f))
+                    .veilBottomHomeSwipeToDismiss(
+                        enabled = !isDismissing,
+                        onSwipeUpDismiss = {
+                            if (!isDismissing) {
+                                isDismissing = true
+                                visibleState.targetState = false
+                                dismissController.dismissAll()
+                            }
+                        },
+                    ),
             ) {
-                AnimatedVisibility(
-                    visibleState = visibleState,
-                    enter = fadeIn(animationSpec = theme.motion.settle.toAnimationSpec()) +
-                        scaleIn(
-                            initialScale = 0.92f,
-                            animationSpec = theme.motion.settle.toAnimationSpec(),
-                        ),
-                    exit = fadeOut(animationSpec = theme.motion.settle.toAnimationSpec()) +
-                        scaleOut(
-                            targetScale = 0.94f,
-                            animationSpec = theme.motion.settle.toAnimationSpec(),
+                if (effectiveProperties.dismissOnClickOutside) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                detectTapGestures(onTap = { requestDismiss() })
+                            },
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .windowInsetsPadding(
+                            WindowInsets.statusBars
+                                .union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        )
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(top = fallbackExtraTopDp + 12.dp, bottom = 12.dp)
+                        .animateEnterExit(
+                            enter = scaleIn(
+                                initialScale = 0.94f,
+                                animationSpec = theme.motion.settle.toAnimationSpec(),
+                            ),
+                            exit = scaleOut(
+                                targetScale = 0.96f,
+                                animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing),
+                            ),
                         ),
                 ) {
                     CompositionLocalProvider(

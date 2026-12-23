@@ -109,14 +109,17 @@ import com.example.model.UnifiedVeilColorScale
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilAccent
+import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.UnreadFolderOrange
 import com.example.ui.theme.VeilComponentKeys
+import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.resolveAdaptiveColor
 import com.example.ui.theme.resolveVeilSurfaceVisuals
+import com.example.ui.theme.veilBottomHomeSwipeToDismiss
 import com.example.ui.theme.veilSurface
 import kotlinx.coroutines.delay
 
@@ -147,15 +150,30 @@ fun QuickSearchOverlay(
     modifier: Modifier = Modifier,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
-    val dismissOverlay: () -> Unit = {
-        keyboardController?.hide()
-        onClose()
-    }
+    val dismissController = LocalVeilMenuDismissController.current
+    var isDismissing by remember { mutableStateOf(false) }
 
     val visibilityState = remember { MutableTransitionState(false) }
     visibilityState.targetState = isOpen
     var wasTransitionVisible by remember { mutableStateOf(false) }
     val latestOnExitComplete by rememberUpdatedState(onExitAnimationComplete)
+
+    LaunchedEffect(isOpen) {
+        if (isOpen) {
+            isDismissing = false
+        }
+    }
+
+    val dismissOverlay: () -> Unit = {
+        if (isOpen && !isDismissing) {
+            isDismissing = true
+            dismissController.markDismissInFlight()
+            keyboardController?.hide()
+            onClose()
+        }
+    }
+
+    VeilDismissAllEffect(enabled = isOpen && !isDismissing, onDismiss = dismissOverlay)
 
     // Hold search query and place predictions steady while closing so results never collapse on frame 1.
     var heldSearchQuery by remember { mutableStateOf(searchQuery) }
@@ -172,13 +190,14 @@ fun QuickSearchOverlay(
             wasTransitionVisible = true
         } else if (visibilityState.isIdle && wasTransitionVisible) {
             wasTransitionVisible = false
+            isDismissing = false
             heldSearchQuery = ""
             heldPlacePredictions = emptyList()
             latestOnExitComplete()
         }
     }
 
-    BackHandler(enabled = isOpen) {
+    BackHandler(enabled = isOpen && !isDismissing) {
         dismissOverlay()
     }
 
@@ -215,9 +234,9 @@ fun QuickSearchOverlay(
             keyboardWasVisible = true
         } else if (keyboardWasVisible && windowInfo.isWindowFocused) {
             delay(80L)
-            if (isOpen && windowInfo.isWindowFocused) {
+            if (isOpen && !isDismissing && windowInfo.isWindowFocused) {
                 keyboardWasVisible = false
-                onClose()
+                dismissOverlay()
             }
         }
     }
@@ -225,16 +244,8 @@ fun QuickSearchOverlay(
     val veilTheme = LocalVeilTheme.current
     AnimatedVisibility(
         visibleState = visibilityState,
-        enter = fadeIn(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)) +
-            slideInVertically(
-                initialOffsetY = { it / 5 },
-                animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
-            ),
-        exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)) +
-            slideOutVertically(
-                targetOffsetY = { it / 5 },
-                animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing),
-            ),
+        enter = fadeIn(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)),
         modifier = modifier,
     ) {
         val context = LocalContext.current
@@ -400,7 +411,7 @@ fun QuickSearchOverlay(
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             keyboardController?.hide()
             if (launchSystemSettingIntent(context, setting)) {
-                onClose()
+                dismissOverlay()
             } else {
                 Toast.makeText(context, settingUnavailableMsg, Toast.LENGTH_SHORT).show()
             }
@@ -409,7 +420,7 @@ fun QuickSearchOverlay(
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             keyboardController?.hide()
             if (launchPlaceNavigationIntent(context, place.fullText)) {
-                onClose()
+                dismissOverlay()
             } else {
                 Toast.makeText(context, placesUnavailableMsg, Toast.LENGTH_SHORT).show()
             }
@@ -423,7 +434,7 @@ fun QuickSearchOverlay(
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching {
                 context.startActivity(dialIntent)
-                onClose()
+                dismissOverlay()
             }.onFailure {
                 Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
             }
@@ -437,7 +448,7 @@ fun QuickSearchOverlay(
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching {
                 context.startActivity(smsIntent)
-                onClose()
+                dismissOverlay()
             }.onFailure {
                 Toast.makeText(context, actionUnavailableMsg, Toast.LENGTH_SHORT).show()
             }
@@ -458,8 +469,19 @@ fun QuickSearchOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.24f))
+                .veilBottomHomeSwipeToDismiss(
+                    enabled = isOpen && !isDismissing,
+                    onSwipeUpDismiss = {
+                        if (isOpen && !isDismissing) {
+                            isDismissing = true
+                            keyboardController?.hide()
+                            dismissController.dismissAll()
+                        }
+                    },
+                )
                 .semantics { contentDescription = dismissScrimCd }
                 .clickable(
+                    enabled = isOpen && !isDismissing,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = dismissOverlay,
@@ -472,6 +494,16 @@ fun QuickSearchOverlay(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .widthIn(max = 560.dp)
+                    .animateEnterExit(
+                        enter = slideInVertically(
+                            initialOffsetY = { it / 5 },
+                            animationSpec = veilTheme.motion.snappy.toAnimationSpec(),
+                        ),
+                        exit = slideOutVertically(
+                            targetOffsetY = { it / 5 },
+                            animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing),
+                        ),
+                    )
                     .windowInsetsPadding(
                         WindowInsets.statusBars
                             .union(WindowInsets.displayCutout)

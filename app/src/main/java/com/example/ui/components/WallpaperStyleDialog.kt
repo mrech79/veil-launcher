@@ -5,11 +5,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -175,29 +176,48 @@ fun WallpaperStyleDialog(
             displayPendingDraft = pendingDraft
         }
     }
+    val visibilityState = remember { MutableTransitionState(false) }
+    visibilityState.targetState = visible
+    var wasTransitionVisible by remember { mutableStateOf(false) }
+
     var selectedTarget by remember(displayPendingDraft) { mutableStateOf(WallpaperTarget.BOTH) }
     var activeCollectionModalKind by remember { mutableStateOf<WallpaperCollectionKind?>(null) }
     var retainedCollectionModalKind by remember { mutableStateOf<WallpaperCollectionKind?>(null) }
     if (activeCollectionModalKind != null) {
         retainedCollectionModalKind = activeCollectionModalKind
     }
+
+    var isDismissing by remember { mutableStateOf(false) }
+    var swipeDismissInFlight by remember { mutableStateOf(false) }
+
     LaunchedEffect(visible) {
-        if (!visible) {
-            activeCollectionModalKind = null
+        if (visible) {
+            isDismissing = false
+            swipeDismissInFlight = false
         }
     }
-    var isDismissing by remember(visible) { mutableStateOf(false) }
-    var swipeDismissInFlight by remember(visible) { mutableStateOf(false) }
+
+    // Clear transient modal & dismiss flags only after the unified exit animation finishes,
+    // preventing a stacked inner fade-out or 1-frame snap while Wallpaper & Style is closing.
+    LaunchedEffect(visibilityState.currentState, visibilityState.targetState, visibilityState.isIdle) {
+        if (visibilityState.currentState || visibilityState.targetState) {
+            wasTransitionVisible = true
+        } else if (visibilityState.isIdle && wasTransitionVisible) {
+            wasTransitionVisible = false
+            activeCollectionModalKind = null
+            retainedCollectionModalKind = null
+            isDismissing = false
+            swipeDismissInFlight = false
+        }
+    }
+
+    val dismissController = LocalVeilMenuDismissController.current
     val requestDismiss: () -> Unit = {
         if (visible && !isDismissing) {
             isDismissing = true
-            activeCollectionModalKind = null
+            swipeDismissInFlight = true
+            dismissController.markDismissInFlight()
             onDismiss()
-        }
-    }
-    val requestGestureDismiss: () -> Unit = {
-        if (!swipeDismissInFlight) {
-            requestDismiss()
         }
     }
 
@@ -233,16 +253,15 @@ fun WallpaperStyleDialog(
         }
     }
 
-    val dismissController = LocalVeilMenuDismissController.current
     VeilDismissAllEffect(
         enabled = visible && !isDismissing,
         onDismiss = requestDismiss,
     )
 
     AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(animationSpec = tween(durationMillis = 190)),
-        exit = fadeOut(animationSpec = tween(durationMillis = 170)),
+        visibleState = visibilityState,
+        enter = fadeIn(animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 170, easing = FastOutLinearInEasing)),
         modifier = Modifier
             .fillMaxSize()
             .zIndex(35f),
@@ -264,8 +283,8 @@ fun WallpaperStyleDialog(
                     enabled = visible && !isDismissing && !swipeDismissInFlight,
                     onSwipeUpDismiss = {
                         if (visible && !isDismissing && !swipeDismissInFlight) {
+                            isDismissing = true
                             swipeDismissInFlight = true
-                            activeCollectionModalKind = null
                             dismissController.dismissAll()
                         }
                     },
@@ -533,10 +552,8 @@ fun WallpaperStyleDialog(
                 val isCollectionModalVisible = activeCollectionModalKind != null && displayPendingDraft == null
                 AnimatedVisibility(
                     visible = isCollectionModalVisible,
-                    enter = fadeIn(animationSpec = tween(150)) +
-                        scaleIn(initialScale = 0.96f, animationSpec = tween(150)),
-                    exit = fadeOut(animationSpec = tween(150)) +
-                        scaleOut(targetScale = 0.96f, animationSpec = tween(150)),
+                    enter = fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(animationSpec = tween(150, easing = FastOutLinearInEasing)),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     val modalKind = activeCollectionModalKind ?: retainedCollectionModalKind
