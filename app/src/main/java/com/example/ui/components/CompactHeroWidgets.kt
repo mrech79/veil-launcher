@@ -115,8 +115,8 @@ private fun CompactHeroWidgetSurface(
     wrapWidth: Boolean = false,
     baselineWidthDp: Float = 248f,
     baselineHeightDp: Float = 130f,
-    minGeometryScale: Float = 0.45f,
-    maxGeometryScale: Float = 1.0f,
+    minGeometryScale: Float = 0.40f,
+    maxGeometryScale: Float = 3.0f,
     modifier: Modifier = Modifier,
     content: @Composable (
         tokens: VeilWidgetAdaptiveTokens,
@@ -245,13 +245,15 @@ private fun CompactHeroWidgetSurface(
         val isTight = compact
         val hasExactAssignedHeight = assignedHeightDp != null ||
             (constraints.hasBoundedHeight && constraints.minHeight == constraints.maxHeight && constraints.maxHeight > 0)
+        val hasBoundedHeight = assignedHeightDp != null ||
+            (constraints.hasBoundedHeight && maxHeight.value.isFinite() && maxHeight > 0.dp)
         val responsiveScale = if (compact) {
             safeScale
         } else {
             computeResponsiveWidgetScale(
                 maxWidth = maxWidth,
                 maxHeight = assignedHeightDp ?: maxHeight,
-                hasBoundedHeight = hasExactAssignedHeight,
+                hasBoundedHeight = hasBoundedHeight,
                 baselineWidthDp = baselineWidthDp,
                 baselineHeightDp = baselineHeightDp,
                 userFontScale = scale,
@@ -614,8 +616,6 @@ fun CompactWeatherHeroWidget(
         wrapWidth = isCompactOffMode,
         baselineWidthDp = baselineWidthDp,
         baselineHeightDp = baselineHeightDp,
-        minGeometryScale = 0.45f,
-        maxGeometryScale = 1.0f,
         modifier = modifier,
     ) { tokens, isTight, safeScale, hasExactAssignedHeight, _ ->
         val globalWeight = LocalGlobalFontWeight.current
@@ -651,7 +651,7 @@ fun CompactWeatherHeroWidget(
         val heroIconSize = if (isTight) {
             (40f * safeScale.coerceIn(0.75f, 1.20f)).dp.coerceIn(34.dp, 54.dp)
         } else {
-            (46f * safeScale).dp.coerceIn(40.dp, 62.dp)
+            (46f * safeScale.coerceIn(0.40f, 3.0f)).dp
         }
 
         val conditionLocationAnnotated = remember(
@@ -981,8 +981,6 @@ fun CompactDayHeroWidget(
         wrapWidth = true,
         baselineWidthDp = if (showCityName) 256f else 224f,
         baselineHeightDp = 128f,
-        minGeometryScale = 0.45f,
-        maxGeometryScale = 1.0f,
         modifier = modifier,
     ) { tokens, isTight, safeScale, _, _ ->
         val globalWeight = LocalGlobalFontWeight.current
@@ -1004,7 +1002,7 @@ fun CompactDayHeroWidget(
         val heroDaySp = (if (isTight) 34f else 54f) * safeScale
         val subRowSp = (if (isTight) 9.5f else 12.5f) * safeScale
         val weatherBarSp = (if (isTight) 9.5f else 12f) * safeScale
-        val weatherIconSize = ((if (isTight) 18f else 22f) * safeScale.coerceIn(0.66f, 1.45f)).dp
+        val weatherIconSize = ((if (isTight) 18f else 22f) * safeScale.coerceIn(0.40f, 3.0f)).dp
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1168,8 +1166,6 @@ fun CompactTimeHeroWidget(
         wrapWidth = true,
         baselineWidthDp = if (showCityName) 256f else 224f,
         baselineHeightDp = 130f,
-        minGeometryScale = 0.45f,
-        maxGeometryScale = 1.0f,
         modifier = modifier,
     ) { tokens, isTight, safeScale, _, _ ->
         val globalWeight = LocalGlobalFontWeight.current
@@ -1191,7 +1187,7 @@ fun CompactTimeHeroWidget(
         val heroTimeSp = (if (isTight) 36f else 58f) * safeScale
         val subRowSp = (if (isTight) 10f else 13f) * safeScale
         val weatherBarSp = (if (isTight) 9.5f else 12f) * safeScale
-        val weatherIconSize = ((if (isTight) 18f else 22f) * safeScale.coerceIn(0.66f, 1.45f)).dp
+        val weatherIconSize = ((if (isTight) 18f else 22f) * safeScale.coerceIn(0.40f, 3.0f)).dp
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

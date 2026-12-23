@@ -461,14 +461,15 @@ fun VeilAdaptivePageIndicatorRow(
 }
 
 /**
- * Computes a shrink-only-when-constrained scale multiplier for Veil widgets.
+ * Computes a bidirectional proportional scale multiplier for Veil widgets.
  *
- * - Renders at the widget's natural `1.0f` size (respecting [userFontScale] / `globalFontScale`)
- *   while the bounding box is larger than the natural rendered content bounds
- *   (`baselineWidthDp * safeUserScale` by `baselineHeightDp * safeUserScale`).
- * - Begins scaling down proportionally only once a dragged resize handle actually reaches or
- *   constrains the rendered content bounds:
- *   `min(1f, availableWidth / naturalContentWidth, availableHeight / naturalContentHeight)`.
+ * - When both width and height are bounded (e.g., an explicitly resized widget bounding box),
+ *   computes `min(availableWidth / naturalContentWidth, availableHeight / naturalContentHeight)`
+ *   clamped to a safe sanity range (`0.40f..3.0f`) so widgets expand proportionally when enlarged
+ *   just as they shrink proportionally when constrained.
+ * - When height is unbounded (default unresized placement), renders at natural `1.0f` sizing
+ *   (respecting [userFontScale] / `globalFontScale`) and shrinks proportionally only if width
+ *   is narrower than `naturalContentWidth`.
  */
 fun computeResponsiveWidgetScale(
     maxWidth: Dp,
@@ -477,39 +478,43 @@ fun computeResponsiveWidgetScale(
     baselineWidthDp: Float,
     baselineHeightDp: Float,
     userFontScale: Float,
-    minGeometryScale: Float = 0.45f,
-    maxGeometryScale: Float = 1.0f,
-    minFinalScale: Float = 0.42f,
-    maxFinalScale: Float = 1.55f,
+    minGeometryScale: Float = 0.40f,
+    maxGeometryScale: Float = 3.0f,
+    minFinalScale: Float = 0.40f,
+    maxFinalScale: Float = 3.0f,
 ): Float {
     val safeUserScale = userFontScale.coerceIn(0.65f, 1.50f)
     val naturalContentWidthDp = baselineWidthDp * safeUserScale
     val naturalContentHeightDp = baselineHeightDp * safeUserScale
 
-    val widthRatio = if (
-        maxWidth.value.isFinite() &&
+    val hasValidWidth = maxWidth.value.isFinite() &&
         maxWidth.value > 0f &&
         naturalContentWidthDp > 0f
-    ) {
+    val hasValidHeight = hasBoundedHeight &&
+        maxHeight.value.isFinite() &&
+        maxHeight.value > 0f &&
+        naturalContentHeightDp > 0f
+
+    val widthRatio = if (hasValidWidth) {
         maxWidth.value / naturalContentWidthDp
     } else {
         1f
     }
-    val heightRatio = if (
-        hasBoundedHeight &&
-        maxHeight.value.isFinite() &&
-        maxHeight.value > 0f &&
-        naturalContentHeightDp > 0f
-    ) {
+    val heightRatio = if (hasValidHeight) {
         maxHeight.value / naturalContentHeightDp
     } else {
         1f
     }
 
-    val minShrinkFloor = minGeometryScale.coerceIn(0.30f, 1.0f)
-    val maxShrinkCeiling = maxGeometryScale.coerceIn(minShrinkFloor, 1.0f)
-    val shrinkRatio = minOf(1f, widthRatio, heightRatio).coerceIn(minShrinkFloor, maxShrinkCeiling)
-    return (safeUserScale * shrinkRatio).coerceIn(minFinalScale, maxFinalScale)
+    val minScaleFloor = minGeometryScale.coerceIn(0.30f, 3.0f)
+    val maxScaleCeiling = maxGeometryScale.coerceIn(minScaleFloor, 3.0f)
+    val rawFitRatio = if (hasValidHeight) {
+        minOf(widthRatio, heightRatio)
+    } else {
+        minOf(1f, widthRatio)
+    }
+    val fitRatio = rawFitRatio.coerceIn(minScaleFloor, maxScaleCeiling)
+    return (safeUserScale * fitRatio).coerceIn(minFinalScale, maxFinalScale)
 }
 
 

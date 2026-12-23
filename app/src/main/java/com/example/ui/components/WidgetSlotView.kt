@@ -583,7 +583,7 @@ fun WidgetSlotView(
                                 targetHeightDp = if (slot.customHeightDp != null) liveHeightDp else page.minHeightDp.coerceAtLeast(
                                     if (liveHeightDp != slot.effectiveHeightDp()) liveHeightDp else page.minHeightDp,
                                 ),
-                                useExplicitHeight = slot.customHeightDp != null || isActivelyDragging,
+                                useExplicitHeight = slot.customHeightDp != null || isActivelyDragging || liveHeightDp != slot.effectiveHeightDp(),
                                 explicitHeightDp = liveHeightDp,
                                 isEditing = isEditing,
                                 suppressChildTouches = suppressContentClicks,
@@ -630,7 +630,7 @@ fun WidgetSlotView(
                         SingleWidgetPageContent(
                             page = singlePage,
                             targetHeightDp = liveHeightDp,
-                            useExplicitHeight = slot.customHeightDp != null || isActivelyDragging,
+                            useExplicitHeight = slot.customHeightDp != null || isActivelyDragging || liveHeightDp != slot.effectiveHeightDp(),
                             explicitHeightDp = liveHeightDp,
                             isEditing = isEditing,
                             suppressChildTouches = suppressContentClicks,
@@ -1497,9 +1497,6 @@ private fun BuiltInMinimalWidgetCard(
         ClockOverlapLayout.normalize(clockOverlapLayout) == ClockOverlapLayout.VERTICAL
     val isSelfContainedClockStyle = isForecastCardStyle ||
         clockStyleId == ClockStyleId.STACKED_OVERLAP
-    val isCompactHeroWidget = builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO ||
-        builtInId == BuiltInWidgetId.COMPACT_DAY_HERO ||
-        builtInId == BuiltInWidgetId.COMPACT_TIME_HERO
     val isWeatherFocusOff = builtInId == BuiltInWidgetId.COMPACT_WEATHER_HERO &&
         WeatherFocusForecastMode.normalize(weatherFocusForecastMode) == WeatherFocusForecastMode.OFF
     val isWeatherFocusThreeDay = (
@@ -1522,11 +1519,7 @@ private fun BuiltInMinimalWidgetCard(
         .fillMaxWidth()
         .then(
             if (explicitHeightDp != null) {
-                if ((isForecastCardStyle || builtInId == BuiltInWidgetId.WEATHER_FOUR_DAY_FORECAST || (isCompactHeroWidget && !isWeatherFocusThreeDay)) && !compact) {
-                    Modifier.heightIn(min = explicitHeightDp.dp)
-                } else {
-                    Modifier.height(explicitHeightDp.dp)
-                }
+                Modifier.height(explicitHeightDp.dp)
             } else {
                 Modifier
             },
@@ -1795,7 +1788,6 @@ private fun BuiltInMinimalWidgetCard(
                                 baselineHeightDp = 28f,
                                 userFontScale = secondaryScale,
                                 minGeometryScale = 0.55f,
-                                maxGeometryScale = 1.0f,
                             )
                         }
                         WeatherInlineSummaryRow(
@@ -1832,7 +1824,6 @@ private fun BuiltInMinimalWidgetCard(
                                 baselineHeightDp = 26f,
                                 userFontScale = secondaryScale,
                                 minGeometryScale = 0.55f,
-                                maxGeometryScale = 1.0f,
                             )
                         }
                         Row(

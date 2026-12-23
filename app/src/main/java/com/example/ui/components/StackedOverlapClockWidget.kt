@@ -547,10 +547,6 @@ fun StackedOverlapClockWidget(
             baselineWidthDp = if (isVerticalMode) 124f else 196f,
             baselineHeightDp = if (isVerticalMode) 122f else 102f,
             userFontScale = (scale * globalFontScale).coerceIn(0.60f, 1.55f),
-            minGeometryScale = 0.45f,
-            maxGeometryScale = 1.0f,
-            minFinalScale = 0.42f,
-            maxFinalScale = 1.55f,
         )
 
         val digitWeight = resolveGlobalFontWeight(globalWeight)
@@ -658,8 +654,8 @@ private fun HorizontalOverlapClockContent(
     val baseDigitSp = 70f * responsiveScale
     val digitSp = listOfNotNull(baseDigitSp, widthCapSp, heightCapSp)
         .minOrNull()
-        ?.coerceIn(24f, 112f)
-        ?: baseDigitSp.coerceIn(24f, 112f)
+        ?.coerceIn(24f, 220f)
+        ?: baseDigitSp.coerceIn(24f, 220f)
 
     val digitLetterSpacing = (-digitSp * 0.045f).sp
     val digitStyleBase = MaterialTheme.typography.displayLarge.copy(
@@ -674,14 +670,14 @@ private fun HorizontalOverlapClockContent(
     )
 
     val overlapXDp = (digitSp * 0.14f).dp
-    val footerTopGapDp = (digitSp * 0.06f).coerceIn(2f, 8f).dp
-    val dateSp = (digitSp * 0.19f).coerceIn(8.5f, 16.5f)
+    val footerTopGapDp = (digitSp * 0.06f).coerceIn(2f, 16f).dp
+    val dateSp = (digitSp * 0.19f).coerceIn(8.5f, 42f)
     val dateLineHeightSp = (dateSp * 1.12f).sp
-    val barWidthDp = (dateSp * 0.22f).coerceIn(2f, 3.8f).dp
-    val barGapDp = (dateSp * 0.50f).coerceIn(4f, 9f).dp
+    val barWidthDp = (dateSp * 0.22f).coerceIn(2f, 8f).dp
+    val barGapDp = (dateSp * 0.50f).coerceIn(4f, 18f).dp
     // Reduced-size vertical battery icon tucked cleanly against the right edge of the last digit
-    val batteryFontSp = (dateSp * 0.88f).coerceIn(7.5f, 13.5f)
-    val batteryIconHeightDp = (batteryFontSp * 1.02f).coerceIn(8.5f, 13f).dp
+    val batteryFontSp = (dateSp * 0.88f).coerceIn(7.5f, 36f)
+    val batteryIconHeightDp = (batteryFontSp * 1.02f).coerceIn(8.5f, 36f).dp
 
     val dateTextStyle = MaterialTheme.typography.labelSmall.copy(
         fontFamily = globalFontFamily,
@@ -880,8 +876,8 @@ private fun VerticalOverlapClockContent(
     clockA11y: String,
     dateA11y: String,
 ) {
-    val railGapDp = (5f * responsiveScale).coerceIn(3f, 8f)
-    val reservedRailWidthDp = (16f * responsiveScale).coerceIn(10f, 22f)
+    val railGapDp = (5f * responsiveScale).coerceIn(3f, 16f)
+    val reservedRailWidthDp = (16f * responsiveScale).coerceIn(10f, 48f)
     val maxDigitWidthDp = (maxWidthDp - reservedRailWidthDp - railGapDp)
         .coerceAtLeast(44f)
 
@@ -894,15 +890,15 @@ private fun VerticalOverlapClockContent(
     val baseDigitSp = 74f * responsiveScale
     val digitSp = listOfNotNull(baseDigitSp, widthCapSp, heightCapSp)
         .minOrNull()
-        ?.coerceIn(22f, 118f)
-        ?: baseDigitSp.coerceIn(22f, 118f)
+        ?.coerceIn(22f, 220f)
+        ?: baseDigitSp.coerceIn(22f, 220f)
 
     val digitLineHeightSp = (digitSp * 0.88f).sp
     val overlapStepYDp = (digitSp * 0.64f).dp
     val minuteStaggerXDp = (digitSp * 0.06f).dp
     val estimatedStackHeightDp = (digitSp * 0.86f) + overlapStepYDp.value
 
-    val baseRailFontSp = (11.2f * responsiveScale).coerceIn(7.5f, 15f)
+    val baseRailFontSp = (11.2f * responsiveScale).coerceIn(7.5f, 34f)
     val batteryChars = if (showBattery) 5 else 0
     val estimatedRailLengthDp = ((dateLabel.length + batteryChars) * baseRailFontSp * 0.57f) +
         if (showBattery) baseRailFontSp * 2.0f else 0f
@@ -911,9 +907,9 @@ private fun VerticalOverlapClockContent(
     } else {
         1.0f
     }
-    val railFontSp = (baseRailFontSp * railFitScale).coerceIn(6.2f, 15f)
-    val railBatteryIconHeightDp = (railFontSp * 1.08f).coerceIn(7.2f, 14.5f).dp
-    val railItemSpacingDp = (railFontSp * 0.55f).coerceIn(3f, 8f).dp
+    val railFontSp = (baseRailFontSp * railFitScale).coerceIn(6.2f, 34f)
+    val railBatteryIconHeightDp = (railFontSp * 1.08f).coerceIn(7.2f, 36f).dp
+    val railItemSpacingDp = (railFontSp * 0.55f).coerceIn(3f, 16f).dp
 
     val digitLetterSpacing = (-digitSp * 0.045f).sp
     val digitStyleBase = MaterialTheme.typography.displayLarge.copy(

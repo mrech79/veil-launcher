@@ -445,9 +445,7 @@ fun AnalogClockWidget(
             baselineHeightDp = naturalDiameterDp,
             userFontScale = globalFontScale,
             minGeometryScale = 0.35f,
-            maxGeometryScale = 1.0f,
             minFinalScale = 0.30f,
-            maxFinalScale = 1.50f,
         )
         val maxFitDp = if (hasBoundedHeight) minOf(maxWidth, maxHeight) else maxWidth
         val targetDiameter = minOf((naturalDiameterDp * responsiveScale).dp, maxFitDp)
