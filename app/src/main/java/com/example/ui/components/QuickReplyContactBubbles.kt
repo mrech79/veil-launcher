@@ -355,7 +355,7 @@ fun QuickReplyContactBubblesOverlay(
         val veilTheme = LocalVeilTheme.current
         val expandedVisibilityState = remember { MutableTransitionState(false) }
         expandedVisibilityState.targetState = showExpandedCard
-        var heldExpandedBubble: QuickReplyBubbleUi? by remember { mutableStateOf<QuickReplyBubbleUi?>(null) }
+        var heldExpandedBubble by remember { mutableStateOf<ContactBubbleThread?>(null) }
         if (visibleExpandedBubble != null) {
             heldExpandedBubble = visibleExpandedBubble
         }
