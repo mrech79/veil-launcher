@@ -8,15 +8,20 @@ import android.net.Uri
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -61,6 +66,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -204,6 +210,7 @@ fun AllAppsDrawer(
     onRenameApp: (AppItem) -> Unit,
     onChangeAppIcon: (AppItem) -> Unit,
     onAddAppToFolder: (String, String) -> Unit,
+    onRemoveAppFromFolder: (String, String) -> Unit = { _, _ -> },
     onOpenAppInfo: (AppItem) -> Unit,
     onUninstallApp: (AppItem) -> Unit,
     onClose: () -> Unit,
@@ -971,6 +978,9 @@ fun AllAppsDrawer(
                                             onAddToFolder = { folderId ->
                                                 onAddAppToFolder(folderId, app.componentKey)
                                             },
+                                            onRemoveFromFolder = { folderId ->
+                                                onRemoveAppFromFolder(folderId, app.componentKey)
+                                            },
                                             onOpenAppInfo = { onOpenAppInfo(app) },
                                             onUninstallApp = { onUninstallApp(app) },
                                         )
@@ -1116,6 +1126,7 @@ private fun DrawerAppTile(
     onRenameApp: () -> Unit,
     onChangeAppIcon: () -> Unit,
     onAddToFolder: (String) -> Unit,
+    onRemoveFromFolder: (String) -> Unit,
     onOpenAppInfo: () -> Unit,
     onUninstallApp: () -> Unit,
 ) {
@@ -1195,6 +1206,7 @@ private fun DrawerAppTile(
             onChangeAppIcon = onChangeAppIcon,
             onDismissUnread = onDismissUnread,
             onAddToFolder = onAddToFolder,
+            onRemoveFromFolder = onRemoveFromFolder,
             onOpenAppInfo = onOpenAppInfo,
             onUninstallApp = onUninstallApp,
         )
@@ -1215,6 +1227,7 @@ private fun DrawerAppContextMenu(
     onChangeAppIcon: () -> Unit,
     onDismissUnread: () -> Unit,
     onAddToFolder: (String) -> Unit,
+    onRemoveFromFolder: (String) -> Unit,
     onOpenAppInfo: () -> Unit,
     onUninstallApp: () -> Unit,
 ) {
@@ -1229,6 +1242,7 @@ private fun DrawerAppContextMenu(
         )
     }
     val menuShape = RoundedCornerShape(veilTheme.shape.largeCornerDp.dp)
+    val menuLabelStyle = MaterialTheme.typography.labelLarge
     val resolvedAccentTint = remember(accentColor, menuVisuals, adaptiveContrast) {
         resolveMenuAdaptiveTint(
             baseColor = accentColor,
@@ -1243,187 +1257,321 @@ private fun DrawerAppContextMenu(
             adaptive = adaptiveContrast,
         )
     }
+
+    // Reset submenu state synchronously only on false -> true open transitions and freeze
+    // displayed state while closing so DropdownMenu's exit fade never flashes back to root.
+    var showingFolderSubmenu by remember { mutableStateOf(false) }
+    var prevExpanded by remember { mutableStateOf(expanded) }
+    var heldIsFavorite by remember { mutableStateOf(isFavorite) }
+    var heldHasUnread by remember { mutableStateOf(hasUnread) }
+    var heldFolders by remember { mutableStateOf(folders) }
+    if (expanded && !prevExpanded) {
+        showingFolderSubmenu = false
+    }
+    if (expanded) {
+        heldIsFavorite = isFavorite
+        heldHasUnread = hasUnread
+        heldFolders = folders
+    }
+    prevExpanded = expanded
+
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         shape = menuShape,
         containerColor = menuVisuals.effectiveContainerColor(),
         border = menuVisuals.toMenuBorderStroke(),
-        modifier = Modifier.widthIn(min = 250.dp, max = 310.dp),
+        modifier = Modifier
+            .widthIn(min = 240.dp, max = 300.dp)
+            .testTag("drawer_app_context_menu_${app.packageName}"),
     ) {
         CompositionLocalProvider(LocalContentColor provides menuVisuals.effectiveContentColor) {
             val contentColor = LocalContentColor.current
             val mutedColor = contentColor.copy(alpha = 0.72f)
             val dividerColor = contentColor.copy(alpha = 0.14f)
 
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = if (isFavorite) {
-                            stringResource(R.string.drawer_action_unfavorite)
-                        } else {
-                            stringResource(R.string.drawer_action_favorite)
-                        },
-                        color = contentColor,
-                        softWrap = true,
-                        maxLines = 2,
-                    )
+            AnimatedContent(
+                targetState = showingFolderSubmenu,
+                transitionSpec = {
+                    val forward = targetState && !initialState
+                    val enter = slideInHorizontally(
+                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                        initialOffsetX = { width -> if (forward) width / 6 else -width / 6 },
+                    ) + fadeIn(animationSpec = tween(durationMillis = 150))
+                    val exit = slideOutHorizontally(
+                        animationSpec = tween(durationMillis = 110, easing = FastOutLinearInEasing),
+                        targetOffsetX = { width -> if (forward) -width / 6 else width / 6 },
+                    ) + fadeOut(animationSpec = tween(durationMillis = 110))
+                    (enter togetherWith exit).using(SizeTransform(clip = true))
                 },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = null,
-                        tint = resolvedAccentTint,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onToggleFavorite()
-                },
-            )
-
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.action_rename_app),
-                        color = contentColor,
-                        softWrap = true,
-                        maxLines = 2,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = null,
-                        tint = resolvedAccentTint,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onRenameApp()
-                },
-            )
-
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.action_change_app_icon),
-                        color = contentColor,
-                        softWrap = true,
-                        maxLines = 2,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Palette,
-                        contentDescription = null,
-                        tint = resolvedAccentTint,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onChangeAppIcon()
-                },
-            )
-
-            if (hasUnread) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = stringResource(R.string.action_dismiss_notification),
-                            color = contentColor,
-                            softWrap = true,
-                            maxLines = 2,
+                label = "drawer_context_menu_page",
+            ) { inFolderSubmenu ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (!inFolderSubmenu) {
+                        DropdownMenuItem(
+                            modifier = Modifier.testTag("drawer_menu_favorite_${app.packageName}"),
+                            text = {
+                                Text(
+                                    text = if (heldIsFavorite) {
+                                        stringResource(R.string.drawer_action_unfavorite)
+                                    } else {
+                                        stringResource(R.string.drawer_action_favorite)
+                                    },
+                                    style = menuLabelStyle,
+                                    color = contentColor,
+                                    softWrap = true,
+                                    maxLines = 2,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (heldIsFavorite) {
+                                        Icons.Rounded.Favorite
+                                    } else {
+                                        Icons.Outlined.FavoriteBorder
+                                    },
+                                    contentDescription = null,
+                                    tint = resolvedAccentTint,
+                                )
+                            },
+                            onClick = {
+                                onDismiss()
+                                onToggleFavorite()
+                            },
                         )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.NotificationsOff,
-                            contentDescription = null,
-                            tint = resolvedAccentTint,
-                        )
-                    },
-                    onClick = {
-                        onDismiss()
-                        onDismissUnread()
-                    },
-                )
-            }
 
-            folders.forEach { folder ->
-                if (app.componentKey !in folder.appKeys) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = "${stringResource(R.string.drawer_action_add_folder)}: ${folder.name}",
-                                color = contentColor,
-                                softWrap = true,
-                                maxLines = 2,
+                        DropdownMenuItem(
+                            modifier = Modifier.testTag("drawer_menu_rename_${app.packageName}"),
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.action_rename_app),
+                                    style = menuLabelStyle,
+                                    color = contentColor,
+                                    softWrap = true,
+                                    maxLines = 2,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = null,
+                                    tint = resolvedAccentTint,
+                                )
+                            },
+                            onClick = {
+                                onDismiss()
+                                onRenameApp()
+                            },
+                        )
+
+                        DropdownMenuItem(
+                            modifier = Modifier.testTag("drawer_menu_change_icon_${app.packageName}"),
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.action_change_app_icon),
+                                    style = menuLabelStyle,
+                                    color = contentColor,
+                                    softWrap = true,
+                                    maxLines = 2,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Palette,
+                                    contentDescription = null,
+                                    tint = resolvedAccentTint,
+                                )
+                            },
+                            onClick = {
+                                onDismiss()
+                                onChangeAppIcon()
+                            },
+                        )
+
+                        if (heldHasUnread) {
+                            DropdownMenuItem(
+                                modifier = Modifier.testTag("drawer_menu_dismiss_unread_${app.packageName}"),
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.action_dismiss_notification),
+                                        style = menuLabelStyle,
+                                        color = contentColor,
+                                        softWrap = true,
+                                        maxLines = 2,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.NotificationsOff,
+                                        contentDescription = null,
+                                        tint = resolvedAccentTint,
+                                    )
+                                },
+                                onClick = {
+                                    onDismiss()
+                                    onDismissUnread()
+                                },
                             )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.Folder,
-                                contentDescription = null,
-                                tint = mutedColor,
+                        }
+
+                        if (heldFolders.isNotEmpty()) {
+                            DropdownMenuItem(
+                                modifier = Modifier.testTag("drawer_menu_add_to_folder_${app.packageName}"),
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.drawer_action_add_folder),
+                                        style = menuLabelStyle,
+                                        color = contentColor,
+                                        softWrap = true,
+                                        maxLines = 2,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Folder,
+                                        contentDescription = null,
+                                        tint = resolvedAccentTint,
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = mutedColor,
+                                    )
+                                },
+                                onClick = {
+                                    showingFolderSubmenu = true
+                                },
                             )
-                        },
-                        onClick = {
-                            onDismiss()
-                            onAddToFolder(folder.id)
-                        },
-                    )
+                        }
+
+                        HorizontalDivider(
+                            color = dividerColor,
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                        )
+
+                        DropdownMenuItem(
+                            modifier = Modifier.testTag("drawer_menu_app_info_${app.packageName}"),
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.drawer_action_app_info),
+                                    style = menuLabelStyle,
+                                    color = contentColor,
+                                    softWrap = true,
+                                    maxLines = 2,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = null,
+                                    tint = mutedColor,
+                                )
+                            },
+                            onClick = {
+                                onDismiss()
+                                onOpenAppInfo()
+                            },
+                        )
+
+                        DropdownMenuItem(
+                            modifier = Modifier.testTag("drawer_menu_uninstall_${app.packageName}"),
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.drawer_action_uninstall),
+                                    style = menuLabelStyle,
+                                    color = resolvedDestructiveTint,
+                                    softWrap = true,
+                                    maxLines = 2,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = resolvedDestructiveTint,
+                                )
+                            },
+                            onClick = {
+                                onDismiss()
+                                onUninstallApp()
+                            },
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            modifier = Modifier.testTag("drawer_menu_folder_back_${app.packageName}"),
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.cd_back),
+                                    style = menuLabelStyle,
+                                    color = contentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.cd_back),
+                                    tint = resolvedAccentTint,
+                                )
+                            },
+                            onClick = {
+                                showingFolderSubmenu = false
+                            },
+                        )
+
+                        HorizontalDivider(
+                            color = dividerColor,
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                        )
+
+                        heldFolders.forEach { folder ->
+                            val isInFolder = app.componentKey in folder.appKeys
+                            DropdownMenuItem(
+                                modifier = Modifier.testTag("drawer_menu_folder_item_${folder.id}"),
+                                text = {
+                                    Text(
+                                        text = folder.name,
+                                        style = menuLabelStyle,
+                                        color = contentColor,
+                                        softWrap = true,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Folder,
+                                        contentDescription = null,
+                                        tint = if (isInFolder) resolvedAccentTint else mutedColor,
+                                    )
+                                },
+                                trailingIcon = if (isInFolder) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = stringResource(R.string.cd_in_folder),
+                                            tint = resolvedAccentTint,
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    onDismiss()
+                                    if (isInFolder) {
+                                        onRemoveFromFolder(folder.id)
+                                    } else {
+                                        onAddToFolder(folder.id)
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             }
-
-            HorizontalDivider(
-                color = dividerColor,
-                modifier = Modifier.padding(horizontal = 14.dp),
-            )
-
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.drawer_action_app_info),
-                        color = contentColor,
-                        softWrap = true,
-                        maxLines = 2,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        tint = mutedColor,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onOpenAppInfo()
-                },
-            )
-
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = stringResource(R.string.drawer_action_uninstall),
-                        color = resolvedDestructiveTint,
-                        softWrap = true,
-                        maxLines = 2,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = null,
-                        tint = resolvedDestructiveTint,
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    onUninstallApp()
-                },
-            )
         }
     }
 }

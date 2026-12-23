@@ -1240,6 +1240,7 @@ class MainActivity : ComponentActivity() {
                                 changeAppIconTarget = app
                             },
                             onAddAppToFolder = viewModel::addAppToFolder,
+                            onRemoveAppFromFolder = viewModel::removeAppFromFolder,
                             onOpenAppInfo = viewModel::openAppInfo,
                             onUninstallApp = viewModel::uninstallApp,
                             onClose = viewModel::goToHomeScreen,
