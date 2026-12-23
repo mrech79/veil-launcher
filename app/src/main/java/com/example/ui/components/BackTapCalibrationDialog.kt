@@ -146,7 +146,7 @@ fun BackTapCalibrationDialog(
             context = context,
             targetTapCount = effectiveTapCount,
             onTapSpikeDetected = { tapIndex, _ ->
-                BackTapHaptics.triggerCalibrationPing(context)
+                //BackTapHaptics.triggerCalibrationPing(context)
                 activeTapDots = tapIndex.coerceIn(0, effectiveTapCount)
                 retryMessage = null
                 pulseTick += 1
