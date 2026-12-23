@@ -33,8 +33,9 @@ import kotlin.coroutines.resume
 class PlacesAutocompleteRepository(
     private val context: Context? = null,
     private val endpointUrl: String = PLACES_AUTOCOMPLETE_URL,
-    private val httpClient: OkHttpClient = defaultHttpClient(),
+    private val httpClient: OkHttpClient? = null,
 ) {
+    private val resolvedHttpClient: OkHttpClient by lazy { httpClient ?: defaultHttpClient() }
     companion object {
         const val PLACES_AUTOCOMPLETE_URL = "https://places.googleapis.com/v1/places:autocomplete"
         const val FIELD_MASK =
@@ -174,7 +175,7 @@ class PlacesAutocompleteRepository(
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
-        val call = httpClient.newCall(request)
+        val call = resolvedHttpClient.newCall(request)
         val rawBody = executeCancellable(call) ?: return@withContext emptyList()
         parseAutocompleteResponse(rawBody)
     }

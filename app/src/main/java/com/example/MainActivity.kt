@@ -155,9 +155,13 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: LauncherViewModel by viewModels()
     private val menuDismissController = VeilMenuDismissController()
-    private val spotifyAppRemoteController by lazy {
+    private val spotifyAppRemoteControllerLazy = lazy {
         SpotifyAppRemoteController(applicationContext)
     }
+    private val spotifyAppRemoteController: SpotifyAppRemoteController
+        get() = spotifyAppRemoteControllerLazy.value
+    private var hasCompletedInitialResume: Boolean = false
+    private var isWidgetHostListening: Boolean = false
     private var pendingWidgetBind: PendingWidgetBind? = null
     private var externalLauncherConflictProvider by mutableStateOf<SystemWidgetProviderUi?>(null)
     private var wasPaused: Boolean = false
@@ -206,8 +210,17 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         viewModel.onLauncherForegroundChanged(true)
         VeilNotificationListener.setLauncherActivityForeground(true)
-        viewModel.widgetHost.startListening()
-        spotifyAppRemoteController.onForegroundStart()
+        if (!isWidgetHostListening) {
+            window.decorView.post {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !isWidgetHostListening) {
+                    viewModel.widgetHost.startListening()
+                    isWidgetHostListening = true
+                }
+            }
+        }
+        if (spotifyAppRemoteControllerLazy.isInitialized()) {
+            spotifyAppRemoteController.onForegroundStart()
+        }
     }
 
     override fun onResume() {
@@ -216,43 +229,61 @@ class MainActivity : ComponentActivity() {
         VeilNotificationListener.setLauncherActivityForeground(true)
         wasPaused = false
         lastResumedElapsedMs = SystemClock.elapsedRealtime()
-        homeResumeTick++
-        adaptiveContrastRefreshTick++
-        viewModel.refreshNextAlarm()
-        viewModel.refreshWeatherIfStale()
-        viewModel.refreshLiveWallpaperStatus()
-        viewModel.refreshNotificationListenerStatus()
-        viewModel.refreshContactsPermission()
-        viewModel.refreshLocationPermission()
-        viewModel.refreshHealthMetrics()
-        viewModel.refreshAdaptiveContrast()
-        viewModel.onLauncherResumed()
-        viewModel.syncSystemWideStatusBarPolicy()
-        val resumeSnapshot = viewModel.uiState.value
-        syncSystemBars(
-            showStatusBar = resumeSnapshot.preferences.showSystemBars || resumeSnapshot.shadeStage > 0,
-            useLightNavBar = currentLightNavBar,
-            useLightStatusBar = currentLightStatusBar,
-        )
+        val isInitialLaunchResume = !hasCompletedInitialResume
+        hasCompletedInitialResume = true
 
-        val canDraw = Settings.canDrawOverlays(this)
-        hasOverlayPermission = canDraw
-        if (pendingOverlayPermissionReturn) {
-            pendingOverlayPermissionReturn = false
-        }
-        if (pendingEnableWakeUpAlarmAfterPermission) {
-            pendingEnableWakeUpAlarmAfterPermission = false
-            if (WakeUpAlarmScheduler.canScheduleExactAlarms(this)) {
-                showWakeUpAlarmPermissionDialog = false
-                viewModel.setWakeUpAlarmEnabled(true)
+        val performResumeSync = {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                homeResumeTick++
+                adaptiveContrastRefreshTick++
+                viewModel.refreshNextAlarm()
+                viewModel.refreshWeatherIfStale()
+                viewModel.refreshLiveWallpaperStatus()
+                viewModel.refreshNotificationListenerStatus()
+                viewModel.refreshContactsPermission()
+                viewModel.refreshLocationPermission()
+                viewModel.refreshHealthMetrics()
+                viewModel.refreshAdaptiveContrast()
+                viewModel.onLauncherResumed()
+                viewModel.syncSystemWideStatusBarPolicy()
+                val resumeSnapshot = viewModel.uiState.value
+                syncSystemBars(
+                    showStatusBar = resumeSnapshot.preferences.showSystemBars || resumeSnapshot.shadeStage > 0,
+                    useLightNavBar = currentLightNavBar,
+                    useLightStatusBar = currentLightStatusBar,
+                )
+
+                val canDraw = Settings.canDrawOverlays(this)
+                hasOverlayPermission = canDraw
+                if (pendingOverlayPermissionReturn) {
+                    pendingOverlayPermissionReturn = false
+                }
+                if (pendingEnableWakeUpAlarmAfterPermission) {
+                    pendingEnableWakeUpAlarmAfterPermission = false
+                    if (WakeUpAlarmScheduler.canScheduleExactAlarms(this)) {
+                        showWakeUpAlarmPermissionDialog = false
+                        viewModel.setWakeUpAlarmEnabled(true)
+                    }
+                }
+                syncEdgePanelOverlayService(resumeSnapshot.preferences, canDraw)
+                val isBedtimeActive = resumeSnapshot.adaptiveContrastStatus.isBedtimeOrNightActive &&
+                    resumeSnapshot.preferences.bedtimeSpotifyEnabled
+                if (isBedtimeActive || spotifyAppRemoteControllerLazy.isInitialized()) {
+                    spotifyAppRemoteController.connectForegroundIfNeeded(
+                        activityContext = this,
+                        isBedtimeActive = isBedtimeActive,
+                    )
+                }
             }
         }
-        syncEdgePanelOverlayService(resumeSnapshot.preferences, canDraw)
-        spotifyAppRemoteController.connectForegroundIfNeeded(
-            activityContext = this,
-            isBedtimeActive = resumeSnapshot.adaptiveContrastStatus.isBedtimeOrNightActive &&
-                resumeSnapshot.preferences.bedtimeSpotifyEnabled,
-        )
+
+        if (isInitialLaunchResume) {
+            // Defer non-frame-critical IPC/refresh work until after Frame #0 commits its
+            // SurfaceSyncGroup transaction so cold start never hits the 1000ms WMS sync timeout.
+            window.decorView.post { performResumeSync() }
+        } else {
+            performResumeSync()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -334,8 +365,13 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         viewModel.onLauncherForegroundChanged(false)
         VeilNotificationListener.setLauncherActivityForeground(false)
-        viewModel.widgetHost.stopListening()
-        spotifyAppRemoteController.disconnect()
+        if (isWidgetHostListening) {
+            viewModel.widgetHost.stopListening()
+            isWidgetHostListening = false
+        }
+        if (spotifyAppRemoteControllerLazy.isInitialized()) {
+            spotifyAppRemoteController.disconnect()
+        }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -346,7 +382,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (spotifyAppRemoteController.handleAuthRedirectIntent(this, intent)) {
+        if (intent.data != null && spotifyAppRemoteController.handleAuthRedirectIntent(this, intent)) {
             setIntent(Intent(intent).apply { data = null })
             return
         }
@@ -540,8 +576,8 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
-        hasOverlayPermission = Settings.canDrawOverlays(this)
         if (savedInstanceState == null &&
+            intent?.data != null &&
             spotifyAppRemoteController.handleAuthRedirectIntent(this, intent)
         ) {
             setIntent(Intent(intent).apply { data = null })
@@ -844,6 +880,7 @@ class MainActivity : ComponentActivity() {
                 globalFontWeight = state.preferences.globalFontWeight,
                 externalRefreshSignal = adaptiveContrastRefreshTick,
                 adaptiveContrastOverride = adaptiveContrastOverride,
+                wallpaperSamplerOverride = viewModel.wallpaperLuminanceSampler,
             ) {
                 val isLightWallpaper = LocalIsLightWallpaper.current
                 val wallpaperTint = LocalWallpaperTint.current
@@ -887,8 +924,12 @@ class MainActivity : ComponentActivity() {
                     edgePanelWindowBlurPx > 0 -> edgePanelWindowBlurPx
                     else -> 0
                 }
+                var lastAppliedWindowBlurPx by remember { mutableIntStateOf(0) }
                 LaunchedEffect(targetWindowBlurPx) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        targetWindowBlurPx != lastAppliedWindowBlurPx
+                    ) {
+                        lastAppliedWindowBlurPx = targetWindowBlurPx
                         runCatching {
                             window.setBackgroundBlurRadius(targetWindowBlurPx)
                         }

@@ -306,6 +306,7 @@ fun MyApplicationTheme(
     globalFontWeight: Int = GLOBAL_FONT_WEIGHT_DEFAULT,
     externalRefreshSignal: Int = 0,
     adaptiveContrastOverride: AdaptiveContrastState? = null,
+    wallpaperSamplerOverride: WallpaperLuminanceSampler? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -314,179 +315,211 @@ fun MyApplicationTheme(
     val wallpaperManager = remember(context) {
         runCatching { WallpaperManager.getInstance(context) }.getOrNull()
     }
-    val wallpaperSampler = remember(context) { WallpaperLuminanceSampler(context) }
-    var veilAccent by remember(wallpaperManager) {
-        val initial = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperManager != null) {
-            runCatching {
-                wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-            }.getOrNull()
-        } else {
-            null
-        }
-        mutableStateOf(computeVeilAccentFromWallpaperColors(initial))
+    val ownsWallpaperSampler = wallpaperSamplerOverride == null
+    val wallpaperSampler = remember(context, wallpaperSamplerOverride) {
+        wallpaperSamplerOverride ?: WallpaperLuminanceSampler(context)
     }
-    var wallpaperTint by remember(wallpaperManager) {
-        val initial = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperManager != null) {
-            runCatching {
-                wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-            }.getOrNull()
-        } else {
-            null
+    DisposableEffect(wallpaperSampler, ownsWallpaperSampler) {
+        onDispose {
+            if (ownsWallpaperSampler) {
+                wallpaperSampler.release()
+            }
         }
-        mutableStateOf(computeRawWallpaperTint(initial))
-    }
-    var wallpaperPrimaryColor by remember(wallpaperManager) {
-        val initial = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperManager != null) {
-            runCatching {
-                wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-            }.getOrNull()
-        } else {
-            null
-        }
-        mutableStateOf(computeRawWallpaperPrimaryColor(initial))
-    }
-    var isLightWallpaper by remember(wallpaperManager) {
-        val initial = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperManager != null) {
-            runCatching {
-                wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-            }.getOrNull()
-        } else {
-            null
-        }
-        mutableStateOf(computeIsLightWallpaper(initial))
     }
 
-    LaunchedEffect(wallpaperSampler) {
-        wallpaperSampler.refreshAsync()
+    val initialWallpaperColors = remember(wallpaperManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperManager != null) {
+            runCatching {
+                wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+            }.getOrNull()
+        } else {
+            null
+        }
+    }
+    var veilAccent by remember(initialWallpaperColors) {
+        mutableStateOf(computeVeilAccentFromWallpaperColors(initialWallpaperColors))
+    }
+    var wallpaperTint by remember(initialWallpaperColors) {
+        mutableStateOf(computeRawWallpaperTint(initialWallpaperColors))
+    }
+    var wallpaperPrimaryColor by remember(initialWallpaperColors) {
+        mutableStateOf(computeRawWallpaperPrimaryColor(initialWallpaperColors))
+    }
+    var isLightWallpaper by remember(initialWallpaperColors) {
+        mutableStateOf(computeIsLightWallpaper(initialWallpaperColors))
+    }
+
+    LaunchedEffect(wallpaperSampler, ownsWallpaperSampler) {
+        if (ownsWallpaperSampler) {
+            wallpaperSampler.refreshAsync()
+        }
     }
 
     var brightnessTick by remember { mutableIntStateOf(0) }
     var preferredBrightnessSource by remember { mutableStateOf(BrightnessSettingSource.AUTO) }
 
-    LaunchedEffect(externalRefreshSignal, wallpaperSampler) {
+    LaunchedEffect(externalRefreshSignal, wallpaperSampler, ownsWallpaperSampler) {
         if (externalRefreshSignal > 0) {
             preferredBrightnessSource = BrightnessSettingSource.AUTO
-            wallpaperSampler.refreshAsync()
+            if (ownsWallpaperSampler) {
+                wallpaperSampler.refreshAsync()
+            }
         }
     }
 
-    DisposableEffect(context, lifecycleOwner, wallpaperSampler) {
-        val handler = Handler(Looper.getMainLooper())
-        val rawBrightnessUri = runCatching {
-            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS)
-        }.getOrNull()
-        val floatBrightnessUri = runCatching {
-            Settings.System.getUriFor(SETTINGS_SCREEN_BRIGHTNESS_FLOAT)
-        }.getOrNull()
-        val observer = object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) {
-                onChange(selfChange, null)
-            }
+    val needsLocalSystemContrastObservers = adaptiveContrastOverride == null
+    DisposableEffect(
+        context,
+        lifecycleOwner,
+        wallpaperSampler,
+        ownsWallpaperSampler,
+        needsLocalSystemContrastObservers,
+    ) {
+        if (!needsLocalSystemContrastObservers && !ownsWallpaperSampler) {
+            onDispose { }
+        } else {
+            val handler = Handler(Looper.getMainLooper())
+            val resolver = context.contentResolver
+            var observer: ContentObserver? = null
+            var configChangedReceiver: BroadcastReceiver? = null
+            var displayManager: DisplayManager? = null
+            var displayListener: DisplayManager.DisplayListener? = null
 
-            override fun onChange(selfChange: Boolean, uri: Uri?) {
-                when (uri) {
-                    floatBrightnessUri -> preferredBrightnessSource = BrightnessSettingSource.FLOAT
-                    rawBrightnessUri -> preferredBrightnessSource = BrightnessSettingSource.AUTO
+            if (needsLocalSystemContrastObservers) {
+                val rawBrightnessUri = runCatching {
+                    Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS)
+                }.getOrNull()
+                val floatBrightnessUri = runCatching {
+                    Settings.System.getUriFor(SETTINGS_SCREEN_BRIGHTNESS_FLOAT)
+                }.getOrNull()
+                val localObserver = object : ContentObserver(handler) {
+                    override fun onChange(selfChange: Boolean) {
+                        onChange(selfChange, null)
+                    }
+
+                    override fun onChange(selfChange: Boolean, uri: Uri?) {
+                        when (uri) {
+                            floatBrightnessUri -> preferredBrightnessSource = BrightnessSettingSource.FLOAT
+                            rawBrightnessUri -> preferredBrightnessSource = BrightnessSettingSource.AUTO
+                        }
+                        brightnessTick++
+                    }
                 }
-                brightnessTick++
-            }
-        }
-        val resolver = context.contentResolver
-        listOfNotNull(
-            floatBrightnessUri,
-            rawBrightnessUri,
-            runCatching { Settings.System.getUriFor("screen_auto_brightness_adj") }.getOrNull(),
-            runCatching { Settings.Secure.getUriFor("accessibility_display_daltonizer_enabled") }.getOrNull(),
-            runCatching { Settings.Secure.getUriFor("accessibility_display_daltonizer") }.getOrNull(),
-            runCatching { Settings.Secure.getUriFor("night_display_activated") }.getOrNull(),
-            runCatching { Settings.Secure.getUriFor("reduce_bright_colors_activated") }.getOrNull(),
-            runCatching { Settings.Secure.getUriFor("bedtime_mode") }.getOrNull(),
-            runCatching { Settings.Secure.getUriFor("bedtime_mode_enabled") }.getOrNull(),
-            runCatching { Settings.Secure.getUriFor("wind_down_activated") }.getOrNull(),
-            runCatching { Settings.Secure.getUriFor("grayscale_mode") }.getOrNull(),
-            runCatching { Settings.Secure.getUriFor("bedtime_grayscale_enabled") }.getOrNull(),
-            runCatching { Settings.Secure.getUriFor("ui_night_mode") }.getOrNull(),
-            runCatching { Settings.Global.getUriFor("bedtime_mode") }.getOrNull(),
-            runCatching { Settings.Global.getUriFor("bedtime_mode_enabled") }.getOrNull(),
-        ).forEach { uri ->
-            runCatching {
-                resolver.registerContentObserver(uri, false, observer)
-            }
-        }
+                observer = localObserver
+                listOfNotNull(
+                    floatBrightnessUri,
+                    rawBrightnessUri,
+                    runCatching { Settings.System.getUriFor("screen_auto_brightness_adj") }.getOrNull(),
+                    runCatching { Settings.Secure.getUriFor("accessibility_display_daltonizer_enabled") }.getOrNull(),
+                    runCatching { Settings.Secure.getUriFor("accessibility_display_daltonizer") }.getOrNull(),
+                    runCatching { Settings.Secure.getUriFor("night_display_activated") }.getOrNull(),
+                    runCatching { Settings.Secure.getUriFor("reduce_bright_colors_activated") }.getOrNull(),
+                    runCatching { Settings.Secure.getUriFor("bedtime_mode") }.getOrNull(),
+                    runCatching { Settings.Secure.getUriFor("bedtime_mode_enabled") }.getOrNull(),
+                    runCatching { Settings.Secure.getUriFor("wind_down_activated") }.getOrNull(),
+                    runCatching { Settings.Secure.getUriFor("grayscale_mode") }.getOrNull(),
+                    runCatching { Settings.Secure.getUriFor("bedtime_grayscale_enabled") }.getOrNull(),
+                    runCatching { Settings.Secure.getUriFor("ui_night_mode") }.getOrNull(),
+                    runCatching { Settings.Global.getUriFor("bedtime_mode") }.getOrNull(),
+                    runCatching { Settings.Global.getUriFor("bedtime_mode_enabled") }.getOrNull(),
+                ).forEach { uri ->
+                    runCatching {
+                        resolver.registerContentObserver(uri, false, localObserver)
+                    }
+                }
 
-        val wallpaperChangedReceiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                wallpaperSampler.refreshAsync()
-            }
-        }
-        runCatching {
-            @Suppress("DEPRECATION")
-            ContextCompat.registerReceiver(
-                context,
-                wallpaperChangedReceiver,
-                IntentFilter(Intent.ACTION_WALLPAPER_CHANGED),
-                ContextCompat.RECEIVER_EXPORTED,
-            )
-        }
+                val localConfigReceiver = object : BroadcastReceiver() {
+                    override fun onReceive(ctx: Context?, intent: Intent?) {
+                        brightnessTick++
+                    }
+                }
+                configChangedReceiver = localConfigReceiver
+                runCatching {
+                    ContextCompat.registerReceiver(
+                        context,
+                        localConfigReceiver,
+                        IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED),
+                        ContextCompat.RECEIVER_EXPORTED,
+                    )
+                }
 
-        val configChangedReceiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                brightnessTick++
-            }
-        }
-        runCatching {
-            ContextCompat.registerReceiver(
-                context,
-                configChangedReceiver,
-                IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED),
-                ContextCompat.RECEIVER_EXPORTED,
-            )
-        }
-
-        val displayManager = runCatching {
-            context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
-        }.getOrNull()
-        val displayListener = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) = Unit
-            override fun onDisplayRemoved(displayId: Int) = Unit
-            override fun onDisplayChanged(displayId: Int) {
-                if (displayId == Display.DEFAULT_DISPLAY) {
-                    brightnessTick++
+                val localDisplayManager = runCatching {
+                    context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                }.getOrNull()
+                val localDisplayListener = object : DisplayManager.DisplayListener {
+                    override fun onDisplayAdded(displayId: Int) = Unit
+                    override fun onDisplayRemoved(displayId: Int) = Unit
+                    override fun onDisplayChanged(displayId: Int) {
+                        if (displayId == Display.DEFAULT_DISPLAY) {
+                            brightnessTick++
+                        }
+                    }
+                }
+                displayManager = localDisplayManager
+                displayListener = localDisplayListener
+                runCatching {
+                    localDisplayManager?.registerDisplayListener(localDisplayListener, handler)
                 }
             }
-        }
-        runCatching {
-            displayManager?.registerDisplayListener(displayListener, handler)
-        }
 
-        val lifecycleObserver = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                preferredBrightnessSource = BrightnessSettingSource.AUTO
-                brightnessTick++
-                wallpaperSampler.refreshAsync()
+            var wallpaperChangedReceiver: BroadcastReceiver? = null
+            if (ownsWallpaperSampler) {
+                val localWallpaperReceiver = object : BroadcastReceiver() {
+                    override fun onReceive(ctx: Context?, intent: Intent?) {
+                        wallpaperSampler.refreshAsync()
+                    }
+                }
+                wallpaperChangedReceiver = localWallpaperReceiver
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    ContextCompat.registerReceiver(
+                        context,
+                        localWallpaperReceiver,
+                        IntentFilter(Intent.ACTION_WALLPAPER_CHANGED),
+                        ContextCompat.RECEIVER_EXPORTED,
+                    )
+                }
             }
-        }
-        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
 
-        onDispose {
-            runCatching { resolver.unregisterContentObserver(observer) }
-            runCatching { context.unregisterReceiver(wallpaperChangedReceiver) }
-            runCatching { context.unregisterReceiver(configChangedReceiver) }
-            runCatching { displayManager?.unregisterDisplayListener(displayListener) }
-            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            val lifecycleObserver = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    if (needsLocalSystemContrastObservers) {
+                        preferredBrightnessSource = BrightnessSettingSource.AUTO
+                        brightnessTick++
+                    }
+                    if (ownsWallpaperSampler) {
+                        wallpaperSampler.refreshAsync()
+                    }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+
+            onDispose {
+                observer?.let { runCatching { resolver.unregisterContentObserver(it) } }
+                wallpaperChangedReceiver?.let { runCatching { context.unregisterReceiver(it) } }
+                configChangedReceiver?.let { runCatching { context.unregisterReceiver(it) } }
+                displayListener?.let { listener ->
+                    runCatching { displayManager?.unregisterDisplayListener(listener) }
+                }
+                lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            }
         }
     }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperManager != null) {
-        DisposableEffect(wallpaperManager, wallpaperSampler) {
+        DisposableEffect(wallpaperManager, wallpaperSampler, ownsWallpaperSampler, needsLocalSystemContrastObservers) {
             val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
                 if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
                     veilAccent = computeVeilAccentFromWallpaperColors(colors)
                     wallpaperTint = computeRawWallpaperTint(colors)
                     wallpaperPrimaryColor = computeRawWallpaperPrimaryColor(colors)
                     isLightWallpaper = computeIsLightWallpaper(colors)
-                    brightnessTick++
-                    wallpaperSampler.refreshAsync()
+                    if (needsLocalSystemContrastObservers) {
+                        brightnessTick++
+                    }
+                    if (ownsWallpaperSampler) {
+                        wallpaperSampler.refreshAsync()
+                    }
                 }
             }
             val registered = runCatching {

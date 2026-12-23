@@ -149,18 +149,22 @@ class WeatherRepository(
         private const val BOOT_EPOCH_DRIFT_TOLERANCE_MS = 60_000L
 
         private val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private val sharedMoshi: Moshi = Moshi.Builder().build()
-        private val cacheAdapter = sharedMoshi.adapter(CachedWeatherRecord::class.java)
-        private val sharedClient: OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .build()
-        private val sharedApi: OpenMeteoService = Retrofit.Builder()
-            .baseUrl("https://api.open-meteo.com/v1/")
-            .client(sharedClient)
-            .addConverterFactory(MoshiConverterFactory.create(sharedMoshi))
-            .build()
-            .create(OpenMeteoService::class.java)
+        private val sharedMoshi: Moshi by lazy { Moshi.Builder().build() }
+        private val cacheAdapter by lazy { sharedMoshi.adapter(CachedWeatherRecord::class.java) }
+        private val sharedClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .build()
+        }
+        private val sharedApi: OpenMeteoService by lazy {
+            Retrofit.Builder()
+                .baseUrl("https://api.open-meteo.com/v1/")
+                .client(sharedClient)
+                .addConverterFactory(MoshiConverterFactory.create(sharedMoshi))
+                .build()
+                .create(OpenMeteoService::class.java)
+        }
 
         private val inFlightLock = Any()
         @Volatile

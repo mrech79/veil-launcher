@@ -107,6 +107,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
@@ -115,7 +116,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -244,17 +247,23 @@ class LauncherViewModel(
 
     private val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
+    private val sharedPreferencesFlow: SharedFlow<LauncherPreferences> =
+        prefsRepository.preferencesFlow.shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            replay = 1,
+        )
+
     private val weatherStateFlow = MutableStateFlow<WeatherState>(
         if (!weatherRepository.hasLocationPermission()) {
             WeatherState.NeedsPermission
         } else {
-            weatherRepository.readCachedWeather()?.toWeatherState() ?: WeatherState.Loading
+            WeatherState.Loading
         },
     )
-    private val nextAlarmFlow = MutableStateFlow(readNextAlarmFormatted())
-    private val hasNotificationAccessFlow = MutableStateFlow(
-        VeilNotificationListener.hasNotificationAccess(appContext),
-    )
+    private val nextAlarmFlow = MutableStateFlow<String?>(null)
+    private val hasNotificationAccessFlow = MutableStateFlow(false)
+    private val isDefaultHomeAppFlow = MutableStateFlow(false)
     private val hasContactsPermissionFlow = MutableStateFlow(
         contactsRepository.hasContactsPermission(),
     )
@@ -262,9 +271,7 @@ class LauncherViewModel(
         placesAutocompleteRepository.hasLocationPermission(),
     )
     private val deviceContactsFlow = MutableStateFlow<List<DeviceContact>>(emptyList())
-    private val healthMetricsFlow = MutableStateFlow(
-        HealthMetricsSnapshot(availability = healthConnectRepository.getAvailability()),
-    )
+    private val healthMetricsFlow = MutableStateFlow(HealthMetricsSnapshot())
     private val placePredictionsFlow = MutableStateFlow<List<PlacePredictionItem>>(emptyList())
     private val interactionStateFlow = MutableStateFlow(InteractionState())
     private val installedIconPacksFlow = MutableStateFlow<List<IconPackInfo>>(emptyList())
@@ -284,7 +291,7 @@ class LauncherViewModel(
 
     private val contactBubblesBundleFlow: Flow<ContactBubblesBundle> = combine(
         quickReplyDataFlow,
-        prefsRepository.preferencesFlow
+        sharedPreferencesFlow
             .map { prefs ->
                 ContactBubblePrefsSlice(
                     quickReplyBubblesEnabled = prefs.quickReplyBubblesEnabled,
@@ -413,7 +420,7 @@ class LauncherViewModel(
             contactBubbles = contactBubbles,
             pinnedContactThreadsByKey = pinnedContactThreadsByKey,
         )
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     private val installedAppsFlow = appsRepository.observeInstalledApps()
         .distinctUntilChanged()
@@ -421,7 +428,7 @@ class LauncherViewModel(
 
     private val labeledAppsFlow: StateFlow<List<AppItem>> = combine(
         installedAppsFlow,
-        prefsRepository.preferencesFlow
+        sharedPreferencesFlow
             .map { it.customAppLabels }
             .distinctUntilChanged(),
     ) { rawApps, customAppLabels ->
@@ -438,6 +445,7 @@ class LauncherViewModel(
         )
     }
         .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
     private val nativeSessionFlow: StateFlow<NativeSessionSnapshot> = mediaPlaybackRepository.observeNativeSession()
@@ -446,8 +454,8 @@ class LauncherViewModel(
 
     private val appPackIconsFlow: StateFlow<Map<String, ImageBitmap>> = combine(
         installedAppsFlow,
-        prefsRepository.preferencesFlow.map { it.iconPackPackage }.distinctUntilChanged(),
-        prefsRepository.preferencesFlow.map { it.customAppIcons }.distinctUntilChanged(),
+        sharedPreferencesFlow.map { it.iconPackPackage }.distinctUntilChanged(),
+        sharedPreferencesFlow.map { it.customAppIcons }.distinctUntilChanged(),
     ) { apps, packPkg, customAppIcons ->
         val base = if (packPkg.isNullOrBlank() || apps.isEmpty()) {
             emptyMap()
@@ -472,7 +480,7 @@ class LauncherViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyMap())
 
     private val folderPackIconsFlow: StateFlow<Map<String, ImageBitmap>> =
-        prefsRepository.preferencesFlow
+        sharedPreferencesFlow
             .map { prefs ->
                 prefs.folders.mapNotNull { folder ->
                     val pkg = folder.iconPackPackage
@@ -526,7 +534,7 @@ class LauncherViewModel(
         }
     }.distinctUntilChanged()
 
-    private val wallpaperLuminanceSampler = WallpaperLuminanceSampler(appContext)
+    val wallpaperLuminanceSampler = WallpaperLuminanceSampler(appContext)
     private val adaptiveWallpaperLuminanceFlow = MutableStateFlow(
         wallpaperLuminanceSampler.sampleTopCenterLuminance(),
     )
@@ -535,23 +543,27 @@ class LauncherViewModel(
     private val adaptiveSystemContrastFlow: Flow<AdaptiveContrastState> = callbackFlow {
         val handler = Handler(Looper.getMainLooper())
         val resolver = appContext.contentResolver
-        fun emitSnapshot() {
-            val state = readAdaptiveContrastState(
-                context = appContext,
-                config = appContext.resources.configuration,
-                adaptiveNightContrastEnabled = true,
-                wallpaperLuminance = adaptiveWallpaperLuminanceFlow.value,
-            )
-            trySend(state)
+        var emitJob: Job? = null
+        fun emitSnapshotAsync() {
+            emitJob?.cancel()
+            emitJob = launch(Dispatchers.IO) {
+                val state = readAdaptiveContrastState(
+                    context = appContext,
+                    config = appContext.resources.configuration,
+                    adaptiveNightContrastEnabled = true,
+                    wallpaperLuminance = adaptiveWallpaperLuminanceFlow.value,
+                )
+                trySend(state)
+            }
         }
 
         val observer = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
-                emitSnapshot()
+                emitSnapshotAsync()
             }
 
             override fun onChange(selfChange: Boolean, uri: Uri?) {
-                emitSnapshot()
+                emitSnapshotAsync()
             }
         }
         listOfNotNull(
@@ -580,7 +592,7 @@ class LauncherViewModel(
             override fun onDisplayAdded(displayId: Int) = Unit
             override fun onDisplayRemoved(displayId: Int) = Unit
             override fun onDisplayChanged(displayId: Int) {
-                if (displayId == Display.DEFAULT_DISPLAY) emitSnapshot()
+                if (displayId == Display.DEFAULT_DISPLAY) emitSnapshotAsync()
             }
         }
         runCatching { displayManager?.registerDisplayListener(displayListener, handler) }
@@ -590,7 +602,7 @@ class LauncherViewModel(
                 if (intent?.action == Intent.ACTION_WALLPAPER_CHANGED) {
                     refreshAdaptiveWallpaperLuminance()
                 }
-                emitSnapshot()
+                emitSnapshotAsync()
             }
         }
         runCatching {
@@ -611,7 +623,7 @@ class LauncherViewModel(
             val l = WallpaperManager.OnColorsChangedListener { _, which ->
                 if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
                     refreshAdaptiveWallpaperLuminance()
-                    emitSnapshot()
+                    emitSnapshotAsync()
                 }
             }
             val registered = runCatching {
@@ -624,12 +636,13 @@ class LauncherViewModel(
 
         val tickJob = launch {
             combine(adaptiveSystemTickFlow, adaptiveWallpaperLuminanceFlow) { _, _ -> Unit }
-                .collect { emitSnapshot() }
+                .collect { emitSnapshotAsync() }
         }
 
-        emitSnapshot()
+        emitSnapshotAsync()
 
         awaitClose {
+            emitJob?.cancel()
             tickJob.cancel()
             runCatching { resolver.unregisterContentObserver(observer) }
             runCatching { displayManager?.unregisterDisplayListener(displayListener) }
@@ -638,11 +651,13 @@ class LauncherViewModel(
                 runCatching { wallpaperManager.removeOnColorsChangedListener(colorsListener) }
             }
         }
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     private val alarmChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            nextAlarmFlow.value = readNextAlarmFormatted()
+            viewModelScope.launch(Dispatchers.IO) {
+                nextAlarmFlow.value = readNextAlarmFormatted()
+            }
         }
     }
 
@@ -651,7 +666,7 @@ class LauncherViewModel(
         batteryFlow,
         weatherStateFlow,
         labeledAppsFlow,
-        prefsRepository.preferencesFlow,
+        sharedPreferencesFlow,
         interactionStateFlow,
         nativeSessionFlow,
         installedIconPacksFlow,
@@ -665,6 +680,7 @@ class LauncherViewModel(
         healthMetricsFlow,
         placePredictionsFlow,
         hasLocationPermissionFlow,
+        isDefaultHomeAppFlow,
     ) { values ->
         val clock = values[0] as ClockSnapshot
         val battery = values[1] as BatterySnapshot
@@ -689,6 +705,7 @@ class LauncherViewModel(
         @Suppress("UNCHECKED_CAST")
         val placePredictions = values[16] as List<PlacePredictionItem>
         val hasLocationPermission = values[17] as Boolean
+        val isDefaultHomeApp = values[18] as Boolean
         val sliderPercent = rawAdaptive.brightnessPercent
         val thresholdPercent = 16
         val isPerceptualLowBrightness = sliderPercent < thresholdPercent
@@ -889,7 +906,7 @@ class LauncherViewModel(
             unreadMessagesByBadgeKey = unreadMessages,
             hasNotificationListenerAccess = hasNotificationAccess,
             isNotificationAccessPromptDismissed = ui.isNotificationAccessPromptDismissed,
-            isDefaultHomeApp = badgeObserver.isDefaultLauncher(),
+            isDefaultHomeApp = isDefaultHomeApp,
             primaryButtonApp = primaryApp,
             doubleTapButtonApp = doubleTapApp,
             secondaryButtonApp = secondaryApp,
@@ -936,7 +953,7 @@ class LauncherViewModel(
             isBedtimeSpotifySettingsOpen = ui.isBedtimeSpotifySettingsOpen,
             statusMessage = ui.statusMessage,
         )
-    }.distinctUntilChanged().stateIn(
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = currentClockSnapshot().let { snap ->
@@ -947,23 +964,31 @@ class LauncherViewModel(
                 weekdayFullText = snap.weekdayFullText,
                 shortDateText = snap.shortDateText,
                 ordinalDateText = snap.ordinalDateText,
-                nextAlarmText = nextAlarmFlow.value,
-                isDefaultHomeApp = badgeObserver.isDefaultLauncher(),
+                nextAlarmText = null,
+                isDefaultHomeApp = false,
             )
         },
     )
 
     init {
-        runCatching {
-            appContext.registerReceiver(
-                alarmChangeReceiver,
-                IntentFilter(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED),
-            )
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                appContext.registerReceiver(
+                    alarmChangeReceiver,
+                    IntentFilter(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED),
+                )
+            }
+            nextAlarmFlow.value = readNextAlarmFormatted()
+            isDefaultHomeAppFlow.value = badgeObserver.isDefaultLauncher()
+            hasNotificationAccessFlow.value = VeilNotificationListener.hasNotificationAccess(appContext)
+            VeilNotificationListener.ensureBoundAndSynced(appContext)
         }
-        VeilNotificationListener.ensureBoundAndSynced(appContext)
         viewModelScope.launch {
             VeilNotificationListener.listenerConnectionTick.collect {
-                hasNotificationAccessFlow.value = VeilNotificationListener.hasNotificationAccess(appContext)
+                val granted = withContext(Dispatchers.IO) {
+                    VeilNotificationListener.hasNotificationAccess(appContext)
+                }
+                hasNotificationAccessFlow.value = granted
             }
         }
         viewModelScope.launch {
@@ -979,7 +1004,7 @@ class LauncherViewModel(
         }
         viewModelScope.launch {
             combine(
-                prefsRepository.preferencesFlow.map { it.showSystemBars }.distinctUntilChanged(),
+                sharedPreferencesFlow.map { it.showSystemBars }.distinctUntilChanged(),
                 interactionStateFlow.map { it.shadeStage > 0 }.distinctUntilChanged(),
             ) { showBars, shadeOpen ->
                 hasLoadedPreferences = true
@@ -989,7 +1014,7 @@ class LauncherViewModel(
             }
         }
         viewModelScope.launch {
-            prefsRepository.preferencesFlow
+            sharedPreferencesFlow
                 .map { it.homeWallpaperSpec.updatedAtMs }
                 .distinctUntilChanged()
                 .collect {
@@ -1101,17 +1126,17 @@ class LauncherViewModel(
         }
         refreshAdaptiveContrast()
         checkSolarWindowShuffle()
-        if (weatherRepository.hasLocationPermission()) {
-            val cached = weatherRepository.readCachedWeather()
-            if (cached != null && weatherStateFlow.value !is WeatherState.Loaded) {
-                weatherStateFlow.value = cached.toWeatherState()
-            }
-            if (weatherRepository.isCachedWeatherStaleOrFromPreviousBoot(WEATHER_REFRESH_INTERVAL_MS)) {
-                refreshWeather(silentIfLoaded = cached != null)
-            } else if (cached != null) {
-                val ageMs = (System.currentTimeMillis() - cached.fetchedAtWallMs).coerceAtLeast(0L)
-                lastWeatherFetchElapsedMs = (SystemClock.elapsedRealtime() - ageMs).coerceAtLeast(1L)
-                viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (weatherRepository.hasLocationPermission()) {
+                val cached = weatherRepository.readCachedWeather()
+                if (cached != null && weatherStateFlow.value !is WeatherState.Loaded) {
+                    weatherStateFlow.value = cached.toWeatherState()
+                }
+                if (weatherRepository.isCachedWeatherStaleOrFromPreviousBoot(WEATHER_REFRESH_INTERVAL_MS)) {
+                    refreshWeather(silentIfLoaded = cached != null)
+                } else if (cached != null) {
+                    val ageMs = (System.currentTimeMillis() - cached.fetchedAtWallMs).coerceAtLeast(0L)
+                    lastWeatherFetchElapsedMs = (SystemClock.elapsedRealtime() - ageMs).coerceAtLeast(1L)
                     syncDynamicWallpaperWithWeather(cached.toWeatherState())
                 }
             }
@@ -1123,7 +1148,7 @@ class LauncherViewModel(
         viewModelScope.launch {
             combine(
                 interactionStateFlow.map { (it.isDrawerOpen || it.isQuickSearchOpen) to it.drawerSearchQuery }.distinctUntilChanged(),
-                prefsRepository.preferencesFlow.map { it.googlePlacesApiKey to it.placesUseLocationBias }.distinctUntilChanged(),
+                sharedPreferencesFlow.map { it.googlePlacesApiKey to it.placesUseLocationBias }.distinctUntilChanged(),
                 hasLocationPermissionFlow,
             ) { (isOpen, query), (apiKey, useLocationBias), hasLocationPerm ->
                 listOf(isOpen, query, apiKey, useLocationBias && hasLocationPerm)
@@ -1177,7 +1202,9 @@ class LauncherViewModel(
     }
 
     fun refreshAdaptiveContrast() {
-        VeilNotificationListener.refreshActiveNotifications()
+        viewModelScope.launch(Dispatchers.IO) {
+            VeilNotificationListener.refreshActiveNotifications()
+        }
         adaptiveSystemTickFlow.update { it + 1 }
         refreshAdaptiveWallpaperLuminance()
     }
@@ -1202,19 +1229,21 @@ class LauncherViewModel(
     }
 
     fun refreshNotificationListenerStatus() {
-        val granted = VeilNotificationListener.hasNotificationAccess(appContext)
-        hasNotificationAccessFlow.value = granted
-        if (granted) {
-            VeilNotificationListener.ensureBoundAndSynced(appContext)
-            interactionStateFlow.update {
-                if (it.isNotificationAccessPromptDismissed) {
-                    it.copy(isNotificationAccessPromptDismissed = false)
-                } else {
-                    it
+        viewModelScope.launch(Dispatchers.IO) {
+            val granted = VeilNotificationListener.hasNotificationAccess(appContext)
+            hasNotificationAccessFlow.value = granted
+            if (granted) {
+                VeilNotificationListener.ensureBoundAndSynced(appContext)
+                interactionStateFlow.update {
+                    if (it.isNotificationAccessPromptDismissed) {
+                        it.copy(isNotificationAccessPromptDismissed = false)
+                    } else {
+                        it
+                    }
                 }
             }
+            mediaPlaybackRepository.refreshSessions()
         }
-        mediaPlaybackRepository.refreshSessions()
     }
 
     fun dismissNotificationAccessPrompt() {
@@ -1239,13 +1268,13 @@ class LauncherViewModel(
     }
 
     fun refreshNextAlarm() {
-        val prefs = uiState.value.preferences
-        if (prefs.wakeUpAlarmEnabled && !WakeUpAlarmScheduler.canScheduleExactAlarms(appContext)) {
-            viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            val prefs = uiState.value.preferences
+            if (prefs.wakeUpAlarmEnabled && !WakeUpAlarmScheduler.canScheduleExactAlarms(appContext)) {
                 prefsRepository.setWakeUpAlarmEnabled(false)
             }
+            nextAlarmFlow.value = readNextAlarmFormatted()
         }
-        nextAlarmFlow.value = readNextAlarmFormatted()
     }
 
     private fun readNextAlarmFormatted(): String? {
@@ -1318,7 +1347,7 @@ class LauncherViewModel(
     }
 
     private suspend fun syncDynamicWallpaperWithWeather(loaded: WeatherState.Loaded) {
-        val currentPrefs = prefsRepository.preferencesFlow.first()
+        val currentPrefs = sharedPreferencesFlow.first()
         val currentHome = currentPrefs.homeWallpaperSpec
         val currentLock = currentPrefs.lockWallpaperSpec
         val scoredHub = WallpaperBrightnessScorer.ensureCachedScores(currentPrefs.wallpaperHubState)
@@ -1548,6 +1577,9 @@ class LauncherViewModel(
     }
 
     fun onLauncherResumed() {
+        viewModelScope.launch(Dispatchers.IO) {
+            isDefaultHomeAppFlow.value = badgeObserver.isDefaultLauncher()
+        }
         mediaPlaybackRepository.refreshSessions()
         val snap = nativeSessionFlow.value
         val isAutoOpenPlaying = snap.hasBoundController &&
@@ -2179,7 +2211,7 @@ class LauncherViewModel(
 
     private fun checkSolarWindowShuffle() {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val scoredHub = WallpaperBrightnessScorer.ensureCachedScores(prefs.wallpaperHubState)
             val rotated = WallpaperShuffleResolver.rotateIfSolarWindowChanged(
@@ -2213,7 +2245,7 @@ class LauncherViewModel(
     fun setDayNightSplitPercent(dayPercent: Int) {
         val clamped = WallpaperShuffleResolver.clampDaySplitPercent(dayPercent)
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val currentHub = prefs.wallpaperHubState
             if (currentHub.dayNightSplitPercent == clamped) return@launch
             prefsRepository.setWallpaperHubState(
@@ -2225,7 +2257,7 @@ class LauncherViewModel(
     fun setTwilightOffsetMinutes(offsetMinutes: Int) {
         val safeOffset = com.example.model.TwilightScheduleResolver.sanitizeOffsetMinutes(offsetMinutes)
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val currentHub = prefs.wallpaperHubState
             if (currentHub.twilightOffsetMinutes == safeOffset) return@launch
             prefsRepository.setWallpaperHubState(
@@ -2238,7 +2270,7 @@ class LauncherViewModel(
         if (uris.isEmpty()) return
         viewModelScope.launch {
             interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val baseHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
             if (uris.size == 1) {
@@ -2325,7 +2357,7 @@ class LauncherViewModel(
         if (uris.isEmpty()) return
         viewModelScope.launch {
             interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = WallpaperBrightnessScorer
                 .ensureCachedScores(prefs.wallpaperHubState)
@@ -2410,7 +2442,7 @@ class LauncherViewModel(
 
     fun removePhotoFromCollection(index: Int) {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = prefs.wallpaperHubState
             if (index !in currentHub.photoPoolPaths.indices) return@launch
@@ -2482,7 +2514,7 @@ class LauncherViewModel(
 
     fun selectPhotoFromCollection(index: Int) {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
             if (index !in currentHub.photoPoolPaths.indices) return@launch
@@ -2506,7 +2538,7 @@ class LauncherViewModel(
 
     fun shufflePhotoCollection() {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = WallpaperBrightnessScorer.ensureCachedScores(prefs.wallpaperHubState)
             if (currentHub.photoPoolPaths.isEmpty()) return@launch
@@ -2529,7 +2561,7 @@ class LauncherViewModel(
 
     fun selectSavedPhotos() {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = WallpaperBrightnessScorer
                 .ensureCachedScores(prefs.wallpaperHubState)
@@ -2559,7 +2591,7 @@ class LauncherViewModel(
 
     fun applyActiveSavedPhotoAsStaticDraft() {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
             val activePath = currentHub.activePhotoPath() ?: return@launch
@@ -2580,7 +2612,7 @@ class LauncherViewModel(
 
     fun clearSavedUploadedPhotos() {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = prefs.wallpaperHubState
             val removedPaths = currentHub.photoPoolPaths.toSet()
@@ -2618,7 +2650,7 @@ class LauncherViewModel(
         if (uris.isEmpty()) return
         viewModelScope.launch {
             interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val baseHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
             if (uris.size == 1) {
@@ -2709,7 +2741,7 @@ class LauncherViewModel(
         if (uris.isEmpty()) return
         viewModelScope.launch {
             interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = WallpaperBrightnessScorer
                 .ensureCachedScores(prefs.wallpaperHubState)
@@ -2795,7 +2827,7 @@ class LauncherViewModel(
 
     fun removeVideoFromCollection(index: Int) {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = prefs.wallpaperHubState
             val existingPaths = currentHub.effectiveVideoPaths()
@@ -2870,7 +2902,7 @@ class LauncherViewModel(
 
     fun selectVideoFromCollection(index: Int) {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
             val existingPaths = currentHub.effectiveVideoPaths()
@@ -2900,7 +2932,7 @@ class LauncherViewModel(
 
     fun shuffleVideoCollection() {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = WallpaperBrightnessScorer.ensureCachedScores(prefs.wallpaperHubState)
             if (currentHub.effectiveVideoPaths().isEmpty()) return@launch
@@ -2923,7 +2955,7 @@ class LauncherViewModel(
 
     fun selectSavedVideos() {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = WallpaperBrightnessScorer
                 .ensureCachedScores(prefs.wallpaperHubState)
@@ -2959,7 +2991,7 @@ class LauncherViewModel(
 
     fun clearSavedUploadedVideos() {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = prefs.wallpaperHubState
             val removedPaths = currentHub.effectiveVideoPaths().toSet()
@@ -3057,7 +3089,7 @@ class LauncherViewModel(
 
     fun advanceWallpaperShuffleNext() {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val scoredHub = WallpaperBrightnessScorer.ensureCachedScores(prefs.wallpaperHubState)
             val nextHub = WallpaperShuffleResolver.advanceNext(
@@ -3078,7 +3110,7 @@ class LauncherViewModel(
 
     fun cyclePreviewWeatherMode() {
         viewModelScope.launch {
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val nextMode = com.example.model.DynamicPreviewWeatherMode.next(
                 prefs.wallpaperHubState.previewWeatherMode,
             )
@@ -3108,7 +3140,7 @@ class LauncherViewModel(
     fun applyStudioStaticPhoto(config: SeasonalWallpaperConfig) {
         viewModelScope.launch {
             interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = prefs.wallpaperHubState.withSunTimesFromWeather(weather)
             val resolvedPhotoPath = withContext(Dispatchers.IO) {
@@ -3193,7 +3225,7 @@ class LauncherViewModel(
     fun addStudioStaticPhotoToShuffle(config: SeasonalWallpaperConfig) {
         viewModelScope.launch {
             interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = WallpaperBrightnessScorer
                 .ensureCachedScores(prefs.wallpaperHubState)
@@ -3302,7 +3334,7 @@ class LauncherViewModel(
     ) {
         viewModelScope.launch {
             interactionStateFlow.update { it.copy(isWallpaperBusy = true) }
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val updatedHub = prefs.wallpaperHubState
                 .withSunTimesFromWeather(weather)
@@ -3367,7 +3399,7 @@ class LauncherViewModel(
                 return@launch
             }
 
-            val prefs = prefsRepository.preferencesFlow.first()
+            val prefs = sharedPreferencesFlow.first()
             val weather = weatherStateFlow.value
             val currentHub = WallpaperBrightnessScorer
                 .ensureCachedScores(prefs.wallpaperHubState)
@@ -4227,30 +4259,32 @@ class LauncherViewModel(
     }
 
     private fun applySystemWideStatusBarPolicy(showStatusBar: Boolean) {
-        val hideSystemWide = !showStatusBar
-        val targetBlacklist = if (hideSystemWide) STATUS_BAR_ICON_BLACKLIST else ""
-        val targetPolicy = if (hideSystemWide) "immersive.status=*" else ""
-        try {
-            val currentBlacklist = Settings.Secure.getString(appContext.contentResolver, "icon_blacklist").orEmpty()
-            if (currentBlacklist != targetBlacklist) {
-                Settings.Secure.putString(
-                    appContext.contentResolver,
-                    "icon_blacklist",
-                    targetBlacklist,
-                )
-            }
-            runCatching {
-                val currentPolicy = Settings.Global.getString(appContext.contentResolver, "policy_control").orEmpty()
-                if (currentPolicy != targetPolicy) {
-                    Settings.Global.putString(
+        viewModelScope.launch(Dispatchers.IO) {
+            val hideSystemWide = !showStatusBar
+            val targetBlacklist = if (hideSystemWide) STATUS_BAR_ICON_BLACKLIST else ""
+            val targetPolicy = if (hideSystemWide) "immersive.status=*" else ""
+            try {
+                val currentBlacklist = Settings.Secure.getString(appContext.contentResolver, "icon_blacklist").orEmpty()
+                if (currentBlacklist != targetBlacklist) {
+                    Settings.Secure.putString(
                         appContext.contentResolver,
-                        "policy_control",
-                        targetPolicy,
+                        "icon_blacklist",
+                        targetBlacklist,
                     )
                 }
+                runCatching {
+                    val currentPolicy = Settings.Global.getString(appContext.contentResolver, "policy_control").orEmpty()
+                    if (currentPolicy != targetPolicy) {
+                        Settings.Global.putString(
+                            appContext.contentResolver,
+                            "policy_control",
+                            targetPolicy,
+                        )
+                    }
+                }
+            } catch (_: SecurityException) {
+                // WRITE_SECURE_SETTINGS not granted; in-app WindowInsetsControllerCompat still applies.
             }
-        } catch (_: SecurityException) {
-            // WRITE_SECURE_SETTINGS not granted; in-app WindowInsetsControllerCompat still applies.
         }
     }
 
@@ -4762,10 +4796,11 @@ class LauncherViewModel(
     }
 
     fun refreshHealthMetrics() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            val availability = healthConnectRepository.getAvailability()
             healthMetricsFlow.update { current ->
                 current.copy(
-                    availability = healthConnectRepository.getAvailability(),
+                    availability = availability,
                     isLoading = true,
                 )
             }
@@ -4773,7 +4808,7 @@ class LauncherViewModel(
                 healthConnectRepository.readTodayMetrics()
             }.getOrElse {
                 HealthMetricsSnapshot(
-                    availability = healthConnectRepository.getAvailability(),
+                    availability = availability,
                     lastUpdatedMs = System.currentTimeMillis(),
                 )
             }

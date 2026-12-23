@@ -56,9 +56,11 @@ import com.example.ui.theme.VeilThemePresets
 import com.example.ui.theme.VeilThemeSpec
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -74,39 +76,59 @@ class LauncherPreferencesRepository(
         const val CURRENT_SCHEMA_VERSION = 18
     }
 
-    private val moshi: Moshi = Moshi.Builder().build()
-    private val stringListAdapter = moshi.adapter<List<String>>(
-        Types.newParameterizedType(List::class.java, String::class.java),
-    )
-    private val stringMapAdapter = moshi.adapter<Map<String, String>>(
-        Types.newParameterizedType(Map::class.java, String::class.java, String::class.java),
-    )
-    private val customAppIconMapAdapter = moshi.adapter<Map<String, CustomAppIconOverride>>(
-        Types.newParameterizedType(Map::class.java, String::class.java, CustomAppIconOverride::class.java),
-    )
-    private val folderListAdapter = moshi.adapter<List<AppFolder>>(
-        Types.newParameterizedType(List::class.java, AppFolder::class.java),
-    )
-    private val widgetListAdapter = moshi.adapter<List<WidgetSlotConfig>>(
-        Types.newParameterizedType(List::class.java, WidgetSlotConfig::class.java),
-    )
-    private val stackedPageListAdapter = moshi.adapter<List<StackedWidgetPage>>(
-        Types.newParameterizedType(List::class.java, StackedWidgetPage::class.java),
-    )
-    private val homePositionMapAdapter = moshi.adapter<Map<String, HomeItemPosition>>(
-        Types.newParameterizedType(Map::class.java, String::class.java, HomeItemPosition::class.java),
-    )
-    private val wallpaperSlotAdapter = moshi.adapter(WallpaperSlotSpec::class.java)
-    private val wallpaperHubStateAdapter = moshi.adapter(WallpaperHubState::class.java)
-    private val spotifySleepPlaylistListAdapter = moshi.adapter<List<SpotifySleepPlaylist>>(
-        Types.newParameterizedType(List::class.java, SpotifySleepPlaylist::class.java),
-    )
-    private val veilThemeListAdapter = moshi.adapter<List<VeilThemeSpec>>(
-        Types.newParameterizedType(List::class.java, VeilThemeSpec::class.java),
-    )
-    private val veilMasterThemeEditsAdapter = moshi.adapter(VeilMasterThemeEdits::class.java)
-    private val backTapCalibrationProfileAdapter = moshi.adapter(com.example.model.BackTapCalibrationProfile::class.java)
-    private val backupAdapter = moshi.adapter(LauncherBackupSnapshot::class.java).indent("  ")
+    private val moshi: Moshi by lazy { Moshi.Builder().build() }
+    private val stringListAdapter by lazy {
+        moshi.adapter<List<String>>(
+            Types.newParameterizedType(List::class.java, String::class.java),
+        )
+    }
+    private val stringMapAdapter by lazy {
+        moshi.adapter<Map<String, String>>(
+            Types.newParameterizedType(Map::class.java, String::class.java, String::class.java),
+        )
+    }
+    private val customAppIconMapAdapter by lazy {
+        moshi.adapter<Map<String, CustomAppIconOverride>>(
+            Types.newParameterizedType(Map::class.java, String::class.java, CustomAppIconOverride::class.java),
+        )
+    }
+    private val folderListAdapter by lazy {
+        moshi.adapter<List<AppFolder>>(
+            Types.newParameterizedType(List::class.java, AppFolder::class.java),
+        )
+    }
+    private val widgetListAdapter by lazy {
+        moshi.adapter<List<WidgetSlotConfig>>(
+            Types.newParameterizedType(List::class.java, WidgetSlotConfig::class.java),
+        )
+    }
+    private val stackedPageListAdapter by lazy {
+        moshi.adapter<List<StackedWidgetPage>>(
+            Types.newParameterizedType(List::class.java, StackedWidgetPage::class.java),
+        )
+    }
+    private val homePositionMapAdapter by lazy {
+        moshi.adapter<Map<String, HomeItemPosition>>(
+            Types.newParameterizedType(Map::class.java, String::class.java, HomeItemPosition::class.java),
+        )
+    }
+    private val wallpaperSlotAdapter by lazy { moshi.adapter(WallpaperSlotSpec::class.java) }
+    private val wallpaperHubStateAdapter by lazy { moshi.adapter(WallpaperHubState::class.java) }
+    private val spotifySleepPlaylistListAdapter by lazy {
+        moshi.adapter<List<SpotifySleepPlaylist>>(
+            Types.newParameterizedType(List::class.java, SpotifySleepPlaylist::class.java),
+        )
+    }
+    private val veilThemeListAdapter by lazy {
+        moshi.adapter<List<VeilThemeSpec>>(
+            Types.newParameterizedType(List::class.java, VeilThemeSpec::class.java),
+        )
+    }
+    private val veilMasterThemeEditsAdapter by lazy { moshi.adapter(VeilMasterThemeEdits::class.java) }
+    private val backTapCalibrationProfileAdapter by lazy {
+        moshi.adapter(com.example.model.BackTapCalibrationProfile::class.java)
+    }
+    private val backupAdapter by lazy { moshi.adapter(LauncherBackupSnapshot::class.java).indent("  ") }
 
     private object Keys {
         val SCHEMA_VERSION = intPreferencesKey("schema_version")
@@ -577,7 +599,7 @@ class LauncherPreferencesRepository(
                 runCatching { veilMasterThemeEditsAdapter.fromJson(json) }.getOrNull()
             }?.takeIf { it.hasAnyEdit },
         )
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     suspend fun seedDefaultsIfNeeded(installedApps: List<AppItem>) {
         if (installedApps.isEmpty()) return
