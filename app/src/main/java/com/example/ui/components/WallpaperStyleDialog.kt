@@ -636,6 +636,7 @@ private fun WallpaperApplyDraftBody(
                 WallpaperSpecCanvas(
                     spec = previewSpec,
                     isPlaying = true,
+                    maxDecodeDimensionPx = 768,
                     hubState = hubState,
                     weatherState = weatherState,
                     modifier = Modifier.fillMaxSize(),

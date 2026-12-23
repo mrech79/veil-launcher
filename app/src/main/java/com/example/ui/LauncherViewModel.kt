@@ -1187,15 +1187,19 @@ class LauncherViewModel(
     }
 
     fun onTrimMemory(level: Int) {
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
-        ) {
-            WallpaperMediaManager.clearThumbnailCache()
+        @Suppress("DEPRECATION")
+        val shouldTrim = level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        if (shouldTrim) {
+            WallpaperMediaManager.onTrimMemory(level)
             iconPackRepository.trimMemory()
             appsRepository.trimMemory()
             contactsRepository.trimMemory()
             mediaPlaybackRepository.trimMemory()
-            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+            ) {
                 wallpaperLuminanceSampler.trimMemory()
             }
         }
@@ -1220,7 +1224,7 @@ class LauncherViewModel(
     override fun onCleared() {
         runCatching { appContext.unregisterReceiver(alarmChangeReceiver) }
         wallpaperLuminanceSampler.release()
-        WallpaperMediaManager.clearThumbnailCache()
+        WallpaperMediaManager.clearAllWallpaperCaches()
         iconPackRepository.trimMemory()
         appsRepository.trimMemory()
         contactsRepository.trimMemory()

@@ -1,6 +1,5 @@
 package com.example.wallpaper
 
-import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -27,6 +27,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -92,36 +93,79 @@ fun WallpaperSpecCanvas(
     when (spec.kind) {
         WallpaperKind.PHOTO -> {
             val isForegroundInteractive by rememberIsForegroundInteractive()
-            var photoBitmap by remember { mutableStateOf<Bitmap?>(null) }
-            LaunchedEffect(spec.mediaPath, spec.updatedAtMs, maxDecodeDimensionPx, isForegroundInteractive) {
+            val trimGeneration by WallpaperMediaManager.memoryTrimGeneration.collectAsState()
+            var photoHandle by remember { mutableStateOf<ManagedWallpaperBitmap?>(null) }
+            var photoImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+            LaunchedEffect(
+                spec.mediaPath,
+                spec.fitMode,
+                spec.updatedAtMs,
+                maxDecodeDimensionPx,
+                isForegroundInteractive,
+                trimGeneration,
+            ) {
                 if (!isForegroundInteractive) {
-                    val prev = photoBitmap
-                    photoBitmap = null
-                    if (prev != null && !prev.isRecycled) {
-                        prev.recycle()
+                    val prev = photoHandle
+                    photoHandle = null
+                    photoImageBitmap = null
+                    if (prev != null) {
+                        // Drop reference immediately; wait two frames before recycling so any queued
+                        // RenderThread frame finishes cleanly before native pixel memory is freed.
+                        try {
+                            withFrameNanos {}
+                            withFrameNanos {}
+                            WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = true)
+                        } finally {
+                            WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
+                        }
                     }
                     return@LaunchedEffect
                 }
-                val decoded = withContext(Dispatchers.IO) {
-                    val path = spec.mediaPath ?: return@withContext null
-                    WallpaperMediaManager.decodeDisplayWallpaperBitmap(
-                        context = context,
-                        path = path,
-                        maxDimOverridePx = maxDecodeDimensionPx ?: 0,
-                    )
-                }
-                val prev = photoBitmap
-                photoBitmap = decoded
-                if (prev != null && prev !== decoded && !prev.isRecycled) {
-                    prev.recycle()
+                val path = spec.mediaPath
+                var acquired: ManagedWallpaperBitmap? = null
+                try {
+                    acquired = if (path != null) {
+                        withContext(Dispatchers.IO) {
+                            WallpaperMediaManager.acquireDisplayWallpaperBitmap(
+                                context = context,
+                                path = path,
+                                maxDimOverridePx = maxDecodeDimensionPx ?: 0,
+                                fitMode = spec.fitMode,
+                            )
+                        }
+                    } else {
+                        null
+                    }
+                    val nextHandle = acquired
+                    val prev = photoHandle
+                    photoHandle = nextHandle
+                    photoImageBitmap = nextHandle?.bitmap?.takeIf { !it.isRecycled }?.asImageBitmap()
+                    acquired = null
+                    if (nextHandle != null) {
+                        WallpaperMediaManager.commitActiveWallpaperBitmap(nextHandle)
+                    }
+                    if (prev != null && prev.bitmap !== nextHandle?.bitmap) {
+                        try {
+                            withFrameNanos {}
+                            withFrameNanos {}
+                            WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = true)
+                        } finally {
+                            WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
+                        }
+                    } else if (prev != null && prev !== nextHandle) {
+                        WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
+                    }
+                } finally {
+                    acquired?.let { WallpaperMediaManager.releaseWallpaperBitmap(it, safeToRecycle = true) }
                 }
             }
             DisposableEffect(Unit) {
                 onDispose {
-                    val prev = photoBitmap
-                    photoBitmap = null
-                    if (prev != null && !prev.isRecycled) {
-                        prev.recycle()
+                    val prev = photoHandle
+                    photoHandle = null
+                    photoImageBitmap = null
+                    if (prev != null) {
+                        WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
                     }
                 }
             }
@@ -130,10 +174,11 @@ fun WallpaperSpecCanvas(
                     .fillMaxSize()
                     .background(Color(0xFF05070C)),
             ) {
-                val bmp = photoBitmap
-                if (bmp != null && !bmp.isRecycled) {
+                val img = photoImageBitmap
+                val bmp = photoHandle?.bitmap
+                if (img != null && bmp != null && !bmp.isRecycled) {
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = img,
                         contentDescription = spec.displayName,
                         contentScale = contentScale,
                         modifier = Modifier.fillMaxSize(),
@@ -423,42 +468,79 @@ fun SeasonalLiveCanvas(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isForegroundInteractive by rememberIsForegroundInteractive()
-    var bgBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var bgTopLuminance by remember(config.backgroundPhotoPath, maxDecodeDimensionPx) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(config.backgroundPhotoPath, maxDecodeDimensionPx, isForegroundInteractive) {
+    val trimGeneration by WallpaperMediaManager.memoryTrimGeneration.collectAsState()
+    var bgHandle by remember { mutableStateOf<ManagedWallpaperBitmap?>(null) }
+    var bgTopLuminance by remember(config.backgroundPhotoPath, config.fitMode, maxDecodeDimensionPx) {
+        mutableStateOf<Float?>(null)
+    }
+    LaunchedEffect(
+        config.backgroundPhotoPath,
+        config.fitMode,
+        maxDecodeDimensionPx,
+        isForegroundInteractive,
+        trimGeneration,
+    ) {
         if (!isForegroundInteractive) {
-            val prev = bgBitmap
-            bgBitmap = null
-            if (prev != null && !prev.isRecycled) {
-                prev.recycle()
+            val prev = bgHandle
+            bgHandle = null
+            if (prev != null) {
+                try {
+                    withFrameNanos {}
+                    withFrameNanos {}
+                    WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = true)
+                } finally {
+                    WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
+                }
             }
             return@LaunchedEffect
         }
-        val (decoded, topLuma) = withContext(Dispatchers.IO) {
-            val path = config.backgroundPhotoPath ?: return@withContext null to null
-            val bmp = WallpaperMediaManager.decodeDisplayWallpaperBitmap(
-                context = context,
-                path = path,
-                maxDimOverridePx = maxDecodeDimensionPx ?: 0,
-            )
-            val luma = bmp?.let { WallpaperBrightnessScorer.computeTopRegionLuminance(it) }
-            bmp to luma
-        }
-        val prev = bgBitmap
-        bgBitmap = decoded
-        bgTopLuminance = topLuma
-        if (prev != null && prev !== decoded && !prev.isRecycled) {
-            prev.recycle()
+        var acquired: ManagedWallpaperBitmap? = null
+        try {
+            val (decodedHandle, topLuma) = withContext(Dispatchers.IO) {
+                val path = config.backgroundPhotoPath ?: return@withContext null to null
+                val handle = WallpaperMediaManager.acquireDisplayWallpaperBitmap(
+                    context = context,
+                    path = path,
+                    maxDimOverridePx = maxDecodeDimensionPx ?: 0,
+                    fitMode = config.fitMode,
+                )
+                val luma = handle?.bitmap?.takeIf { !it.isRecycled }?.let {
+                    WallpaperBrightnessScorer.computeTopRegionLuminance(it)
+                }
+                handle to luma
+            }
+            acquired = decodedHandle
+            val nextHandle = acquired
+            val prev = bgHandle
+            bgHandle = nextHandle
+            bgTopLuminance = topLuma
+            acquired = null
+            if (nextHandle != null) {
+                WallpaperMediaManager.commitActiveWallpaperBitmap(nextHandle)
+            }
+            if (prev != null && prev.bitmap !== nextHandle?.bitmap) {
+                try {
+                    withFrameNanos {}
+                    withFrameNanos {}
+                    WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = true)
+                } finally {
+                    WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
+                }
+            } else if (prev != null && prev !== nextHandle) {
+                WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
+            }
+        } finally {
+            acquired?.let { WallpaperMediaManager.releaseWallpaperBitmap(it, safeToRecycle = true) }
         }
     }
 
     val engine = remember { SeasonalWallpaperEngine() }
     DisposableEffect(engine) {
         onDispose {
-            val prev = bgBitmap
-            bgBitmap = null
-            if (prev != null && !prev.isRecycled) {
-                prev.recycle()
+            val prev = bgHandle
+            bgHandle = null
+            if (prev != null) {
+                WallpaperMediaManager.releaseWallpaperBitmap(prev, safeToRecycle = false)
             }
             engine.release()
         }
@@ -561,9 +643,10 @@ fun SeasonalLiveCanvas(
                 0f
             }
             drawIntoCanvas { canvas ->
+                val activeBg = bgHandle?.bitmap?.takeIf { !it.isRecycled }
                 engine.renderFrame(
                     canvas = canvas.nativeCanvas,
-                    backgroundBitmap = bgBitmap,
+                    backgroundBitmap = activeBg,
                     dtSec = dt,
                     elapsedSec = elapsedSec,
                 )

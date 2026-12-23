@@ -3,6 +3,7 @@ package com.example.service
 import android.app.KeyguardManager
 import android.app.WallpaperColors
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -48,6 +49,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.max
 
 /**
@@ -56,7 +58,32 @@ import kotlin.math.max
  */
 class VeilWallpaperService : WallpaperService() {
 
+    private val activeEngines = CopyOnWriteArrayList<VeilEngine>()
+
     override fun onCreateEngine(): Engine = VeilEngine()
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        WallpaperMediaManager.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        val isUiHidden = level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        @Suppress("DEPRECATION")
+        val isRunningLow = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        val isBackground = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        if (isUiHidden || isRunningLow || isBackground) {
+            for (engine in activeEngines) {
+                engine.onTrimMemory(level)
+            }
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        WallpaperMediaManager.clearAllWallpaperCaches()
+        for (engine in activeEngines) {
+            engine.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+        }
+    }
 
     private inner class VeilEngine : Engine() {
 
@@ -67,7 +94,7 @@ class VeilWallpaperService : WallpaperService() {
             getSystemService(Context.POWER_SERVICE) as? PowerManager
         }
         private val seasonalEngine = SeasonalWallpaperEngine()
-        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         private val renderLock = Any()
         private val loopStateLock = Any()
 
@@ -228,6 +255,10 @@ class VeilWallpaperService : WallpaperService() {
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
+            activeEngines.add(this)
+            val (nativeW, nativeH) = WallpaperMediaManager.resolveNativeScreenSize(this@VeilWallpaperService)
+            surfaceWidth = nativeW
+            surfaceHeight = nativeH
             screenInteractive = powerManager?.isInteractive != false
             isLockScreenShowing = keyguardManager?.isKeyguardLocked == true
             val thread = HandlerThread("VeilWallpaperRenderThread", Process.THREAD_PRIORITY_DISPLAY).apply {
@@ -320,6 +351,7 @@ class VeilWallpaperService : WallpaperService() {
 
         override fun onDestroy() {
             super.onDestroy()
+            activeEngines.remove(this)
             visible = false
             screenInteractive = false
             hardStopRendering()
@@ -336,6 +368,36 @@ class VeilWallpaperService : WallpaperService() {
             renderHandler = null
             renderThread = null
             runCatching { thread?.quitSafely() }
+        }
+
+        fun onTrimMemory(level: Int) {
+            @Suppress("DEPRECATION")
+            val isHiddenOrBackground = level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+            @Suppress("DEPRECATION")
+            val isRunningLow = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+            if (!isHiddenOrBackground && !isRunningLow) return
+
+            if (!visible || !isScreenCurrentlyInteractive()) {
+                hardStopRendering()
+                synchronized(renderLock) {
+                    recycleBitmaps()
+                    activeSpecKey = null
+                }
+                pendingSpecRefresh = true
+            } else if (isRunningLow) {
+                // Keep only the single actively-rendered bitmap resident under memory pressure.
+                synchronized(renderLock) {
+                    if (activeSpec.kind == WallpaperKind.PHOTO) {
+                        seasonalBgBitmap?.let { if (!it.isRecycled) it.recycle() }
+                        seasonalBgBitmap = null
+                        seasonalBgTopLuminance = null
+                    } else {
+                        staticBitmap?.let { if (!it.isRecycled) it.recycle() }
+                        staticBitmap = null
+                    }
+                }
+            }
         }
 
         private fun isScreenCurrentlyInteractive(): Boolean {
@@ -571,17 +633,19 @@ class VeilWallpaperService : WallpaperService() {
             if (spec.kind == WallpaperKind.PHOTO && spec.mediaPath != null) {
                 stopLiveSeasonalLoop()
                 releaseMediaPlayer()
+                val nextBitmap = decodeEngineWallpaperBitmap(spec.mediaPath, spec.fitMode)
+                var outgoingStatic: Bitmap?
+                var outgoingSeasonal: Bitmap?
                 synchronized(renderLock) {
-                    recycleBitmaps()
-                    staticBitmap = WallpaperMediaManager.decodeScaledBitmapFromFile(
-                        path = spec.mediaPath,
-                        maxDimPx = max(surfaceWidth, surfaceHeight),
-                        targetWidthPx = surfaceWidth,
-                        targetHeightPx = surfaceHeight,
-                        requireAlpha = false,
-                    )
+                    outgoingStatic = staticBitmap
+                    outgoingSeasonal = seasonalBgBitmap
+                    staticBitmap = nextBitmap
+                    seasonalBgBitmap = null
+                    seasonalBgTopLuminance = null
                 }
                 drawStaticCurrentSurface()
+                outgoingStatic?.let { if (it !== nextBitmap && !it.isRecycled) it.recycle() }
+                outgoingSeasonal?.let { if (it !== nextBitmap && !it.isRecycled) it.recycle() }
                 scheduleStaticDimmingRefreshIfNeeded()
                 return
             }
@@ -618,20 +682,20 @@ class VeilWallpaperService : WallpaperService() {
 
             stopLiveSeasonalLoop()
             releaseMediaPlayer()
+            val nextSeasonalBitmap = seasonal.backgroundPhotoPath?.let { path ->
+                decodeEngineWallpaperBitmap(path, seasonal.fitMode)
+            }
+            val nextTopLuminance = nextSeasonalBitmap?.let {
+                WallpaperBrightnessScorer.computeTopRegionLuminance(it)
+            }
+            var outgoingStatic: Bitmap?
+            var outgoingSeasonal: Bitmap?
             synchronized(renderLock) {
-                recycleBitmaps()
-                seasonalBgBitmap = seasonal.backgroundPhotoPath?.let { path ->
-                    WallpaperMediaManager.decodeScaledBitmapFromFile(
-                        path = path,
-                        maxDimPx = max(surfaceWidth, surfaceHeight),
-                        targetWidthPx = surfaceWidth,
-                        targetHeightPx = surfaceHeight,
-                        requireAlpha = false,
-                    )
-                }
-                seasonalBgTopLuminance = seasonalBgBitmap?.let {
-                    WallpaperBrightnessScorer.computeTopRegionLuminance(it)
-                }
+                outgoingStatic = staticBitmap
+                outgoingSeasonal = seasonalBgBitmap
+                staticBitmap = null
+                seasonalBgBitmap = nextSeasonalBitmap
+                seasonalBgTopLuminance = nextTopLuminance
                 configureEngineAdaptiveNightDimming(spec)
                 seasonalEngine.configureTopLuminance(seasonalBgTopLuminance)
                 seasonalEngine.resetSimulation(
@@ -651,6 +715,8 @@ class VeilWallpaperService : WallpaperService() {
                     drawLiveSeasonalFrame(0L)
                 }
             }
+            outgoingStatic?.let { if (it !== nextSeasonalBitmap && !it.isRecycled) it.recycle() }
+            outgoingSeasonal?.let { if (it !== nextSeasonalBitmap && !it.isRecycled) it.recycle() }
         }
 
         private fun startVideoPlayback(path: String, fitMode: String): Boolean {
@@ -674,19 +740,20 @@ class VeilWallpaperService : WallpaperService() {
                     releaseMediaPlayer()
                     val fallbackSeasonal = activeSpec.seasonalConfig
                     if (fallbackSeasonal != null) {
+                        val nextFallbackBitmap = fallbackSeasonal.backgroundPhotoPath?.let { p ->
+                            decodeEngineWallpaperBitmap(p, fallbackSeasonal.fitMode)
+                        }
+                        val nextFallbackLuma = nextFallbackBitmap?.let {
+                            WallpaperBrightnessScorer.computeTopRegionLuminance(it)
+                        }
+                        var outgoingStatic: Bitmap?
+                        var outgoingSeasonal: Bitmap?
                         synchronized(renderLock) {
-                            seasonalBgBitmap = fallbackSeasonal.backgroundPhotoPath?.let { p ->
-                                WallpaperMediaManager.decodeScaledBitmapFromFile(
-                                    path = p,
-                                    maxDimPx = max(surfaceWidth, surfaceHeight),
-                                    targetWidthPx = surfaceWidth,
-                                    targetHeightPx = surfaceHeight,
-                                    requireAlpha = false,
-                                )
-                            }
-                            seasonalBgTopLuminance = seasonalBgBitmap?.let {
-                                WallpaperBrightnessScorer.computeTopRegionLuminance(it)
-                            }
+                            outgoingStatic = staticBitmap
+                            outgoingSeasonal = seasonalBgBitmap
+                            staticBitmap = null
+                            seasonalBgBitmap = nextFallbackBitmap
+                            seasonalBgTopLuminance = nextFallbackLuma
                             configureEngineAdaptiveNightDimming(activeSpec)
                             seasonalEngine.configureTopLuminance(seasonalBgTopLuminance)
                             seasonalEngine.resetSimulation(
@@ -699,6 +766,8 @@ class VeilWallpaperService : WallpaperService() {
                             elapsedSec = 0f
                         }
                         if (canRenderActively()) startLiveSeasonalLoop()
+                        outgoingStatic?.let { if (it !== nextFallbackBitmap && !it.isRecycled) it.recycle() }
+                        outgoingSeasonal?.let { if (it !== nextFallbackBitmap && !it.isRecycled) it.recycle() }
                     }
                     true
                 }
@@ -848,6 +917,28 @@ class VeilWallpaperService : WallpaperService() {
             }
             runCatching { player.reset() }
             runCatching { player.release() }
+        }
+
+        private fun decodeEngineWallpaperBitmap(path: String, fitMode: String): Bitmap? {
+            val (nativeW, nativeH) = WallpaperMediaManager.resolveNativeScreenSize(this@VeilWallpaperService)
+            val orientedNativeW: Int
+            val orientedNativeH: Int
+            if ((surfaceWidth >= surfaceHeight) == (nativeW >= nativeH)) {
+                orientedNativeW = nativeW
+                orientedNativeH = nativeH
+            } else {
+                orientedNativeW = nativeH
+                orientedNativeH = nativeW
+            }
+            val targetW = surfaceWidth.coerceIn(1, orientedNativeW)
+            val targetH = surfaceHeight.coerceIn(1, orientedNativeH)
+            return WallpaperMediaManager.decodeScaledBitmapFromFile(
+                path = path,
+                maxDimPx = max(targetW, targetH),
+                targetWidthPx = targetW,
+                targetHeightPx = targetH,
+                centerCrop = fitMode == WallpaperFitMode.COVER,
+            )
         }
 
         private fun recycleBitmaps() {
