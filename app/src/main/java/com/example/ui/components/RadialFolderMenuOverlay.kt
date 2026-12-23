@@ -2139,25 +2139,33 @@ fun RadialFolderMenuOverlay(
         layout.slots.firstOrNull { it.entryId == activeSlotId }
     }
 
-    val shimmerTransition = rememberInfiniteTransition(label = "radial_spotlight_shimmer")
-    val shimmerAngle by shimmerTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "radial_shimmer_rotation",
-    )
-    val shimmerPulse by shimmerTransition.animateFloat(
-        initialValue = 0.86f,
-        targetValue = 1.14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "radial_shimmer_pulse",
-    )
+    val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
+    val shimmerAngle: Float
+    val shimmerPulse: Float
+    if (isForegroundInteractive) {
+        val shimmerTransition = rememberInfiniteTransition(label = "radial_spotlight_shimmer")
+        shimmerAngle = shimmerTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "radial_shimmer_rotation",
+        ).value
+        shimmerPulse = shimmerTransition.animateFloat(
+            initialValue = 0.86f,
+            targetValue = 1.14f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1050, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "radial_shimmer_pulse",
+        ).value
+    } else {
+        shimmerAngle = 0f
+        shimmerPulse = 1f
+    }
 
     val spotlightAlpha by animateFloatAsState(
         targetValue = if (activeSlot != null) 1f else 0f,

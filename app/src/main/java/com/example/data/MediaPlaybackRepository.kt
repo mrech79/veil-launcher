@@ -448,18 +448,39 @@ class MediaPlaybackRepository(
         return imageBitmap
     }
 
+    fun trimMemory() {
+        cachedArtworkKey = null
+        cachedArtworkBitmap = null
+    }
+
     private fun scaleArtworkIfNeeded(source: Bitmap): Bitmap {
         val w = source.width
         val h = source.height
         if (w <= 0 || h <= 0) return source
         val maxDim = maxOf(w, h)
-        if (maxDim <= MAX_ARTWORK_DIM_PX) {
-            return source.copy(Bitmap.Config.ARGB_8888, false) ?: source
+        val capDim = minOf(MAX_ARTWORK_DIM_PX, 256)
+        val scaled = if (maxDim <= capDim) {
+            source
+        } else {
+            val scale = capDim.toFloat() / maxDim.toFloat()
+            val targetW = (w * scale).toInt().coerceAtLeast(1)
+            val targetH = (h * scale).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(source, targetW, targetH, true)
         }
-        val scale = MAX_ARTWORK_DIM_PX.toFloat() / maxDim.toFloat()
-        val targetW = (w * scale).toInt().coerceAtLeast(1)
-        val targetH = (h * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+        if (scaled.config != Bitmap.Config.RGB_565) {
+            val rgb565 = runCatching { scaled.copy(Bitmap.Config.RGB_565, false) }.getOrNull()
+            if (rgb565 != null) {
+                if (scaled !== source && !scaled.isRecycled) {
+                    scaled.recycle()
+                }
+                return rgb565
+            }
+        }
+        return if (scaled === source) {
+            runCatching { source.copy(Bitmap.Config.RGB_565, false) }.getOrNull() ?: source
+        } else {
+            scaled
+        }
     }
 
     private fun readNativeSessionSnapshot(

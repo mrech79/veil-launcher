@@ -16,6 +16,7 @@ import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
 import android.provider.Settings
+import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.model.AppItem
@@ -28,13 +29,27 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicReference
 
 class InstalledAppsRepository(
-    private val context: Context,
+    context: Context,
 ) {
+    private val appContext = context.applicationContext
     private val launcherApps =
-        context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+        appContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
     private val userManager =
-        context.getSystemService(Context.USER_SERVICE) as UserManager
+        appContext.getSystemService(Context.USER_SERVICE) as UserManager
     private val myUserHandle: UserHandle = Process.myUserHandle()
+
+    private val iconCacheMaxKb: Int =
+        ((Runtime.getRuntime().maxMemory() / 1024L).toInt() / 24).coerceIn(2 * 1024, 12 * 1024)
+
+    private val iconCache = object : LruCache<String, ImageBitmap>(iconCacheMaxKb) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int {
+            return ((value.width * value.height * 4) / 1024).coerceAtLeast(1)
+        }
+    }
+
+    fun trimMemory() {
+        iconCache.evictAll()
+    }
 
     fun observeInstalledApps(): Flow<List<AppItem>> = callbackFlow {
         val activeRefreshJob = AtomicReference<Job?>(null)
@@ -86,16 +101,16 @@ class InstalledAppsRepository(
 
             for (info in activities) {
                 val componentName = info.componentName
-                if (componentName.packageName == context.packageName) continue
+                if (componentName.packageName == appContext.packageName) continue
 
                 val key = "${componentName.packageName}/${componentName.className}#$serial"
                 val label = info.label?.toString()?.trim().orEmpty()
                     .ifEmpty { componentName.packageName }
 
-                val iconBitmap = runCatching {
+                val iconBitmap = iconCache.get(key) ?: runCatching {
                     val drawable = info.getBadgedIcon(0)
                     drawableToImageBitmap(drawable)
-                }.getOrNull()
+                }.getOrNull()?.also { iconCache.put(key, it) }
 
                 results.add(
                     AppItem(
@@ -148,7 +163,7 @@ class InstalledAppsRepository(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.fromParts("package", app.packageName, null),
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(intent)
+                appContext.startActivity(intent)
             }
         }
     }
@@ -162,17 +177,21 @@ class InstalledAppsRepository(
             putExtra(Intent.EXTRA_USER, app.userHandle)
         }
         return runCatching {
-            context.startActivity(deleteIntent)
+            appContext.startActivity(deleteIntent)
             true
         }.getOrDefault(false)
     }
 
     private fun drawableToImageBitmap(drawable: Drawable): ImageBitmap {
-        val sizePx = 96
+        val sizePx = ICON_SIZE_PX
         if (drawable is BitmapDrawable && drawable.bitmap != null) {
             val bmp = drawable.bitmap
             if (bmp.width > 0 && bmp.height > 0) {
-                val scaled = Bitmap.createScaledBitmap(bmp, sizePx, sizePx, true)
+                val scaled = if (bmp.width != sizePx || bmp.height != sizePx) {
+                    Bitmap.createScaledBitmap(bmp, sizePx, sizePx, true)
+                } else {
+                    bmp
+                }
                 return scaled.asImageBitmap()
             }
         }
@@ -181,5 +200,9 @@ class InstalledAppsRepository(
         drawable.setBounds(0, 0, canvas.width, canvas.height)
         drawable.draw(canvas)
         return bitmap.asImageBitmap()
+    }
+
+    companion object {
+        private const val ICON_SIZE_PX = 84
     }
 }

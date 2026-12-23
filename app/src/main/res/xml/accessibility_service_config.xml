@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Omitting android:accessibilityEventTypes leaves eventTypes=0 (AAPT2 rejects literal "0" for flags),
+     and VeilAccessibilityService.onServiceConnected() explicitly enforces eventTypes=0 at runtime. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="false"
     android:description="@string/accessibility_lock_service_description"
+    android:notificationTimeout="0"
     android:settingsActivity="com.example.MainActivity" />

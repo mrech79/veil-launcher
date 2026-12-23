@@ -158,13 +158,13 @@ class LauncherWidgetHost(
                         } else {
                             baseIcon
                         }
-                        drawableToBitmap(badged, maxW = 96, maxH = 96, preserveAspect = false)
+                        drawableToBitmap(badged, maxW = 72, maxH = 72, preserveAspect = false)
                     }.getOrNull()
                 }
 
                 val preview = runCatching {
                     val drawable = info.loadPreviewImage(context, 0) ?: info.loadIcon(context, 0)
-                    drawable?.let { drawableToBitmap(it, maxW = 320, maxH = 180, preserveAspect = true) }
+                    drawable?.let { drawableToBitmap(it, maxW = 220, maxH = 130, preserveAspect = true) }
                 }.getOrNull()
 
                 val minHeightDp = computeRecommendedHeightDp(info)

@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
@@ -24,6 +25,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.service.wallpaper.WallpaperService
+import android.util.LruCache
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.WallpaperConfigStore
 import com.example.model.PendingWallpaperDraft
@@ -78,6 +80,39 @@ object WallpaperMediaManager {
     private const val ENCODE_FPS = 30
     private const val ENCODE_BITRATE_BPS = 5_500_000
 
+    private val thumbnailCacheMaxKb: Int =
+        ((Runtime.getRuntime().maxMemory() / 1024L).toInt() / 24).coerceIn(2 * 1024, 16 * 1024)
+
+    private val thumbnailCache = object : LruCache<String, Bitmap>(thumbnailCacheMaxKb) {
+        override fun sizeOf(key: String, value: Bitmap): Int {
+            return (value.allocationByteCount / 1024).coerceAtLeast(1)
+        }
+    }
+
+    fun getOrDecodeThumbnail(
+        path: String,
+        isVideo: Boolean,
+        maxDimPx: Int = 280,
+    ): Bitmap? {
+        val safeDim = maxDimPx.coerceIn(64, 512)
+        val cacheKey = "${if (isVideo) "v" else "p"}:$safeDim:$path"
+        val cached = thumbnailCache.get(cacheKey)
+        if (cached != null && !cached.isRecycled) {
+            return cached
+        }
+        val decoded = if (isVideo) {
+            decodeVideoThumbnail(path, safeDim)
+        } else {
+            decodeScaledBitmapFromFile(path, safeDim, requireAlpha = false)
+        } ?: return null
+        thumbnailCache.put(cacheKey, decoded)
+        return decoded
+    }
+
+    fun clearThumbnailCache() {
+        thumbnailCache.evictAll()
+    }
+
     fun wallpapersDir(context: Context): File =
         File(context.filesDir, WALLPAPERS_DIR).apply { mkdirs() }
 
@@ -89,6 +124,26 @@ object WallpaperMediaManager {
         if (longSide <= MAX_PHOTO_LONG_SIDE_PX) return w to h
         val scale = MAX_PHOTO_LONG_SIDE_PX.toFloat() / longSide.toFloat()
         return (w * scale).roundToInt().coerceAtLeast(480) to (h * scale).roundToInt().coerceAtLeast(800)
+    }
+
+    fun decodeDisplayWallpaperBitmap(
+        context: Context,
+        path: String,
+        maxDimOverridePx: Int = 0,
+    ): Bitmap? {
+        val (displayW, displayH) = computeTargetWallpaperSize(context)
+        val maxDim = if (maxDimOverridePx > 0) {
+            min(maxDimOverridePx, max(displayW, displayH))
+        } else {
+            max(displayW, displayH)
+        }
+        return decodeScaledBitmapFromFile(
+            path = path,
+            maxDimPx = maxDim,
+            targetWidthPx = if (maxDimOverridePx > 0) min(displayW, maxDimOverridePx) else displayW,
+            targetHeightPx = if (maxDimOverridePx > 0) min(displayH, maxDimOverridePx) else displayH,
+            requireAlpha = false,
+        )
     }
 
     /**
@@ -139,7 +194,7 @@ object WallpaperMediaManager {
     ): Bitmap {
         val safeW = targetW.coerceAtLeast(64)
         val safeH = targetH.coerceAtLeast(64)
-        val out = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.RGB_565)
         val canvas = Canvas(out)
         canvas.drawColor(Color.rgb(0x05, 0x07, 0x0c))
         val dst = computeScaledDrawRect(source.width, source.height, safeW, safeH, fitMode)
@@ -287,6 +342,9 @@ object WallpaperMediaManager {
             }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
         } ?: ExifInterface.ORIENTATION_NORMAL
 
+        val (targetW, targetH) = computeTargetWallpaperSize(context)
+        val maxTargetLongSide = max(targetW, targetH).coerceAtMost(MAX_PHOTO_LONG_SIDE_PX)
+
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
@@ -295,13 +353,13 @@ object WallpaperMediaManager {
 
         val rawLongSide = max(bounds.outWidth, bounds.outHeight)
         var sampleSize = 1
-        while (rawLongSide / (sampleSize * 2) >= MAX_PHOTO_LONG_SIDE_PX) {
+        while (rawLongSide / (sampleSize * 2) >= maxTargetLongSide) {
             sampleSize *= 2
         }
 
         val decodeOpts = BitmapFactory.Options().apply {
             inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPreferredConfig = Bitmap.Config.RGB_565
         }
         val decoded = resolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, decodeOpts)
@@ -312,13 +370,23 @@ object WallpaperMediaManager {
             decoded.recycle()
         }
 
-        val brightnessScore = WallpaperBrightnessScorer.computeBitmapBrightness(oriented)
+        val finalBmp = clampBitmapToBounds(
+            source = oriented,
+            maxW = maxTargetLongSide,
+            maxH = maxTargetLongSide,
+            preferRgb565 = true,
+        )
+        if (finalBmp !== oriented) {
+            oriented.recycle()
+        }
+
+        val brightnessScore = WallpaperBrightnessScorer.computeBitmapBrightness(finalBmp)
         val outFile = File(wallpapersDir(context), "${prefix}_${UUID.randomUUID()}.jpg")
         FileOutputStream(outFile).use { fos ->
-            oriented.compress(Bitmap.CompressFormat.JPEG, 94, fos)
+            finalBmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
         }
-        val dims = oriented.width to oriented.height
-        oriented.recycle()
+        val dims = finalBmp.width to finalBmp.height
+        finalBmp.recycle()
 
         ImportedPhotoResult(
             file = outFile,
@@ -582,22 +650,34 @@ object WallpaperMediaManager {
     fun decodeVideoThumbnail(path: String, maxDimPx: Int = 280): Bitmap? {
         val file = File(path)
         if (!file.exists() || !file.isFile) return null
+        val safeMax = maxDimPx.coerceAtLeast(64)
         val retriever = MediaMetadataRetriever()
-        return runCatching {
+        val rawFrame = runCatching {
             retriever.setDataSource(path)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                 retriever.getScaledFrameAtTime(
                     0L,
                     MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                    maxDimPx,
-                    maxDimPx,
+                    safeMax,
+                    safeMax,
                 ) ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             } else {
                 retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             }
         }.getOrNull().also {
             runCatching { retriever.release() }
+        } ?: return null
+
+        val clamped = clampBitmapToBounds(
+            source = rawFrame,
+            maxW = safeMax,
+            maxH = safeMax,
+            preferRgb565 = true,
+        )
+        if (clamped !== rawFrame && !rawFrame.isRecycled) {
+            rawFrame.recycle()
         }
+        return clamped
     }
 
     fun buildDarkGradientFallbackSpec(
@@ -620,7 +700,7 @@ object WallpaperMediaManager {
         if (!updateHome && !updateLock) return@withContext
         val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull() ?: return@withContext
         val (targetW, targetH) = computeTargetWallpaperSize(context)
-        val bmp = Bitmap.createBitmap(targetW.coerceAtLeast(360), targetH.coerceAtLeast(640), Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(targetW.coerceAtLeast(360), targetH.coerceAtLeast(640), Bitmap.Config.RGB_565)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = android.graphics.LinearGradient(
@@ -656,7 +736,7 @@ object WallpaperMediaManager {
             return@withContext outFile
         }
         val (targetW, targetH) = computeTargetWallpaperSize(context)
-        val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
         val canvas = android.graphics.Canvas(bmp)
         val engine = SeasonalWallpaperEngine().apply {
             configure(
@@ -741,7 +821,13 @@ object WallpaperMediaManager {
         val outFile = File(wallpapersDir(context), "seasonal_${UUID.randomUUID()}.mp4")
 
         val bgBitmap = config.backgroundPhotoPath?.let { path ->
-            decodeScaledBitmapFromFile(path, max(encodeW, encodeH) * 2)
+            decodeScaledBitmapFromFile(
+                path = path,
+                maxDimPx = max(encodeW, encodeH),
+                targetWidthPx = encodeW,
+                targetHeightPx = encodeH,
+                requireAlpha = false,
+            )
         }
         val bgTopLuminance = bgBitmap?.let { WallpaperBrightnessScorer.computeTopRegionLuminance(it) }
 
@@ -893,7 +979,13 @@ object WallpaperMediaManager {
             WallpaperKind.PHOTO -> {
                 val srcPath = draft.mediaPath
                 val formattedFile = srcPath?.let { path ->
-                    val rawBmp = decodeScaledBitmapFromFile(path, max(targetW, targetH) * 2)
+                    val rawBmp = decodeScaledBitmapFromFile(
+                        path = path,
+                        maxDimPx = max(targetW, targetH),
+                        targetWidthPx = targetW,
+                        targetHeightPx = targetH,
+                        requireAlpha = false,
+                    )
                     if (rawBmp != null) {
                         val formatted = formatBitmapForWallpaper(rawBmp, targetW, targetH, fitMode)
                         rawBmp.recycle()
@@ -1147,22 +1239,109 @@ object WallpaperMediaManager {
         )
     }
 
-    fun decodeScaledBitmapFromFile(path: String, maxDimPx: Int): Bitmap? {
+    fun decodeScaledBitmapFromFile(
+        path: String,
+        maxDimPx: Int,
+        targetWidthPx: Int = 0,
+        targetHeightPx: Int = 0,
+        requireAlpha: Boolean = false,
+    ): Bitmap? {
         val file = File(path)
         if (!file.exists() || !file.isFile) return null
+        val safeMaxDim = maxDimPx.coerceAtLeast(64)
+        val boundW = if (targetWidthPx > 0) targetWidthPx.coerceAtMost(safeMaxDim) else safeMaxDim
+        val boundH = if (targetHeightPx > 0) targetHeightPx.coerceAtMost(safeMaxDim) else safeMaxDim
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val decodedViaImageDecoder = runCatching {
+                val source = ImageDecoder.createSource(file)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    if (!requireAlpha) {
+                        decoder.memorySizePolicy = ImageDecoder.MEMORY_POLICY_LOW_RAM
+                    }
+                    val srcW = info.size.width.coerceAtLeast(1)
+                    val srcH = info.size.height.coerceAtLeast(1)
+                    val (dstW, dstH) = computeFitBounds(srcW, srcH, boundW, boundH)
+                    if (dstW < srcW || dstH < srcH) {
+                        decoder.setTargetSize(dstW, dstH)
+                    }
+                }
+            }.getOrNull()
+            if (decodedViaImageDecoder != null) {
+                if (!requireAlpha && decodedViaImageDecoder.config != Bitmap.Config.RGB_565) {
+                    val rgb565 = runCatching {
+                        decodedViaImageDecoder.copy(Bitmap.Config.RGB_565, false)
+                    }.getOrNull()
+                    if (rgb565 != null) {
+                        decodedViaImageDecoder.recycle()
+                        return rgb565
+                    }
+                }
+                return decodedViaImageDecoder
+            }
+        }
+
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val longSide = max(bounds.outWidth, bounds.outHeight)
+        val (dstW, dstH) = computeFitBounds(bounds.outWidth, bounds.outHeight, boundW, boundH)
         var sample = 1
-        while (longSide / (sample * 2) >= maxDimPx) {
+        while (bounds.outWidth / (sample * 2) >= dstW && bounds.outHeight / (sample * 2) >= dstH) {
             sample *= 2
         }
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPreferredConfig = if (requireAlpha) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
         }
-        return runCatching { BitmapFactory.decodeFile(path, opts) }.getOrNull()
+        val decoded = runCatching { BitmapFactory.decodeFile(path, opts) }.getOrNull() ?: return null
+        val clamped = clampBitmapToBounds(
+            source = decoded,
+            maxW = dstW,
+            maxH = dstH,
+            preferRgb565 = !requireAlpha,
+        )
+        if (clamped !== decoded && !decoded.isRecycled) {
+            decoded.recycle()
+        }
+        return clamped
+    }
+
+    private fun computeFitBounds(
+        srcW: Int,
+        srcH: Int,
+        maxW: Int,
+        maxH: Int,
+    ): Pair<Int, Int> {
+        if (srcW <= maxW && srcH <= maxH) return srcW to srcH
+        val scale = min(maxW.toFloat() / srcW.toFloat(), maxH.toFloat() / srcH.toFloat())
+        val outW = (srcW * scale).roundToInt().coerceAtLeast(1)
+        val outH = (srcH * scale).roundToInt().coerceAtLeast(1)
+        return outW to outH
+    }
+
+    private fun clampBitmapToBounds(
+        source: Bitmap,
+        maxW: Int,
+        maxH: Int,
+        preferRgb565: Boolean,
+    ): Bitmap {
+        val (dstW, dstH) = computeFitBounds(source.width, source.height, maxW, maxH)
+        val needsResize = dstW < source.width || dstH < source.height
+        val needsConfigConvert = preferRgb565 && source.config != Bitmap.Config.RGB_565
+        if (!needsResize && !needsConfigConvert) return source
+
+        val config = if (preferRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        val out = Bitmap.createBitmap(dstW, dstH, config)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(
+            source,
+            Rect(0, 0, source.width, source.height),
+            Rect(0, 0, dstW, dstH),
+            paint,
+        )
+        return out
     }
 
     private fun computeAlignedEncodeSize(targetW: Int, targetH: Int): Pair<Int, Int> {

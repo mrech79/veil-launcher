@@ -20,12 +20,24 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.util.concurrent.ConcurrentHashMap
 
 class IconPackRepository(
-    private val context: Context,
+    context: Context,
 ) {
-    private val packageManager: PackageManager = context.packageManager
+    private val appContext = context.applicationContext
+    private val packageManager: PackageManager = appContext.packageManager
     private val parsedAppFilterCache = ConcurrentHashMap<String, ParsedIconPack>()
     private val drawableListCache = ConcurrentHashMap<String, List<String>>()
-    private val bitmapCache = LruCache<String, ImageBitmap>(BITMAP_CACHE_MAX_ENTRIES)
+    private val bitmapCacheMaxKb: Int =
+        ((Runtime.getRuntime().maxMemory() / 1024L).toInt() / 24).coerceIn(2 * 1024, 12 * 1024)
+    private val bitmapCache = object : LruCache<String, ImageBitmap>(bitmapCacheMaxKb) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int {
+            return ((value.width * value.height * 4) / 1024).coerceAtLeast(1)
+        }
+    }
+
+    fun trimMemory() {
+        bitmapCache.evictAll()
+        drawableListCache.clear()
+    }
 
     private data class ParsedIconPack(
         val componentMap: Map<String, String>,
@@ -46,7 +58,7 @@ class IconPackRepository(
             }.getOrDefault(emptyList())
             for (info in resolved) {
                 val pkg = info.activityInfo?.packageName ?: continue
-                if (pkg == context.packageName || packs.containsKey(pkg)) continue
+                if (pkg == appContext.packageName || packs.containsKey(pkg)) continue
                 val label = runCatching {
                     info.loadLabel(packageManager).toString()
                 }.getOrDefault(pkg)
@@ -224,7 +236,7 @@ class IconPackRepository(
     }
 
     companion object {
-        private const val BITMAP_CACHE_MAX_ENTRIES = 120
+        private const val ICON_MAX_SIZE_PX = 96
         private val NON_ALNUM_REGEX = Regex("[^a-z0-9]")
         private val VARIANT_SUFFIX_REGEX = Regex("(_alt\\d*|_line\\d*|_icon\\d*|_v\\d+|_\\d+)$", RegexOption.IGNORE_CASE)
         private val GENERIC_PACKAGE_TAILS = setOf("android", "google", "app", "mobile", "lite", "pro", "client", "free")
@@ -326,7 +338,7 @@ class IconPackRepository(
             resources.getDrawable(resId, null)
         }.getOrNull() ?: return null
 
-        val imageBitmap = drawableToImageBitmap(drawable, maxSizePx = 128)
+        val imageBitmap = drawableToImageBitmap(drawable, maxSizePx = ICON_MAX_SIZE_PX)
         if (imageBitmap != null) {
             bitmapCache.put(cacheKey, imageBitmap)
         }

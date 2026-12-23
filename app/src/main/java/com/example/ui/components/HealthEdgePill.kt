@@ -865,26 +865,30 @@ private fun BeatingHeartRateIcon(
     isBeating: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "heart_pulse")
-    val pulseScale by transition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = if (isBeating) 1.13f else 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 1100
-                1.0f at 0
-                if (isBeating) {
+    val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
+    val shouldAnimate = isBeating && isForegroundInteractive
+    val pulseScale: Float = if (shouldAnimate) {
+        val transition = rememberInfiniteTransition(label = "heart_pulse")
+        transition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.13f,
+            animationSpec = infiniteRepeatable(
+                animation = keyframes {
+                    durationMillis = 1100
+                    1.0f at 0
                     1.14f at 160
                     1.0f at 320
                     1.09f at 460
                     1.0f at 660
-                }
-                1.0f at 1100
-            },
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "heart_beat_scale",
-    )
+                    1.0f at 1100
+                },
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "heart_beat_scale",
+        ).value
+    } else {
+        1.0f
+    }
 
     Canvas(
         modifier = modifier.graphicsLayer {

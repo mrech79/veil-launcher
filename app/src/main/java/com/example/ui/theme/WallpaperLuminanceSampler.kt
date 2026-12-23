@@ -27,6 +27,7 @@ import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -45,6 +46,7 @@ class WallpaperLuminanceSampler {
 
     private val context: Context?
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val bitmapLock = Any()
 
     @Volatile
     private var sampledBitmap: Bitmap? = null
@@ -97,11 +99,34 @@ class WallpaperLuminanceSampler {
         val result = withContext(Dispatchers.Default) {
             loadDownsampledWallpaper(ctx)
         }
-        sampledBitmap = result.first
-        fallbackLuminance = result.second
+        val previous: Bitmap?
+        synchronized(bitmapLock) {
+            previous = sampledBitmap
+            sampledBitmap = result.first
+            fallbackLuminance = result.second
+        }
+        if (previous != null && previous !== result.first && !previous.isRecycled) {
+            previous.recycle()
+        }
         topSkyLuminance = sampleTop40Luminance()
         revision++
         return sampleTopCenterLuminance()
+    }
+
+    fun trimMemory() {
+        val previous: Bitmap?
+        synchronized(bitmapLock) {
+            previous = sampledBitmap
+            sampledBitmap = null
+        }
+        if (previous != null && !previous.isRecycled) {
+            previous.recycle()
+        }
+    }
+
+    fun release() {
+        scope.cancel()
+        trimMemory()
     }
 
     /**
@@ -381,15 +406,35 @@ class WallpaperLuminanceSampler {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(videoPath)
-            val frame = retriever.getFrameAtTime(0L) ?: return null
+            val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(
+                    0L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    MAX_SAMPLED_DIMENSION_PX,
+                    MAX_SAMPLED_DIMENSION_PX,
+                ) ?: retriever.getFrameAtTime(0L)
+            } else {
+                retriever.getFrameAtTime(0L)
+            } ?: return null
             val scale = minOf(
                 1f,
                 MAX_SAMPLED_DIMENSION_PX.toFloat() / max(frame.width, frame.height).toFloat(),
             )
             val targetW = (frame.width * scale).roundToInt().coerceAtLeast(1)
             val targetH = (frame.height * scale).roundToInt().coerceAtLeast(1)
-            val scaled = Bitmap.createScaledBitmap(frame, targetW, targetH, true)
-            if (scaled !== frame) frame.recycle()
+            val scaled = if (targetW < frame.width || targetH < frame.height) {
+                Bitmap.createScaledBitmap(frame, targetW, targetH, true)
+            } else {
+                frame
+            }
+            if (scaled !== frame && !frame.isRecycled) frame.recycle()
+            if (scaled.config != Bitmap.Config.RGB_565) {
+                val rgb565 = runCatching { scaled.copy(Bitmap.Config.RGB_565, false) }.getOrNull()
+                if (rgb565 != null) {
+                    if (!scaled.isRecycled) scaled.recycle()
+                    return rgb565
+                }
+            }
             scaled
         } catch (_: Throwable) {
             null
@@ -413,13 +458,17 @@ class WallpaperLuminanceSampler {
                     src
                 }
                 val scaled = Bitmap.createScaledBitmap(softwareSrc, targetW, targetH, true)
-                return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                    scaled.config == Bitmap.Config.HARDWARE
-                ) {
-                    scaled.copy(Bitmap.Config.ARGB_8888, false)
-                } else {
-                    scaled
+                if (softwareSrc !== src && softwareSrc !== scaled && !softwareSrc.isRecycled) {
+                    softwareSrc.recycle()
                 }
+                if (scaled.config != Bitmap.Config.RGB_565) {
+                    val rgb565 = runCatching { scaled.copy(Bitmap.Config.RGB_565, false) }.getOrNull()
+                    if (rgb565 != null) {
+                        if (scaled !== src && !scaled.isRecycled) scaled.recycle()
+                        return rgb565
+                    }
+                }
+                return scaled
             }
         }
 
@@ -428,7 +477,7 @@ class WallpaperLuminanceSampler {
         val scale = minOf(1f, maxDimPx.toFloat() / max(intrinsicW, intrinsicH).toFloat())
         val targetW = (intrinsicW * scale).roundToInt().coerceAtLeast(1)
         val targetH = (intrinsicH * scale).roundToInt().coerceAtLeast(1)
-        val out = createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
         val canvas = Canvas(out)
         drawable.setBounds(0, 0, targetW, targetH)
         drawable.draw(canvas)

@@ -199,25 +199,33 @@ fun BedtimeSpotifyRadialOverlay(
             .fillMaxSize()
             .testTag("bedtime_spotify_radial_overlay"),
     ) {
-        val shimmerTransition = rememberInfiniteTransition(label = "bedtime_spotify_radial_shimmer")
-        val shimmerAngleState = shimmerTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "bedtime_radial_shimmer_rotation",
-        )
-        val shimmerPulseState = shimmerTransition.animateFloat(
-            initialValue = 0.86f,
-            targetValue = 1.14f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1050, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "bedtime_radial_shimmer_pulse",
-        )
+        val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
+        val shimmerAngleState: androidx.compose.runtime.State<Float>
+        val shimmerPulseState: androidx.compose.runtime.State<Float>
+        if (isForegroundInteractive) {
+            val shimmerTransition = rememberInfiniteTransition(label = "bedtime_spotify_radial_shimmer")
+            shimmerAngleState = shimmerTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "bedtime_radial_shimmer_rotation",
+            )
+            shimmerPulseState = shimmerTransition.animateFloat(
+                initialValue = 0.86f,
+                targetValue = 1.14f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1050, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "bedtime_radial_shimmer_pulse",
+            )
+        } else {
+            shimmerAngleState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+            shimmerPulseState = remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+        }
 
         Box(
             modifier = Modifier

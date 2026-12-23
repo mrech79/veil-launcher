@@ -445,9 +445,11 @@ fun AnalogClockDial(
     bezelThickness: Dp = 9.dp,
     modifier: Modifier = Modifier,
 ) {
+    val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(animateSeconds) {
-        if (!animateSeconds) return@LaunchedEffect
+    LaunchedEffect(animateSeconds, isForegroundInteractive) {
+        nowMs = System.currentTimeMillis()
+        if (!animateSeconds || !isForegroundInteractive) return@LaunchedEffect
         while (true) {
             nowMs = System.currentTimeMillis()
             val delayMs = (1000L - (nowMs % 1000L)).coerceIn(50L, 1000L)

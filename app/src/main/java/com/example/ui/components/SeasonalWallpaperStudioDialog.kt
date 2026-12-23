@@ -159,19 +159,11 @@ fun SeasonalWallpaperStudioDialog(
     val activePhotoThumb by produceState<Bitmap?>(initialValue = null, key1 = config.backgroundPhotoPath) {
         value = withContext(Dispatchers.IO) {
             val path = config.backgroundPhotoPath ?: return@withContext null
-            runCatching {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(path, bounds)
-                val maxSide = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
-                var sample = 1
-                while (maxSide / (sample * 2) >= 160) {
-                    sample *= 2
-                }
-                BitmapFactory.decodeFile(
-                    path,
-                    BitmapFactory.Options().apply { inSampleSize = sample },
-                )
-            }.getOrNull()
+            WallpaperMediaManager.getOrDecodeThumbnail(
+                path = path,
+                isVideo = false,
+                maxDimPx = 180,
+            )
         }
     }
 

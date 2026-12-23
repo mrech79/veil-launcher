@@ -594,11 +594,11 @@ private fun CollectionThumbnailTile(
     var thumbnail by remember(mediaPath, kind) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(mediaPath, kind) {
         thumbnail = withContext(Dispatchers.IO) {
-            if (kind == WallpaperCollectionKind.PHOTOS) {
-                WallpaperMediaManager.decodeScaledBitmapFromFile(mediaPath, 280)
-            } else {
-                WallpaperMediaManager.decodeVideoThumbnail(mediaPath, 280)
-            }
+            WallpaperMediaManager.getOrDecodeThumbnail(
+                path = mediaPath,
+                isVideo = kind != WallpaperCollectionKind.PHOTOS,
+                maxDimPx = 280,
+            )
         }
     }
 

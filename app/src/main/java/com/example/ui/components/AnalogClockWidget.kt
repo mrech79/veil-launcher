@@ -354,9 +354,11 @@ fun AnalogClockWidget(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(isResumed, showSecondHand, allowLiveTick) {
-        if (!allowLiveTick || !isResumed) return@LaunchedEffect
+    LaunchedEffect(isResumed, isForegroundInteractive, showSecondHand, allowLiveTick) {
+        nowMs = System.currentTimeMillis()
+        if (!allowLiveTick || !isResumed || !isForegroundInteractive) return@LaunchedEffect
         while (true) {
             val current = System.currentTimeMillis()
             nowMs = current

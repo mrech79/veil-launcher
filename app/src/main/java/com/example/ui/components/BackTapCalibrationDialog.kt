@@ -232,34 +232,41 @@ fun BackTapCalibrationDialog(
         verifyDetector.waitForTripleTap = isTriple
     }
 
-    // Lifecycle management between recording phases and verification phase
-    DisposableEffect(phase, recorder, verifyDetector) {
-        when (phase) {
-            RegistrationPhase.SAMPLE_1 -> {
-                verifyDetector.stop()
-                recorder.start(referenceSample = null)
-            }
-            RegistrationPhase.TRANSITION_TO_SAMPLE_2 -> {
-                verifyDetector.stop()
-                recorder.pauseCapture()
-            }
-            RegistrationPhase.SAMPLE_2 -> {
-                verifyDetector.stop()
-                recorder.resumeCapture(referenceSample = sample1)
-            }
-            RegistrationPhase.VERIFY_LIVE -> {
-                recorder.stop()
-                val profile = savedProfile
-                if (isTriple) {
-                    verifyDetector.tripleTapProfile = profile
-                    verifyDetector.doubleTapProfile = null
-                } else {
-                    verifyDetector.doubleTapProfile = profile
-                    verifyDetector.tripleTapProfile = null
+    val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
+
+    // Lifecycle management between recording phases and verification phase (strictly pauses on ON_STOP / SCREEN_OFF)
+    DisposableEffect(phase, recorder, verifyDetector, isForegroundInteractive) {
+        if (!isForegroundInteractive) {
+            recorder.stop()
+            verifyDetector.stop()
+        } else {
+            when (phase) {
+                RegistrationPhase.SAMPLE_1 -> {
+                    verifyDetector.stop()
+                    recorder.start(referenceSample = null)
                 }
-                verifyDetector.tolerance = tolerance
-                verifyDetector.waitForTripleTap = isTriple
-                verifyDetector.start()
+                RegistrationPhase.TRANSITION_TO_SAMPLE_2 -> {
+                    verifyDetector.stop()
+                    recorder.pauseCapture()
+                }
+                RegistrationPhase.SAMPLE_2 -> {
+                    verifyDetector.stop()
+                    recorder.start(referenceSample = sample1)
+                }
+                RegistrationPhase.VERIFY_LIVE -> {
+                    recorder.stop()
+                    val profile = savedProfile
+                    if (isTriple) {
+                        verifyDetector.tripleTapProfile = profile
+                        verifyDetector.doubleTapProfile = null
+                    } else {
+                        verifyDetector.doubleTapProfile = profile
+                        verifyDetector.tripleTapProfile = null
+                    }
+                    verifyDetector.tolerance = tolerance
+                    verifyDetector.waitForTripleTap = isTriple
+                    verifyDetector.start()
+                }
             }
         }
         onDispose { }
@@ -272,9 +279,10 @@ fun BackTapCalibrationDialog(
         }
     }
 
-    // Poll per-sensor telemetry at ~30 fps for live sparklines and frozen window inspection
-    LaunchedEffect(recorder, phase) {
+    // Poll per-sensor telemetry at ~30 fps only while foreground and screen interactive
+    LaunchedEffect(recorder, phase, isForegroundInteractive) {
         telemetry = recorder.snapshotTelemetry()
+        if (!isForegroundInteractive) return@LaunchedEffect
         while (phase != RegistrationPhase.VERIFY_LIVE) {
             delay(33L)
             telemetry = recorder.snapshotTelemetry()

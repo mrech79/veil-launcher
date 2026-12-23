@@ -143,8 +143,14 @@ class VeilWallpaperService : WallpaperService() {
                     Intent.ACTION_SCREEN_OFF -> {
                         screenInteractive = false
                         stopLiveSeasonalLoop()
+                        cancelStaticDimmingRefresh()
+                        runCatching {
+                            val mp = mediaPlayer
+                            if (mp != null && mp.isPlaying) {
+                                mp.pause()
+                            }
+                        }
                         isLockScreenShowing = true
-                        refreshActiveSpec(forceReload = true)
                     }
                     Intent.ACTION_USER_PRESENT -> {
                         screenInteractive = true
@@ -246,6 +252,9 @@ class VeilWallpaperService : WallpaperService() {
             stopLiveSeasonalLoop()
             cancelStaticDimmingRefresh()
             releaseMediaPlayer()
+            synchronized(renderLock) {
+                recycleBitmaps()
+            }
         }
 
         override fun onDestroy() {
@@ -433,11 +442,14 @@ class VeilWallpaperService : WallpaperService() {
                 releaseMediaPlayer()
                 synchronized(renderLock) {
                     recycleBitmaps()
+                    staticBitmap = WallpaperMediaManager.decodeScaledBitmapFromFile(
+                        path = spec.mediaPath,
+                        maxDimPx = max(surfaceWidth, surfaceHeight),
+                        targetWidthPx = surfaceWidth,
+                        targetHeightPx = surfaceHeight,
+                        requireAlpha = false,
+                    )
                 }
-                staticBitmap = WallpaperMediaManager.decodeScaledBitmapFromFile(
-                    spec.mediaPath,
-                    max(surfaceWidth, surfaceHeight),
-                )
                 drawStaticCurrentSurface()
                 scheduleStaticDimmingRefreshIfNeeded()
                 return
@@ -475,7 +487,13 @@ class VeilWallpaperService : WallpaperService() {
             synchronized(renderLock) {
                 recycleBitmaps()
                 seasonalBgBitmap = seasonal.backgroundPhotoPath?.let { path ->
-                    WallpaperMediaManager.decodeScaledBitmapFromFile(path, max(surfaceWidth, surfaceHeight))
+                    WallpaperMediaManager.decodeScaledBitmapFromFile(
+                        path = path,
+                        maxDimPx = max(surfaceWidth, surfaceHeight),
+                        targetWidthPx = surfaceWidth,
+                        targetHeightPx = surfaceHeight,
+                        requireAlpha = false,
+                    )
                 }
                 seasonalBgTopLuminance = seasonalBgBitmap?.let {
                     WallpaperBrightnessScorer.computeTopRegionLuminance(it)
@@ -521,7 +539,13 @@ class VeilWallpaperService : WallpaperService() {
                     if (fallbackSeasonal != null) {
                         synchronized(renderLock) {
                             seasonalBgBitmap = fallbackSeasonal.backgroundPhotoPath?.let { p ->
-                                WallpaperMediaManager.decodeScaledBitmapFromFile(p, max(surfaceWidth, surfaceHeight))
+                                WallpaperMediaManager.decodeScaledBitmapFromFile(
+                                    path = p,
+                                    maxDimPx = max(surfaceWidth, surfaceHeight),
+                                    targetWidthPx = surfaceWidth,
+                                    targetHeightPx = surfaceHeight,
+                                    requireAlpha = false,
+                                )
                             }
                             seasonalBgTopLuminance = seasonalBgBitmap?.let {
                                 WallpaperBrightnessScorer.computeTopRegionLuminance(it)

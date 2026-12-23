@@ -231,6 +231,7 @@ fun HomeMusicPlayerCard(
         else -> null
     }
 
+    val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPositionMs by remember { mutableLongStateOf(playback.positionMs) }
     var nowElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -241,9 +242,10 @@ fun HomeMusicPlayerCard(
         playback.positionUpdateElapsedMs,
         playback.playbackSpeed,
         playback.durationMs,
+        isForegroundInteractive,
     ) {
         nowElapsedMs = SystemClock.elapsedRealtime()
-        if (!playback.isPlaying || playback.durationMs <= 0L) return@LaunchedEffect
+        if (!playback.isPlaying || playback.durationMs <= 0L || !isForegroundInteractive) return@LaunchedEffect
         while (true) {
             delay(500L)
             nowElapsedMs = SystemClock.elapsedRealtime()

@@ -1171,8 +1171,11 @@ private fun TwilightOffsetPreviewCard(
 ) {
     val context = LocalContext.current
     val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+    val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isForegroundInteractive) {
+        nowMs = System.currentTimeMillis()
+        if (!isForegroundInteractive) return@LaunchedEffect
         while (true) {
             delay(TWILIGHT_CLOCK_REFRESH_MS)
             nowMs = System.currentTimeMillis()

@@ -532,37 +532,7 @@ fun rememberGlassPaneWeatherClock(
     )
     val latestNightAttenuation by rememberUpdatedState(nightAttenuation)
 
-    var isScreenInteractive by remember(context) {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        mutableStateOf(pm?.isInteractive != false)
-    }
-
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> isScreenInteractive = false
-                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> isScreenInteractive = true
-                }
-            }
-        }
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
-        }
-        runCatching {
-            ContextCompat.registerReceiver(
-                context,
-                receiver,
-                filter,
-                ContextCompat.RECEIVER_EXPORTED,
-            )
-        }
-        onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
-        }
-    }
+    val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
 
     DisposableEffect(state) {
         onDispose {
@@ -579,8 +549,8 @@ fun rememberGlassPaneWeatherClock(
         }
     }
 
-    LaunchedEffect(lifecycleOwner, isPlaying, isScreenInteractive) {
-        if (!isPlaying || !isScreenInteractive) return@LaunchedEffect
+    LaunchedEffect(lifecycleOwner, isPlaying, isForegroundInteractive) {
+        if (!isPlaying || !isForegroundInteractive) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var lastNanos = 0L
             while (true) {

@@ -1404,13 +1404,16 @@ private fun FloatingContactBubbleItem(
 @Composable
 private fun rememberRelativeTimestampLabel(timestampMs: Long): String {
     val nowLabel = stringResource(R.string.quick_reply_time_now)
+    val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
     var nowMs by androidx.compose.runtime.remember(timestampMs) {
         androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis())
     }
-    LaunchedEffect(timestampMs) {
+    LaunchedEffect(timestampMs, isForegroundInteractive) {
+        nowMs = System.currentTimeMillis()
+        if (!isForegroundInteractive) return@LaunchedEffect
         while (true) {
-            nowMs = System.currentTimeMillis()
             delay(30_000L)
+            nowMs = System.currentTimeMillis()
         }
     }
     val diffMs = (nowMs - timestampMs).coerceAtLeast(0L)

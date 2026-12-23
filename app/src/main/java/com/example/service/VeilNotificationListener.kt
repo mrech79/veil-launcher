@@ -58,6 +58,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -152,7 +153,12 @@ class VeilNotificationListener : NotificationListenerService() {
 
         private val lock = Any()
         @Volatile
-        private var activeInstance: VeilNotificationListener? = null
+        private var activeInstanceRef: WeakReference<VeilNotificationListener>? = null
+        private var activeInstance: VeilNotificationListener?
+            get() = activeInstanceRef?.get()
+            set(value) {
+                activeInstanceRef = if (value == null) null else WeakReference(value)
+            }
         private val activeEntriesByKey = linkedMapOf<String, ActiveNotificationEntry>()
         private val activeReplyableByKey = linkedMapOf<String, ReplyableMessagingNotification>()
         private val activeRawPackagesByKey = linkedMapOf<String, String>()
@@ -184,7 +190,9 @@ class VeilNotificationListener : NotificationListenerService() {
         }
 
         fun setLauncherActivityForeground(foreground: Boolean) {
+            if (isLauncherActivityForeground == foreground) return
             isLauncherActivityForeground = foreground
+            activeInstance?.postSyncBackTapDetectorState()
         }
 
         fun componentName(context: Context): ComponentName =
@@ -1293,16 +1301,16 @@ class VeilNotificationListener : NotificationListenerService() {
                 val rawBmp = if (drawable is BitmapDrawable && drawable.bitmap != null) {
                     drawable.bitmap
                 } else {
-                    val w = drawable.intrinsicWidth.coerceIn(48, 192)
-                    val h = drawable.intrinsicHeight.coerceIn(48, 192)
+                    val w = drawable.intrinsicWidth.coerceIn(48, 96)
+                    val h = drawable.intrinsicHeight.coerceIn(48, 96)
                     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(bmp)
                     drawable.setBounds(0, 0, w, h)
                     drawable.draw(canvas)
                     bmp
                 }
-                val scaled = if (rawBmp.width > 192 || rawBmp.height > 192) {
-                    Bitmap.createScaledBitmap(rawBmp, 192, 192, true)
+                val scaled = if (rawBmp.width > 96 || rawBmp.height > 96) {
+                    Bitmap.createScaledBitmap(rawBmp, 96, 96, true)
                 } else {
                     rawBmp
                 }
@@ -1456,6 +1464,14 @@ class VeilNotificationListener : NotificationListenerService() {
     override fun onDestroy() {
         clearAllPendingSelfReplyCancels()
         stopBackTapMonitoring()
+        mainHandler.removeCallbacksAndMessages(null)
+        synchronized(lock) {
+            if (activeInstance === this) {
+                activeInstance = null
+            }
+        }
+        touchObserverWindowManager = null
+        cameraManager = null
         super.onDestroy()
     }
 
@@ -1528,7 +1544,7 @@ class VeilNotificationListener : NotificationListenerService() {
                     this,
                     screenStateReceiver,
                     filter,
-                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                    ContextCompat.RECEIVER_EXPORTED,
                 )
                 isScreenReceiverRegistered = true
             }
@@ -1600,7 +1616,10 @@ class VeilNotificationListener : NotificationListenerService() {
         if (powerManager != null) {
             isScreenInteractive = powerManager.isInteractive
         }
-        val shouldRun = backTapSettings.enabled && isScreenInteractive && !isBackTapCalibrationActive
+        val shouldRun = backTapSettings.enabled &&
+            isScreenInteractive &&
+            isLauncherActivityForeground &&
+            !isBackTapCalibrationActive
         if (shouldRun) {
             attachScreenTouchObserverOverlayIfPermitted()
             if (!detector.isRunning) {

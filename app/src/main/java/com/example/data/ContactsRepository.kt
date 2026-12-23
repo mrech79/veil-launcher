@@ -4,10 +4,12 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.ContactsContract
 import android.telephony.PhoneNumberUtils
+import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
@@ -18,11 +20,24 @@ import kotlinx.coroutines.withContext
 import java.io.InputStream
 
 class ContactsRepository(
-    private val context: Context,
+    context: Context,
 ) {
+    private val appContext = context.applicationContext
+    private val photoCacheMaxKb: Int =
+        ((Runtime.getRuntime().maxMemory() / 1024L).toInt() / 48).coerceIn(1024, 4 * 1024)
+    private val photoCache = object : LruCache<Long, ImageBitmap>(photoCacheMaxKb) {
+        override fun sizeOf(key: Long, value: ImageBitmap): Int {
+            return ((value.width * value.height * 2) / 1024).coerceAtLeast(1)
+        }
+    }
+
+    fun trimMemory() {
+        photoCache.evictAll()
+    }
+
     fun hasContactsPermission(): Boolean {
         return ContextCompat.checkSelfPermission(
-            context,
+            appContext,
             Manifest.permission.READ_CONTACTS,
         ) == PackageManager.PERMISSION_GRANTED
     }
@@ -30,7 +45,7 @@ class ContactsRepository(
     suspend fun loadDeviceContacts(): List<DeviceContact> = withContext(Dispatchers.IO) {
         if (!hasContactsPermission()) return@withContext emptyList()
 
-        val resolver = context.contentResolver
+        val resolver = appContext.contentResolver
         data class MutableContactBuilder(
             val contactId: Long,
             var lookupKey: String,
@@ -126,11 +141,20 @@ class ContactsRepository(
             }
         }
 
+        var decodedCount = 0
         buildersById.values.map { builder ->
-            val photoBitmap = loadContactPhotoBitmap(
-                contactId = builder.contactId,
-                photoUri = builder.photoUri,
-            )
+            val shouldDecodePhoto = builder.isStarred || decodedCount < MAX_EAGER_CONTACT_PHOTOS
+            val photoBitmap = if (shouldDecodePhoto) {
+                photoCache.get(builder.contactId) ?: loadContactPhotoBitmap(
+                    contactId = builder.contactId,
+                    photoUri = builder.photoUri,
+                )?.also {
+                    photoCache.put(builder.contactId, it)
+                    decodedCount++
+                }
+            } else {
+                null
+            }
             DeviceContact(
                 contactId = builder.contactId,
                 lookupKey = builder.lookupKey,
@@ -148,7 +172,7 @@ class ContactsRepository(
         contactId: Long,
         photoUri: String?,
     ): ImageBitmap? {
-        val resolver = context.contentResolver
+        val resolver = appContext.contentResolver
         if (!photoUri.isNullOrBlank()) {
             val parsedUri = Uri.parse(photoUri)
             val fromUri = decodeDownsampledPhoto {
@@ -185,6 +209,7 @@ class ContactsRepository(
                 outHeight = boundsOptions.outHeight,
                 targetSizePx = targetSizePx,
             )
+            inPreferredConfig = Bitmap.Config.RGB_565
         }
         return runCatching {
             openStream()?.use { stream ->
@@ -210,7 +235,8 @@ class ContactsRepository(
     }
 
     companion object {
-        private const val CONTACT_PHOTO_TARGET_PX = 128
+        private const val CONTACT_PHOTO_TARGET_PX = 96
+        private const val MAX_EAGER_CONTACT_PHOTOS = 48
         fun computeInitials(name: String): String {
             val parts = name.trim()
                 .split(Regex("\\s+"))

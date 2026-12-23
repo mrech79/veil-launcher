@@ -1,17 +1,11 @@
 package com.example.wallpaper
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
-import android.os.PowerManager
 import android.view.Surface
 import android.view.TextureView
-import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -52,6 +46,7 @@ import com.example.model.WallpaperHubState
 import com.example.model.WallpaperKind
 import com.example.model.WallpaperSlotSpec
 import com.example.model.WeatherState
+import com.example.ui.rememberIsForegroundInteractive
 import com.example.ui.theme.LocalAdaptiveContrast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -96,15 +91,38 @@ fun WallpaperSpecCanvas(
 
     when (spec.kind) {
         WallpaperKind.PHOTO -> {
-            var photoBitmap by remember(spec.mediaPath, spec.updatedAtMs, maxDecodeDimensionPx) {
-                mutableStateOf<Bitmap?>(null)
-            }
-            LaunchedEffect(spec.mediaPath, spec.updatedAtMs, maxDecodeDimensionPx) {
-                photoBitmap = withContext(Dispatchers.IO) {
+            val isForegroundInteractive by rememberIsForegroundInteractive()
+            var photoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+            LaunchedEffect(spec.mediaPath, spec.updatedAtMs, maxDecodeDimensionPx, isForegroundInteractive) {
+                if (!isForegroundInteractive) {
+                    val prev = photoBitmap
+                    photoBitmap = null
+                    if (prev != null && !prev.isRecycled) {
+                        prev.recycle()
+                    }
+                    return@LaunchedEffect
+                }
+                val decoded = withContext(Dispatchers.IO) {
                     val path = spec.mediaPath ?: return@withContext null
-                    val maxDim = (maxDecodeDimensionPx ?: context.resources.displayMetrics.heightPixels)
-                        .coerceIn(128, 2200)
-                    WallpaperMediaManager.decodeScaledBitmapFromFile(path, maxDim)
+                    WallpaperMediaManager.decodeDisplayWallpaperBitmap(
+                        context = context,
+                        path = path,
+                        maxDimOverridePx = maxDecodeDimensionPx ?: 0,
+                    )
+                }
+                val prev = photoBitmap
+                photoBitmap = decoded
+                if (prev != null && prev !== decoded && !prev.isRecycled) {
+                    prev.recycle()
+                }
+            }
+            DisposableEffect(Unit) {
+                onDispose {
+                    val prev = photoBitmap
+                    photoBitmap = null
+                    if (prev != null && !prev.isRecycled) {
+                        prev.recycle()
+                    }
                 }
             }
             Box(
@@ -232,10 +250,12 @@ fun AdaptiveNightDimmingOverlay(
     if (brightnessScore == null || brightnessScore < AdaptiveNightDimming.BRIGHTNESS_THRESHOLD) {
         return
     }
+    val isForegroundInteractive by rememberIsForegroundInteractive()
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(isPlaying, sunriseMinutes, sunsetMinutes) {
+    LaunchedEffect(isPlaying, isForegroundInteractive, sunriseMinutes, sunsetMinutes) {
+        if (!isForegroundInteractive) return@LaunchedEffect
         nowMs = System.currentTimeMillis()
-        while (isPlaying) {
+        while (isPlaying && isForegroundInteractive) {
             delay(30_000L)
             nowMs = System.currentTimeMillis()
         }
@@ -402,24 +422,46 @@ fun SeasonalLiveCanvas(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var bgBitmap by remember(config.backgroundPhotoPath, maxDecodeDimensionPx) { mutableStateOf<Bitmap?>(null) }
+    val isForegroundInteractive by rememberIsForegroundInteractive()
+    var bgBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var bgTopLuminance by remember(config.backgroundPhotoPath, maxDecodeDimensionPx) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(config.backgroundPhotoPath, maxDecodeDimensionPx) {
+    LaunchedEffect(config.backgroundPhotoPath, maxDecodeDimensionPx, isForegroundInteractive) {
+        if (!isForegroundInteractive) {
+            val prev = bgBitmap
+            bgBitmap = null
+            if (prev != null && !prev.isRecycled) {
+                prev.recycle()
+            }
+            return@LaunchedEffect
+        }
         val (decoded, topLuma) = withContext(Dispatchers.IO) {
             val path = config.backgroundPhotoPath ?: return@withContext null to null
-            val maxDim = (maxDecodeDimensionPx ?: context.resources.displayMetrics.heightPixels)
-                .coerceIn(128, 2200)
-            val bmp = WallpaperMediaManager.decodeScaledBitmapFromFile(path, maxDim)
+            val bmp = WallpaperMediaManager.decodeDisplayWallpaperBitmap(
+                context = context,
+                path = path,
+                maxDimOverridePx = maxDecodeDimensionPx ?: 0,
+            )
             val luma = bmp?.let { WallpaperBrightnessScorer.computeTopRegionLuminance(it) }
             bmp to luma
         }
+        val prev = bgBitmap
         bgBitmap = decoded
         bgTopLuminance = topLuma
+        if (prev != null && prev !== decoded && !prev.isRecycled) {
+            prev.recycle()
+        }
     }
 
     val engine = remember { SeasonalWallpaperEngine() }
     DisposableEffect(engine) {
-        onDispose { engine.release() }
+        onDispose {
+            val prev = bgBitmap
+            bgBitmap = null
+            if (prev != null && !prev.isRecycled) {
+                prev.recycle()
+            }
+            engine.release()
+        }
     }
     var frameTickNanos by remember { mutableLongStateOf(0L) }
     var elapsedSec by remember { mutableStateOf(0f) }
@@ -454,48 +496,16 @@ fun SeasonalLiveCanvas(
     )
 
     val weatherClock = rememberGlassPaneWeatherClock(
-        isPlaying = isPlaying && useComposeAgslRain,
+        isPlaying = isPlaying && isForegroundInteractive && useComposeAgslRain,
         stormIntensity = if (useComposeAgslRain && isStormEffect) 1f else 0f,
         topLuminance = effectiveTopLuminance,
         nightAttenuation = stormNightAttenuation,
     )
 
-    var isScreenInteractive by remember(context) {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        mutableStateOf(pm?.isInteractive != false)
-    }
-
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> isScreenInteractive = false
-                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> isScreenInteractive = true
-                }
-            }
-        }
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
-        }
-        runCatching {
-            ContextCompat.registerReceiver(
-                context,
-                receiver,
-                filter,
-                ContextCompat.RECEIVER_EXPORTED,
-            )
-        }
-        onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
-        }
-    }
-
-    LaunchedEffect(lifecycleOwner, isPlaying, isScreenInteractive) {
+    LaunchedEffect(lifecycleOwner, isPlaying, isForegroundInteractive) {
         lastFrameNanos = 0L
         lastFrameDtSec = 0f
-        if (!isPlaying || !isScreenInteractive) return@LaunchedEffect
+        if (!isPlaying || !isForegroundInteractive) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             lastFrameNanos = 0L
             while (true) {
@@ -625,12 +635,17 @@ fun LoopingVideoSurface(
         textureViewRef?.let(::applyTransform)
     }
 
-    LaunchedEffect(isPlaying, mediaPlayer) {
+    val isForegroundInteractive by rememberIsForegroundInteractive()
+    val effectiveIsPlaying = isPlaying && isForegroundInteractive
+    val latestEffectiveIsPlaying by rememberUpdatedState(effectiveIsPlaying)
+    var videoSurface by remember(videoPath) { mutableStateOf<Surface?>(null) }
+
+    LaunchedEffect(effectiveIsPlaying, mediaPlayer) {
         val mp = mediaPlayer ?: return@LaunchedEffect
         runCatching {
-            if (isPlaying && !mp.isPlaying) {
+            if (effectiveIsPlaying && !mp.isPlaying) {
                 mp.start()
-            } else if (!isPlaying && mp.isPlaying) {
+            } else if (!effectiveIsPlaying && mp.isPlaying) {
                 mp.pause()
             }
         }
@@ -644,6 +659,8 @@ fun LoopingVideoSurface(
                 runCatching { mp.release() }
             }
             mediaPlayer = null
+            videoSurface?.let { s -> runCatching { s.release() } }
+            videoSurface = null
         }
     }
 
@@ -657,7 +674,9 @@ fun LoopingVideoSurface(
                         width: Int,
                         height: Int,
                     ) {
+                        videoSurface?.let { old -> runCatching { old.release() } }
                         val surface = Surface(surfaceTexture)
+                        videoSurface = surface
                         runCatching {
                             val mp = MediaPlayer()
                             mp.setSurface(surface)
@@ -678,7 +697,7 @@ fun LoopingVideoSurface(
                                 videoWidth = prepared.videoWidth
                                 videoHeight = prepared.videoHeight
                                 applyTransform(this@apply)
-                                if (latestIsPlaying) {
+                                if (latestEffectiveIsPlaying) {
                                     runCatching { prepared.start() }
                                 } else {
                                     runCatching { prepared.seekTo(1) }
@@ -687,6 +706,7 @@ fun LoopingVideoSurface(
                             mediaPlayer = mp
                         }.onFailure {
                             runCatching { surface.release() }
+                            if (videoSurface === surface) videoSurface = null
                             onPlaybackError()
                         }
                     }
@@ -706,6 +726,8 @@ fun LoopingVideoSurface(
                             runCatching { mp.release() }
                         }
                         mediaPlayer = null
+                        videoSurface?.let { s -> runCatching { s.release() } }
+                        videoSurface = null
                         return true
                     }
 

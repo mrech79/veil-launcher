@@ -228,6 +228,7 @@ class LauncherViewModel(
     @Volatile
     private var lastWeatherFetchElapsedMs = 0L
     private var weatherRefreshJob: Job? = null
+    private val isLauncherForegroundFlow = MutableStateFlow(true)
 
     private val appContext = application.applicationContext
     private val appsRepository = InstalledAppsRepository(appContext)
@@ -1144,11 +1145,33 @@ class LauncherViewModel(
             }
         }
         viewModelScope.launch {
-            while (true) {
-                delay(WEATHER_REFRESH_INTERVAL_MS)
-                if (weatherRepository.hasLocationPermission()) {
-                    refreshWeather(silentIfLoaded = true)
+            isLauncherForegroundFlow.collectLatest { isForeground ->
+                if (!isForeground) return@collectLatest
+                while (true) {
+                    delay(WEATHER_REFRESH_INTERVAL_MS)
+                    if (weatherRepository.hasLocationPermission()) {
+                        refreshWeather(silentIfLoaded = true)
+                    }
                 }
+            }
+        }
+    }
+
+    fun onLauncherForegroundChanged(isForeground: Boolean) {
+        isLauncherForegroundFlow.value = isForeground
+    }
+
+    fun onTrimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            WallpaperMediaManager.clearThumbnailCache()
+            iconPackRepository.trimMemory()
+            appsRepository.trimMemory()
+            contactsRepository.trimMemory()
+            mediaPlaybackRepository.trimMemory()
+            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+                wallpaperLuminanceSampler.trimMemory()
             }
         }
     }
@@ -1169,6 +1192,12 @@ class LauncherViewModel(
 
     override fun onCleared() {
         runCatching { appContext.unregisterReceiver(alarmChangeReceiver) }
+        wallpaperLuminanceSampler.release()
+        WallpaperMediaManager.clearThumbnailCache()
+        iconPackRepository.trimMemory()
+        appsRepository.trimMemory()
+        contactsRepository.trimMemory()
+        mediaPlaybackRepository.trimMemory()
         super.onCleared()
     }
 

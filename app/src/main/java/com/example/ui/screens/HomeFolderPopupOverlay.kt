@@ -883,10 +883,11 @@ internal fun PinnedOpenFolderOverlay(
                             }
                         }
 
+                        val isForegroundInteractive by com.example.ui.rememberIsForegroundInteractive()
                         val hasUnreadAppInFolder = !isReordering &&
                             state.preferences.showNotificationDots &&
                             draggableApps.any { it.badgeKey() in folderUi.unreadBadgeKeys }
-                        val notifPhaseState: State<Float> = if (hasUnreadAppInFolder) {
+                        val notifPhaseState: State<Float> = if (hasUnreadAppInFolder && isForegroundInteractive) {
                             rememberInfiniteTransition(label = "folder_unread_sync").animateFloat(
                                 initialValue = 0f,
                                 targetValue = 1f,

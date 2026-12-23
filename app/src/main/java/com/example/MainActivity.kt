@@ -204,12 +204,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        viewModel.onLauncherForegroundChanged(true)
+        VeilNotificationListener.setLauncherActivityForeground(true)
         viewModel.widgetHost.startListening()
         spotifyAppRemoteController.onForegroundStart()
     }
 
     override fun onResume() {
         super.onResume()
+        viewModel.onLauncherForegroundChanged(true)
         VeilNotificationListener.setLauncherActivityForeground(true)
         wasPaused = false
         lastResumedElapsedMs = SystemClock.elapsedRealtime()
@@ -254,6 +257,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        VeilNotificationListener.setLauncherActivityForeground(
+            hasFocus && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
+        )
         if (hasFocus) {
             adaptiveContrastRefreshTick++
             viewModel.refreshAdaptiveContrast()
@@ -326,8 +332,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        viewModel.onLauncherForegroundChanged(false)
+        VeilNotificationListener.setLauncherActivityForeground(false)
         viewModel.widgetHost.stopListening()
         spotifyAppRemoteController.disconnect()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        viewModel.onTrimMemory(level)
     }
 
     override fun onNewIntent(intent: Intent) {
