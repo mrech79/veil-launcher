@@ -205,7 +205,6 @@ import com.example.ui.components.stepRadialFanGesture
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalIsLightWallpaper
-import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalScreenBoundsSize
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
@@ -518,14 +517,13 @@ fun HomeScreen(
     val veilTheme = LocalVeilTheme.current
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val masterAccent = LocalMasterAccentColor.current
     val isLightWallpaper = LocalIsLightWallpaper.current
     val homeFallbackLuma = if (isLightWallpaper) 0.78f else 0.18f
-    val rawAppIconColor = remember(state.preferences.appIconColorArgb, masterAccent) {
-        UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb) ?: masterAccent
+    val rawAppIconColor = remember(state.preferences.appIconColorArgb) {
+        UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb)
     }
-    val rawLabelFontColor = remember(state.preferences.labelFontColorArgb, masterAccent) {
-        UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb) ?: masterAccent
+    val rawLabelFontColor = remember(state.preferences.labelFontColorArgb) {
+        UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb)
     }
     val effectiveLabelColor = remember(rawLabelFontColor, adaptiveContrast, homeFallbackLuma, isLightWallpaper) {
         resolveAdaptiveColor(
@@ -3967,8 +3965,7 @@ private fun FreeformHomeFolderItem(
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
-    val masterAccent = LocalMasterAccentColor.current
-    val baseFolderColor = UnifiedVeilColorScale.colorFromArgb(globalFolderColorArgb) ?: masterAccent
+    val baseFolderColor = UnifiedVeilColorScale.colorFromArgb(globalFolderColorArgb)
     val showFolderUnread = showNotificationDots && folderUi.hasUnread
     val isShowingPreview = showFolderUnread &&
         folderUi.unreadNotifications.isNotEmpty() &&

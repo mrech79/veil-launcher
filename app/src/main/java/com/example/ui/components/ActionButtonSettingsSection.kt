@@ -84,7 +84,7 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilCard
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilSlider
+import com.example.ui.theme.VeilStepperControl
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.veilSurface
@@ -467,42 +467,36 @@ fun ActionButtonSettingsContent(
                 }
             }
 
-            VeilSlider(
-                value = clampedTierSlideDp,
-                onValueChange = { raw ->
-                    val snapped = raw.roundToInt().toFloat().coerceIn(
-                        RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP,
-                        RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
-                    )
-                    onSetRadialTierSlideDistanceDp(snapped)
+            val minSlideDp = RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP.roundToInt()
+            val maxSlideDp = RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP.roundToInt()
+            val slideTitle = stringResource(R.string.settings_radial_tier_slide_distance_title)
+            VeilStepperControl(
+                valueLabel = stringResource(
+                    R.string.settings_radial_tier_slide_distance_value,
+                    displayTierSlideDpInt,
+                ),
+                onDecrement = {
+                    val next = (displayTierSlideDpInt - 2).coerceIn(minSlideDp, maxSlideDp).toFloat()
+                    onSetRadialTierSlideDistanceDp(next)
                 },
-                valueRange = RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP..RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP,
-                steps = (
-                    RadialFanDefaults.MAX_TIER_SLIDE_DISTANCE_DP -
-                        RadialFanDefaults.MIN_TIER_SLIDE_DISTANCE_DP
-                    ).roundToInt() - 1,
+                onIncrement = {
+                    val next = (displayTierSlideDpInt + 2).coerceIn(minSlideDp, maxSlideDp).toFloat()
+                    onSetRadialTierSlideDistanceDp(next)
+                },
+                canDecrement = displayTierSlideDpInt > minSlideDp,
+                canIncrement = displayTierSlideDpInt < maxSlideDp,
+                decrementContentDescription = stringResource(R.string.cd_stepper_decrease, slideTitle),
+                incrementContentDescription = stringResource(R.string.cd_stepper_increase, slideTitle),
+                accentColor = accentColor,
                 wallpaperLuminance = wallpaperLuminance,
                 isAdaptiveNightActive = isAdaptiveNightActive,
+                decrementTestTag = "setting_radial_tier_slide_distance_decrease",
+                incrementTestTag = "setting_radial_tier_slide_distance_increase",
+                valueTestTag = "setting_radial_tier_slide_distance_stepper_value",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("setting_radial_tier_slide_distance_slider"),
+                    .testTag("setting_radial_tier_slide_distance_stepper"),
             )
-
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_radial_tier_slide_distance_shorter),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = cardMutedColor,
-                )
-                Text(
-                    text = stringResource(R.string.settings_radial_tier_slide_distance_longer),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = cardMutedColor,
-                )
-            }
         }
     }
 

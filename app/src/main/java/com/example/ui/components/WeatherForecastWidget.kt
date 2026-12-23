@@ -97,7 +97,7 @@ fun WeatherAndFourDayForecastWidget(
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
-    val inheritTheme = veilTheme.widgetsInheritTheme && !forceDarkPreviewCard
+    val inheritTheme = !forceDarkPreviewCard
     val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
 
     var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }

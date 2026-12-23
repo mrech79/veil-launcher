@@ -146,7 +146,6 @@ import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalIsLightWallpaper
-import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
@@ -154,7 +153,6 @@ import com.example.ui.theme.ADAPTIVE_CONTRAST_ANIMATION_MS
 import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
-import com.example.ui.theme.VeilSlider
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.WallpaperTextShadow
@@ -450,8 +448,6 @@ fun BuiltInHeaderCard(
     val adaptiveContrast = LocalAdaptiveContrast.current
     val surfaceStyle = LocalSurfaceStyle.current
     val isLightWallpaper = LocalIsLightWallpaper.current
-    val masterAccent = LocalMasterAccentColor.current
-    val masterAccentArgb = masterAccent?.toArgb()?.toLong()?.and(0xFFFFFFFFL)
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
@@ -463,7 +459,6 @@ fun BuiltInHeaderCard(
         labelFontColorArgb,
         adaptiveContrast,
         surfaceStyle,
-        masterAccentArgb,
         isLightWallpaper,
     ) {
         resolveClockPalette(
@@ -473,7 +468,6 @@ fun BuiltInHeaderCard(
             adaptiveContrast = adaptiveContrast,
             widgetAppearanceMode = widgetAppearanceMode,
             surfaceStyle = surfaceStyle,
-            masterAccentColorArgb = masterAccentArgb,
             isLightWallpaper = isLightWallpaper,
         )
     }
@@ -1536,8 +1530,6 @@ fun StyledClockContent(
     val adaptiveContrast = LocalAdaptiveContrast.current
     val surfaceStyle = LocalSurfaceStyle.current
     val isLightWallpaper = if (forceLightPreviewInk) false else LocalIsLightWallpaper.current
-    val masterAccent = if (forceLightPreviewInk) null else LocalMasterAccentColor.current
-    val masterAccentArgb = masterAccent?.toArgb()?.toLong()?.and(0xFFFFFFFFL)
     val palette = remember(
         clockDarkTranslucent,
         widgetAppearanceMode,
@@ -1545,7 +1537,6 @@ fun StyledClockContent(
         labelFontColorArgb,
         adaptiveContrast,
         surfaceStyle,
-        masterAccentArgb,
         isLightWallpaper,
         forceLightPreviewInk,
     ) {
@@ -1556,7 +1547,6 @@ fun StyledClockContent(
             adaptiveContrast = adaptiveContrast,
             widgetAppearanceMode = widgetAppearanceMode,
             surfaceStyle = surfaceStyle,
-            masterAccentColorArgb = masterAccentArgb,
             isLightWallpaper = isLightWallpaper,
         )
     }

@@ -300,7 +300,7 @@ fun FlipForecastClockWidget(
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
     val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
-    val inheritTheme = veilTheme.widgetsInheritTheme && !forceDarkPreviewCard && !isTransparent
+    val inheritTheme = !forceDarkPreviewCard && !isTransparent
     val widgetVisuals = remember(
         veilTheme,
         inheritTheme,
@@ -888,7 +888,7 @@ fun FlipFourDayForecastWidget(
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
     val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
-    val inheritTheme = veilTheme.widgetsInheritTheme && !forceDarkPreviewCard && !isTransparent
+    val inheritTheme = !forceDarkPreviewCard && !isTransparent
     val widgetVisuals = remember(
         veilTheme,
         inheritTheme,
@@ -1177,7 +1177,7 @@ fun ConvexFlipGlassClockWidget(
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
     val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
-    val inheritTheme = veilTheme.widgetsInheritTheme && !forceDarkPreviewCard && !isTransparent
+    val inheritTheme = !forceDarkPreviewCard && !isTransparent
     val widgetVisuals = remember(
         veilTheme,
         inheritTheme,

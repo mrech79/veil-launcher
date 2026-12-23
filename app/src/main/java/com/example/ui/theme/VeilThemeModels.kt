@@ -140,22 +140,11 @@ data class VeilComponentOverride(
 @Immutable
 @JsonClass(generateAdapter = true)
 data class VeilMasterThemeEdits(
-    val primaryAccentArgb: Long? = null,
     val polarity: VeilThemePolarity? = null,
-    val surfaceOpacity: Float? = null,
-    val blurIntensityDp: Float? = null,
-    val cornerRoundingDp: Float? = null,
-    val widgetsInheritTheme: Boolean? = null,
     val hapticsEnabled: Boolean? = null,
 ) {
     val hasAnyEdit: Boolean
-        get() = primaryAccentArgb != null ||
-            polarity != null ||
-            surfaceOpacity != null ||
-            blurIntensityDp != null ||
-            cornerRoundingDp != null ||
-            widgetsInheritTheme != null ||
-            hapticsEnabled != null
+        get() = polarity != null || hapticsEnabled != null
 }
 
 /**
@@ -182,6 +171,5 @@ data class VeilThemeSpec(
     val surfaceTiers: Map<VeilSurfaceTier, VeilSurfaceSpec>,
     val shape: VeilShapeSpec = VeilShapeSpec(),
     val motion: VeilMotionSpec = VeilMotionSpec(),
-    val widgetsInheritTheme: Boolean = true,
     val componentOverrides: Map<String, VeilComponentOverride> = emptyMap(),
 )

@@ -1437,10 +1437,8 @@ data class LauncherPreferences(
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
-    val dynamicWallpaperAccent: Boolean = true,
     val dynamicWeatherWallpaperEnabled: Boolean = true,
     val surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
-    val masterAccentColorArgb: Long? = null,
     val adaptiveNightContrastEnabled: Boolean = true,
     val adaptiveContrastBrightnessThresholdPercent: Int = 16,
     val autoOpenDrawerKeyboard: Boolean = false,
@@ -1485,7 +1483,6 @@ data class LauncherPreferences(
     val wakeUpAlarmMinute: Int = 0,
     val activeThemeId: String = VeilThemePresetIds.FROSTED,
     val customThemes: List<VeilThemeSpec> = emptyList(),
-    val activeThemeOverrides: Map<String, VeilComponentOverride> = emptyMap(),
     val activeThemeMasterEdits: VeilMasterThemeEdits? = null,
 )
 
@@ -1569,10 +1566,8 @@ data class LauncherBackupSnapshot(
     val useFahrenheit: Boolean = true,
     val showNotificationDots: Boolean = true,
     val notificationPreviewPrivacy: String = NotificationPreviewPrivacy.FULL,
-    val dynamicWallpaperAccent: Boolean = true,
     val dynamicWeatherWallpaperEnabled: Boolean = true,
     val surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
-    val masterAccentColorArgb: Long? = null,
     val adaptiveNightContrastEnabled: Boolean = true,
     val adaptiveContrastBrightnessThresholdPercent: Int = 16,
     val autoOpenDrawerKeyboard: Boolean = false,
@@ -1617,7 +1612,6 @@ data class LauncherBackupSnapshot(
     val wakeUpAlarmMinute: Int = 0,
     val activeThemeId: String = VeilThemePresetIds.FROSTED,
     val customThemes: List<VeilThemeSpec> = emptyList(),
-    val activeThemeOverrides: Map<String, VeilComponentOverride> = emptyMap(),
     val activeThemeMasterEdits: VeilMasterThemeEdits? = null,
 )
 

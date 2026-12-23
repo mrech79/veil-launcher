@@ -92,7 +92,6 @@ import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalIsLightWallpaper
-import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilMenuDismissController
 import com.example.ui.theme.WallpaperTextShadow
@@ -464,7 +463,6 @@ fun VeilWidgetsGalleryDialog(
 
                         CompositionLocalProvider(
                             LocalIsLightWallpaper provides false,
-                            LocalMasterAccentColor provides null,
                         ) {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(2),
@@ -702,7 +700,6 @@ internal fun VeilWidgetLivePreviewContent(
 
     CompositionLocalProvider(
         LocalIsLightWallpaper provides false,
-        LocalMasterAccentColor provides null,
     ) {
         when (builtInId) {
             BuiltInWidgetId.ANALOG_CLOCK -> {

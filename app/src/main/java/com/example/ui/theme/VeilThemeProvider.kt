@@ -90,9 +90,8 @@ fun resolveEffectiveSurfaceSpec(
 }
 
 /**
- * Maps legacy per-component transparency fields from [LauncherPreferences] cleanly into
- * [VeilComponentOverride] entries without deleting or mutating existing preference fields.
- * Explicit entries in [LauncherPreferences.activeThemeOverrides] always take precedence.
+ * Maps per-component transparency fields from [LauncherPreferences] cleanly into
+ * [VeilComponentOverride] entries.
  */
 fun mapLegacyTransparencyToComponentOverrides(
     preferences: LauncherPreferences,
@@ -117,9 +116,6 @@ fun mapLegacyTransparencyToComponentOverrides(
             inheritMasterTheme = false,
         )
     }
-    preferences.activeThemeOverrides.forEach { (key, override) ->
-        merged[key] = override
-    }
     return merged
 }
 
@@ -134,21 +130,6 @@ fun applyMasterThemeEdits(
     if (edits == null || !edits.hasAnyEdit) return base
 
     var spec = base
-
-    edits.primaryAccentArgb?.let { accentArgb ->
-        val accentColor = Color(accentArgb.toInt()).copy(alpha = 1f)
-        val secondaryArgb = lerp(accentColor, Color.White, 0.35f).toArgb().toLong() and 0xFFFFFFFFL
-        val updatedSurfaceBase = if (spec.glassMode == VeilGlassMode.TINTED) {
-            lerp(Color(spec.surfaceBaseArgb.toInt()), accentColor, 0.22f).toArgb().toLong() and 0xFFFFFFFFL
-        } else {
-            spec.surfaceBaseArgb
-        }
-        spec = spec.copy(
-            primaryAccentArgb = accentArgb,
-            secondaryAccentArgb = secondaryArgb,
-            surfaceBaseArgb = updatedSurfaceBase,
-        )
-    }
 
     edits.polarity?.let { polarity ->
         val accentColor = Color(spec.primaryAccentArgb.toInt()).copy(alpha = 1f)
@@ -167,49 +148,6 @@ fun applyMasterThemeEdits(
             )
             VeilThemePolarity.AUTO -> spec.copy(polarity = VeilThemePolarity.AUTO)
         }
-    }
-
-    edits.surfaceOpacity?.let { targetElevatedOpacity ->
-        val clampedTarget = targetElevatedOpacity.coerceIn(0.10f, 0.90f)
-        val currentElevated = spec.surfaceTiers[VeilSurfaceTier.ELEVATED]?.opacity ?: 0.42f
-        val delta = clampedTarget - currentElevated
-        val adjustedTiers = spec.surfaceTiers.mapValues { (tier, tierSpec) ->
-            val nextOpacity = when (tier) {
-                VeilSurfaceTier.SUBTLE -> (tierSpec.opacity + delta * 0.85f).coerceIn(0.06f, 0.84f)
-                VeilSurfaceTier.ELEVATED -> clampedTarget
-                VeilSurfaceTier.OVERLAY -> (tierSpec.opacity + delta * 0.90f).coerceIn(0.18f, 0.95f)
-            }
-            tierSpec.copy(opacity = nextOpacity)
-        }
-        spec = spec.copy(surfaceTiers = adjustedTiers)
-    }
-
-    edits.blurIntensityDp?.let { targetOverlayBlur ->
-        val clampedOverlay = targetOverlayBlur.coerceIn(0f, 28f)
-        val adjustedTiers = spec.surfaceTiers.mapValues { (tier, tierSpec) ->
-            val nextBlur = when (tier) {
-                VeilSurfaceTier.SUBTLE -> (clampedOverlay * 0.50f).coerceIn(0f, 14f)
-                VeilSurfaceTier.ELEVATED -> (clampedOverlay * 0.78f).coerceIn(0f, 22f)
-                VeilSurfaceTier.OVERLAY -> clampedOverlay
-            }
-            tierSpec.copy(blurRadiusDp = nextBlur)
-        }
-        spec = spec.copy(surfaceTiers = adjustedTiers)
-    }
-
-    edits.cornerRoundingDp?.let { targetMediumCorner ->
-        val clampedMedium = targetMediumCorner.coerceIn(4f, 32f)
-        spec = spec.copy(
-            shape = spec.shape.copy(
-                smallCornerDp = (clampedMedium * 0.66f).coerceIn(2f, 22f),
-                mediumCornerDp = clampedMedium,
-                largeCornerDp = (clampedMedium * 1.42f).coerceIn(8f, 40f),
-            ),
-        )
-    }
-
-    edits.widgetsInheritTheme?.let { inherit ->
-        spec = spec.copy(widgetsInheritTheme = inherit)
     }
 
     edits.hapticsEnabled?.let { haptics ->
@@ -236,11 +174,6 @@ fun resolveActiveVeilTheme(
         base = base,
         wallpaperLuminance = wallpaperLuminance,
         wallpaperAccentArgb = wallpaperAccentArgb,
-        masterAccentArgb = if (!preferences.dynamicWallpaperAccent) {
-            preferences.masterAccentColorArgb
-        } else {
-            null
-        },
     )
     val customized = applyMasterThemeEdits(
         base = synced,

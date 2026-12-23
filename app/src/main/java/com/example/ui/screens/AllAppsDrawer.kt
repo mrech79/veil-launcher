@@ -146,7 +146,6 @@ import com.example.model.FolderPopupDefaults
 import com.example.model.UnifiedVeilColorScale
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilComponentKeys
@@ -239,7 +238,6 @@ fun AllAppsDrawer(
         val gridState = rememberLazyGridState()
         val safeTileColumns = 4
         val adaptiveContrast = LocalAdaptiveContrast.current
-        val masterAccentColor = LocalMasterAccentColor.current
         val drawerVisuals = remember(veilTheme, adaptiveContrast) {
             resolveVeilSurfaceVisuals(
                 theme = veilTheme,
@@ -285,8 +283,8 @@ fun AllAppsDrawer(
                 )
             }
         }
-        val customAppIconTint = remember(appIconColorArgb, masterAccentColor, adaptiveContrast, drawerLuma, isLightSurface) {
-            (UnifiedVeilColorScale.colorFromArgb(appIconColorArgb) ?: masterAccentColor)?.let { base ->
+        val customAppIconTint = remember(appIconColorArgb, adaptiveContrast, drawerLuma, isLightSurface) {
+            UnifiedVeilColorScale.colorFromArgb(appIconColorArgb)?.let { base ->
                 resolveAdaptiveColor(
                     baseColor = base,
                     backgroundLuminance = drawerLuma,
@@ -295,13 +293,12 @@ fun AllAppsDrawer(
                 )
             }
         }
-        val effectiveLabelColor = remember(labelFontColorArgb, masterAccentColor, adaptiveContrast, drawerLuma, isLightSurface) {
+        val effectiveLabelColor = remember(labelFontColorArgb, adaptiveContrast, drawerLuma, isLightSurface) {
             if (adaptiveContrast.isOverrideActive && labelFontColorArgb == null) {
                 Color.White
             } else {
                 resolveAdaptiveColor(
                     baseColor = UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
-                        ?: masterAccentColor
                         ?: if (isLightSurface) Color(0xFF0F172A) else VeilSilver,
                     backgroundLuminance = drawerLuma,
                     adaptive = adaptiveContrast,

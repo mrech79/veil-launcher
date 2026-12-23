@@ -153,7 +153,6 @@ val LocalWallpaperPrimaryColor = compositionLocalOf { VeilLuminousSkyBlue }
 val LocalIsLightWallpaper = compositionLocalOf { false }
 val LocalAdaptiveContrast = compositionLocalOf { AdaptiveContrastState() }
 val LocalSurfaceStyle = compositionLocalOf { SurfaceStyleId.AUTO_GLASS }
-val LocalMasterAccentColor = compositionLocalOf<Color?> { null }
 
 /**
  * Shorthand global adaptive accent token consumed across Veil Launcher widgets,

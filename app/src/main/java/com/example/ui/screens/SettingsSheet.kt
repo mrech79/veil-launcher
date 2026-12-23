@@ -1,8 +1,16 @@
 package com.example.ui.screens
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
+import android.os.Process
+import android.os.UserManager
 import android.provider.Settings
+import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -69,7 +77,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -110,6 +117,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -202,7 +210,7 @@ import com.example.ui.theme.VeilErrorSoft
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilPillButton
 import com.example.ui.theme.VeilSilver
-import com.example.ui.theme.VeilSlider
+import com.example.ui.theme.VeilStepperControl
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.resolveAdaptiveContrastColor
@@ -427,8 +435,87 @@ fun SettingsBottomSheet(
         }
     }
 
+    val userManager = remember(context) {
+        context.getSystemService(Context.USER_SERVICE) as? UserManager
+    }
+    val myUserHandle = remember { Process.myUserHandle() }
+    var workUserHandle by remember(userManager) {
+        mutableStateOf(resolveWorkUserHandle(userManager, myUserHandle))
+    }
+    var isWorkProfileActive by remember(workUserHandle) {
+        mutableStateOf(
+            if (userManager != null && workUserHandle != null) {
+                !runCatching { userManager.isQuietModeEnabled(workUserHandle) }.getOrDefault(false)
+            } else {
+                true
+            },
+        )
+    }
+    DisposableEffect(context, userManager, state.isSettingsOpen) {
+        if (userManager == null || !state.isSettingsOpen) {
+            onDispose { }
+        } else {
+            fun syncWorkState() {
+                val resolvedHandle = resolveWorkUserHandle(userManager, myUserHandle)
+                workUserHandle = resolvedHandle
+                if (resolvedHandle != null) {
+                    isWorkProfileActive = !runCatching {
+                        userManager.isQuietModeEnabled(resolvedHandle)
+                    }.getOrDefault(false)
+                }
+            }
+            syncWorkState()
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    when (intent?.action) {
+                        Intent.ACTION_MANAGED_PROFILE_AVAILABLE,
+                        Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE -> syncWorkState()
+                    }
+                }
+            }
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_MANAGED_PROFILE_AVAILABLE)
+                addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE)
+            }
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            onDispose {
+                runCatching { context.unregisterReceiver(receiver) }
+            }
+        }
+    }
+
     val trimmedQuery = searchQuery.trim()
     val isSearching = trimmedQuery.isNotEmpty()
+
+    // Quick toggles: Work apps + Wake-Up Alarm (placed directly underneath Work apps)
+    val workAppsTitle = stringResource(R.string.settings_work_apps_title)
+    val wakeUpAlarmTitle = stringResource(R.string.settings_wake_up_alarm_title)
+    val workProfileDefaultLauncherMsg = stringResource(R.string.work_profile_default_launcher_required)
+    val workAppsMatch = workUserHandle != null && matchesFilter(
+        trimmedQuery,
+        workAppsTitle,
+        "work",
+        "work apps",
+        "work profile",
+        "quiet mode",
+        "pause",
+    )
+    val wakeUpAlarmMatch = matchesFilter(
+        trimmedQuery,
+        wakeUpAlarmTitle,
+        "wake",
+        "wake off",
+        "wake on",
+        "alarm",
+        "sleep",
+        "morning",
+    )
+    val showQuickTogglesCard = !isSearching || workAppsMatch || wakeUpAlarmMatch
 
     // Group 1 labels: Home Layout & Folders
     val homeFoldersGroupTitle = stringResource(R.string.settings_group_home_folders)
@@ -815,7 +902,7 @@ fun SettingsBottomSheet(
     )
     val showGroupBackTap = !isSearching || backTapMatch
 
-    val anyGroupMatched = showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupBackTap || showGroupHealthPill || showGroupMapsPlaces || showGroupNotificationsSystem
+    val anyGroupMatched = showQuickTogglesCard || showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupBackTap || showGroupHealthPill || showGroupMapsPlaces || showGroupNotificationsSystem
 
     val iconStyleSummary = when {
         state.preferences.iconPackPackage != null -> {
@@ -995,53 +1082,6 @@ fun SettingsBottomSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                val isWakeAlarmOn = state.preferences.wakeUpAlarmEnabled
-                val wakeAlarmStatusText = if (isWakeAlarmOn) {
-                    stringResource(R.string.wake_up_alarm_status_on)
-                } else {
-                    stringResource(R.string.wake_up_alarm_status_off)
-                }
-                val wakeAlarmSwitchCd = if (isWakeAlarmOn) {
-                    stringResource(R.string.cd_wake_up_alarm_toggle_off)
-                } else {
-                    stringResource(R.string.cd_wake_up_alarm_toggle_on)
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .padding(start = 6.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onToggleWakeUpAlarm(!isWakeAlarmOn) }
-                        .testTag("settings_top_bar_wake_alarm_toggle"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Alarm,
-                        contentDescription = null,
-                        tint = if (isWakeAlarmOn) accentColor else mutedColor,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = wakeAlarmStatusText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                        ),
-                        color = if (isWakeAlarmOn) accentColor else mutedColor,
-                        maxLines = 1,
-                    )
-                    VeilSwitch(
-                        checked = isWakeAlarmOn,
-                        onCheckedChange = onToggleWakeUpAlarm,
-                        wallpaperLuminance = wallpaperLuma,
-                        isAdaptiveNightActive = isNightActive,
-                        modifier = Modifier
-                            .graphicsLayer {
-                                scaleX = 0.78f
-                                scaleY = 0.78f
-                            }
-                            .semantics { contentDescription = wakeAlarmSwitchCd }
-                            .testTag("settings_top_bar_wake_alarm_switch"),
-                    )
-                }
                 IconButton(onClick = requestGestureDismiss) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -1117,6 +1157,93 @@ fun SettingsBottomSheet(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (showQuickTogglesCard) {
+                    val showWorkAppsRow = workUserHandle != null && (!isSearching || workAppsMatch)
+                    val showWakeAlarmRow = !isSearching || wakeUpAlarmMatch
+                    if (showWorkAppsRow || showWakeAlarmRow) {
+                        VeilCard(
+                            tier = VeilSurfaceTier.ELEVATED,
+                            wallpaperLuminance = wallpaperLuma,
+                            isAdaptiveNightActive = isNightActive,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_card_quick_toggles"),
+                        ) {
+                            if (showWorkAppsRow) {
+                                SettingsSwitchRow(
+                                    title = workAppsTitle,
+                                    subtitle = stringResource(
+                                        if (isWorkProfileActive) {
+                                            R.string.settings_work_apps_desc_active
+                                        } else {
+                                            R.string.settings_work_apps_desc_paused
+                                        },
+                                    ),
+                                    checked = isWorkProfileActive,
+                                    onCheckedChange = { newChecked ->
+                                        val targetHandle = workUserHandle
+                                        if (userManager != null && targetHandle != null) {
+                                            val enableQuietMode = !newChecked
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                                try {
+                                                    val accepted = userManager.requestQuietModeEnabled(
+                                                        enableQuietMode,
+                                                        targetHandle,
+                                                    )
+                                                    isWorkProfileActive = if (accepted) {
+                                                        newChecked
+                                                    } else {
+                                                        !runCatching {
+                                                            userManager.isQuietModeEnabled(targetHandle)
+                                                        }.getOrDefault(false)
+                                                    }
+                                                } catch (_: SecurityException) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        workProfileDefaultLauncherMsg,
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                    isWorkProfileActive = !runCatching {
+                                                        userManager.isQuietModeEnabled(targetHandle)
+                                                    }.getOrDefault(false)
+                                                }
+                                            } else {
+                                                isWorkProfileActive = !runCatching {
+                                                    userManager.isQuietModeEnabled(targetHandle)
+                                                }.getOrDefault(false)
+                                            }
+                                        }
+                                    },
+                                    testTag = "setting_work_apps",
+                                )
+                            }
+                            if (showWorkAppsRow && showWakeAlarmRow) {
+                                HorizontalDivider(
+                                    color = hairlineColor,
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                )
+                            }
+                            if (showWakeAlarmRow) {
+                                val isWakeAlarmOn = state.preferences.wakeUpAlarmEnabled
+                                SettingsSwitchRow(
+                                    title = wakeUpAlarmTitle,
+                                    subtitle = stringResource(
+                                        if (isWakeAlarmOn) {
+                                            R.string.settings_wake_up_alarm_desc_on
+                                        } else {
+                                            R.string.settings_wake_up_alarm_desc_off
+                                        },
+                                    ),
+                                    checked = isWakeAlarmOn,
+                                    onCheckedChange = onToggleWakeUpAlarm,
+                                    testTag = "setting_wake_up_alarm",
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // 1) Home Layout & Folders
                 if (showGroupHomeFolders) {
                     val isExpanded = isSearching || SettingsGroupId.HOME_FOLDERS in expandedGroups
@@ -1175,14 +1302,15 @@ fun SettingsBottomSheet(
                         }
 
                         if (!isSearching || folderPopupOpacityMatch) {
-                            EdgePanelSliderControl(
+                            SettingsStepperControl(
                                 label = folderPopupOpacityTitle,
                                 valueText = { "${(it * 100f).roundToInt()}%" },
                                 value = state.preferences.folderPopupOpacity,
                                 valueRange = FolderPopupDefaults.MIN_OPACITY..FolderPopupDefaults.MAX_OPACITY,
+                                step = 0.05f,
                                 accentColor = accentColor,
                                 onValueChange = onSetFolderPopupOpacity,
-                                testTag = "setting_folder_popup_opacity_slider",
+                                testTag = "setting_folder_popup_opacity_stepper",
                             )
                         }
 
@@ -1253,32 +1381,37 @@ fun SettingsBottomSheet(
 
                             if (state.preferences.edgePanelEnabled || isSearching) {
                                 Spacer(modifier = Modifier.height(6.dp))
-                                EdgePanelSliderControl(
+                                SettingsStepperControl(
                                     label = edgePanelWidthTitle,
                                     valueText = { "${it.roundToInt()} dp" },
                                     value = state.preferences.edgePanelHandleWidthDp,
                                     valueRange = EdgePanelDefaults.MIN_HANDLE_WIDTH_DP..EdgePanelDefaults.MAX_HANDLE_WIDTH_DP,
+                                    step = 1f,
                                     accentColor = accentColor,
                                     onValueChange = onSetEdgePanelHandleWidthDp,
-                                    testTag = "setting_edge_panel_width_slider",
+                                    testTag = "setting_edge_panel_width_stepper",
                                 )
-                                EdgePanelSliderControl(
+                                Spacer(modifier = Modifier.height(8.dp))
+                                SettingsStepperControl(
                                     label = edgePanelLengthTitle,
                                     valueText = { "${(it * 100f).roundToInt()}%" },
                                     value = state.preferences.edgePanelHandleHeightFraction,
                                     valueRange = EdgePanelDefaults.MIN_HANDLE_HEIGHT_FRACTION..EdgePanelDefaults.MAX_HANDLE_HEIGHT_FRACTION,
+                                    step = 0.05f,
                                     accentColor = accentColor,
                                     onValueChange = onSetEdgePanelHandleHeightFraction,
-                                    testTag = "setting_edge_panel_length_slider",
+                                    testTag = "setting_edge_panel_length_stepper",
                                 )
-                                EdgePanelSliderControl(
+                                Spacer(modifier = Modifier.height(8.dp))
+                                SettingsStepperControl(
                                     label = edgePanelPositionTitle,
                                     valueText = { "${(it * 100f).roundToInt()}%" },
                                     value = state.preferences.edgePanelHandleOffsetYFraction,
                                     valueRange = EdgePanelDefaults.MIN_HANDLE_OFFSET_Y_FRACTION..EdgePanelDefaults.MAX_HANDLE_OFFSET_Y_FRACTION,
+                                    step = 0.05f,
                                     accentColor = accentColor,
                                     onValueChange = onSetEdgePanelHandleOffsetYFraction,
-                                    testTag = "setting_edge_panel_position_slider",
+                                    testTag = "setting_edge_panel_position_stepper",
                                 )
                                 SettingsActionRow(
                                     title = edgePanelAppsTitle,
@@ -1326,45 +1459,41 @@ fun SettingsBottomSheet(
                         }
 
                         if (!isSearching || iconSizeMatch) {
-                            var localMenuIconScale by remember {
-                                mutableFloatStateOf(state.preferences.menuIconScale)
-                            }
-                            LaunchedEffect(state.preferences.menuIconScale) {
-                                localMenuIconScale = state.preferences.menuIconScale
-                            }
+                            val clampedIconScale = state.preferences.menuIconScale.coerceIn(0.80f, 2.20f)
+                            val iconScalePercent = (clampedIconScale * 100f).roundToInt()
                             Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = iconSizeTitle,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = contentColor,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.settings_menu_icon_size_desc),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = mutedColor,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "${(localMenuIconScale * 100).roundToInt()}%",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = accentColor,
-                                )
-                            }
-                            VeilSlider(
-                                value = localMenuIconScale,
-                                onValueChange = { localMenuIconScale = it },
-                                onValueChangeFinished = { onSetMenuIconScale(localMenuIconScale) },
-                                valueRange = 0.80f..2.20f,
+                            Text(
+                                text = iconSizeTitle,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = contentColor,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_menu_icon_size_desc),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = mutedColor,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            VeilStepperControl(
+                                valueLabel = "$iconScalePercent%",
+                                onDecrement = {
+                                    val next = (((iconScalePercent - 5).coerceAtLeast(80)) / 100f)
+                                    onSetMenuIconScale(next)
+                                },
+                                onIncrement = {
+                                    val next = (((iconScalePercent + 5).coerceAtMost(220)) / 100f)
+                                    onSetMenuIconScale(next)
+                                },
+                                canDecrement = iconScalePercent > 80,
+                                canIncrement = iconScalePercent < 220,
+                                decrementContentDescription = stringResource(R.string.cd_stepper_decrease, iconSizeTitle),
+                                incrementContentDescription = stringResource(R.string.cd_stepper_increase, iconSizeTitle),
+                                accentColor = accentColor,
                                 wallpaperLuminance = wallpaperLuma,
                                 isAdaptiveNightActive = isNightActive,
-                                modifier = Modifier.testTag("setting_menu_icon_size_slider"),
+                                decrementTestTag = "setting_menu_icon_size_decrease",
+                                incrementTestTag = "setting_menu_icon_size_increase",
+                                valueTestTag = "setting_menu_icon_size_value",
+                                modifier = Modifier.testTag("setting_menu_icon_size_stepper"),
                             )
 
                             Spacer(modifier = Modifier.height(8.dp))
@@ -1668,82 +1797,82 @@ fun SettingsBottomSheet(
                         if (!isSearching || healthGoalsMatch) {
                             HorizontalDivider(color = hairlineColor, modifier = Modifier.padding(vertical = 10.dp))
                             val intFmt = remember { NumberFormat.getIntegerInstance(Locale.getDefault()) }
-                            var localStepGoal by remember {
-                                mutableFloatStateOf(state.preferences.healthStepGoal.toFloat())
-                            }
-                            var localCalorieGoal by remember {
-                                mutableFloatStateOf(state.preferences.healthCalorieGoal.toFloat())
-                            }
-                            LaunchedEffect(state.preferences.healthStepGoal) {
-                                localStepGoal = state.preferences.healthStepGoal.toFloat()
-                            }
-                            LaunchedEffect(state.preferences.healthCalorieGoal) {
-                                localCalorieGoal = state.preferences.healthCalorieGoal.toFloat()
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = healthStepGoalTitle,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = contentColor,
-                                )
-                                Text(
-                                    text = stringResource(
-                                        R.string.settings_health_goal_steps_value,
-                                        intFmt.format(localStepGoal.roundToInt()),
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFF22C55E),
-                                )
-                            }
-                            VeilSlider(
-                                value = localStepGoal,
-                                onValueChange = { localStepGoal = it },
-                                onValueChangeFinished = {
-                                    onSetHealthStepGoal(localStepGoal.roundToInt())
-                                },
-                                valueRange = HealthEdgePillDefaults.MIN_STEP_GOAL.toFloat()..HealthEdgePillDefaults.MAX_STEP_GOAL.toFloat(),
-                                steps = 57,
-                                wallpaperLuminance = wallpaperLuma,
-                                isAdaptiveNightActive = isNightActive,
-                                modifier = Modifier.testTag("setting_health_step_goal_slider"),
+                            val currentStepGoal = state.preferences.healthStepGoal.coerceIn(
+                                HealthEdgePillDefaults.MIN_STEP_GOAL,
+                                HealthEdgePillDefaults.MAX_STEP_GOAL,
+                            )
+                            val currentCalorieGoal = state.preferences.healthCalorieGoal.coerceIn(
+                                HealthEdgePillDefaults.MIN_CALORIE_GOAL,
+                                HealthEdgePillDefaults.MAX_CALORIE_GOAL,
                             )
 
+                            Text(
+                                text = healthStepGoalTitle,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = contentColor,
+                            )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = healthCalorieGoalTitle,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = contentColor,
-                                )
-                                Text(
-                                    text = stringResource(
-                                        R.string.settings_health_goal_kcal_value,
-                                        intFmt.format(localCalorieGoal.roundToInt()),
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFFF59E0B),
-                                )
-                            }
-                            VeilSlider(
-                                value = localCalorieGoal,
-                                onValueChange = { localCalorieGoal = it },
-                                onValueChangeFinished = {
-                                    onSetHealthCalorieGoal(localCalorieGoal.roundToInt())
+                            VeilStepperControl(
+                                valueLabel = stringResource(
+                                    R.string.settings_health_goal_steps_value,
+                                    intFmt.format(currentStepGoal),
+                                ),
+                                onDecrement = {
+                                    onSetHealthStepGoal(
+                                        (currentStepGoal - 500).coerceAtLeast(HealthEdgePillDefaults.MIN_STEP_GOAL),
+                                    )
                                 },
-                                valueRange = HealthEdgePillDefaults.MIN_CALORIE_GOAL.toFloat()..HealthEdgePillDefaults.MAX_CALORIE_GOAL.toFloat(),
-                                steps = 57,
+                                onIncrement = {
+                                    onSetHealthStepGoal(
+                                        (currentStepGoal + 500).coerceAtMost(HealthEdgePillDefaults.MAX_STEP_GOAL),
+                                    )
+                                },
+                                canDecrement = currentStepGoal > HealthEdgePillDefaults.MIN_STEP_GOAL,
+                                canIncrement = currentStepGoal < HealthEdgePillDefaults.MAX_STEP_GOAL,
+                                decrementContentDescription = stringResource(R.string.cd_stepper_decrease, healthStepGoalTitle),
+                                incrementContentDescription = stringResource(R.string.cd_stepper_increase, healthStepGoalTitle),
+                                accentColor = Color(0xFF22C55E),
                                 wallpaperLuminance = wallpaperLuma,
                                 isAdaptiveNightActive = isNightActive,
-                                modifier = Modifier.testTag("setting_health_calorie_goal_slider"),
+                                decrementTestTag = "setting_health_step_goal_decrease",
+                                incrementTestTag = "setting_health_step_goal_increase",
+                                valueTestTag = "setting_health_step_goal_value",
+                                modifier = Modifier.testTag("setting_health_step_goal_stepper"),
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = healthCalorieGoalTitle,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = contentColor,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            VeilStepperControl(
+                                valueLabel = stringResource(
+                                    R.string.settings_health_goal_kcal_value,
+                                    intFmt.format(currentCalorieGoal),
+                                ),
+                                onDecrement = {
+                                    onSetHealthCalorieGoal(
+                                        (currentCalorieGoal - 50).coerceAtLeast(HealthEdgePillDefaults.MIN_CALORIE_GOAL),
+                                    )
+                                },
+                                onIncrement = {
+                                    onSetHealthCalorieGoal(
+                                        (currentCalorieGoal + 50).coerceAtMost(HealthEdgePillDefaults.MAX_CALORIE_GOAL),
+                                    )
+                                },
+                                canDecrement = currentCalorieGoal > HealthEdgePillDefaults.MIN_CALORIE_GOAL,
+                                canIncrement = currentCalorieGoal < HealthEdgePillDefaults.MAX_CALORIE_GOAL,
+                                decrementContentDescription = stringResource(R.string.cd_stepper_decrease, healthCalorieGoalTitle),
+                                incrementContentDescription = stringResource(R.string.cd_stepper_increase, healthCalorieGoalTitle),
+                                accentColor = Color(0xFFF59E0B),
+                                wallpaperLuminance = wallpaperLuma,
+                                isAdaptiveNightActive = isNightActive,
+                                decrementTestTag = "setting_health_calorie_goal_decrease",
+                                incrementTestTag = "setting_health_calorie_goal_increase",
+                                valueTestTag = "setting_health_calorie_goal_value",
+                                modifier = Modifier.testTag("setting_health_calorie_goal_stepper"),
                             )
                         }
                     }
@@ -3001,48 +3130,51 @@ private fun SettingsActionRow(
 }
 
 @Composable
-private fun EdgePanelSliderControl(
+private fun SettingsStepperControl(
     label: String,
     valueText: (Float) -> String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
+    step: Float,
     accentColor: Color,
     onValueChange: (Float) -> Unit,
     testTag: String,
 ) {
     val contentColor = LocalContentColor.current
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val clampedUpstream = value.coerceIn(valueRange.start, valueRange.endInclusive)
-    var localValue by remember { mutableFloatStateOf(clampedUpstream) }
-    LaunchedEffect(clampedUpstream) {
-        localValue = clampedUpstream
-    }
+    val clamped = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    val eps = step * 0.01f
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = contentColor,
-            )
-            Text(
-                text = valueText(localValue),
-                style = MaterialTheme.typography.labelMedium,
-                color = accentColor,
-            )
-        }
-        VeilSlider(
-            value = localValue,
-            onValueChange = { localValue = it.coerceIn(valueRange.start, valueRange.endInclusive) },
-            onValueChangeFinished = {
-                onValueChange(localValue.coerceIn(valueRange.start, valueRange.endInclusive))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        VeilStepperControl(
+            valueLabel = valueText(clamped),
+            onDecrement = {
+                val stepped = (clamped - step).coerceIn(valueRange.start, valueRange.endInclusive)
+                val snapped = ((stepped / step).roundToInt() * step)
+                    .coerceIn(valueRange.start, valueRange.endInclusive)
+                onValueChange(snapped)
             },
-            valueRange = valueRange,
+            onIncrement = {
+                val stepped = (clamped + step).coerceIn(valueRange.start, valueRange.endInclusive)
+                val snapped = ((stepped / step).roundToInt() * step)
+                    .coerceIn(valueRange.start, valueRange.endInclusive)
+                onValueChange(snapped)
+            },
+            canDecrement = clamped > valueRange.start + eps,
+            canIncrement = clamped < valueRange.endInclusive - eps,
+            decrementContentDescription = stringResource(R.string.cd_stepper_decrease, label),
+            incrementContentDescription = stringResource(R.string.cd_stepper_increase, label),
+            accentColor = accentColor,
             wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
             isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+            decrementTestTag = "${testTag}_decrease",
+            incrementTestTag = "${testTag}_increase",
+            valueTestTag = "${testTag}_value",
             modifier = Modifier.testTag(testTag),
         )
     }

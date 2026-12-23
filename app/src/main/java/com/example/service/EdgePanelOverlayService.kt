@@ -365,9 +365,7 @@ class EdgePanelOverlayService :
                 }
 
                 MyApplicationTheme(
-                    dynamicWallpaperAccent = prefs.dynamicWallpaperAccent,
                     surfaceStyle = prefs.surfaceStyle,
-                    masterAccentColorArgb = prefs.masterAccentColorArgb,
                     adaptiveNightContrastEnabled = prefs.adaptiveNightContrastEnabled,
                     adaptiveContrastBrightnessThresholdPercent = prefs.adaptiveContrastBrightnessThresholdPercent,
                     globalFontFamily = prefs.globalFontFamily,
@@ -395,12 +393,9 @@ class EdgePanelOverlayService :
                     val resolvedVeilTheme = remember(
                         prefs.activeThemeId,
                         prefs.customThemes,
-                        prefs.activeThemeOverrides,
                         prefs.activeThemeMasterEdits,
                         prefs.folderPopupOpacity,
                         prefs.clockGlassOpacity,
-                        prefs.dynamicWallpaperAccent,
-                        prefs.masterAccentColorArgb,
                         effectiveAdaptive.wallpaperLuminance,
                         wallpaperTint,
                     ) {

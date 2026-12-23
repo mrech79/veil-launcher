@@ -87,7 +87,6 @@ object VeilThemePresets {
             pressScale = 0.96f,
             hapticsEnabled = true,
         ),
-        widgetsInheritTheme = true,
     )
 
     val Clear: VeilThemeSpec = VeilThemeSpec(
@@ -149,7 +148,6 @@ object VeilThemePresets {
             pressScale = 0.965f,
             hapticsEnabled = true,
         ),
-        widgetsInheritTheme = true,
     )
 
     val Tinted: VeilThemeSpec = VeilThemeSpec(
@@ -211,7 +209,6 @@ object VeilThemePresets {
             pressScale = 0.96f,
             hapticsEnabled = true,
         ),
-        widgetsInheritTheme = true,
     )
 
     val Liquid: VeilThemeSpec = VeilThemeSpec(
@@ -273,7 +270,6 @@ object VeilThemePresets {
             pressScale = 0.945f,
             hapticsEnabled = true,
         ),
-        widgetsInheritTheme = true,
     )
 
     val Smoked: VeilThemeSpec = VeilThemeSpec(
@@ -335,7 +331,6 @@ object VeilThemePresets {
             pressScale = 0.965f,
             hapticsEnabled = true,
         ),
-        widgetsInheritTheme = true,
     )
 
     val Ambient: VeilThemeSpec = VeilThemeSpec(
@@ -397,7 +392,6 @@ object VeilThemePresets {
             pressScale = 0.955f,
             hapticsEnabled = true,
         ),
-        widgetsInheritTheme = true,
     )
 
     val allBuiltIn: List<VeilThemeSpec> = listOf(
@@ -430,26 +424,13 @@ object VeilThemePresets {
         base: VeilThemeSpec,
         wallpaperLuminance: Float,
         wallpaperAccentArgb: Long?,
-        masterAccentArgb: Long? = null,
     ): VeilThemeSpec {
         val luma = wallpaperLuminance.coerceIn(0f, 1f)
-        val accentSourceArgb = masterAccentArgb ?: wallpaperAccentArgb ?: base.primaryAccentArgb
+        val accentSourceArgb = wallpaperAccentArgb ?: base.primaryAccentArgb
         val accentColor = Color(accentSourceArgb.toInt())
 
-        if (base.glassMode == VeilGlassMode.TINTED && masterAccentArgb != null) {
-            val tintedSurface = lerp(Color(base.surfaceBaseArgb.toInt()), accentColor, 0.22f)
-            return base.copy(
-                primaryAccentArgb = masterAccentArgb,
-                surfaceBaseArgb = tintedSurface.toArgb().toLong() and 0xFFFFFFFFL,
-            )
-        }
-
         if (base.glassMode != VeilGlassMode.AMBIENT) {
-            return if (masterAccentArgb != null && base.isBuiltIn) {
-                base.copy(primaryAccentArgb = masterAccentArgb)
-            } else {
-                base
-            }
+            return base
         }
 
         val isBrightWallpaper = luma >= 0.56f

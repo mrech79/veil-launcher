@@ -87,7 +87,7 @@ import com.example.ui.theme.VeilHairline
 import com.example.ui.theme.VeilHairlineStrong
 import com.example.ui.theme.VeilMutedSilver
 import com.example.ui.theme.VeilSilver
-import com.example.ui.theme.VeilSlider
+import com.example.ui.theme.VeilStepperControl
 import com.example.wallpaper.WallpaperMediaManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -269,47 +269,48 @@ internal fun WallpaperCollectionManagerModal(
                             .padding(horizontal = 12.dp, vertical = 10.dp)
                             .testTag("collection_day_night_split_card"),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.wallpaper_day_night_split_title),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = onSurfaceColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.wallpaper_day_night_split_value,
-                                    sliderDayPercent,
-                                    100 - sliderDayPercent,
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = accentColor,
-                                maxLines = 1,
-                                modifier = Modifier.testTag("collection_day_night_split_value"),
-                            )
-                        }
-                        VeilSlider(
-                            value = sliderDayPercent.toFloat(),
-                            onValueChange = { raw ->
-                                sliderDayPercent = WallpaperShuffleResolver.clampDaySplitPercent(raw.roundToInt())
+                        val splitTitle = stringResource(R.string.wallpaper_day_night_split_title)
+                        val splitValueLabel = stringResource(
+                            R.string.wallpaper_day_night_split_value,
+                            sliderDayPercent,
+                            100 - sliderDayPercent,
+                        )
+                        Text(
+                            text = splitTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = onSurfaceColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        VeilStepperControl(
+                            valueLabel = splitValueLabel,
+                            onDecrement = {
+                                val next = WallpaperShuffleResolver.clampDaySplitPercent(sliderDayPercent - 5)
+                                sliderDayPercent = next
+                                onDayNightSplitChange(next)
                             },
-                            onValueChangeFinished = {
-                                onDayNightSplitChange(sliderDayPercent)
+                            onIncrement = {
+                                val next = WallpaperShuffleResolver.clampDaySplitPercent(sliderDayPercent + 5)
+                                sliderDayPercent = next
+                                onDayNightSplitChange(next)
                             },
-                            valueRange = WallpaperShuffleResolver.MIN_DAY_SPLIT_PERCENT.toFloat()..
-                                WallpaperShuffleResolver.MAX_DAY_SPLIT_PERCENT.toFloat(),
+                            canDecrement = sliderDayPercent > WallpaperShuffleResolver.MIN_DAY_SPLIT_PERCENT,
+                            canIncrement = sliderDayPercent < WallpaperShuffleResolver.MAX_DAY_SPLIT_PERCENT,
+                            decrementContentDescription = stringResource(R.string.cd_stepper_decrease, splitTitle),
+                            incrementContentDescription = stringResource(R.string.cd_stepper_increase, splitTitle),
                             enabled = !isBusy,
+                            accentColor = accentColor,
                             wallpaperLuminance = adaptiveContrast.wallpaperLuminance,
                             isAdaptiveNightActive = adaptiveContrast.isOverrideActive,
+                            decrementTestTag = "collection_day_night_split_decrease",
+                            incrementTestTag = "collection_day_night_split_increase",
+                            valueTestTag = "collection_day_night_split_value",
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("collection_day_night_split_slider"),
+                                .testTag("collection_day_night_split_stepper"),
                         )
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = stringResource(
                                 R.string.wallpaper_day_night_pool_counts,

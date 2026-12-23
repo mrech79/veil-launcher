@@ -73,7 +73,6 @@ import com.example.model.VeilOrbSpecialActions
 import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalIsLightWallpaper
-import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalWallpaperTint
 import com.example.ui.theme.UnreadFolderOrange
@@ -194,7 +193,6 @@ fun DualActionButton(
     val wallpaperTint = LocalWallpaperTint.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val isLightWallpaper = LocalIsLightWallpaper.current
-    val masterAccent = LocalMasterAccentColor.current
     val wallpaperSampler = LocalWallpaperLuminanceSampler.current
     val screenBoundsSize = LocalScreenBoundsSize.current
     val samplerRevision = wallpaperSampler?.revision ?: 0
@@ -286,9 +284,8 @@ fun DualActionButton(
             adaptiveContrast = adaptiveContrast,
         )
     }
-    val themeTint = masterAccent ?: accentColor
     val activeDirectionColor = resolveAdaptiveColor(
-        baseColor = themeTint,
+        baseColor = accentColor,
         backgroundLuminance = underlyingLuminance,
         adaptive = adaptiveContrast,
         allowLightSurfaceDeepening = underlyingLuminance >= 0.48f,
@@ -1009,7 +1006,7 @@ fun DualActionButton(
                                     showGlassBackdrop = false,
                                     packBitmap = appPackIcons[slotApp.componentKey],
                                     monochrome = useMonochromeIcons,
-                                    tintBitmap = useMonochromeIcons || masterAccent != null,
+                                    tintBitmap = useMonochromeIcons,
                                 )
                             }
                         } else {

@@ -154,7 +154,6 @@ import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.WidgetSlotView
 import com.example.ui.components.monochromeTintColorFilter
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.UnreadFolderOrange
@@ -269,7 +268,6 @@ internal fun PinnedOpenFolderOverlay(
     val veilTheme = LocalVeilTheme.current
     val accentColor = LocalVeilAccent.current
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val masterAccent = LocalMasterAccentColor.current
     val popupVisuals = remember(veilTheme, adaptiveContrast) {
         resolveVeilSurfaceVisuals(
             theme = veilTheme,
@@ -304,11 +302,11 @@ internal fun PinnedOpenFolderOverlay(
             )
         }
     }
-    val customAppIconTint = remember(state.preferences.appIconColorArgb, masterAccent, adaptiveContrast, popupLuma, popupIsLight) {
+    val customAppIconTint = remember(state.preferences.appIconColorArgb, adaptiveContrast, popupLuma, popupIsLight) {
         if (adaptiveContrast.isOverrideActive && state.preferences.appIconColorArgb == null) {
             Color.White
         } else {
-            (UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb) ?: masterAccent)?.let { base ->
+            UnifiedVeilColorScale.colorFromArgb(state.preferences.appIconColorArgb)?.let { base ->
                 resolveAdaptiveColor(
                     baseColor = base,
                     backgroundLuminance = popupLuma,
@@ -318,13 +316,12 @@ internal fun PinnedOpenFolderOverlay(
             }
         }
     }
-    val effectiveLabelColor = remember(state.preferences.labelFontColorArgb, masterAccent, adaptiveContrast, popupLuma, popupIsLight) {
+    val effectiveLabelColor = remember(state.preferences.labelFontColorArgb, adaptiveContrast, popupLuma, popupIsLight) {
         if (adaptiveContrast.isOverrideActive && state.preferences.labelFontColorArgb == null) {
             Color.White
         } else {
             resolveAdaptiveColor(
                 baseColor = UnifiedVeilColorScale.colorFromArgb(state.preferences.labelFontColorArgb)
-                    ?: masterAccent
                     ?: if (popupIsLight) Color(0xFF0F172A) else VeilSilver,
                 backgroundLuminance = popupLuma,
                 adaptive = adaptiveContrast,
@@ -418,7 +415,6 @@ internal fun PinnedOpenFolderOverlay(
     )
     val isWorkProfilePaused = workUserHandle != null && !isWorkProfileActive
     val resolvedFolderBaseColor = UnifiedVeilColorScale.colorFromArgb(state.preferences.globalFolderColorArgb)
-        ?: masterAccent
     val hasExplicitFolderColor = resolvedFolderBaseColor != null || adaptiveContrast.isOverrideActive
     val resolvedFolderTint = if (adaptiveContrast.isOverrideActive) {
         Color.White

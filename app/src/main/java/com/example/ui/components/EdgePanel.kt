@@ -101,7 +101,6 @@ import com.example.model.EdgePanelDefaults
 import com.example.model.FolderPopupDefaults
 import com.example.model.UnifiedVeilColorScale
 import com.example.ui.theme.LocalAdaptiveContrast
-import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilComponentKeys
 import com.example.ui.theme.VeilDialog
@@ -485,7 +484,6 @@ fun EdgePanelCard(
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val adaptiveContrast = LocalAdaptiveContrast.current
-    val masterAccent = LocalMasterAccentColor.current
     val edgeVisuals = remember(veilTheme, adaptiveContrast) {
         resolveVeilSurfaceVisuals(
             theme = veilTheme,
@@ -749,7 +747,6 @@ fun EdgePanelCard(
                                         defaultInkTint = primaryInk,
                                         surfaceLuminance = surfaceLuma,
                                         isLightSurface = isLightSurface,
-                                        masterAccentColor = masterAccent,
                                         hasUnread = hasUnread,
                                         isEditMode = isEditMode,
                                         isDragged = isDragged,
@@ -982,7 +979,6 @@ private fun EdgePanelAppTile(
     defaultInkTint: Color,
     surfaceLuminance: Float,
     isLightSurface: Boolean,
-    masterAccentColor: Color?,
     hasUnread: Boolean,
     isEditMode: Boolean,
     isDragged: Boolean,
@@ -1049,7 +1045,7 @@ private fun EdgePanelAppTile(
             }
             .testTag("edge_panel_app_${app.packageName}"),
     ) {
-        val customAppTint = UnifiedVeilColorScale.colorFromArgb(appIconColorArgb) ?: masterAccentColor
+        val customAppTint = UnifiedVeilColorScale.colorFromArgb(appIconColorArgb)
         val resolvedTileTint = remember(customAppTint, defaultInkTint, surfaceLuminance, isLightSurface, adaptiveContrast) {
             resolveAdaptiveColor(
                 baseColor = customAppTint ?: defaultInkTint,

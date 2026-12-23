@@ -18,7 +18,6 @@ import com.example.model.ClockFontFamilyId
 import com.example.ui.theme.GLOBAL_FONT_SCALE_DEFAULT
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MAX
 import com.example.ui.theme.GLOBAL_FONT_SCALE_MIN
-import com.example.ui.theme.GLOBAL_FONT_WEIGHT_BOLD
 import com.example.ui.theme.GLOBAL_FONT_WEIGHT_DEFAULT
 import com.example.ui.theme.GlobalFontFamilyId
 import com.example.ui.theme.normalizeGlobalFontWeightValue
@@ -51,7 +50,6 @@ import com.example.model.WeatherFocusForecastMode
 import com.example.model.WeatherWidgetBackgroundMode
 import com.example.model.WidgetAppearanceMode
 import com.example.model.WidgetSlotConfig
-import com.example.ui.theme.VeilComponentOverride
 import com.example.ui.theme.VeilMasterThemeEdits
 import com.example.ui.theme.VeilThemePresetIds
 import com.example.ui.theme.VeilThemePresets
@@ -105,9 +103,6 @@ class LauncherPreferencesRepository(
     )
     private val veilThemeListAdapter = moshi.adapter<List<VeilThemeSpec>>(
         Types.newParameterizedType(List::class.java, VeilThemeSpec::class.java),
-    )
-    private val veilComponentOverrideMapAdapter = moshi.adapter<Map<String, VeilComponentOverride>>(
-        Types.newParameterizedType(Map::class.java, String::class.java, VeilComponentOverride::class.java),
     )
     private val veilMasterThemeEditsAdapter = moshi.adapter(VeilMasterThemeEdits::class.java)
     private val backTapCalibrationProfileAdapter = moshi.adapter(com.example.model.BackTapCalibrationProfile::class.java)
@@ -171,7 +166,6 @@ class LauncherPreferencesRepository(
         val GLOBAL_FONT_FAMILY = stringPreferencesKey("global_font_family")
         val GLOBAL_FONT_SCALE = floatPreferencesKey("global_font_scale")
         val GLOBAL_FONT_WEIGHT = intPreferencesKey("global_font_weight")
-        val LEGACY_GLOBAL_FONT_BOLD = booleanPreferencesKey("global_font_bold")
         val CLOCK_PRIMARY_FONT_SCALE = floatPreferencesKey("clock_primary_font_scale")
         val CLOCK_SECONDARY_FONT_SCALE = floatPreferencesKey("clock_secondary_font_scale")
         val CLOCK_PRIMARY_FONT_FAMILY = stringPreferencesKey("clock_primary_font_family")
@@ -187,10 +181,8 @@ class LauncherPreferencesRepository(
         val SHOW_WEATHER_TOP_SCRIM = booleanPreferencesKey("show_weather_top_scrim")
         val SHOW_NOTIFICATION_DOTS = booleanPreferencesKey("show_notification_dots")
         val NOTIFICATION_PREVIEW_PRIVACY = stringPreferencesKey("notification_preview_privacy")
-        val DYNAMIC_WALLPAPER_ACCENT = booleanPreferencesKey("dynamic_wallpaper_accent")
         val DYNAMIC_WEATHER_WALLPAPER_ENABLED = booleanPreferencesKey("dynamic_weather_wallpaper_enabled")
         val SURFACE_STYLE = stringPreferencesKey("surface_style")
-        val MASTER_ACCENT_COLOR_ARGB = longPreferencesKey("master_accent_color_argb")
         val ADAPTIVE_NIGHT_CONTRAST_ENABLED = booleanPreferencesKey("adaptive_night_contrast_enabled")
         val ADAPTIVE_CONTRAST_THRESHOLD_PERCENT = intPreferencesKey("adaptive_contrast_threshold_percent")
         val AUTO_OPEN_DRAWER_KEYBOARD = booleanPreferencesKey("auto_open_drawer_keyboard")
@@ -234,7 +226,6 @@ class LauncherPreferencesRepository(
         val WAKE_UP_ALARM_MINUTE = intPreferencesKey("wake_up_alarm_minute")
         val ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
         val CUSTOM_THEMES_JSON = stringPreferencesKey("custom_themes_json")
-        val ACTIVE_THEME_OVERRIDES_JSON = stringPreferencesKey("active_theme_overrides_json")
         val ACTIVE_THEME_MASTER_EDITS_JSON = stringPreferencesKey("active_theme_master_edits_json")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
@@ -344,11 +335,7 @@ class LauncherPreferencesRepository(
 
         val globalFontWeight = prefs[Keys.GLOBAL_FONT_WEIGHT]
             ?.let(::normalizeGlobalFontWeightValue)
-            ?: if (prefs[Keys.LEGACY_GLOBAL_FONT_BOLD] == true) {
-                GLOBAL_FONT_WEIGHT_BOLD
-            } else {
-                GLOBAL_FONT_WEIGHT_DEFAULT
-            }
+            ?: GLOBAL_FONT_WEIGHT_DEFAULT
 
         val clockPrimaryFontFamily = prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY]
             ?.takeIf { it in ClockFontFamilyId.allIds }
@@ -373,13 +360,7 @@ class LauncherPreferencesRepository(
                 else -> null
             }
 
-        val dynamicWallpaperAccent = prefs[Keys.DYNAMIC_WALLPAPER_ACCENT] ?: true
         val dynamicWeatherWallpaperEnabled = prefs[Keys.DYNAMIC_WEATHER_WALLPAPER_ENABLED] ?: true
-        val legacyMasterAccent = migratedGlobalFolderColor
-            ?: prefs[Keys.APP_ICON_COLOR_ARGB]
-            ?: prefs[Keys.LABEL_FONT_COLOR_ARGB]
-        val masterAccentColorArgb = prefs[Keys.MASTER_ACCENT_COLOR_ARGB]
-            ?: if (!dynamicWallpaperAccent) legacyMasterAccent else null
         val surfaceStyle = prefs[Keys.SURFACE_STYLE]
             ?.takeIf { it in SurfaceStyleId.allModes }
             ?: SurfaceStyleId.AUTO_GLASS
@@ -476,10 +457,8 @@ class LauncherPreferencesRepository(
             useFahrenheit = true,
             showNotificationDots = prefs[Keys.SHOW_NOTIFICATION_DOTS] ?: true,
             notificationPreviewPrivacy = privacyMode,
-            dynamicWallpaperAccent = dynamicWallpaperAccent,
             dynamicWeatherWallpaperEnabled = dynamicWeatherWallpaperEnabled,
             surfaceStyle = surfaceStyle,
-            masterAccentColorArgb = masterAccentColorArgb,
             adaptiveNightContrastEnabled = adaptiveNightContrastEnabled,
             adaptiveContrastBrightnessThresholdPercent = adaptiveContrastBrightnessThresholdPercent,
             autoOpenDrawerKeyboard = prefs[Keys.AUTO_OPEN_DRAWER_KEYBOARD] ?: false,
@@ -594,9 +573,6 @@ class LauncherPreferencesRepository(
             customThemes = prefs[Keys.CUSTOM_THEMES_JSON]?.let { json ->
                 runCatching { veilThemeListAdapter.fromJson(json) }.getOrNull()
             }.orEmpty().map { it.copy(isBuiltIn = false) }.distinctBy { it.id },
-            activeThemeOverrides = prefs[Keys.ACTIVE_THEME_OVERRIDES_JSON]?.let { json ->
-                runCatching { veilComponentOverrideMapAdapter.fromJson(json) }.getOrNull()
-            }.orEmpty(),
             activeThemeMasterEdits = prefs[Keys.ACTIVE_THEME_MASTER_EDITS_JSON]?.let { json ->
                 runCatching { veilMasterThemeEditsAdapter.fromJson(json) }.getOrNull()
             }?.takeIf { it.hasAnyEdit },
@@ -714,7 +690,6 @@ class LauncherPreferencesRepository(
             prefs[Keys.GLOBAL_FONT_FAMILY] = GlobalFontFamilyId.GOOGLE_SANS
             prefs[Keys.GLOBAL_FONT_SCALE] = GLOBAL_FONT_SCALE_DEFAULT
             prefs[Keys.GLOBAL_FONT_WEIGHT] = GLOBAL_FONT_WEIGHT_DEFAULT
-            prefs.remove(Keys.LEGACY_GLOBAL_FONT_BOLD)
             prefs[Keys.SURFACE_STYLE] = SurfaceStyleId.AUTO_GLASS
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
             prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
@@ -810,10 +785,8 @@ class LauncherPreferencesRepository(
             useFahrenheit = current.useFahrenheit,
             showNotificationDots = current.showNotificationDots,
             notificationPreviewPrivacy = current.notificationPreviewPrivacy,
-            dynamicWallpaperAccent = current.dynamicWallpaperAccent,
             dynamicWeatherWallpaperEnabled = current.dynamicWeatherWallpaperEnabled,
             surfaceStyle = current.surfaceStyle,
-            masterAccentColorArgb = current.masterAccentColorArgb,
             adaptiveNightContrastEnabled = current.adaptiveNightContrastEnabled,
             adaptiveContrastBrightnessThresholdPercent = current.adaptiveContrastBrightnessThresholdPercent,
             autoOpenDrawerKeyboard = current.autoOpenDrawerKeyboard,
@@ -858,7 +831,6 @@ class LauncherPreferencesRepository(
             wakeUpAlarmMinute = current.wakeUpAlarmMinute,
             activeThemeId = current.activeThemeId,
             customThemes = current.customThemes,
-            activeThemeOverrides = current.activeThemeOverrides,
             activeThemeMasterEdits = current.activeThemeMasterEdits,
         )
         return backupAdapter.toJson(snapshot)
@@ -988,18 +960,7 @@ class LauncherPreferencesRepository(
                 .takeIf { it in GlobalFontFamilyId.allNames } ?: GlobalFontFamilyId.GOOGLE_SANS
             prefs[Keys.GLOBAL_FONT_SCALE] = parsed.globalFontScale
                 .coerceIn(GLOBAL_FONT_SCALE_MIN, GLOBAL_FONT_SCALE_MAX)
-            val importedWeight = runCatching {
-                val obj = org.json.JSONObject(rawJson)
-                when {
-                    obj.has("globalFontWeight") && !obj.isNull("globalFontWeight") ->
-                        normalizeGlobalFontWeightValue(obj.optInt("globalFontWeight", parsed.globalFontWeight))
-                    obj.has("globalFontBold") && !obj.isNull("globalFontBold") ->
-                        if (obj.optBoolean("globalFontBold", false)) GLOBAL_FONT_WEIGHT_BOLD else GLOBAL_FONT_WEIGHT_DEFAULT
-                    else -> normalizeGlobalFontWeightValue(parsed.globalFontWeight)
-                }
-            }.getOrElse { normalizeGlobalFontWeightValue(parsed.globalFontWeight) }
-            prefs[Keys.GLOBAL_FONT_WEIGHT] = importedWeight
-            prefs.remove(Keys.LEGACY_GLOBAL_FONT_BOLD)
+            prefs[Keys.GLOBAL_FONT_WEIGHT] = normalizeGlobalFontWeightValue(parsed.globalFontWeight)
             prefs[Keys.CLOCK_PRIMARY_FONT_SCALE] = parsed.clockPrimaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.CLOCK_SECONDARY_FONT_SCALE] = parsed.clockSecondaryFontScale.coerceIn(0.65f, 1.65f)
             prefs[Keys.CLOCK_PRIMARY_FONT_FAMILY] = parsed.clockPrimaryFontFamily
@@ -1033,13 +994,10 @@ class LauncherPreferencesRepository(
             prefs[Keys.NOTIFICATION_PREVIEW_PRIVACY] = parsed.notificationPreviewPrivacy
                 .takeIf { it in NotificationPreviewPrivacy.allModes }
                 ?: NotificationPreviewPrivacy.FULL
-            prefs[Keys.DYNAMIC_WALLPAPER_ACCENT] = parsed.dynamicWallpaperAccent
             prefs[Keys.DYNAMIC_WEATHER_WALLPAPER_ENABLED] = parsed.dynamicWeatherWallpaperEnabled
             prefs[Keys.SURFACE_STYLE] = parsed.surfaceStyle
                 .takeIf { it in SurfaceStyleId.allModes }
                 ?: SurfaceStyleId.AUTO_GLASS
-            if (parsed.masterAccentColorArgb == null) prefs.remove(Keys.MASTER_ACCENT_COLOR_ARGB)
-            else prefs[Keys.MASTER_ACCENT_COLOR_ARGB] = parsed.masterAccentColorArgb
             prefs[Keys.ADAPTIVE_NIGHT_CONTRAST_ENABLED] = true
             prefs[Keys.ADAPTIVE_CONTRAST_THRESHOLD_PERCENT] = 16
             prefs[Keys.AUTO_OPEN_DRAWER_KEYBOARD] = parsed.autoOpenDrawerKeyboard
@@ -1164,9 +1122,6 @@ class LauncherPreferencesRepository(
                 id.isNotEmpty() && (VeilThemePresets.isBuiltInId(id) || sanitizedCustomThemes.any { it.id == id })
             } ?: VeilThemePresetIds.FROSTED
             prefs[Keys.ACTIVE_THEME_ID] = validThemeId
-            val sanitizedOverrides = parsed.activeThemeOverrides
-                .filterKeys { it.isNotBlank() }
-            prefs[Keys.ACTIVE_THEME_OVERRIDES_JSON] = veilComponentOverrideMapAdapter.toJson(sanitizedOverrides)
             val parsedMasterEdits = parsed.activeThemeMasterEdits?.takeIf { it.hasAnyEdit }
             if (parsedMasterEdits == null) {
                 prefs.remove(Keys.ACTIVE_THEME_MASTER_EDITS_JSON)
@@ -1241,7 +1196,6 @@ class LauncherPreferencesRepository(
         val safe = normalizeGlobalFontWeightValue(weight)
         context.launcherDataStore.edit {
             it[Keys.GLOBAL_FONT_WEIGHT] = safe
-            it.remove(Keys.LEGACY_GLOBAL_FONT_BOLD)
         }
     }
 
@@ -1972,23 +1926,6 @@ class LauncherPreferencesRepository(
     suspend fun setSurfaceStyle(style: String) {
         val safe = style.takeIf { it in SurfaceStyleId.allModes } ?: SurfaceStyleId.AUTO_GLASS
         context.launcherDataStore.edit { it[Keys.SURFACE_STYLE] = safe }
-    }
-
-    suspend fun setMasterAccentColorArgb(argb: Long?) {
-        context.launcherDataStore.edit {
-            if (argb == null) {
-                it.remove(Keys.MASTER_ACCENT_COLOR_ARGB)
-                it.remove(Keys.GLOBAL_FOLDER_COLOR_ARGB)
-                it.remove(Keys.APP_ICON_COLOR_ARGB)
-                it.remove(Keys.LABEL_FONT_COLOR_ARGB)
-            } else {
-                it[Keys.DYNAMIC_WALLPAPER_ACCENT] = false
-                it[Keys.MASTER_ACCENT_COLOR_ARGB] = argb
-                it[Keys.GLOBAL_FOLDER_COLOR_ARGB] = argb
-                it[Keys.APP_ICON_COLOR_ARGB] = argb
-                it[Keys.LABEL_FONT_COLOR_ARGB] = argb
-            }
-        }
     }
 
     suspend fun setAutoOpenDrawerKeyboard(enabled: Boolean) {
@@ -2801,26 +2738,9 @@ class LauncherPreferencesRepository(
         }
     }
 
-    suspend fun setComponentOverride(key: String, override: VeilComponentOverride?) {
-        val cleanKey = key.trim()
-        if (cleanKey.isEmpty()) return
-        context.launcherDataStore.edit { prefs ->
-            val current = prefs[Keys.ACTIVE_THEME_OVERRIDES_JSON]?.let { json ->
-                runCatching { veilComponentOverrideMapAdapter.fromJson(json) }.getOrNull()
-            }.orEmpty().toMutableMap()
-            if (override == null) {
-                current.remove(cleanKey)
-            } else {
-                current[cleanKey] = override
-            }
-            prefs[Keys.ACTIVE_THEME_OVERRIDES_JSON] = veilComponentOverrideMapAdapter.toJson(current)
-        }
-    }
-
     suspend fun restoreDefaultTheme() {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_THEME_ID] = VeilThemePresetIds.FROSTED
-            prefs.remove(Keys.ACTIVE_THEME_OVERRIDES_JSON)
             prefs.remove(Keys.ACTIVE_THEME_MASTER_EDITS_JSON)
         }
     }

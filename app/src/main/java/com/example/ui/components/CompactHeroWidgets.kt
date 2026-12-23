@@ -130,7 +130,7 @@ private fun CompactHeroWidgetSurface(
     val isNightMode = adaptiveContrast.isOverrideActive
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
-    val inheritTheme = veilTheme.widgetsInheritTheme && !forceDarkPreviewCard
+    val inheritTheme = !forceDarkPreviewCard
     val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
     val safeScale = scale.coerceIn(0.55f, 1.35f)
 

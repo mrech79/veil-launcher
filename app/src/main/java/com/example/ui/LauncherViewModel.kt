@@ -4580,10 +4580,6 @@ class LauncherViewModel(
         viewModelScope.launch { prefsRepository.deleteCustomTheme(themeId) }
     }
 
-    fun setComponentOverride(key: String, override: VeilComponentOverride?) {
-        viewModelScope.launch { prefsRepository.setComponentOverride(key, override) }
-    }
-
     fun restoreDefaultTheme() {
         viewModelScope.launch { prefsRepository.restoreDefaultTheme() }
     }

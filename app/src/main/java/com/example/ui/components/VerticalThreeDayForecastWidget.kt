@@ -98,7 +98,7 @@ fun VerticalThreeDayForecastWidget(
     val wallpaperTint = LocalWallpaperTint.current
     val veilTheme = LocalVeilTheme.current
     val isTransparent = backgroundMode == WeatherWidgetBackgroundMode.TRANSPARENT
-    val inheritTheme = veilTheme.widgetsInheritTheme && !forceDarkPreviewCard && !isTransparent
+    val inheritTheme = !forceDarkPreviewCard && !isTransparent
 
     var widgetBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
 

@@ -116,7 +116,6 @@ fun resolveClockPalette(
     adaptiveContrast: AdaptiveContrastState = AdaptiveContrastState(),
     widgetAppearanceMode: String? = null,
     surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
-    masterAccentColorArgb: Long? = null,
     isLightWallpaper: Boolean = false,
 ): ResolvedClockPalette {
     val effectiveMode = widgetAppearanceMode ?: if (clockDarkTranslucent) {
@@ -125,12 +124,11 @@ fun resolveClockPalette(
         WidgetAppearanceMode.CUSTOM_TINT
     }
 
-    val hasExplicitOpenColor = labelFontColorArgb != null || masterAccentColorArgb != null
+    val hasExplicitOpenColor = labelFontColorArgb != null
     val openBaseColor = if (widgetAppearanceMode == null && clockDarkTranslucent) {
         Color(0x9607111C)
     } else {
         UnifiedVeilColorScale.colorFromArgb(labelFontColorArgb)
-            ?: UnifiedVeilColorScale.colorFromArgb(masterAccentColorArgb)
             ?: VeilSilver
     }
     val openBgLuma = if (isLightWallpaper) {
@@ -159,13 +157,8 @@ fun resolveClockPalette(
             adaptive = adaptiveContrast,
             opacityOverride = if (surfaceStyle == SurfaceStyleId.CLEAR) 0.18f else 0.72f,
         )
-        val masterTint = UnifiedVeilColorScale.colorFromArgb(masterAccentColorArgb)
         val isLightCard = surface.isLightSurface && !adaptiveContrast.isOverrideActive
-        val cardBg = if (masterTint != null && surfaceStyle != SurfaceStyleId.CLEAR) {
-            lerp(surface.cardColor, masterTint.copy(alpha = surface.cardColor.alpha), 0.18f)
-        } else {
-            surface.cardColor
-        }
+        val cardBg = surface.cardColor
         val fgBase = if (isLightCard) Color(0xFF12151C) else Color.White
         val fg = resolveAdaptiveColor(
             baseColor = fgBase,
@@ -187,7 +180,7 @@ fun resolveClockPalette(
             allowLightSurfaceDeepening = dialIsLightFace,
         )
         val secondAccent = resolveAdaptiveColor(
-            baseColor = masterTint ?: if (isLightCard) VeilLuminousSkyBlue else Color(0xFFFF5252),
+            baseColor = if (isLightCard) VeilLuminousSkyBlue else Color(0xFFFF5252),
             backgroundLuminance = if (dialIsLightFace) 0.92f else 0.06f,
             adaptive = adaptiveContrast,
             allowLightSurfaceDeepening = dialIsLightFace,

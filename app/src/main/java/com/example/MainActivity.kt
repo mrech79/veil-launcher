@@ -823,9 +823,7 @@ class MainActivity : ComponentActivity() {
             }
 
             MyApplicationTheme(
-                dynamicWallpaperAccent = state.preferences.dynamicWallpaperAccent,
                 surfaceStyle = state.preferences.surfaceStyle,
-                masterAccentColorArgb = state.preferences.masterAccentColorArgb,
                 adaptiveNightContrastEnabled = state.preferences.adaptiveNightContrastEnabled,
                 adaptiveContrastBrightnessThresholdPercent = state.preferences.adaptiveContrastBrightnessThresholdPercent,
                 globalFontFamily = state.preferences.globalFontFamily,
@@ -840,12 +838,9 @@ class MainActivity : ComponentActivity() {
                 val resolvedVeilTheme = remember(
                     state.preferences.activeThemeId,
                     state.preferences.customThemes,
-                    state.preferences.activeThemeOverrides,
                     state.preferences.activeThemeMasterEdits,
                     state.preferences.folderPopupOpacity,
                     state.preferences.clockGlassOpacity,
-                    state.preferences.dynamicWallpaperAccent,
-                    state.preferences.masterAccentColorArgb,
                     adaptiveContrast.wallpaperLuminance,
                     wallpaperTint,
                 ) {
@@ -1504,13 +1499,11 @@ class MainActivity : ComponentActivity() {
             activeTheme = LocalVeilTheme.current,
             activeThemeId = state.preferences.activeThemeId,
             customThemes = state.preferences.customThemes,
-            activeThemeOverrides = state.preferences.activeThemeOverrides,
             activeThemeMasterEdits = state.preferences.activeThemeMasterEdits,
             onSelectVeilTheme = viewModel::selectVeilTheme,
             onSaveCustomTheme = viewModel::saveCustomTheme,
             onDeleteCustomTheme = viewModel::deleteCustomTheme,
             onUpdateMasterThemeEdits = viewModel::updateActiveThemeMasterEdits,
-            onSetComponentOverride = viewModel::setComponentOverride,
             onRestoreDefaultTheme = viewModel::restoreDefaultTheme,
             globalFontFamily = state.preferences.globalFontFamily,
             globalFontScale = state.preferences.globalFontScale,
@@ -1937,12 +1930,7 @@ class MainActivity : ComponentActivity() {
                 otherFolderAppKeys = otherFolderAppKeys,
                 installedIconPacks = state.installedIconPacks,
                 defaultIconPackPackage = state.preferences.iconPackPackage,
-                globalFolderColorArgb = state.preferences.globalFolderColorArgb
-                    ?: if (!state.preferences.dynamicWallpaperAccent) {
-                        state.preferences.masterAccentColorArgb
-                    } else {
-                        null
-                    },
+                globalFolderColorArgb = state.preferences.globalFolderColorArgb,
                 useMonochromeIcons = state.preferences.useMonochromeIcons,
                 useFilledColorIcons = state.preferences.useFilledColorIcons,
                 appPackIcons = state.appPackIcons,

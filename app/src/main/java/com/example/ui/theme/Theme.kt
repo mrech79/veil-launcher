@@ -298,9 +298,7 @@ val LocalGlobalFontWeight = compositionLocalOf { FontWeight.Normal }
 
 @Composable
 fun MyApplicationTheme(
-    dynamicWallpaperAccent: Boolean = true,
     surfaceStyle: String = SurfaceStyleId.AUTO_GLASS,
-    masterAccentColorArgb: Long? = null,
     adaptiveNightContrastEnabled: Boolean = true,
     adaptiveContrastBrightnessThresholdPercent: Int = LOW_BRIGHTNESS_SLIDER_PERCENT_THRESHOLD,
     globalFontFamily: String = GlobalFontFamilyId.GOOGLE_SANS,
@@ -533,17 +531,9 @@ fun MyApplicationTheme(
         )
     }
     val effectiveIsLightWallpaper = adaptiveContrastOverride?.isLightWallpaperRegion ?: isLightWallpaper
-    val customMasterAccent = remember(masterAccentColorArgb) {
-        UnifiedVeilColorScale.colorFromArgb(masterAccentColorArgb)
-    }
-    val activeAccentBase = when {
-        dynamicWallpaperAccent -> veilAccent
-        customMasterAccent != null -> customMasterAccent
-        else -> VeilLuminousSkyBlue
-    }
-    val activeAccent = remember(activeAccentBase, adaptiveContrast) {
+    val activeAccent = remember(veilAccent, adaptiveContrast) {
         resolveAdaptiveAccentColor(
-            baseColor = activeAccentBase,
+            baseColor = veilAccent,
             backgroundLuminance = adaptiveContrast.wallpaperLuminance,
             adaptive = adaptiveContrast,
         )
@@ -575,7 +565,6 @@ fun MyApplicationTheme(
         LocalAdaptiveContrast provides adaptiveContrast,
         LocalWallpaperLuminanceSampler provides wallpaperSampler,
         LocalSurfaceStyle provides surfaceStyle,
-        LocalMasterAccentColor provides customMasterAccent,
         LocalGlobalFontFamily provides resolvedGlobalFontFamily,
         LocalGlobalFontScale provides clampedGlobalFontScale,
         LocalGlobalFontWeight provides resolvedGlobalFontWeight,

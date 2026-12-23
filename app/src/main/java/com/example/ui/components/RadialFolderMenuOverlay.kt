@@ -112,7 +112,6 @@ import com.example.ui.theme.AdaptiveContrastState
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalIsLightWallpaper
-import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.UnreadFolderOrange
@@ -2099,8 +2098,7 @@ fun RadialFolderMenuOverlay(
 ) {
     val veilTheme = LocalVeilTheme.current
     val density = LocalDensity.current
-    val masterAccent = LocalMasterAccentColor.current
-    val accentColor = masterAccent ?: LocalVeilAccent.current
+    val accentColor = LocalVeilAccent.current
     val isLightWallpaper = LocalIsLightWallpaper.current
     val adaptiveContrast = LocalAdaptiveContrast.current
     val radialVisuals = remember(veilTheme, adaptiveContrast) {
@@ -2114,8 +2112,8 @@ fun RadialFolderMenuOverlay(
     }
     val resolvedOpacity = radialVisuals.spec.opacity
     val clampedIconScale = menuIconScale.coerceIn(0.80f, 1.50f)
-    val effectiveGlobalFolderColor = remember(globalFolderColorArgb, masterAccent) {
-        UnifiedVeilColorScale.colorFromArgb(globalFolderColorArgb) ?: masterAccent
+    val effectiveGlobalFolderColor = remember(globalFolderColorArgb) {
+        UnifiedVeilColorScale.colorFromArgb(globalFolderColorArgb)
     }
 
     val entryIds = remember(folders) {

@@ -133,7 +133,6 @@ import com.example.ui.theme.LocalGlobalFontWeight
 import com.example.ui.theme.LocalGlobalFontFamily
 import com.example.ui.theme.LocalGlobalFontScale
 import com.example.ui.theme.LocalIsLightWallpaper
-import com.example.ui.theme.LocalMasterAccentColor
 import com.example.ui.theme.LocalSurfaceStyle
 import com.example.ui.theme.LocalVeilAccent
 import com.example.ui.theme.LocalVeilTheme
@@ -1552,7 +1551,6 @@ private fun SystemAppWidgetContainer(
     val adaptiveContrast = LocalAdaptiveContrast.current
     val surfaceStyle = LocalSurfaceStyle.current
     val isLightWallpaper = LocalIsLightWallpaper.current
-    val masterAccent = LocalMasterAccentColor.current
     val surfacePalette = remember(surfaceStyle, isLightWallpaper, adaptiveContrast) {
         resolveSurfacePalette(
             surfaceStyle = surfaceStyle,
@@ -1567,12 +1565,7 @@ private fun SystemAppWidgetContainer(
             Color(0x9207111C) to BorderStroke(1.dp, VeilHairlineStrong)
         }
         widgetAppearanceMode == WidgetAppearanceMode.FOLLOW_THEME -> {
-            val base = if (masterAccent != null) {
-                androidx.compose.ui.graphics.lerp(surfacePalette.cardColor, masterAccent.copy(alpha = surfacePalette.cardColor.alpha), 0.14f)
-            } else {
-                surfacePalette.cardColor
-            }
-            base to BorderStroke(1.dp, surfacePalette.borderColor)
+            surfacePalette.cardColor to BorderStroke(1.dp, surfacePalette.borderColor)
         }
         widgetAppearanceMode == WidgetAppearanceMode.CUSTOM_TINT && clockWidgetColorArgb != null -> {
             Color(clockWidgetColorArgb.toInt()).copy(alpha = 0.72f) to BorderStroke(1.dp, VeilHairlineStrong)
@@ -1731,9 +1724,7 @@ private fun BuiltInMinimalWidgetCard(
     val adaptiveContrast = LocalAdaptiveContrast.current
     val globalWeight = LocalGlobalFontWeight.current
     val surfaceStyle = LocalSurfaceStyle.current
-    val masterAccent = LocalMasterAccentColor.current
     val isLightWallpaper = LocalIsLightWallpaper.current
-    val masterAccentArgb = masterAccent?.toArgb()?.toLong()?.and(0xFFFFFFFFL)
     val clockPalette = remember(
         clockDarkTranslucent,
         widgetAppearanceMode,
@@ -1741,7 +1732,6 @@ private fun BuiltInMinimalWidgetCard(
         labelFontColorArgb,
         adaptiveContrast,
         surfaceStyle,
-        masterAccentArgb,
         isLightWallpaper,
     ) {
         resolveClockPalette(
@@ -1751,7 +1741,6 @@ private fun BuiltInMinimalWidgetCard(
             adaptiveContrast = adaptiveContrast,
             widgetAppearanceMode = widgetAppearanceMode,
             surfaceStyle = surfaceStyle,
-            masterAccentColorArgb = masterAccentArgb,
             isLightWallpaper = isLightWallpaper,
         )
     }

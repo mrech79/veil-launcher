@@ -54,10 +54,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -87,11 +92,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -425,175 +430,140 @@ fun VeilSwitch(
 }
 
 /**
- * Custom-styled slider with themed active/inactive glass track and tactile thumb.
+ * Scroll-safe stepper control with compact `-` and `+` buttons (48.dp touch targets)
+ * flanking a centered value readout so vertical scrolling never accidentally alters a value.
  */
 @Composable
-fun VeilSlider(
-    value: Float,
-    onValueChange: (Float) -> Unit,
+fun VeilStepperControl(
+    valueLabel: String,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit,
+    canDecrement: Boolean,
+    canIncrement: Boolean,
+    decrementContentDescription: String,
+    incrementContentDescription: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
-    steps: Int = 0,
-    onValueChangeFinished: (() -> Unit)? = null,
+    accentColor: Color? = null,
     wallpaperLuminance: Float = 0.5f,
     isAdaptiveNightActive: Boolean = false,
+    decrementTestTag: String? = null,
+    incrementTestTag: String? = null,
+    valueTestTag: String? = null,
 ) {
     val theme = LocalVeilTheme.current
     val haptic = LocalHapticFeedback.current
+    val resolvedAccent = accentColor ?: Color(theme.primaryAccentArgb.toInt()).copy(alpha = 1f)
+    val contentColor = LocalContentColor.current
+    val containerShape = RoundedCornerShape(16.dp)
+    val buttonShape = CircleShape
 
-    val rangeStart = valueRange.start
-    val rangeEnd = valueRange.endInclusive
-    val span = (rangeEnd - rangeStart).takeIf { it > 0f } ?: 1f
-    val clampedValue = value.coerceIn(rangeStart, rangeEnd)
-    val rawFraction = ((clampedValue - rangeStart) / span).coerceIn(0f, 1f)
-
-    var isDragging by remember { mutableStateOf(false) }
-    val currentOnValueChange by rememberUpdatedState(onValueChange)
-    val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
-    val currentHapticsEnabled by rememberUpdatedState(theme.motion.hapticsEnabled)
-
-    val animatedFraction by animateFloatAsState(
-        targetValue = rawFraction,
-        animationSpec = theme.motion.fluid.toAnimationSpec(),
-        label = "veil_slider_fraction",
-    )
-    val displayFraction = if (isDragging) rawFraction else animatedFraction
-
-    val thumbScale by animateFloatAsState(
-        targetValue = if (enabled && isDragging) 1.15f else 1f,
-        animationSpec = theme.motion.snappy.toAnimationSpec(),
-        label = "veil_slider_thumb_scale",
-    )
-
-    val primaryAccent = Color(theme.primaryAccentArgb.toInt()).copy(alpha = 1f)
-    val secondaryAccent = Color(theme.secondaryAccentArgb.toInt()).copy(alpha = 1f)
-    val activeTrackBrush = remember(primaryAccent, secondaryAccent) {
-        Brush.horizontalGradient(listOf(primaryAccent, secondaryAccent))
-    }
-    val thumbCoreColor = if (primaryAccent.luminance() > 0.65f) Color(0xFF0A121C) else Color.White
-
-    val thumbDiameterDp = 22.dp
-    val trackHeightDp = 8.dp
-
-    fun snapFraction(fraction: Float): Float {
-        val clamped = fraction.coerceIn(0f, 1f)
-        if (steps <= 0) return clamped
-        val stepCount = steps + 1
-        return (clamped * stepCount).roundToInt().toFloat() / stepCount.toFloat()
-    }
-
-    fun emitFraction(fraction: Float): Float {
-        val snapped = snapFraction(fraction)
-        val newValue = (rangeStart + snapped * span).coerceIn(rangeStart, rangeEnd)
-        currentOnValueChange(newValue)
-        return snapped
-    }
-
-    BoxWithConstraints(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .semantics {
-                progressBarRangeInfo = ProgressBarRangeInfo(
-                    current = clampedValue,
-                    range = valueRange,
-                    steps = steps,
-                )
-                setProgress { target ->
-                    if (!enabled) {
-                        false
-                    } else {
-                        val targetFraction = ((target - rangeStart) / span).coerceIn(0f, 1f)
-                        emitFraction(targetFraction)
-                        currentOnFinished?.invoke()
-                        true
-                    }
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
+            .veilSurface(
+                tier = VeilSurfaceTier.SUBTLE,
+                shape = containerShape,
+                wallpaperLuminance = wallpaperLuminance,
+                isAdaptiveNightActive = isAdaptiveNightActive,
+            )
+            .graphicsLayer { alpha = if (enabled) 1f else 0.48f }
+            .padding(horizontal = 4.dp, vertical = 2.dp),
     ) {
-        val density = LocalDensity.current
-        val thumbDiameterPx = with(density) { thumbDiameterDp.toPx() }
-        val totalWidthPx = with(density) { maxWidth.toPx() }
-        val usableWidthPx = (totalWidthPx - thumbDiameterPx).coerceAtLeast(1f)
-
-        val gestureModifier = if (enabled) {
-            Modifier.pointerInput(rangeStart, rangeEnd, steps, usableWidthPx, thumbDiameterPx) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    isDragging = true
-                    var lastSnapped = emitFraction((down.position.x - thumbDiameterPx / 2f) / usableWidthPx)
-                    if (currentHapticsEnabled) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                    drag(down.id) { change ->
-                        change.consume()
-                        val nextSnapped = emitFraction((change.position.x - thumbDiameterPx / 2f) / usableWidthPx)
-                        if (steps > 0 && nextSnapped != lastSnapped && currentHapticsEnabled) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                        lastSnapped = nextSnapped
-                    }
-                    isDragging = false
-                    currentOnFinished?.invoke()
-                }
-            }
-        } else {
-            Modifier
-        }
+        val decEnabled = enabled && canDecrement
+        val incEnabled = enabled && canIncrement
 
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .graphicsLayer { alpha = if (enabled) 1f else 0.48f }
-                .then(gestureModifier),
-            contentAlignment = Alignment.CenterStart,
+                .minimumInteractiveComponentSize()
+                .clip(buttonShape)
+                .clickable(
+                    enabled = decEnabled,
+                    role = Role.Button,
+                    onClick = {
+                        if (theme.motion.hapticsEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onDecrement()
+                    },
+                )
+                .then(if (decrementTestTag != null) Modifier.testTag(decrementTestTag) else Modifier),
         ) {
-            // Inactive glass track
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = thumbDiameterDp / 2f)
-                    .height(trackHeightDp)
-                    .veilSurface(
-                        tier = VeilSurfaceTier.SUBTLE,
-                        shape = CircleShape,
-                        wallpaperLuminance = wallpaperLuminance,
-                        isAdaptiveNightActive = isAdaptiveNightActive,
+                    .size(36.dp)
+                    .clip(buttonShape)
+                    .background(
+                        if (decEnabled) resolvedAccent.copy(alpha = 0.16f) else contentColor.copy(alpha = 0.06f),
+                    )
+                    .border(
+                        width = 0.85.dp,
+                        color = if (decEnabled) resolvedAccent.copy(alpha = 0.42f) else contentColor.copy(alpha = 0.12f),
+                        shape = buttonShape,
                     ),
             ) {
-                // Active accent glass fill
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(displayFraction.coerceIn(0f, 1f))
-                        .height(trackHeightDp)
-                        .clip(CircleShape)
-                        .background(activeTrackBrush),
+                Icon(
+                    imageVector = Icons.Rounded.Remove,
+                    contentDescription = decrementContentDescription,
+                    tint = if (decEnabled) contentColor else contentColor.copy(alpha = 0.34f),
+                    modifier = Modifier.size(18.dp),
                 )
             }
+        }
 
-            // Tactile glass-accent thumb
-            val thumbOffsetPx = (displayFraction.coerceIn(0f, 1f) * usableWidthPx).roundToInt()
+        Text(
+            text = valueLabel,
+            style = MaterialTheme.typography.labelLarge,
+            color = resolvedAccent,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp)
+                .then(if (valueTestTag != null) Modifier.testTag(valueTestTag) else Modifier),
+        )
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(buttonShape)
+                .clickable(
+                    enabled = incEnabled,
+                    role = Role.Button,
+                    onClick = {
+                        if (theme.motion.hapticsEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onIncrement()
+                    },
+                )
+                .then(if (incrementTestTag != null) Modifier.testTag(incrementTestTag) else Modifier),
+        ) {
             Box(
-                modifier = Modifier
-                    .offset { IntOffset(x = thumbOffsetPx, y = 0) }
-                    .size(thumbDiameterDp)
-                    .graphicsLayer {
-                        scaleX = thumbScale
-                        scaleY = thumbScale
-                    }
-                    .clip(CircleShape)
-                    .background(primaryAccent, CircleShape)
-                    .border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape),
                 contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(buttonShape)
+                    .background(
+                        if (incEnabled) resolvedAccent.copy(alpha = 0.16f) else contentColor.copy(alpha = 0.06f),
+                    )
+                    .border(
+                        width = 0.85.dp,
+                        color = if (incEnabled) resolvedAccent.copy(alpha = 0.42f) else contentColor.copy(alpha = 0.12f),
+                        shape = buttonShape,
+                    ),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(thumbCoreColor, CircleShape),
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = incrementContentDescription,
+                    tint = if (incEnabled) contentColor else contentColor.copy(alpha = 0.34f),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }

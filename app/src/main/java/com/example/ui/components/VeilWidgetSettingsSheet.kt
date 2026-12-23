@@ -81,7 +81,7 @@ import com.example.ui.theme.LocalVeilTheme
 import com.example.ui.theme.VeilDarkGlassDeep
 import com.example.ui.theme.VeilDismissAllEffect
 import com.example.ui.theme.VeilPillButton
-import com.example.ui.theme.VeilSlider
+import com.example.ui.theme.VeilStepperControl
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.VeilSwitch
 import com.example.ui.theme.resolveVeilSurfaceVisuals
@@ -777,48 +777,55 @@ fun VeilWidgetSettingsSheet(
                                         color = hairlineColor,
                                         modifier = Modifier.padding(vertical = 14.dp),
                                     )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = stringResource(R.string.clock_setting_glass_opacity),
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                color = contentColor,
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.widget_glass_opacity_desc),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = mutedColor,
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = "$opacityPercent%",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = accentColor,
-                                            modifier = Modifier.testTag("widget_glass_opacity_value"),
-                                        )
-                                    }
-                                    VeilSlider(
-                                        value = clampedOpacity,
-                                        onValueChange = { raw ->
-                                            val snapped = ((raw.coerceIn(0f, 1f) * 20f).roundToInt() / 20f)
-                                                .coerceIn(0f, 1f)
+                                    val glassOpacityTitle = stringResource(R.string.clock_setting_glass_opacity)
+                                    Text(
+                                        text = glassOpacityTitle,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = contentColor,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.widget_glass_opacity_desc),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = mutedColor,
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    VeilStepperControl(
+                                        valueLabel = "$opacityPercent%",
+                                        onDecrement = {
+                                            val snapped = ((opacityPercent - 5).coerceAtLeast(0) / 100f)
+                                                .coerceIn(
+                                                    ClockWidgetDefaults.MIN_GLASS_OPACITY,
+                                                    ClockWidgetDefaults.MAX_GLASS_OPACITY,
+                                                )
                                             onUpdateStyle(
                                                 activeTarget, null, null, snapped, null, null, null, null, null, null,
                                                 null, null, null, null, null, null,
                                             )
                                         },
-                                        valueRange = ClockWidgetDefaults.MIN_GLASS_OPACITY..ClockWidgetDefaults.MAX_GLASS_OPACITY,
-                                        steps = 19,
+                                        onIncrement = {
+                                            val snapped = ((opacityPercent + 5).coerceAtMost(100) / 100f)
+                                                .coerceIn(
+                                                    ClockWidgetDefaults.MIN_GLASS_OPACITY,
+                                                    ClockWidgetDefaults.MAX_GLASS_OPACITY,
+                                                )
+                                            onUpdateStyle(
+                                                activeTarget, null, null, snapped, null, null, null, null, null, null,
+                                                null, null, null, null, null, null,
+                                            )
+                                        },
+                                        canDecrement = opacityPercent > (ClockWidgetDefaults.MIN_GLASS_OPACITY * 100f).roundToInt(),
+                                        canIncrement = opacityPercent < (ClockWidgetDefaults.MAX_GLASS_OPACITY * 100f).roundToInt(),
+                                        decrementContentDescription = stringResource(R.string.cd_stepper_decrease, glassOpacityTitle),
+                                        incrementContentDescription = stringResource(R.string.cd_stepper_increase, glassOpacityTitle),
+                                        accentColor = accentColor,
                                         wallpaperLuminance = wallpaperLuminance,
                                         isAdaptiveNightActive = isNightActive,
+                                        decrementTestTag = "widget_glass_opacity_decrease",
+                                        incrementTestTag = "widget_glass_opacity_increase",
+                                        valueTestTag = "widget_glass_opacity_value",
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .testTag("widget_glass_opacity_slider"),
+                                            .testTag("widget_glass_opacity_stepper"),
                                     )
                                 }
                             }

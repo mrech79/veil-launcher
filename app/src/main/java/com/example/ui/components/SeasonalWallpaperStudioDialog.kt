@@ -60,8 +60,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -102,6 +100,7 @@ import com.example.model.PendingWallpaperDraft
 import com.example.model.SeasonalAtmospherePreset
 import com.example.ui.theme.LocalAdaptiveContrast
 import com.example.ui.theme.LocalVeilTheme
+import com.example.ui.theme.VeilStepperControl
 import com.example.ui.theme.VeilSurfaceTier
 import com.example.ui.theme.effectiveContainerColor
 import com.example.ui.theme.resolveVeilSurfaceVisuals
@@ -1209,46 +1208,48 @@ private fun ParamSliderTile(
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.06f)),
         modifier = modifier,
     ) {
+        val clamped = value.coerceIn(paramDef.min, paramDef.max)
+        val step = if (paramDef.step > 0f) paramDef.step else (paramDef.max - paramDef.min) / 10f
+        val eps = step * 0.01f
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = paramDef.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFCBD5E1),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = paramDef.formatValue(value),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF7DD3FC),
-                )
-            }
-            Slider(
-                value = value.coerceIn(paramDef.min, paramDef.max),
-                onValueChange = { raw ->
-                    val stepped = if (paramDef.step > 0f) {
+            Text(
+                text = paramDef.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFCBD5E1),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            VeilStepperControl(
+                valueLabel = paramDef.formatValue(clamped),
+                onDecrement = {
+                    val raw = (clamped - step).coerceIn(paramDef.min, paramDef.max)
+                    val snapped = if (paramDef.step > 0f) {
                         val steps = ((raw - paramDef.min) / paramDef.step).roundToInt()
                         (paramDef.min + steps * paramDef.step).coerceIn(paramDef.min, paramDef.max)
                     } else {
                         raw
                     }
-                    onValueChange(stepped)
+                    onValueChange(snapped)
                 },
-                valueRange = paramDef.min..paramDef.max,
-                colors = SliderDefaults.colors(
-                    thumbColor = accentColor,
-                    activeTrackColor = accentColor,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.16f),
-                ),
-                modifier = Modifier.height(28.dp),
+                onIncrement = {
+                    val raw = (clamped + step).coerceIn(paramDef.min, paramDef.max)
+                    val snapped = if (paramDef.step > 0f) {
+                        val steps = ((raw - paramDef.min) / paramDef.step).roundToInt()
+                        (paramDef.min + steps * paramDef.step).coerceIn(paramDef.min, paramDef.max)
+                    } else {
+                        raw
+                    }
+                    onValueChange(snapped)
+                },
+                canDecrement = clamped > paramDef.min + eps,
+                canIncrement = clamped < paramDef.max - eps,
+                decrementContentDescription = stringResource(R.string.cd_stepper_decrease, paramDef.label),
+                incrementContentDescription = stringResource(R.string.cd_stepper_increase, paramDef.label),
+                accentColor = accentColor,
+                wallpaperLuminance = 0.12f,
             )
         }
     }
