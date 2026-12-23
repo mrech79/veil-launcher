@@ -4655,6 +4655,45 @@ class LauncherViewModel(
         }
     }
 
+    fun setMediaZenEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setMediaZenEnabled(enabled)
+            if (enabled && com.example.service.MediaZenModeManager.isNotificationPolicyAccessGranted(appContext)) {
+                ensureMediaZenRuleRegistered()
+                com.example.service.VeilNotificationListener.ensureBoundAndSynced(appContext)
+            }
+        }
+    }
+
+    fun setMediaZenTriggerOnBluetooth(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setMediaZenTriggerOnBluetooth(enabled)
+            if (uiState.value.preferences.mediaZenEnabled) {
+                com.example.service.VeilNotificationListener.ensureBoundAndSynced(appContext)
+            }
+        }
+    }
+
+    fun toggleMediaZenPackage(packageName: String) {
+        viewModelScope.launch {
+            val current = uiState.value.preferences.mediaZenPackages
+            val updated = if (packageName in current) current - packageName else current + packageName
+            prefsRepository.setMediaZenPackages(updated)
+            if (uiState.value.preferences.mediaZenEnabled) {
+                com.example.service.VeilNotificationListener.ensureBoundAndSynced(appContext)
+            }
+        }
+    }
+
+    fun ensureMediaZenRuleRegistered() {
+        if (!com.example.service.MediaZenModeManager.isNotificationPolicyAccessGranted(appContext)) return
+        val preferredId = uiState.value.preferences.mediaZenRuleId
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val manager = com.example.service.MediaZenModeManager(appContext, prefsRepository, viewModelScope)
+            manager.ensureRuleExists(preferredRuleId = preferredId)
+        }
+    }
+
     fun removeEdgePanelApp(componentKey: String) {
         viewModelScope.launch { prefsRepository.removeEdgePanelAppKey(componentKey) }
     }

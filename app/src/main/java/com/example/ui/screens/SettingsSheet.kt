@@ -85,6 +85,7 @@ import androidx.compose.material.icons.outlined.Gamepad
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Restore
@@ -191,10 +192,12 @@ import com.example.model.UnifiedVeilColorScale
 import com.example.model.VeilOrbSpecialActions
 import java.text.NumberFormat
 import java.util.Locale
+import com.example.service.MediaZenModeManager
 import com.example.ui.components.ActionButtonSettingsContent
 import com.example.ui.components.BackTapCalibrationDialog
 import com.example.ui.components.BackTapSettingsContent
 import com.example.ui.components.FolderVectorGlyph
+import com.example.ui.components.MediaZenSettingsContent
 import com.example.ui.components.MonochromeAppIcon
 import com.example.ui.components.SelectedContactsPickerDialog
 import com.example.ui.components.computeDragReorderTargetIndex as computeFanFolderDragTargetIndex
@@ -251,6 +254,7 @@ object SettingsGroupId {
     const val BACK_TAP = "back_tap"
     const val HEALTH_PILL = "health_pill"
     const val MAPS_PLACES = "maps_places"
+    const val MEDIA_ZEN = "media_zen"
     const val NOTIFICATIONS_SYSTEM = "notifications_system"
 }
 
@@ -320,6 +324,10 @@ fun SettingsBottomSheet(
     onSetBackTapTripleAppPackage: (String?) -> Unit = {},
     onSetBackTapHapticEnabled: (Boolean) -> Unit = {},
     onOpenNotificationAccessSettings: () -> Unit = {},
+    onSetMediaZenEnabled: (Boolean) -> Unit = {},
+    onSetMediaZenTriggerOnBluetooth: (Boolean) -> Unit = {},
+    onToggleMediaZenPackage: (String) -> Unit = {},
+    onEnsureMediaZenRuleRegistered: () -> Unit = {},
     onSetHealthEdgePillEnabled: (Boolean) -> Unit = {},
     onToggleHealthMetric: (String) -> Unit = {},
     onSetHealthStepGoal: (Int) -> Unit = {},
@@ -355,6 +363,14 @@ fun SettingsBottomSheet(
     var subDialog by remember { mutableStateOf<SettingsSubDialog?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var expandedGroups by remember { mutableStateOf(emptySet<String>()) }
+    var hasMediaZenDndAccess by remember {
+        mutableStateOf(MediaZenModeManager.isNotificationPolicyAccessGranted(context))
+    }
+    LaunchedEffect(state.isSettingsOpen) {
+        if (state.isSettingsOpen) {
+            hasMediaZenDndAccess = MediaZenModeManager.isNotificationPolicyAccessGranted(context)
+        }
+    }
     val actionButtonBringIntoView = remember { BringIntoViewRequester() }
     val latestOnExitComplete by rememberUpdatedState(onExitAnimationComplete)
 
@@ -928,7 +944,34 @@ fun SettingsBottomSheet(
     )
     val showGroupBackTap = !isSearching || backTapMatch
 
-    val anyGroupMatched = showQuickTogglesCard || showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupBackTap || showGroupHealthPill || showGroupMapsPlaces || showGroupNotificationsSystem
+    // Group 4.8 labels: Media Auto-Silence (Modes)
+    val mediaZenGroupTitle = stringResource(R.string.settings_group_media_zen)
+    val mediaZenEnabledTitle = stringResource(R.string.settings_media_zen_enabled_title)
+    val mediaZenBluetoothTitle = stringResource(R.string.settings_media_zen_bluetooth_title)
+    val mediaZenMatch = matchesFilter(
+        trimmedQuery,
+        mediaZenGroupTitle,
+        mediaZenEnabledTitle,
+        mediaZenBluetoothTitle,
+        "media",
+        "auto-silence",
+        "auto silence",
+        "silence",
+        "dnd",
+        "do not disturb",
+        "mode",
+        "modes",
+        "zen",
+        "spotify",
+        "audible",
+        "bluetooth",
+        "headphones",
+        "audiobook",
+        "exceptions",
+    )
+    val showGroupMediaZen = !isSearching || mediaZenMatch
+
+    val anyGroupMatched = showQuickTogglesCard || showGroupHomeFolders || showGroupIconsTheme || showGroupActionButton || showGroupBackTap || showGroupHealthPill || showGroupMapsPlaces || showGroupMediaZen || showGroupNotificationsSystem
 
     val iconStyleSummary = when {
         state.preferences.iconPackPackage != null -> {
@@ -2125,6 +2168,43 @@ fun SettingsBottomSheet(
                                 }
                             }
                         }
+                    }
+                }
+
+                // 4.8) Media Auto-Silence (Modes)
+                if (showGroupMediaZen) {
+                    val isExpanded = isSearching || SettingsGroupId.MEDIA_ZEN in expandedGroups
+                    val activeMediaCount = state.preferences.mediaZenPackages.size
+                    val mediaZenSummary = when {
+                        !hasMediaZenDndAccess -> stringResource(R.string.settings_media_zen_summary_needs_access)
+                        !state.preferences.mediaZenEnabled -> stringResource(R.string.settings_media_zen_summary_off)
+                        state.preferences.mediaZenTriggerOnBluetooth && activeMediaCount > 0 ->
+                            stringResource(R.string.settings_media_zen_summary_on_media_bt, activeMediaCount)
+                        state.preferences.mediaZenTriggerOnBluetooth ->
+                            stringResource(R.string.settings_media_zen_summary_on_bt_only)
+                        else ->
+                            stringResource(R.string.settings_media_zen_summary_on_media, activeMediaCount)
+                    }
+                    SettingsAccordionCard(
+                        icon = Icons.Outlined.NotificationsOff,
+                        title = mediaZenGroupTitle,
+                        summary = mediaZenSummary,
+                        expanded = isExpanded,
+                        accentColor = accentColor,
+                        onToggle = { toggleGroup(SettingsGroupId.MEDIA_ZEN) },
+                        testTag = "settings_card_media_zen",
+                    ) {
+                        MediaZenSettingsContent(
+                            enabled = state.preferences.mediaZenEnabled,
+                            triggerOnBluetooth = state.preferences.mediaZenTriggerOnBluetooth,
+                            selectedPackages = state.preferences.mediaZenPackages,
+                            onSetEnabled = onSetMediaZenEnabled,
+                            onSetTriggerOnBluetooth = onSetMediaZenTriggerOnBluetooth,
+                            onTogglePackage = onToggleMediaZenPackage,
+                            onEnsureRuleRegistered = onEnsureMediaZenRuleRegistered,
+                            hasDndAccess = hasMediaZenDndAccess,
+                            onDndAccessChanged = { hasMediaZenDndAccess = it },
+                        )
                     }
                 }
 

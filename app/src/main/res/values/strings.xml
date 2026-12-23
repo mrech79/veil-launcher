@@ -929,4 +929,22 @@
     <string name="media_zen_rule_name">Veil Media Mode</string>
     <string name="media_zen_condition_active">Media or Bluetooth audio active</string>
     <string name="media_zen_condition_inactive">Media and Bluetooth audio inactive</string>
+    <string name="settings_group_media_zen">Media Auto-Silence (Modes)</string>
+    <string name="settings_media_zen_summary_off">Off</string>
+    <string name="settings_media_zen_summary_needs_access">DND access required</string>
+    <string name="settings_media_zen_summary_on_media">Active for %1$d media app(s)</string>
+    <string name="settings_media_zen_summary_on_media_bt">Active for %1$d app(s) or Bluetooth</string>
+    <string name="settings_media_zen_summary_on_bt_only">Active on Bluetooth audio</string>
+    <string name="settings_media_zen_dnd_needed">Grant Do Not Disturb access to register the Veil Media Mode rule and automatically silence distractions.</string>
+    <string name="settings_media_zen_grant_dnd_cta">Grant Do Not Disturb Access</string>
+    <string name="settings_media_zen_enabled_title">Auto-Silence on Media</string>
+    <string name="settings_media_zen_enabled_desc">Enable Veil Media Mode while selected apps play audio</string>
+    <string name="settings_media_zen_bluetooth_title">Or when Bluetooth audio is connected</string>
+    <string name="settings_media_zen_bluetooth_desc">Also activate Veil Media Mode whenever a Bluetooth audio output is connected</string>
+    <string name="settings_media_zen_apps_title">Trigger Apps</string>
+    <string name="settings_media_zen_apps_desc">Activate auto-silence when any selected app is actively playing</string>
+    <string name="settings_media_zen_app_spotify">Spotify</string>
+    <string name="settings_media_zen_app_audible">Audible</string>
+    <string name="settings_media_zen_open_modes_cta">Configure Exceptions in Android Modes</string>
+    <string name="settings_media_zen_open_modes_desc">Set People, Apps, and Alarms allowed during Veil Media Mode</string>
 </resources>

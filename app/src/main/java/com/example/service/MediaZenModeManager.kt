@@ -75,12 +75,19 @@ class MediaZenModeManager(
         }
     }
 
-    fun ensureRuleExists(): String? {
+    fun ensureRuleExists(preferredRuleId: String? = null): String? {
         val nm = notificationManager ?: return null
         if (!nm.isNotificationPolicyAccessGranted) return null
 
+        if (!preferredRuleId.isNullOrBlank()) {
+            synchronized(stateLock) {
+                if (resolvedRuleId.isNullOrBlank()) resolvedRuleId = preferredRuleId
+                if (settings.ruleId.isNullOrBlank()) settings = settings.copy(ruleId = preferredRuleId)
+            }
+        }
+
         val ruleName = appContext.getString(R.string.media_zen_rule_name)
-        val storedId = synchronized(stateLock) { resolvedRuleId ?: settings.ruleId }
+        val storedId = synchronized(stateLock) { resolvedRuleId ?: settings.ruleId ?: preferredRuleId }
         val existingId = findOrDeduplicateOwnedRuleId(nm, storedId, ruleName)
         if (existingId != null) {
             persistRuleIdIfChanged(existingId)
@@ -311,6 +318,8 @@ class MediaZenModeManager(
 
     companion object {
         const val OFF_DEBOUNCE_MS: Long = 20_000L
+        const val SPOTIFY_PACKAGE: String = "com.spotify.music"
+        const val AUDIBLE_PACKAGE: String = "com.audible.application"
         const val ACTION_ZEN_MODE_AUTOMATION_SETTINGS: String =
             "android.settings.ZEN_MODE_AUTOMATION_SETTINGS"
 
@@ -318,6 +327,14 @@ class MediaZenModeManager(
             val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE)
                 as? NotificationManager ?: return false
             return nm.isNotificationPolicyAccessGranted
+        }
+
+        fun openNotificationPolicyAccessSettings(context: Context) {
+            val flags = if (context !is Activity) Intent.FLAG_ACTIVITY_NEW_TASK else 0
+            val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+                if (flags != 0) addFlags(flags)
+            }
+            runCatching { context.startActivity(intent) }
         }
 
         fun openModeSettings(context: Context) {
