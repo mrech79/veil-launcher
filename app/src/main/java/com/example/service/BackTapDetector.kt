@@ -118,7 +118,7 @@ class BackTapSignalProcessor(
         private const val MAX_SAMPLE_GAP_NS = 250_000_000L
         private const val MAX_PREV_QUIET_BACKTRACK_NS = 25_000_000L
         private const val BROAD_BASELINE_RESUME_NS = 150_000_000L
-        private const val DEBUG_SOFT_ATTEMPT_MIN_MPS2 = 0.65f
+        private const val DEBUG_SOFT_ATTEMPT_MIN_MPS2 = 2.50f
 
         /**
          * Resolves effective runtime thresholds using asymmetric bounds on top of [profile],
