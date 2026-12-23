@@ -43,6 +43,7 @@ object VolumetricCloudShader {
         uniform float time;
         uniform float topLuminance;
         uniform float overcastMix;
+        uniform float stormMix;
         uniform float masterAlpha;
         uniform float seedOffset;
         uniform float lightningFlash;
@@ -151,9 +152,11 @@ object VolumetricCloudShader {
             float2 baseP = p * float2(4.1, 5.2) + float2(seedOffset * 3.7, seedOffset * 1.9);
 
             // Gentle, continuous parallax drift + subtle internal billowing evolution.
-            float driftFar = time * mix(0.014, 0.020, ov);
-            float driftMain = time * mix(0.024, 0.034, ov);
-            float morph = time * 0.0065;
+            // Storm clouds drift +50% faster than standard Overcast without altering Cloudy/Overcast.
+            float storm = clamp(stormMix, 0.0, 1.0) * ov;
+            float driftFar = time * mix(mix(0.014, 0.020, ov), 0.030, storm);
+            float driftMain = time * mix(mix(0.024, 0.034, ov), 0.051, storm);
+            float morph = time * mix(0.0065, 0.00975, storm);
 
             // Organic domain warp curls straight noise into windswept wisps and rolling storm folds.
             float2 warp = float2(
@@ -415,6 +418,13 @@ class VolumetricCloudRenderer(
     private val fallbackOvercastFormations: List<OrganicCloudSpec> by lazy(LazyThreadSafetyMode.NONE) {
         TopLuminanceWeatherRules.buildOrganicClouds(seed = overcastSeed, isOvercastCanopy = true)
     }
+    private val fallbackStormFormations: List<OrganicCloudSpec> by lazy(LazyThreadSafetyMode.NONE) {
+        TopLuminanceWeatherRules.buildOrganicClouds(
+            seed = overcastSeed,
+            isOvercastCanopy = true,
+            isStorm = true,
+        )
+    }
 
     /**
      * Draws the **Cloudy** (defined upper-sky wisps & soft billows, top ~25–30%) overlay.
@@ -457,6 +467,7 @@ class VolumetricCloudRenderer(
         elapsedSec: Float,
         weatherProfile: TopLuminanceWeatherProfile,
         masterAlpha: Float = 1f,
+        isStorm: Boolean = false,
         lightningFlash: Float = 0f,
         lightningOriginX: Float = 0.5f,
         lightningOriginY: Float = 0.14f,
@@ -473,6 +484,7 @@ class VolumetricCloudRenderer(
             weatherProfile = weatherProfile,
             masterAlpha = masterAlpha,
             isOvercast = true,
+            isStorm = isStorm,
             lightningFlash = lightningFlash,
             lightningOriginX = lightningOriginX,
             lightningOriginY = lightningOriginY,
@@ -491,6 +503,7 @@ class VolumetricCloudRenderer(
         weatherProfile: TopLuminanceWeatherProfile,
         masterAlpha: Float,
         isOvercast: Boolean,
+        isStorm: Boolean = false,
         lightningFlash: Float = 0f,
         lightningOriginX: Float = 0.5f,
         lightningOriginY: Float = 0.14f,
@@ -506,6 +519,8 @@ class VolumetricCloudRenderer(
         val safeTwilightRim = twilightRimIntensity.coerceIn(0f, 1f)
         val safeDuskBias = twilightDuskBias.coerceIn(0f, 1f)
 
+        val safeStorm = isOvercast && isStorm
+
         if (renderAgslIfSupported(
                 canvas = canvas,
                 width = width,
@@ -514,6 +529,7 @@ class VolumetricCloudRenderer(
                 topLuminance = weatherProfile.topLuminance,
                 masterAlpha = alpha,
                 isOvercast = isOvercast,
+                isStorm = safeStorm,
                 lightningFlash = safeFlash,
                 lightningOriginX = lightningOriginX.coerceIn(0f, 1f),
                 lightningOriginY = lightningOriginY.coerceIn(0f, 1f),
@@ -534,6 +550,7 @@ class VolumetricCloudRenderer(
             weatherProfile = weatherProfile,
             masterAlpha = alpha,
             isOvercast = isOvercast,
+            isStorm = safeStorm,
             lightningFlash = safeFlash,
             lightningOriginX = lightningOriginX.coerceIn(0f, 1f),
             lightningOriginY = lightningOriginY.coerceIn(0f, 1f),
@@ -552,6 +569,7 @@ class VolumetricCloudRenderer(
         topLuminance: Float,
         masterAlpha: Float,
         isOvercast: Boolean,
+        isStorm: Boolean,
         lightningFlash: Float,
         lightningOriginX: Float,
         lightningOriginY: Float,
@@ -585,6 +603,7 @@ class VolumetricCloudRenderer(
             shader.setFloatUniform("time", elapsedSec)
             shader.setFloatUniform("topLuminance", safeTopLuma)
             shader.setFloatUniform("overcastMix", if (isOvercast) 1f else 0f)
+            shader.setFloatUniform("stormMix", if (isStorm) 1f else 0f)
             shader.setFloatUniform("masterAlpha", masterAlpha)
             shader.setFloatUniform("seedOffset", if (isOvercast) overcastSeedOffset else cloudySeedOffset)
             shader.setFloatUniform("lightningFlash", lightningFlash)
@@ -611,6 +630,7 @@ class VolumetricCloudRenderer(
         weatherProfile: TopLuminanceWeatherProfile,
         masterAlpha: Float,
         isOvercast: Boolean,
+        isStorm: Boolean,
         lightningFlash: Float,
         lightningOriginX: Float,
         lightningOriginY: Float,
@@ -619,7 +639,11 @@ class VolumetricCloudRenderer(
         twilightRimIntensity: Float,
         twilightDuskBias: Float,
     ) {
-        val formations = if (isOvercast) fallbackOvercastFormations else fallbackCloudFormations
+        val formations = when {
+            isOvercast && isStorm -> fallbackStormFormations
+            isOvercast -> fallbackOvercastFormations
+            else -> fallbackCloudFormations
+        }
         val shaders = if (isOvercast) {
             getFallbackOvercastShaders(weatherProfile.overcastTintBrightness)
         } else {

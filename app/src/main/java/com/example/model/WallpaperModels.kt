@@ -319,7 +319,7 @@ object SeasonalWeatherCatalog {
                     min = 0.1f,
                     max = 2.5f,
                     step = 0.1f,
-                    defaultValue = 0.8f,
+                    defaultValue = 1.0f,
                     formatValue = { String.format(Locale.US, "%.1fx", it) },
                 ),
                 SeasonalParamDef(
@@ -605,7 +605,7 @@ object SeasonalDynamicWeatherMapper {
                     type = SeasonalWeatherType.FOG,
                     params = mapOf(
                         "density" to 0.78f,
-                        "speed" to 0.55f,
+                        "speed" to 0.6875f,
                         "height" to 0.95f,
                         "turbulence" to 0.85f,
                     ),

@@ -1107,6 +1107,7 @@ private fun DrawScope.drawHeavyStorm(
             elapsedSec = elapsedSec,
             weatherProfile = weatherProfile,
             masterAlpha = masterAlpha,
+            isStorm = true,
             lightningFlash = lightning.cloudFlashIntensity,
             lightningOriginX = lightning.originXNorm,
             lightningOriginY = lightning.originYNorm,
@@ -1813,7 +1814,7 @@ private class WeatherOverlayResources {
             add(
                 FogBankSpec(
                     phaseX = (i / ySlots.size.toDouble()) + rng.nextDouble() * 0.14,
-                    speedX = dir * (0.011 + depthFrac * 0.014 + rng.nextDouble() * 0.005),
+                    speedX = dir * (0.01375 + depthFrac * 0.0175 + rng.nextDouble() * 0.00625),
                     yNorm = ySlots[i] + (rng.nextFloat() - 0.5f) * 0.016f,
                     rxNorm = 0.38f + rng.nextFloat() * 0.22f,
                     ryNorm = 0.052f + depthFrac * 0.024f + rng.nextFloat() * 0.014f,

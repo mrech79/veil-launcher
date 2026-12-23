@@ -663,6 +663,7 @@ class SeasonalWallpaperEngine {
                     elapsedSec = elapsedSec,
                     weatherProfile = weatherProfile,
                     masterAlpha = if (hasCustomPhoto) 1f else 0.96f,
+                    isStorm = true,
                     lightningFlash = lightningSample.cloudFlashIntensity,
                     lightningOriginX = lightningSample.originXNorm,
                     lightningOriginY = lightningSample.originYNorm,
@@ -736,6 +737,7 @@ class SeasonalWallpaperEngine {
                         elapsedSec = elapsedSec,
                         weatherProfile = weatherProfile,
                         masterAlpha = if (hasCustomPhoto) 1f else 0.96f,
+                        isStorm = true,
                         lightningFlash = lightningSample.cloudFlashIntensity,
                         lightningOriginX = lightningSample.originXNorm,
                         lightningOriginY = lightningSample.originYNorm,
@@ -1114,7 +1116,7 @@ class SeasonalWallpaperEngine {
                             val rx = w * (0.40f + (i % 3) * 0.09f)
                             val ry = h * (0.055f + depthFrac * 0.032f)
                             val dir = if (i % 4 == 1) -1f else 1f
-                            val speed = dir * (0.012f + depthFrac * 0.014f)
+                            val speed = dir * (0.015f + depthFrac * 0.0175f)
                             val uX = wrapUnit(i / bankCount.toFloat() + elapsedSec * speed)
                             val spanX = w + rx * 2.2f
                             val cx = -rx * 1.1f + uX * spanX
@@ -1472,7 +1474,7 @@ class SeasonalWallpaperEngine {
 
             SeasonalWeatherType.FOG -> {
                 val density = slot.params["density"] ?: 0.55f
-                val driftSpeed = slot.params["speed"] ?: 0.8f
+                val driftSpeed = slot.params["speed"] ?: 1.0f
                 val coverage = slot.params["height"] ?: 0.65f
                 val turbulence = slot.params["turbulence"] ?: 1.0f
 

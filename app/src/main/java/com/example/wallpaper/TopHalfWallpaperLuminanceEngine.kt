@@ -293,6 +293,7 @@ object TopLuminanceWeatherRules {
     fun buildOrganicClouds(
         seed: Int,
         isOvercastCanopy: Boolean,
+        isStorm: Boolean = false,
     ): List<OrganicCloudSpec> = buildList {
         val rng = Random(seed)
         val count = if (isOvercastCanopy) 22 else 15
@@ -353,7 +354,11 @@ object TopLuminanceWeatherRules {
                 isSmallTuft -> 0.018 + rng.nextDouble() * 0.013
                 else -> 0.012 + rng.nextDouble() * 0.012
             }
-            val speedX = if (isOvercastCanopy) speedBase * 1.20 else speedBase
+            val speedX = when {
+                isOvercastCanopy && isStorm -> speedBase * 1.80
+                isOvercastCanopy -> speedBase * 1.20
+                else -> speedBase
+            }
 
             val alpha = when {
                 isWisp -> if (isOvercastCanopy) {

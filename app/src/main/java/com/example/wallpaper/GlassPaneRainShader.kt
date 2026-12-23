@@ -699,6 +699,7 @@ fun RainStormBehindGlassCanvas(
                     elapsedSec = elapsedSec,
                     weatherProfile = weatherProfile,
                     masterAlpha = clampedStorm,
+                    isStorm = true,
                     lightningFlash = cloudFlash,
                     lightningOriginX = clockState.lightningOriginXState.floatValue,
                     lightningOriginY = clockState.lightningOriginYState.floatValue,
