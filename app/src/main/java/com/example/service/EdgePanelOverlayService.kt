@@ -6,14 +6,17 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect as AndroidRect
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.ContextThemeWrapper
 import android.view.Gravity
@@ -52,6 +55,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -83,12 +87,12 @@ import com.example.ui.theme.resolveActiveVeilTheme
 import com.example.ui.theme.resolveVeilSurfaceVisuals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -131,6 +135,7 @@ class EdgePanelOverlayService :
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var windowManager: WindowManager
+    private var powerManager: PowerManager? = null
     private lateinit var prefsRepository: LauncherPreferencesRepository
     private lateinit var appsRepository: InstalledAppsRepository
     private lateinit var iconPackRepository: IconPackRepository
@@ -138,12 +143,38 @@ class EdgePanelOverlayService :
     private var rootContainer: OverlayRootContainer? = null
     private var containerLayoutChangeListener: View.OnLayoutChangeListener? = null
     private var currentLayoutParams: WindowManager.LayoutParams? = null
+    private var interactiveWorkJob: Job? = null
+    private var isScreenReceiverRegistered: Boolean = false
+    @Volatile private var isScreenInteractive: Boolean = true
+
+    private var cachedInstalledApps: List<AppItem> = emptyList()
+    private var cachedPackIconsKey: Triple<String?, Map<String, *>, List<String>>? = null
+    private var cachedPackIcons: Map<String, ImageBitmap> = emptyMap()
+
+    private val isScreenInteractiveFlow = MutableStateFlow(true)
     private val isExpandedFlow = MutableStateFlow(false)
     private val configChangeTickFlow = MutableStateFlow(0)
     private val expandedBlurDpFlow = MutableStateFlow(0f)
     private val latestPreferencesFlow = MutableStateFlow(LauncherPreferences())
+    private val renderStateFlow = MutableStateFlow(OverlayRenderState())
 
-    private lateinit var renderStateFlow: StateFlow<OverlayRenderState>
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    pauseForScreenOff()
+                }
+                Intent.ACTION_SCREEN_ON,
+                Intent.ACTION_USER_PRESENT -> {
+                    if (powerManager?.isInteractive != false) {
+                        resumeForInteractiveScreen()
+                    } else {
+                        pauseForScreenOff()
+                    }
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -151,100 +182,31 @@ class EdgePanelOverlayService :
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         prefsRepository = LauncherPreferencesRepository(applicationContext)
         appsRepository = InstalledAppsRepository(applicationContext)
         iconPackRepository = IconPackRepository(applicationContext)
 
         ensureForegroundStarted()
 
-        val installedAppsFlow = appsRepository.observeInstalledApps()
-            .stateIn(serviceScope, SharingStarted.Eagerly, emptyList())
-
-        val appPackIconsFlow = combine(
-            installedAppsFlow,
-            prefsRepository.preferencesFlow.map { it.iconPackPackage }.distinctUntilChanged(),
-            prefsRepository.preferencesFlow.map { it.customAppIcons }.distinctUntilChanged(),
-        ) { apps, packPkg, customIcons ->
-            if (apps.isEmpty()) {
-                emptyMap()
-            } else {
-                val base = if (packPkg.isNullOrBlank()) {
-                    emptyMap()
-                } else {
-                    iconPackRepository.loadPackIconsForApps(packPkg, apps)
-                }
-                if (customIcons.isEmpty()) {
-                    base
-                } else {
-                    val merged = base.toMutableMap()
-                    customIcons.forEach { (componentKey, override) ->
-                        val bmp = iconPackRepository.loadBitmapForDrawable(
-                            packPackage = override.packPackage,
-                            drawableName = override.drawableName,
-                        )
-                        if (bmp != null) {
-                            merged[componentKey] = bmp
-                        }
-                    }
-                    merged
-                }
-            }
-        }.stateIn(serviceScope, SharingStarted.Eagerly, emptyMap())
-
-        renderStateFlow = combine(
-            prefsRepository.preferencesFlow,
-            installedAppsFlow,
-            appPackIconsFlow,
-            VeilNotificationListener.snapshotFlow,
-        ) { prefs, rawApps, packIcons, notifSnapshot ->
-            val relabeled = rawApps.map { app ->
-                val customLabel = prefs.customAppLabels[app.componentKey]
-                if (customLabel.isNullOrBlank()) app else app.copy(label = customLabel)
-            }
-            val appByKey = relabeled.associateBy { it.componentKey }
-            val edgeApps = prefs.edgePanelAppKeys
-                .take(EdgePanelDefaults.MAX_APPS)
-                .mapNotNull { key -> appByKey[key] }
-            val unreadKeys = if (prefs.showNotificationDots) {
-                notifSnapshot.unreadBadgeKeys
-            } else {
-                emptySet()
-            }
-            OverlayRenderState(
-                preferences = prefs,
-                edgePanelApps = edgeApps,
-                appPackIcons = packIcons,
-                unreadBadgeKeys = unreadKeys,
-                isBedtimeNotificationActive = notifSnapshot.isBedtimeNotificationActive,
-            )
-        }.stateIn(serviceScope, SharingStarted.Eagerly, OverlayRenderState())
-
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-
-        if (Settings.canDrawOverlays(this)) {
-            attachOverlayWindow()
-        } else {
+        if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return
         }
 
-        serviceScope.launch {
-            combine(
-                prefsRepository.preferencesFlow,
-                isExpandedFlow,
-                configChangeTickFlow,
-                expandedBlurDpFlow,
-            ) { prefs, expanded, _, blurDp ->
-                Triple(prefs, expanded, blurDp)
-            }.collect { (prefs, expanded, blurDp) ->
-                latestPreferencesFlow.value = prefs
-                if (!prefs.edgePanelEnabled || !Settings.canDrawOverlays(this@EdgePanelOverlayService)) {
-                    stopSelf()
-                    return@collect
-                }
-                updateOverlayWindowLayout(prefs, expanded, blurDp)
-            }
+        isScreenInteractive = powerManager?.isInteractive != false
+        isScreenInteractiveFlow.value = isScreenInteractive
+
+        registerScreenStateReceiver()
+        attachOverlayWindow()
+        if (rootContainer == null) {
+            return
+        }
+
+        if (isScreenInteractive) {
+            resumeForInteractiveScreen()
+        } else {
+            pauseForScreenOff()
         }
     }
 
@@ -254,10 +216,17 @@ class EdgePanelOverlayService :
             stopSelf()
             return START_NOT_STICKY
         }
+        registerScreenStateReceiver()
         if (rootContainer == null) {
             attachOverlayWindow()
+            if (rootContainer == null) {
+                return START_NOT_STICKY
+            }
+        }
+        if (powerManager?.isInteractive != false) {
+            resumeForInteractiveScreen()
         } else {
-            updateOverlayWindowLayout(latestPreferencesFlow.value, isExpandedFlow.value)
+            pauseForScreenOff()
         }
         return START_STICKY
     }
@@ -270,13 +239,206 @@ class EdgePanelOverlayService :
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        unregisterScreenStateReceiver()
+        stopInteractiveWork()
         detachOverlayWindow()
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        transitionLifecycleToPaused()
+        if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        }
         store.clear()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun registerScreenStateReceiver() {
+        if (isScreenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                screenStateReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            isScreenReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterScreenStateReceiver() {
+        if (!isScreenReceiverRegistered) return
+        runCatching { unregisterReceiver(screenStateReceiver) }
+        isScreenReceiverRegistered = false
+    }
+
+    private fun pauseForScreenOff() {
+        isScreenInteractive = false
+        isScreenInteractiveFlow.value = false
+        if (isExpandedFlow.value) {
+            isExpandedFlow.value = false
+            rootContainer?.let { syncSystemGestureExclusion(it, expanded = false) }
+        }
+        stopInteractiveWork()
+        rootContainer?.visibility = View.GONE
+        transitionLifecycleToPaused()
+    }
+
+    private fun resumeForInteractiveScreen() {
+        if (powerManager?.isInteractive == false) {
+            pauseForScreenOff()
+            return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
+        isScreenInteractive = true
+        isScreenInteractiveFlow.value = true
+        if (rootContainer == null) {
+            attachOverlayWindow()
+            if (rootContainer == null) return
+        }
+        rootContainer?.visibility = View.VISIBLE
+        transitionLifecycleToResumed()
+        startInteractiveWork()
+        updateOverlayWindowLayout(latestPreferencesFlow.value, isExpandedFlow.value)
+    }
+
+    private fun transitionLifecycleToPaused() {
+        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        }
+        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        }
+    }
+
+    private fun transitionLifecycleToResumed() {
+        if (lifecycleRegistry.currentState == Lifecycle.State.DESTROYED) return
+        if (!lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        }
+        if (!lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+    }
+
+    private fun startInteractiveWork() {
+        if (!isScreenInteractive) return
+        if (interactiveWorkJob?.isActive == true) return
+
+        interactiveWorkJob = serviceScope.launch {
+            val installedAppsFlow = appsRepository.observeInstalledApps()
+                .stateIn(this, SharingStarted.WhileSubscribed(0L), cachedInstalledApps)
+
+            launch {
+                installedAppsFlow.collect { apps ->
+                    if (apps.isNotEmpty() || cachedInstalledApps.isEmpty()) {
+                        cachedInstalledApps = apps
+                    }
+                }
+            }
+
+            val appPackIconsFlow = combine(
+                installedAppsFlow,
+                prefsRepository.preferencesFlow.map { it.iconPackPackage }.distinctUntilChanged(),
+                prefsRepository.preferencesFlow.map { it.customAppIcons }.distinctUntilChanged(),
+            ) { apps, packPkg, customIcons ->
+                if (apps.isEmpty()) {
+                    cachedPackIcons
+                } else {
+                    val packKey = Triple(packPkg, customIcons, apps.map { it.componentKey })
+                    if (packKey == cachedPackIconsKey) {
+                        cachedPackIcons
+                    } else {
+                        val base = if (packPkg.isNullOrBlank()) {
+                            emptyMap()
+                        } else {
+                            iconPackRepository.loadPackIconsForApps(packPkg, apps)
+                        }
+                        val resolved = if (customIcons.isEmpty()) {
+                            base
+                        } else {
+                            val merged = base.toMutableMap()
+                            customIcons.forEach { (componentKey, override) ->
+                                val bmp = iconPackRepository.loadBitmapForDrawable(
+                                    packPackage = override.packPackage,
+                                    drawableName = override.drawableName,
+                                )
+                                if (bmp != null) {
+                                    merged[componentKey] = bmp
+                                }
+                            }
+                            merged
+                        }
+                        cachedPackIconsKey = packKey
+                        cachedPackIcons = resolved
+                        resolved
+                    }
+                }
+            }
+
+            launch {
+                combine(
+                    prefsRepository.preferencesFlow,
+                    installedAppsFlow,
+                    appPackIconsFlow,
+                    VeilNotificationListener.snapshotFlow,
+                ) { prefs, rawApps, packIcons, notifSnapshot ->
+                    val relabeled = rawApps.map { app ->
+                        val customLabel = prefs.customAppLabels[app.componentKey]
+                        if (customLabel.isNullOrBlank()) app else app.copy(label = customLabel)
+                    }
+                    val appByKey = relabeled.associateBy { it.componentKey }
+                    val edgeApps = prefs.edgePanelAppKeys
+                        .take(EdgePanelDefaults.MAX_APPS)
+                        .mapNotNull { key -> appByKey[key] }
+                    val unreadKeys = if (prefs.showNotificationDots) {
+                        notifSnapshot.unreadBadgeKeys
+                    } else {
+                        emptySet()
+                    }
+                    OverlayRenderState(
+                        preferences = prefs,
+                        edgePanelApps = edgeApps,
+                        appPackIcons = packIcons,
+                        unreadBadgeKeys = unreadKeys,
+                        isBedtimeNotificationActive = notifSnapshot.isBedtimeNotificationActive,
+                    )
+                }.collect { state ->
+                    renderStateFlow.value = state
+                }
+            }
+
+            launch {
+                combine(
+                    prefsRepository.preferencesFlow,
+                    isExpandedFlow,
+                    configChangeTickFlow,
+                    expandedBlurDpFlow,
+                ) { prefs, expanded, _, blurDp ->
+                    Triple(prefs, expanded, blurDp)
+                }.collect { (prefs, expanded, blurDp) ->
+                    latestPreferencesFlow.value = prefs
+                    if (!prefs.edgePanelEnabled || !Settings.canDrawOverlays(this@EdgePanelOverlayService)) {
+                        stopSelf()
+                        return@collect
+                    }
+                    if (isScreenInteractive) {
+                        updateOverlayWindowLayout(prefs, expanded, blurDp)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopInteractiveWork() {
+        interactiveWorkJob?.cancel()
+        interactiveWorkJob = null
     }
 
     private fun ensureForegroundStarted() {
@@ -339,6 +501,7 @@ class EdgePanelOverlayService :
         val initialParams = buildCollapsedLayoutParams(latestPreferencesFlow.value)
         val themedContext = ContextThemeWrapper(this, R.style.Theme_MyApplication)
         val container = OverlayRootContainer(themedContext).apply {
+            visibility = if (isScreenInteractive) View.VISIBLE else View.GONE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 isForceDarkAllowed = false
             }
@@ -353,6 +516,7 @@ class EdgePanelOverlayService :
             }
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
+                val interactive by isScreenInteractiveFlow.collectAsState()
                 val renderState by renderStateFlow.collectAsState()
                 val expanded by isExpandedFlow.collectAsState()
                 val prefs = renderState.preferences
@@ -440,9 +604,9 @@ class EdgePanelOverlayService :
                             var localTouchTick by remember { mutableIntStateOf(0) }
                             var isIdleFaded by remember { mutableStateOf(false) }
 
-                            LaunchedEffect(prefs.edgePanelAutoHideIdle, expanded, localTouchTick) {
+                            LaunchedEffect(interactive, prefs.edgePanelAutoHideIdle, expanded, localTouchTick) {
                                 isIdleFaded = false
-                                if (prefs.edgePanelAutoHideIdle && !expanded) {
+                                if (interactive && prefs.edgePanelAutoHideIdle && !expanded) {
                                     delay(3_000L)
                                     isIdleFaded = true
                                 }
