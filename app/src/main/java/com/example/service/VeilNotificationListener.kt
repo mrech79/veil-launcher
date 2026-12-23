@@ -21,6 +21,13 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Icon
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -1404,6 +1411,16 @@ class VeilNotificationListener : NotificationListenerService() {
     private var lastDoubleTapTelemetry: BackTapEvalTelemetry? = null
     private var lastTripleTapTelemetry: BackTapEvalTelemetry? = null
 
+    private var mediaZenScope: CoroutineScope? = null
+    private var mediaZenPrefsJob: Job? = null
+    private var mediaZenManager: MediaZenModeManager? = null
+    private var mediaSessionManager: MediaSessionManager? = null
+    private var activeSessionsChangedListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
+    private val registeredMediaControllers = linkedMapOf<MediaSession.Token, Pair<MediaController, MediaController.Callback>>()
+    private var audioManager: AudioManager? = null
+    private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var isAudioDeviceCallbackRegistered: Boolean = false
+
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
             if (cameraId == torchCameraId) {
@@ -1440,11 +1457,13 @@ class VeilNotificationListener : NotificationListenerService() {
         syncFromActiveNotifications()
         _listenerConnectionTick.value += 1
         startBackTapMonitoring()
+        startMediaZenMonitoring()
     }
 
     override fun onListenerDisconnected() {
         clearAllPendingSelfReplyCancels()
         stopBackTapMonitoring()
+        stopMediaZenMonitoring()
         super.onListenerDisconnected()
         synchronized(lock) {
             if (activeInstance === this) {
@@ -1464,6 +1483,7 @@ class VeilNotificationListener : NotificationListenerService() {
     override fun onDestroy() {
         clearAllPendingSelfReplyCancels()
         stopBackTapMonitoring()
+        stopMediaZenMonitoring()
         mainHandler.removeCallbacksAndMessages(null)
         synchronized(lock) {
             if (activeInstance === this) {
@@ -1608,6 +1628,177 @@ class VeilNotificationListener : NotificationListenerService() {
             runCatching { unregisterReceiver(screenStateReceiver) }
             isScreenReceiverRegistered = false
         }
+    }
+
+    private fun postEnsureMediaZenMonitoringStarted() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            startMediaZenMonitoring()
+        } else {
+            mainHandler.post { startMediaZenMonitoring() }
+        }
+    }
+
+    private fun startMediaZenMonitoring() {
+        if (mediaZenManager != null && mediaZenPrefsJob?.isActive == true && isAudioDeviceCallbackRegistered) {
+            syncActiveMediaSessionsForZen()
+            return
+        }
+
+        stopMediaZenMonitoring()
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        mediaZenScope = scope
+
+        val prefsRepository = LauncherPreferencesRepository(applicationContext)
+        val manager = MediaZenModeManager(applicationContext, prefsRepository, scope)
+        mediaZenManager = manager
+
+        mediaZenPrefsJob = scope.launch {
+            prefsRepository.preferencesFlow
+                .map { prefs ->
+                    MediaZenSettings(
+                        enabled = prefs.mediaZenEnabled,
+                        triggerOnBluetooth = prefs.mediaZenTriggerOnBluetooth,
+                        packages = prefs.mediaZenPackages,
+                        ruleId = prefs.mediaZenRuleId,
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { snapshot ->
+                    manager.updateSettings(snapshot)
+                }
+        }
+
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        audioManager = am
+        if (am != null) {
+            val callback = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                    evaluateCurrentMediaZenState()
+                }
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                    evaluateCurrentMediaZenState()
+                }
+            }
+            val registered = runCatching {
+                am.registerAudioDeviceCallback(callback, mainHandler)
+                true
+            }.getOrDefault(false)
+            if (registered) {
+                audioDeviceCallback = callback
+                isAudioDeviceCallbackRegistered = true
+            }
+        }
+
+        val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+        mediaSessionManager = msm
+        if (msm != null) {
+            val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+                syncActiveMediaSessionsForZen(controllers)
+            }
+            val added = runCatching {
+                msm.addOnActiveSessionsChangedListener(
+                    listener,
+                    componentName(applicationContext),
+                    mainHandler,
+                )
+                true
+            }.getOrDefault(false)
+            if (added) {
+                activeSessionsChangedListener = listener
+            }
+        }
+
+        syncActiveMediaSessionsForZen()
+    }
+
+    private fun stopMediaZenMonitoring() {
+        mediaZenPrefsJob?.cancel()
+        mediaZenPrefsJob = null
+
+        mediaZenManager?.shutdown()
+        mediaZenManager = null
+
+        mediaZenScope?.cancel()
+        mediaZenScope = null
+
+        activeSessionsChangedListener?.let { listener ->
+            runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(listener) }
+        }
+        activeSessionsChangedListener = null
+        mediaSessionManager = null
+
+        registeredMediaControllers.values.forEach { (controller, callback) ->
+            runCatching { controller.unregisterCallback(callback) }
+        }
+        registeredMediaControllers.clear()
+
+        if (isAudioDeviceCallbackRegistered) {
+            audioDeviceCallback?.let { callback ->
+                runCatching { audioManager?.unregisterAudioDeviceCallback(callback) }
+            }
+            isAudioDeviceCallbackRegistered = false
+        }
+        audioDeviceCallback = null
+        audioManager = null
+    }
+
+    private fun syncActiveMediaSessionsForZen(controllersOverride: List<MediaController>? = null) {
+        val msm = mediaSessionManager
+        val controllers = (controllersOverride ?: if (msm != null) {
+            runCatching { msm.getActiveSessions(componentName(applicationContext)) }.getOrNull()
+        } else {
+            null
+        }).orEmpty()
+
+        val activeTokens = controllers.map { it.sessionToken }.toSet()
+        val staleTokens = registeredMediaControllers.keys.filter { it !in activeTokens }
+        staleTokens.forEach { token ->
+            registeredMediaControllers.remove(token)?.let { (controller, callback) ->
+                runCatching { controller.unregisterCallback(callback) }
+            }
+        }
+
+        controllers.forEach { controller ->
+            val token = controller.sessionToken
+            if (token !in registeredMediaControllers) {
+                val callback = object : MediaController.Callback() {
+                    override fun onPlaybackStateChanged(state: PlaybackState?) {
+                        evaluateCurrentMediaZenState()
+                    }
+
+                    override fun onSessionDestroyed() {
+                        registeredMediaControllers.remove(token)
+                        evaluateCurrentMediaZenState()
+                    }
+                }
+                val registered = runCatching {
+                    controller.registerCallback(callback, mainHandler)
+                    true
+                }.getOrDefault(false)
+                if (registered) {
+                    registeredMediaControllers[token] = controller to callback
+                }
+            }
+        }
+
+        evaluateCurrentMediaZenState(controllers)
+    }
+
+    private fun evaluateCurrentMediaZenState(controllersOverride: List<MediaController>? = null) {
+        val manager = mediaZenManager ?: return
+        val controllers = controllersOverride ?: runCatching {
+            mediaSessionManager?.getActiveSessions(componentName(applicationContext))
+        }.getOrNull() ?: registeredMediaControllers.values.map { it.first }
+
+        val activePlayingPackages = controllers
+            .asSequence()
+            .filter { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            .mapNotNull { it.packageName?.takeIf(String::isNotBlank) }
+            .toSet()
+
+        manager.evaluateMediaState(activePlayingPackages)
     }
 
     private fun syncBackTapDetectorState() {
@@ -1988,6 +2179,9 @@ class VeilNotificationListener : NotificationListenerService() {
         }
         if (backTapDetector == null || backTapPrefsJob?.isActive != true) {
             postEnsureBackTapMonitoringStarted()
+        }
+        if (mediaZenManager == null || mediaZenPrefsJob?.isActive != true) {
+            postEnsureMediaZenMonitoringStarted()
         }
         if (sbn != null) {
             val key = sbn.key

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AnalogClockColorMode
 import com.example.model.AnalogClockStyleId
@@ -37,6 +38,7 @@ import com.example.model.HomeItemPosition
 import com.example.model.LauncherBackupSnapshot
 import com.example.model.LauncherPreferences
 import com.example.model.ListAlignment
+import com.example.model.MediaZenDefaults
 import com.example.model.NotificationPreviewPrivacy
 import com.example.model.RadialFanDefaults
 import com.example.model.SpotifySleepPlaylist
@@ -246,6 +248,10 @@ class LauncherPreferencesRepository(
         val ACTIVE_THEME_ID = stringPreferencesKey("active_theme_id")
         val CUSTOM_THEMES_JSON = stringPreferencesKey("custom_themes_json")
         val ACTIVE_THEME_MASTER_EDITS_JSON = stringPreferencesKey("active_theme_master_edits_json")
+        val MEDIA_ZEN_ENABLED = booleanPreferencesKey("media_zen_enabled")
+        val MEDIA_ZEN_TRIGGER_ON_BLUETOOTH = booleanPreferencesKey("media_zen_trigger_on_bluetooth")
+        val MEDIA_ZEN_PACKAGES = stringSetPreferencesKey("media_zen_packages")
+        val MEDIA_ZEN_RULE_ID = stringPreferencesKey("media_zen_rule_id")
         val INITIALIZED_DEFAULTS = booleanPreferencesKey("initialized_defaults")
     }
 
@@ -590,6 +596,11 @@ class LauncherPreferencesRepository(
             activeThemeMasterEdits = prefs[Keys.ACTIVE_THEME_MASTER_EDITS_JSON]?.let { json ->
                 runCatching { veilMasterThemeEditsAdapter.fromJson(json) }.getOrNull()
             }?.takeIf { it.hasAnyEdit },
+            mediaZenEnabled = prefs[Keys.MEDIA_ZEN_ENABLED] ?: MediaZenDefaults.DEFAULT_ENABLED,
+            mediaZenTriggerOnBluetooth = prefs[Keys.MEDIA_ZEN_TRIGGER_ON_BLUETOOTH]
+                ?: MediaZenDefaults.DEFAULT_TRIGGER_ON_BLUETOOTH,
+            mediaZenPackages = prefs[Keys.MEDIA_ZEN_PACKAGES] ?: MediaZenDefaults.DEFAULT_PACKAGES,
+            mediaZenRuleId = prefs[Keys.MEDIA_ZEN_RULE_ID]?.takeIf { it.isNotBlank() },
         )
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
@@ -2755,6 +2766,30 @@ class LauncherPreferencesRepository(
                 .coerceIn(FolderPopupDefaults.MIN_OPACITY, FolderPopupDefaults.MAX_OPACITY)
             prefs[Keys.FOLDER_POPUP_OPACITY] = snapped
             prefs[Keys.CLOCK_GLASS_OPACITY] = snapped
+        }
+    }
+
+    suspend fun setMediaZenEnabled(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.MEDIA_ZEN_ENABLED] = enabled }
+    }
+
+    suspend fun setMediaZenTriggerOnBluetooth(enabled: Boolean) {
+        context.launcherDataStore.edit { it[Keys.MEDIA_ZEN_TRIGGER_ON_BLUETOOTH] = enabled }
+    }
+
+    suspend fun setMediaZenPackages(packages: Set<String>) {
+        val cleaned = packages.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        context.launcherDataStore.edit { it[Keys.MEDIA_ZEN_PACKAGES] = cleaned }
+    }
+
+    suspend fun setMediaZenRuleId(ruleId: String?) {
+        val cleaned = ruleId?.trim()?.takeIf { it.isNotEmpty() }
+        context.launcherDataStore.edit { prefs ->
+            if (cleaned == null) {
+                prefs.remove(Keys.MEDIA_ZEN_RULE_ID)
+            } else {
+                prefs[Keys.MEDIA_ZEN_RULE_ID] = cleaned
+            }
         }
     }
 }

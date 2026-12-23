@@ -925,4 +925,8 @@
     <string name="analog_clock_show_second_hand_desc">Display a thin second hand while the home screen is visible</string>
     <string name="cd_analog_clock_widget">Analog clock, %1$s. Tap to open Clock app.</string>
     <string name="error_open_clock_app">No Clock app found on device</string>
+
+    <string name="media_zen_rule_name">Veil Media Mode</string>
+    <string name="media_zen_condition_active">Media or Bluetooth audio active</string>
+    <string name="media_zen_condition_inactive">Media and Bluetooth audio inactive</string>
 </resources>

@@ -1483,7 +1483,17 @@ data class LauncherPreferences(
     val activeThemeId: String = VeilThemePresetIds.FROSTED,
     val customThemes: List<VeilThemeSpec> = emptyList(),
     val activeThemeMasterEdits: VeilMasterThemeEdits? = null,
+    val mediaZenEnabled: Boolean = MediaZenDefaults.DEFAULT_ENABLED,
+    val mediaZenTriggerOnBluetooth: Boolean = MediaZenDefaults.DEFAULT_TRIGGER_ON_BLUETOOTH,
+    val mediaZenPackages: Set<String> = MediaZenDefaults.DEFAULT_PACKAGES,
+    val mediaZenRuleId: String? = null,
 )
+
+object MediaZenDefaults {
+    const val DEFAULT_ENABLED: Boolean = false
+    const val DEFAULT_TRIGGER_ON_BLUETOOTH: Boolean = true
+    val DEFAULT_PACKAGES: Set<String> = setOf("com.spotify.music", "com.audible.application")
+}
 
 @JsonClass(generateAdapter = true)
 data class LauncherBackupSnapshot(
